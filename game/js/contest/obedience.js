@@ -53,7 +53,8 @@ const BASE_POOL = [
   ['down', 'shake', 'spin', 'jump', 'beg', 'bow', 'rollover', 'playdead'],
 ];
 const IN_BASE = new Set(BASE_POOL.flat());
-const LOCAL_GESTURES = new Set(Object.keys(GESTURE_LABEL));
+// Gestures the local recogniser can read. Labels exist for newer gestures too (hints), but those must pass the self-test.
+const LOCAL_GESTURES = new Set(['tap-paw', 'swipe-down', 'swipe-down-long', 'swipe-up', 'swipe-up-long', 'circle', 'loop', 'zigzag', 'swipe-down-up']);
 // A trick can be called only if its gesture can be recognised and shown (local recogniser, or the
 // training piece's shape table once it has loaded).
 function cueable(id) {

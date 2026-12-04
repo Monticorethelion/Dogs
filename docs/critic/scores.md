@@ -2,14 +2,14 @@
 
 | Piece | Round 1 | Round 2 | Round 3 | Round 4 |
 |---|---|---|---|---|
-| Dog art and animation | 6 | 6 | 6 | |
-| Home room and care | 6 | 6 | 6 | |
-| Walks | 6 | 7 | 8 | |
-| Trick training | 5 | 6 | 7 | |
-| Contests | 6 | 6 | 6 | |
-| Shops and economy | 5 | 7 | 7 | |
-| Fostering and growth | 7 | 7 | 7 | |
-| First impression, UI, audio | 6 | 7 | 6 | |
+| Dog art and animation | 6 | 6 | 6 | 6 |
+| Home room and care | 6 | 6 | 6 | 7 |
+| Walks | 6 | 7 | 8 | 7 |
+| Trick training | 5 | 6 | 7 | 7 |
+| Contests | 6 | 6 | 6 | 7 |
+| Shops and economy | 5 | 7 | 7 | 8 |
+| Fostering and growth | 7 | 7 | 7 | 8 |
+| First impression, UI, audio | 6 | 7 | 6 | 7 |
 
 ## Round 1 biggest flaws
 - Dog art: rigid "paper puppet" motion, no spine flex or ear/tail follow-through.
@@ -40,3 +40,13 @@
 - Shop: deal can be a locked item for new players; walk-to-shop link unreliable; no "how to earn" guidance.
 - Fostering: farewell staging (dog hidden behind family, 1-second look-back window).
 - UI/audio: still all-synth audio; header anchors differ per scene; condensed text; large-text mode too weak.
+
+## Round 4 (final) biggest flaws, i.e. what further loops would target
+- Dog art (6): the 3/4 view and mid-turn look like stacked lumps; close-up petting dog is a flat front-sit sticker.
+- Home (7): close-up petting lacks per-spot body language; room dogs draw over the close-up; popups stack.
+- Walks (7, a different critic gave 8 last round): composition: half the frame is empty sky; floating text faint/overlapping.
+- Tricks (7): "it clicked" is a hidden dice roll and misses strokes started from a different point.
+- Contests (7): player skill matters less than dog stats; flawless agility can finish 6th.
+- Shop (8): try-on mirror crops neck items/sweaters; Market Lane ignores night time.
+- Fostering (8): letter timeline copy uses human time while dogs age a month per day.
+- UI/audio (7): large-text mode clips in dialogs and contest cards; one bark clip is distorted.
