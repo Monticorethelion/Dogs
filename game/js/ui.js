@@ -1,6 +1,13 @@
 // Shared UI kit: palette, fonts, immediate-mode buttons, panels, icons, toasts, dialogs.
 // Usage inside a scene's draw(ctx): `ui.button(ctx, { id, x, y, w, h, label, icon, onTap })`.
 // Buttons are registered each frame while drawn; taps hit-test against the latest frame.
+//
+// Exports (stable): PAL, FONT, DISPLAY_FONT, font, displayFont, roundRect, text, wrapText, panel,
+// icon, ICONS, ui, needBar, shade.
+// ui.button styles: 'primary' | 'secondary' | 'round' | 'ghost'. Optional: color, size, disabled, badge
+// (true or a number: draws a notification dot), sound (sfx name on tap, default 'tap'; false = silent).
+// ui.dialog({ title, body, icon?, buttons: [{label, onTap, style, id}], draw?(ctx,x,y,w,h), w?, h?, dismissable? })
+// ui.toast(msg, { icon, color })
 import { W, H } from './config.js';
 
 export const PAL = {
@@ -8,27 +15,46 @@ export const PAL = {
   cocoa: '#5a3d31', ink: '#3b2a22', sage: '#9cc5a1', mint: '#cfe9d2', sky: '#a9d6f0', butter: '#ffd97a',
   rose: '#f4a7b9', lilac: '#c7b6e8', white: '#ffffff', shadow: 'rgba(59,42,34,0.18)',
 };
+// Nunito and Baloo 2 are bundled in game/fonts (OFL) and loaded by index.html before boot.
 export const FONT = '"Nunito", "Varela Round", "Quicksand", "Trebuchet MS", system-ui, sans-serif';
+export const DISPLAY_FONT = '"Baloo 2", "Nunito", "Trebuchet MS", system-ui, sans-serif';
 export const font = (px, weight = 800) => `${weight} ${px}px ${FONT}`;
+export const displayFont = (px) => `800 ${px}px ${DISPLAY_FONT}`;
+
+// Lighten (amt > 0) or darken (amt < 0) a #rrggbb colour. Non-hex colours are returned unchanged.
+export function shade(hex, amt) {
+  if (typeof hex !== 'string' || hex[0] !== '#' || (hex.length !== 7 && hex.length !== 4)) return hex;
+  let h = hex.slice(1); if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const n = parseInt(h, 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  if (amt >= 0) { r += (255 - r) * amt; g += (255 - g) * amt; b += (255 - b) * amt; }
+  else { r *= 1 + amt; g *= 1 + amt; b *= 1 + amt; }
+  return '#' + [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+}
+const easeOutBack = k => { const c = 1.9; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
 
 export function roundRect(ctx, x, y, w, h, r) {
-  r = Math.min(r, w / 2, h / 2);
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
   ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
 export function text(ctx, str, x, y, { size = 22, color = PAL.ink, align = 'center', baseline = 'middle', weight = 800, maxWidth, stroke } = {}) {
+  str = String(str ?? '');
   ctx.font = font(size, weight); ctx.textAlign = align; ctx.textBaseline = baseline;
-  if (stroke) { ctx.lineJoin = 'round'; ctx.lineWidth = stroke.width || 5; ctx.strokeStyle = stroke.color || PAL.white; ctx.strokeText(str, x, y, maxWidth); }
-  ctx.fillStyle = color; ctx.fillText(str, x, y, maxWidth);
+  const mw = maxWidth > 0 ? maxWidth : undefined;
+  if (stroke) {
+    ctx.lineJoin = 'round'; ctx.lineWidth = stroke.width || 5; ctx.strokeStyle = stroke.color || PAL.white;
+    mw ? ctx.strokeText(str, x, y, mw) : ctx.strokeText(str, x, y);
+  }
+  ctx.fillStyle = color; mw ? ctx.fillText(str, x, y, mw) : ctx.fillText(str, x, y);
 }
 
 // Word-wrap text into lines within maxWidth. Returns the height used.
 export function wrapText(ctx, str, x, y, maxWidth, { size = 20, lineH = 1.3, color = PAL.ink, align = 'left', weight = 700 } = {}) {
   ctx.font = font(size, weight); ctx.textAlign = align; ctx.textBaseline = 'top'; ctx.fillStyle = color;
   let yy = y;
-  for (const para of String(str).split('\n')) {
+  for (const para of String(str ?? '').split('\n')) {
     let line = '';
     for (const word of para.split(' ')) {
       const t = line ? line + ' ' + word : word;
@@ -39,52 +65,220 @@ export function wrapText(ctx, str, x, y, maxWidth, { size = 20, lineH = 1.3, col
   }
   return yy - y;
 }
-
-export function panel(ctx, x, y, w, h, { fill = PAL.cream, r = 22, border = PAL.cocoa, shadow = true } = {}) {
-  if (shadow) { ctx.fillStyle = PAL.shadow; roundRect(ctx, x, y + 6, w, h, r); ctx.fill(); }
-  ctx.fillStyle = fill; roundRect(ctx, x, y, w, h, r); ctx.fill();
-  if (border) { ctx.lineWidth = 3; ctx.strokeStyle = border; ctx.stroke(); }
+// Height wrapText would use, without drawing.
+function measureWrap(ctx, str, maxWidth, size = 20, lineH = 1.3, weight = 700) {
+  ctx.font = font(size, weight); let n = 0;
+  for (const para of String(str ?? '').split('\n')) {
+    let line = ''; n++;
+    for (const word of para.split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > maxWidth && line) { n++; line = word; } else line = t; }
+  }
+  return n * size * lineH;
 }
 
-// ---- Icons (procedural, original) ----
+export function panel(ctx, x, y, w, h, { fill = PAL.cream, r = 22, border = PAL.cocoa, shadow = true } = {}) {
+  ctx.save();
+  if (shadow) { ctx.fillStyle = PAL.shadow; roundRect(ctx, x + 1, y + 6, w, h, r); ctx.fill(); }
+  ctx.fillStyle = fill; roundRect(ctx, x, y, w, h, r); ctx.fill();
+  // soft inner top highlight for a paper-card feel
+  if (typeof fill === 'string' && fill[0] === '#' && h > 30) {
+    ctx.save(); roundRect(ctx, x, y, w, h, r); ctx.clip();
+    const g = ctx.createLinearGradient(0, y, 0, y + Math.min(h, 80));
+    g.addColorStop(0, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, Math.min(h, 80));
+    ctx.restore();
+  }
+  if (border) { ctx.lineWidth = 3; ctx.strokeStyle = border; roundRect(ctx, x, y, w, h, r); ctx.stroke(); }
+  ctx.restore();
+}
+
+// ---- Icons (procedural, original; drawn in a 28x28 box centred on x,y) ----
+const OUT = '#5a3d31';
+export const ICONS = ['heart', 'coin', 'paw', 'bone', 'drop', 'star', 'sparkle', 'bolt', 'ball', 'house', 'back', 'bowl', 'water',
+  'soap', 'shampoo', 'brush', 'leash', 'trophy', 'medal', 'mail', 'gear', 'soundOn', 'soundOff', 'musicOn', 'lock', 'unlock', 'clock',
+  'camera', 'family', 'check', 'close', 'plus', 'minus', 'info', 'gift', 'bag', 'map', 'bed', 'treat', 'rope', 'disc', 'sun', 'moon',
+  'play', 'next', 'calendar', 'dog', 'bath', 'collar', 'help', 'whistle', 'tag', 'pin'];
 export function icon(ctx, name, x, y, s = 28, color) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s / 28, s / 28);
-  const f = (c) => { ctx.fillStyle = c; ctx.fill(); };
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const f = (c) => { ctx.fillStyle = c; ctx.fill(); };
+  const fo = (c, lw = 2) => { ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = OUT; ctx.stroke(); };
+  const st = (c = OUT, lw = 2.4) => { ctx.lineWidth = lw; ctx.strokeStyle = c; ctx.stroke(); };
+  const circ = (cx, cy, r) => { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); };
+  const rr = (x0, y0, w, h, r) => roundRect(ctx, x0, y0, w, h, r);
+  const shine = (cx, cy, rx, ry) => { ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, -0.5, 0, 7); f('rgba(255,255,255,0.55)'); };
   switch (name) {
     case 'heart':
-      ctx.beginPath(); ctx.moveTo(0, 10); ctx.bezierCurveTo(-16, -2, -10, -16, 0, -7); ctx.bezierCurveTo(10, -16, 16, -2, 0, 10); f(color || PAL.coral); break;
+      ctx.beginPath(); ctx.moveTo(0, 11); ctx.bezierCurveTo(-17, -1, -11, -17, 0, -7); ctx.bezierCurveTo(11, -17, 17, -1, 0, 11); fo(color || PAL.coral);
+      shine(-6, -5, 3, 2); break;
     case 'coin':
-      ctx.beginPath(); ctx.arc(0, 0, 12, 0, 7); f(color || '#f2c14e'); ctx.lineWidth = 2.5; ctx.strokeStyle = '#b8862b'; ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, 7); ctx.stroke(); break;
+      circ(0, 0, 12); fo(color || '#f2c14e', 2.2); circ(0, 0, 7.5); st('#c8932f', 2);
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(0, 4); st('#c8932f', 2.4); shine(-5, -6, 3, 1.8); break;
     case 'paw': {
       const c = color || PAL.cocoa;
-      ctx.beginPath(); ctx.ellipse(0, 5, 8, 7, 0, 0, 7); f(c);
-      for (const [px, py] of [[-9, -4], [-3.5, -10], [3.5, -10], [9, -4]]) { ctx.beginPath(); ctx.ellipse(px, py, 3.6, 4.5, 0, 0, 7); f(c); }
+      ctx.beginPath(); ctx.moveTo(-8, 7); ctx.bezierCurveTo(-9, -2, 9, -2, 8, 7); ctx.bezierCurveTo(7, 11, -7, 11, -8, 7); f(c);
+      for (const [px, py, a] of [[-9.5, -3, -0.3], [-3.6, -9, -0.1], [3.6, -9, 0.1], [9.5, -3, 0.3]]) { ctx.beginPath(); ctx.ellipse(px, py, 3.4, 4.4, a, 0, 7); f(c); }
       break; }
     case 'bone':
-      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-9, -3.5, 18, 7, 3) : ctx.rect(-9, -3.5, 18, 7); f(color || PAL.cream);
-      for (const [px, py] of [[-10, -4], [-10, 4], [10, -4], [10, 4]]) { ctx.beginPath(); ctx.arc(px, py, 4.5, 0, 7); f(color || PAL.cream); }
-      break;
+      ctx.beginPath(); rr(-9, -3.5, 18, 7, 3);
+      for (const [px, py] of [[-10, -4], [-10, 4], [10, -4], [10, 4]]) { ctx.moveTo(px + 4.5, py); ctx.arc(px, py, 4.5, 0, 7); }
+      st(OUT, 4); f(color || PAL.cream); break;
     case 'drop':
-      ctx.beginPath(); ctx.moveTo(0, -12); ctx.bezierCurveTo(8, -2, 10, 3, 10, 5); ctx.arc(0, 5, 10, 0, Math.PI); ctx.bezierCurveTo(-10, 3, -8, -2, 0, -12); f(color || '#6cb7e6'); break;
+      ctx.beginPath(); ctx.moveTo(0, -12); ctx.bezierCurveTo(7, -3, 10, 2, 10, 5); ctx.arc(0, 5, 10, 0, Math.PI); ctx.bezierCurveTo(-10, 2, -7, -3, 0, -12); fo(color || '#6cb7e6');
+      shine(-4, 3, 2, 3.5); break;
     case 'star': {
       ctx.beginPath();
-      for (let i = 0; i < 10; i++) { const r = i % 2 ? 5.5 : 13, a = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
-      ctx.closePath(); f(color || PAL.butter); break; }
+      for (let i = 0; i < 10; i++) { const r = i % 2 ? 5.8 : 13, a = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r + 1); }
+      ctx.closePath(); fo(color || PAL.butter, 2); shine(-3, -3, 2.5, 1.6); break; }
     case 'sparkle':
-      ctx.beginPath(); ctx.moveTo(0, -12); ctx.quadraticCurveTo(2, -2, 12, 0); ctx.quadraticCurveTo(2, 2, 0, 12); ctx.quadraticCurveTo(-2, 2, -12, 0); ctx.quadraticCurveTo(-2, -2, 0, -12); f(color || PAL.sky); break;
+      ctx.beginPath(); ctx.moveTo(0, -13); ctx.quadraticCurveTo(2, -2, 13, 0); ctx.quadraticCurveTo(2, 2, 0, 13); ctx.quadraticCurveTo(-2, 2, -13, 0); ctx.quadraticCurveTo(-2, -2, 0, -13); f(color || PAL.sky);
+      ctx.beginPath(); ctx.moveTo(8, -12); ctx.quadraticCurveTo(9, -9, 12, -8); ctx.quadraticCurveTo(9, -7, 8, -4); ctx.quadraticCurveTo(7, -7, 4, -8); ctx.quadraticCurveTo(7, -9, 8, -12); f(color || PAL.sky); break;
     case 'bolt':
-      ctx.beginPath(); ctx.moveTo(3, -13); ctx.lineTo(-7, 2); ctx.lineTo(0, 2); ctx.lineTo(-3, 13); ctx.lineTo(8, -3); ctx.lineTo(1, -3); ctx.closePath(); f(color || PAL.butter); break;
+      ctx.beginPath(); ctx.moveTo(3, -13); ctx.lineTo(-8, 2); ctx.lineTo(-1, 2); ctx.lineTo(-4, 13); ctx.lineTo(8, -3); ctx.lineTo(1, -3); ctx.closePath(); fo(color || PAL.butter, 2); break;
     case 'ball':
-      ctx.beginPath(); ctx.arc(0, 0, 11, 0, 7); f(color || '#d6e85a'); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(-14, 0, 11, -0.8, 0.8); ctx.stroke(); ctx.beginPath(); ctx.arc(14, 0, 11, Math.PI - 0.8, Math.PI + 0.8); ctx.stroke(); break;
+      circ(0, 0, 11); fo(color || '#d6e85a', 2); ctx.save(); circ(0, 0, 10); ctx.clip();
+      ctx.beginPath(); ctx.arc(-15, 0, 11, -0.8, 0.8); st('#fff', 2.2); ctx.beginPath(); ctx.arc(15, 0, 11, Math.PI - 0.8, Math.PI + 0.8); st('#fff', 2.2); ctx.restore(); break;
     case 'house':
-      ctx.beginPath(); ctx.moveTo(-12, -1); ctx.lineTo(0, -12); ctx.lineTo(12, -1); ctx.lineTo(9, -1); ctx.lineTo(9, 11); ctx.lineTo(-9, 11); ctx.lineTo(-9, -1); ctx.closePath(); f(color || PAL.terracotta); break;
+      ctx.beginPath(); ctx.moveTo(-9, -1); ctx.lineTo(-9, 11); ctx.lineTo(9, 11); ctx.lineTo(9, -1); fo(color ? shade(color, 0.35) : PAL.cream);
+      ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(0, -12); ctx.lineTo(13, 0); ctx.closePath(); fo(color || PAL.terracotta);
+      rr(-3, 3, 6, 8, 2); fo(PAL.peach, 1.6); break;
     case 'back':
-      ctx.strokeStyle = color || PAL.ink; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(6, -10); ctx.lineTo(-5, 0); ctx.lineTo(6, 10); ctx.stroke(); break;
+      ctx.beginPath(); ctx.moveTo(6, -10); ctx.lineTo(-5, 0); ctx.lineTo(6, 10); st(color || PAL.ink, 4); break;
+    case 'next':
+      ctx.beginPath(); ctx.moveTo(-5, -10); ctx.lineTo(6, 0); ctx.lineTo(-5, 10); st(color || PAL.ink, 4); break;
+    case 'bowl':
+      ctx.beginPath(); ctx.ellipse(0, -1, 12, 3.5, 0, Math.PI, 0); f('#b9783f');
+      for (const [px, py] of [[-6, -3], [-1, -4.5], [4, -3.5], [7, -2], [-3, -1.5]]) { circ(px, py, 2.6); fo('#c98a4f', 1.2); }
+      ctx.beginPath(); ctx.moveTo(-13, -1); ctx.lineTo(13, -1); ctx.lineTo(9, 9); ctx.lineTo(-9, 9); ctx.closePath(); fo(color || PAL.coral);
+      ctx.beginPath(); ctx.moveTo(-8, 4); ctx.lineTo(8, 4); st('rgba(255,255,255,0.6)', 2); break;
+    case 'water':
+      ctx.beginPath(); ctx.moveTo(0, -13); ctx.bezierCurveTo(4, -8, 5, -6, 5, -4.5); ctx.arc(0, -4.5, 5, 0, Math.PI); ctx.bezierCurveTo(-5, -6, -4, -8, 0, -13); fo('#6cb7e6', 1.6);
+      ctx.beginPath(); ctx.moveTo(-13, 1); ctx.lineTo(13, 1); ctx.lineTo(9, 10); ctx.lineTo(-9, 10); ctx.closePath(); fo(color || PAL.sky);
+      ctx.beginPath(); ctx.moveTo(-8, 5); ctx.lineTo(8, 5); st('rgba(255,255,255,0.7)', 2); break;
+    case 'soap':
+      for (const [bx, by, br] of [[7, -9, 3.5], [11, -3, 2.2], [3, -12, 2]]) { circ(bx, by, br); fo('rgba(255,255,255,0.7)', 1.2); }
+      rr(-12, -4, 22, 14, 5); fo(color || PAL.rose); rr(-8, -1, 13, 4, 2); f('rgba(255,255,255,0.5)'); break;
+    case 'shampoo':
+      rr(-3, -14, 6, 5, 1.5); fo(PAL.cocoa, 1.2); rr(-8, -10, 16, 22, 5); fo(color || PAL.lilac);
+      rr(-5, -3, 10, 8, 2); fo(PAL.cream, 1.4); shine(-5, -6, 1.5, 3); break;
+    case 'brush':
+      ctx.save(); ctx.rotate(-0.6);
+      rr(-3, 2, 6, 13, 3); fo('#c8864e'); rr(-10, -10, 20, 12, 4); fo(color || PAL.sky);
+      for (let i = -7; i <= 7; i += 3.5) { ctx.beginPath(); ctx.moveTo(i, -10); ctx.lineTo(i, -14); st(OUT, 1.8); }
+      ctx.restore(); break;
+    case 'leash':
+      ctx.beginPath(); ctx.moveTo(-9, -6); ctx.bezierCurveTo(-2, 14, 8, -4, 10, 9); st(color || PAL.coral, 4);
+      ctx.beginPath(); ctx.ellipse(-9, -9, 4.5, 5.5, 0, 0, 7); st(color || PAL.coral, 3.5);
+      circ(10, 10, 2.8); fo('#d9d9d9', 1.4); break;
+    case 'trophy':
+      ctx.beginPath(); ctx.arc(-9, -6, 5, Math.PI * 0.5, Math.PI * 1.5); st(OUT, 2.2); ctx.beginPath(); ctx.arc(9, -6, 5, -Math.PI * 0.5, Math.PI * 0.5); st(OUT, 2.2);
+      ctx.beginPath(); ctx.moveTo(-9, -12); ctx.lineTo(9, -12); ctx.lineTo(8, -3); ctx.quadraticCurveTo(0, 6, -8, -3); ctx.closePath(); fo(color || '#f2c14e');
+      rr(-2.5, 2, 5, 5, 1); fo(color || '#f2c14e', 1.6); rr(-8, 7, 16, 5, 2); fo(PAL.cocoa, 1.4); shine(-4, -8, 1.6, 2.6); break;
+    case 'medal':
+      ctx.beginPath(); ctx.moveTo(-7, -13); ctx.lineTo(-2, -2); ctx.lineTo(2, -2); ctx.lineTo(-3, -13); ctx.closePath(); fo(PAL.sky, 1.4);
+      ctx.beginPath(); ctx.moveTo(7, -13); ctx.lineTo(2, -2); ctx.lineTo(-2, -2); ctx.lineTo(3, -13); ctx.closePath(); fo(PAL.coral, 1.4);
+      circ(0, 4, 8.5); fo(color || '#f2c14e'); circ(0, 4, 4.5); st('#c8932f', 1.6); break;
+    case 'mail':
+      rr(-13, -9, 26, 18, 3); fo(color || PAL.cream);
+      ctx.beginPath(); ctx.moveTo(-12, -8); ctx.lineTo(0, 2); ctx.lineTo(12, -8); st(OUT, 2);
+      ctx.beginPath(); ctx.moveTo(0, 7); ctx.bezierCurveTo(-6, 2, -3, -2, 0, 1); ctx.bezierCurveTo(3, -2, 6, 2, 0, 7); f(PAL.coral); break;
+    case 'gear': {
+      ctx.beginPath();
+      for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, r = i % 2 ? 9 : 13; ctx.lineTo(Math.cos(a - 0.18) * r, Math.sin(a - 0.18) * r); ctx.lineTo(Math.cos(a + 0.18) * r, Math.sin(a + 0.18) * r); }
+      ctx.closePath(); fo(color || '#b7a79a'); circ(0, 0, 4.5); fo(PAL.cream, 2); break; }
+    case 'soundOn': case 'soundOff': case 'musicOn': {
+      if (name === 'musicOn') {
+        ctx.beginPath(); ctx.moveTo(-4, 8); ctx.lineTo(-4, -10); ctx.lineTo(9, -13); ctx.lineTo(9, 5); st(OUT, 2.6);
+        ctx.beginPath(); ctx.ellipse(-8, 8, 4.5, 3.6, -0.4, 0, 7); fo(color || PAL.coral); ctx.beginPath(); ctx.ellipse(5, 5, 4.5, 3.6, -0.4, 0, 7); fo(color || PAL.coral); break;
+      }
+      ctx.beginPath(); ctx.moveTo(-12, -4); ctx.lineTo(-6, -4); ctx.lineTo(1, -11); ctx.lineTo(1, 11); ctx.lineTo(-6, 4); ctx.lineTo(-12, 4); ctx.closePath(); fo(color || PAL.cream);
+      if (name === 'soundOn') { ctx.beginPath(); ctx.arc(2, 0, 6, -0.8, 0.8); st(OUT, 2.4); ctx.beginPath(); ctx.arc(2, 0, 11, -0.8, 0.8); st(OUT, 2.4); }
+      else { ctx.beginPath(); ctx.moveTo(5, -5); ctx.lineTo(13, 5); ctx.moveTo(13, -5); ctx.lineTo(5, 5); st(PAL.terracotta, 3); }
+      break; }
+    case 'lock': case 'unlock':
+      ctx.beginPath(); if (name === 'lock') ctx.arc(0, -3, 6.5, Math.PI, 0); else ctx.arc(6, -6, 6.5, Math.PI * 1.05, 0.1);
+      if (name === 'lock') { ctx.moveTo(-6.5, -3); ctx.lineTo(-6.5, 0); ctx.moveTo(6.5, -3); ctx.lineTo(6.5, 0); }
+      st(OUT, 3); rr(-10, -1, 20, 14, 4); fo(color || PAL.butter); circ(0, 5, 2.2); f(OUT); ctx.beginPath(); ctx.moveTo(0, 5); ctx.lineTo(0, 9); st(OUT, 2); break;
+    case 'clock':
+      circ(0, 0, 12); fo(color || PAL.cream, 2.4);
+      for (let i = 0; i < 12; i += 3) { const a = i * Math.PI / 6; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 8.5, Math.sin(a) * 8.5); ctx.lineTo(Math.cos(a) * 10, Math.sin(a) * 10); st(OUT, 1.6); }
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -7); ctx.moveTo(0, 0); ctx.lineTo(5, 3); st(OUT, 2.4); break;
+    case 'camera':
+      rr(-6, -12, 10, 5, 2); fo(PAL.cocoa, 1.4); rr(-13, -8, 26, 18, 4); fo(color || '#8fb3c9');
+      circ(0, 1, 6.5); fo(PAL.cream); circ(0, 1, 3.5); f('#3f5f75'); circ(8.5, -4, 1.6); f(PAL.butter); shine(-1.5, -1, 1.2, 1); break;
+    case 'family':
+      circ(-6, -6, 4.5); fo(PAL.peach, 1.6); circ(6, -6, 4.5); fo('#e0a77c', 1.6);
+      ctx.beginPath(); ctx.ellipse(-6, 7, 6.5, 6, 0, Math.PI, 0); ctx.closePath(); fo(color || PAL.coral, 1.6);
+      ctx.beginPath(); ctx.ellipse(6, 7, 6.5, 6, 0, Math.PI, 0); ctx.closePath(); fo(PAL.sage, 1.6);
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-3.6, -3, -2, -6, 0, -4); ctx.bezierCurveTo(2, -6, 3.6, -3, 0, 0); f(PAL.coral); break;
+    case 'check':
+      ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(-3, 8); ctx.lineTo(11, -8); st(color || '#4f9a5a', 5); break;
+    case 'close':
+      ctx.beginPath(); ctx.moveTo(-8, -8); ctx.lineTo(8, 8); ctx.moveTo(8, -8); ctx.lineTo(-8, 8); st(color || PAL.ink, 4.5); break;
+    case 'plus': case 'minus':
+      ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(9, 0); if (name === 'plus') { ctx.moveTo(0, -9); ctx.lineTo(0, 9); } st(color || PAL.ink, 4.5); break;
+    case 'info': case 'help':
+      circ(0, 0, 12); fo(color || PAL.sky, 2.2);
+      if (name === 'info') { circ(0, -6, 1.9); f(OUT); ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(0, 7); st(OUT, 3); }
+      else { ctx.beginPath(); ctx.arc(0, -3, 4, Math.PI * 1.1, Math.PI * 0.4); ctx.lineTo(0, 3); st(OUT, 2.8); circ(0, 7.5, 1.7); f(OUT); }
+      break;
+    case 'gift':
+      rr(-11, -3, 22, 15, 2); fo(color || PAL.rose); rr(-13, -8, 26, 6, 2); fo(color ? shade(color, -0.1) : PAL.coral);
+      ctx.fillStyle = PAL.butter; ctx.fillRect(-2.5, -8, 5, 20); ctx.strokeStyle = OUT; ctx.lineWidth = 1.4; ctx.strokeRect(-2.5, -8, 5, 20);
+      ctx.beginPath(); ctx.ellipse(-5, -11, 5, 3, 0.5, 0, 7); fo(PAL.butter, 1.6); ctx.beginPath(); ctx.ellipse(5, -11, 5, 3, -0.5, 0, 7); fo(PAL.butter, 1.6); break;
+    case 'bag':
+      ctx.beginPath(); ctx.arc(0, -5, 5.5, Math.PI, 0); st(OUT, 2.6);
+      ctx.beginPath(); ctx.moveTo(-11, -5); ctx.lineTo(11, -5); ctx.lineTo(12, 12); ctx.lineTo(-12, 12); ctx.closePath(); fo(color || PAL.butter);
+      icon(ctx, 'paw', 0, 4, 11, PAL.terracotta); break;
+    case 'map':
+      ctx.beginPath(); ctx.moveTo(-13, -9); ctx.lineTo(-5, -12); ctx.lineTo(5, -9); ctx.lineTo(13, -12); ctx.lineTo(13, 9); ctx.lineTo(5, 12); ctx.lineTo(-5, 9); ctx.lineTo(-13, 12); ctx.closePath(); fo(color || PAL.mint);
+      ctx.beginPath(); ctx.moveTo(-5, -12); ctx.lineTo(-5, 9); ctx.moveTo(5, -9); ctx.lineTo(5, 12); st('rgba(90,61,49,0.4)', 1.4);
+      ctx.setLineDash([2.5, 2.5]); ctx.beginPath(); ctx.moveTo(-10, 6); ctx.quadraticCurveTo(-2, -6, 8, -3); st(PAL.terracotta, 2); ctx.setLineDash([]); break;
+    case 'bed':
+      rr(-13, -2, 26, 12, 6); fo(color || PAL.lilac); rr(-10, -5, 20, 9, 4.5); fo(PAL.cream, 1.6); break;
+    case 'treat':
+      ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(11, 9); ctx.lineTo(-11, 9); ctx.closePath(); fo(color || '#d99b5a');
+      for (const [px, py] of [[0, -3], [-4, 4], [4, 4]]) { circ(px, py, 1.6); f('#8a5a2e'); } break;
+    case 'rope':
+      ctx.beginPath(); ctx.moveTo(-10, -6); ctx.bezierCurveTo(-2, -14, 2, 14, 10, 6); st(color || PAL.coral, 6);
+      ctx.beginPath(); ctx.moveTo(-10, -6); ctx.bezierCurveTo(-2, -14, 2, 14, 10, 6); ctx.setLineDash([2, 3]); st(PAL.cream, 3); ctx.setLineDash([]);
+      circ(-11, -7, 3.4); fo(PAL.sky, 1.4); circ(11, 7, 3.4); fo(PAL.sky, 1.4); break;
+    case 'disc':
+      ctx.beginPath(); ctx.ellipse(0, 0, 13, 7, -0.2, 0, 7); fo(color || PAL.sky); ctx.beginPath(); ctx.ellipse(0, -1, 7, 3.4, -0.2, 0, 7); st('rgba(255,255,255,0.8)', 1.8); break;
+    case 'sun':
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 10, Math.sin(a) * 10); ctx.lineTo(Math.cos(a) * 13, Math.sin(a) * 13); st('#e7a93a', 2.6); }
+      circ(0, 0, 7.5); fo(color || PAL.butter); break;
+    case 'moon':
+      ctx.beginPath(); ctx.arc(0, 0, 11, Math.PI * 0.3, Math.PI * 1.7); ctx.arc(5, -3, 8.5, Math.PI * 1.45, Math.PI * 0.6, true); ctx.closePath(); fo(color || PAL.butter);
+      circ(8, 8, 1.3); f(PAL.butter); break;
+    case 'play':
+      ctx.beginPath(); ctx.moveTo(-6, -10); ctx.lineTo(10, 0); ctx.lineTo(-6, 10); ctx.closePath(); fo(color || PAL.cream); break;
+    case 'calendar':
+      rr(-12, -10, 24, 22, 4); fo(color || PAL.cream); ctx.save(); rr(-12, -10, 24, 8, 4); ctx.clip(); ctx.fillStyle = PAL.coral; ctx.fillRect(-12, -10, 24, 8); ctx.restore();
+      rr(-12, -10, 24, 22, 4); st(OUT, 2);
+      for (const [px, py] of [[-6, 3], [0, 3], [6, 3], [-6, 8], [0, 8]]) { circ(px, py, 1.5); f(OUT); }
+      ctx.beginPath(); ctx.moveTo(-6, -13); ctx.lineTo(-6, -8); ctx.moveTo(6, -13); ctx.lineTo(6, -8); st(OUT, 2.4); break;
+    case 'dog': {
+      const c = color || '#d9874a';
+      ctx.beginPath(); ctx.ellipse(-10, -2, 4.5, 8, 0.35, 0, 7); fo(shade(c, -0.25), 1.6); ctx.beginPath(); ctx.ellipse(10, -2, 4.5, 8, -0.35, 0, 7); fo(shade(c, -0.25), 1.6);
+      circ(0, 1, 10.5); fo(c, 2); ctx.beginPath(); ctx.ellipse(0, 6, 6.5, 4.6, 0, 0, 7); f(PAL.cream);
+      circ(-4, -1, 1.7); f(OUT); circ(4, -1, 1.7); f(OUT); ctx.beginPath(); ctx.ellipse(0, 4, 2.3, 1.6, 0, 0, 7); f(OUT);
+      ctx.beginPath(); ctx.moveTo(0, 5.5); ctx.lineTo(0, 7); ctx.moveTo(-2.5, 8); ctx.quadraticCurveTo(0, 9.5, 2.5, 8); st(OUT, 1.2); break; }
+    case 'bath':
+      ctx.beginPath(); ctx.moveTo(-9, -4); ctx.lineTo(-9, -11); ctx.quadraticCurveTo(-9, -13, -6, -13); st(OUT, 2.2);
+      for (const [bx, by, br] of [[-3, -6, 3], [3, -7, 3.6], [8, -5, 2.6]]) { circ(bx, by, br); fo('#ffffff', 1.3); }
+      ctx.beginPath(); ctx.moveTo(-13, -2); ctx.lineTo(13, -2); ctx.lineTo(11, 7); ctx.quadraticCurveTo(10, 9, 7, 9); ctx.lineTo(-7, 9); ctx.quadraticCurveTo(-10, 9, -11, 7); ctx.closePath(); fo(color || PAL.sky);
+      ctx.beginPath(); ctx.moveTo(-8, 9); ctx.lineTo(-9, 12); ctx.moveTo(8, 9); ctx.lineTo(9, 12); st(OUT, 2.2); break;
+    case 'collar':
+      ctx.beginPath(); ctx.ellipse(0, -2, 11, 7, 0, 0, 7); st(OUT, 6.2); ctx.beginPath(); ctx.ellipse(0, -2, 11, 7, 0, 0, 7); st(color || PAL.coral, 4);
+      circ(0, 8, 4); fo(PAL.butter, 1.6); break;
+    case 'whistle':
+      rr(-12, -5, 18, 11, 5.5); fo(color || '#c9d3db'); rr(4, -5, 9, 5, 1.5); fo(color || '#c9d3db', 1.6); circ(-5, 0.5, 2.5); f(OUT); break;
+    case 'tag':
+      ctx.beginPath(); ctx.moveTo(-12, -6); ctx.lineTo(4, -6); ctx.lineTo(12, 0); ctx.lineTo(4, 6); ctx.lineTo(-12, 6); ctx.closePath(); fo(color || PAL.butter); circ(4, 0, 1.8); f(OUT); break;
+    case 'pin':
+      ctx.beginPath(); ctx.arc(0, -4, 8.5, Math.PI * 0.8, Math.PI * 0.2); ctx.lineTo(0, 12); ctx.closePath(); fo(color || PAL.coral); circ(0, -4, 3.4); f(PAL.cream); break;
     default:
-      ctx.beginPath(); ctx.arc(0, 0, 10, 0, 7); f(color || PAL.peach);
+      circ(0, 0, 10); fo(color || PAL.peach);
   }
   ctx.restore();
 }
@@ -94,33 +288,64 @@ export const ui = {
   buttons: [],      // buttons drawn last frame (hit-test targets)
   _frame: [],
   pressed: null,
+  pressedInside: true,
   toasts: [],
   dialogStack: [],
+  time: 0,
+  _anim: new Map(),   // per-button animation state: id -> { p (press 0..1), pop (time of last tap), seen }
   resetButtons() { this.buttons = []; this._frame = []; this.pressed = null; },
   beginFrame() { this.buttons = this._frame; this._frame = []; },
 
   // Draws and registers a button. style: 'primary' | 'secondary' | 'round' | 'ghost'
-  button(ctx, { id, x, y, w, h, label = '', icon: ic, onTap, style = 'primary', disabled = false, color, size }) {
-    const b = { id: id || label, x, y, w, h, label, onTap, disabled };
+  button(ctx, { id, x, y, w, h, label = '', icon: ic, onTap, style = 'primary', disabled = false, color, size, badge, sound }) {
+    const b = { id: id || label, x, y, w, h, label, onTap, disabled, sound };
     this._frame.push(b);
-    const isDown = this.pressed && this.pressed.id === b.id && !disabled;
-    const dy = isDown ? 4 : 0;
-    const base = disabled ? '#d9cfc5' : (color || (style === 'secondary' ? PAL.cream : style === 'ghost' ? 'rgba(255,255,255,0.7)' : PAL.coral));
-    const r = style === 'round' ? Math.min(w, h) / 2 : 18;
+    const isDown = !!(this.pressed && this.pressed.id === b.id && !disabled && this.pressedInside);
+    // smooth press amount + release bounce
+    let a = this._anim.get(b.id);
+    if (!a) { a = { p: 0, pop: -9, seen: this.time }; this._anim.set(b.id, a); }
+    const dt = Math.min(0.1, Math.max(0, this.time - a.seen)); a.seen = this.time;
+    a.p += ((isDown ? 1 : 0) - a.p) * Math.min(1, dt * 28 || (isDown ? 1 : 0));
+    if (isDown) a.p = Math.max(a.p, 0.6);
+    const since = this.time - a.pop;
+    const bounce = since < 0.45 ? Math.sin(since * 22) * Math.exp(-since * 9) * 0.07 : 0;
+    const sc = 1 - a.p * 0.05 + bounce;
+    const lift = 5, dy = a.p * (lift - 1);
+
+    const base = disabled ? '#ddd3c9' : (color || (style === 'secondary' ? PAL.cream : style === 'ghost' ? 'rgba(255,255,255,0.72)' : PAL.coral));
+    const r = style === 'round' ? Math.min(w, h) / 2 : Math.min(18, h / 2);
+    const solid = typeof base === 'string' && base[0] === '#';
     ctx.save();
-    if (!isDown) { ctx.fillStyle = 'rgba(59,42,34,0.25)'; roundRect(ctx, x, y + 5, w, h, r); ctx.fill(); }
-    ctx.fillStyle = base; roundRect(ctx, x, y + dy, w, h, r); ctx.fill();
+    ctx.translate(x + w / 2, y + h / 2); ctx.scale(sc, sc); ctx.translate(-(x + w / 2), -(y + h / 2));
+    if (disabled) ctx.globalAlpha *= 0.85;
+    // drop shadow + darker lip (3D candy look)
+    ctx.fillStyle = 'rgba(59,42,34,0.18)'; roundRect(ctx, x + 1, y + lift + 3, w, h, r); ctx.fill();
+    ctx.fillStyle = solid ? shade(base, -0.22) : 'rgba(90,61,49,0.35)'; roundRect(ctx, x, y + lift, w, h, r); ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
-    // highlight
-    ctx.fillStyle = 'rgba(255,255,255,0.28)'; roundRect(ctx, x + 6, y + dy + 4, w - 12, h * 0.36, r * 0.7); ctx.fill();
+    // face
+    if (solid) { const g = ctx.createLinearGradient(0, y + dy, 0, y + dy + h); g.addColorStop(0, shade(base, 0.16)); g.addColorStop(1, base); ctx.fillStyle = g; }
+    else ctx.fillStyle = base;
+    roundRect(ctx, x, y + dy, w, h, r); ctx.fill(); ctx.stroke();
+    // gloss
+    ctx.fillStyle = 'rgba(255,255,255,0.3)'; roundRect(ctx, x + 7, y + dy + 4, w - 14, Math.max(4, h * 0.3), Math.max(2, r * 0.6)); ctx.fill();
     const tc = style === 'primary' && !disabled && !color ? PAL.white : PAL.ink;
+    const shadowC = tc === PAL.white ? 'rgba(140,60,40,0.45)' : null;
+    const label_ = (lx, ly, opts) => { if (shadowC) text(ctx, label, lx, ly + 2, { ...opts, color: shadowC }); text(ctx, label, lx, ly, opts); };
+    const cy = y + h / 2 + dy;
     if (ic && label) {
-      icon(ctx, ic, x + 26, y + h / 2 + dy, Math.min(30, h * 0.55));
-      text(ctx, label, x + w / 2 + 14, y + h / 2 + dy + 1, { size: size || Math.min(24, h * 0.42), color: tc, maxWidth: w - 56 });
+      const is = Math.min(30, h * 0.55);
+      icon(ctx, ic, x + 12 + is / 2, cy, is, disabled ? '#b8aca0' : undefined);
+      label_(x + (12 + is) + (w - 12 - is) / 2, cy + 1, { size: size || Math.min(24, h * 0.42), color: tc, maxWidth: w - is - 28 });
     } else if (ic) {
-      icon(ctx, ic, x + w / 2, y + h / 2 + dy, Math.min(w, h) * 0.55);
+      icon(ctx, ic, x + w / 2, cy, Math.min(w, h) * 0.55, disabled ? '#b8aca0' : undefined);
     } else {
-      text(ctx, label, x + w / 2, y + h / 2 + dy + 1, { size: size || Math.min(26, h * 0.44), color: tc, maxWidth: w - 20 });
+      label_(x + w / 2, cy + 1, { size: size || Math.min(26, h * 0.44), color: tc, maxWidth: w - 20 });
+    }
+    if (badge) {
+      const bx = x + w - 6, by = y + dy + 6, pulse = 1 + Math.sin(this.time * 5) * 0.08;
+      ctx.beginPath(); ctx.arc(bx, by, (typeof badge === 'number' ? 12 : 9) * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = '#e8563f'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.white; ctx.stroke();
+      if (typeof badge === 'number') text(ctx, badge > 9 ? '9+' : String(badge), bx, by + 1, { size: 14, color: PAL.white, weight: 900 });
     }
     ctx.restore();
     return b;
@@ -134,28 +359,46 @@ export const ui = {
     return null;
   },
   pointerDown(p) {
-    if (this.dialogStack.length) { this.pressed = this.hit(p); return true; }
+    this.pressedInside = true;
+    if (this.dialogStack.length) { const b = this.hit(p); this.pressed = b && !b.disabled ? b : null; return true; }
     const b = this.hit(p); if (b && !b.disabled) { this.pressed = b; return true; } return false;
   },
-  pointerMove(p) { },
+  pointerMove(p) {
+    if (!this.pressed) return;
+    const b = this.hit(p); this.pressedInside = !!(b && b.id === this.pressed.id);
+  },
   pointerUp(p) {
-    const pressed = this.pressed; this.pressed = null;
+    const pressed = this.pressed; this.pressed = null; this.pressedInside = true;
     if (pressed) {
       const b = this.hit(p);
-      if (b && b.id === pressed.id && !b.disabled && b.onTap) { this.audio && this.audio.play('tap'); b.onTap(); }
+      if (b && b.id === pressed.id && !b.disabled && b.onTap) {
+        const a = this._anim.get(b.id); if (a) a.pop = this.time;
+        if (b.sound !== false) this.audio && this.audio.play(b.sound || 'tap');
+        b.onTap();
+      }
       return true;
     }
-    return this.dialogStack.length > 0;
+    if (this.dialogStack.length) {
+      const d = this.dialogStack[this.dialogStack.length - 1];
+      if (d.dismissable && d._rect) { const r = d._rect; if (p.x < r.x || p.x > r.x + r.w || p.y < r.y || p.y > r.y + r.h) { this.closeDialog(); } }
+      return true;
+    }
+    return false;
   },
 
   // ---- Toasts: short floating messages ----
-  toast(msg, { icon: ic, color } = {}) { this.toasts.push({ msg, ic, color, t: 0 }); if (this.toasts.length > 3) this.toasts.shift(); },
+  toast(msg, { icon: ic, color } = {}) { this.toasts.push({ msg: String(msg ?? ''), ic, color, t: 0 }); if (this.toasts.length > 3) this.toasts.shift(); },
 
   // ---- Modal dialog: { title, body, buttons: [{label, onTap, style}], draw?(ctx, x, y, w, h) } ----
-  dialog(d) { this.dialogStack.push(d); },
-  closeDialog() { this.dialogStack.pop(); },
+  dialog(d) { d._t = 0; this.dialogStack.push(d); this.pressed = null; this.audio && this.audio.play('open'); },
+  closeDialog() { this.dialogStack.pop(); this.pressed = null; },
 
-  update(dt) { for (const t of this.toasts) t.t += dt; this.toasts = this.toasts.filter(t => t.t < 2.6); },
+  update(dt) {
+    this.time += dt;
+    for (const t of this.toasts) t.t += dt; this.toasts = this.toasts.filter(t => t.t < 2.6);
+    for (const d of this.dialogStack) d._t = (d._t || 0) + dt;
+    if (this._anim.size > 300) for (const [k, a] of this._anim) if (this.time - a.seen > 5) this._anim.delete(k);
+  },
 
   drawOverlay(ctx) {
     // dialogs are drawn after the scene so their buttons sit on top
@@ -163,37 +406,76 @@ export const ui = {
       // only the top dialog's buttons are active
       this._frame = [];
       const d = this.dialogStack[this.dialogStack.length - 1];
-      ctx.fillStyle = 'rgba(40,25,18,0.45)'; ctx.fillRect(0, 0, W, H);
-      const w = d.w || 460, h = d.h || 360, x = (W - w) / 2, y = (H - h) / 2;
-      panel(ctx, x, y, w, h, { fill: PAL.cream });
-      if (d.title) text(ctx, d.title, W / 2, y + 42, { size: 30, color: PAL.terracotta });
+      const age = d._t || 0, k = Math.min(1, age / 0.28);
+      ctx.save();
+      ctx.fillStyle = `rgba(40,25,18,${0.5 * Math.min(1, age / 0.18)})`; ctx.fillRect(0, 0, W, H);
+      const w = d.w || 460;
+      let h = d.h || 360;
+      const top = (d.icon ? 36 : 0) + (d.title ? 80 : 30);
+      if (d.body && !d.draw) h = Math.max(h, Math.min(H - 80, top + measureWrap(ctx, d.body, w - 60, 21) + 110)); // grow to fit text
+      const x = (W - w) / 2, y = Math.max(20, (H - h) / 2);
+      d._rect = { x, y, w, h };
+      const sc = 0.82 + 0.18 * easeOutBack(k);
+      ctx.translate(W / 2, y + h / 2); ctx.scale(sc, sc); ctx.translate(-W / 2, -(y + h / 2));
+      ctx.globalAlpha = Math.min(1, age / 0.12);
+      panel(ctx, x, y, w, h, { fill: PAL.cream, r: 28 });
+      // scalloped header band
+      ctx.save(); roundRect(ctx, x, y, w, h, 28); ctx.clip();
+      ctx.fillStyle = 'rgba(247,185,139,0.28)'; ctx.fillRect(x, y, w, 14);
+      for (let i = 0; i < w / 28 + 1; i++) { ctx.beginPath(); ctx.arc(x + 14 + i * 28, y + 14, 14, 0, Math.PI); ctx.fill(); }
+      ctx.restore();
+      let ty = y + 46;
+      if (d.icon) {
+        const bob = Math.sin(this.time * 3) * 2;
+        ctx.beginPath(); ctx.arc(W / 2, y + 2 + bob, 34, 0, Math.PI * 2); ctx.fillStyle = PAL.butter; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+        icon(ctx, d.icon, W / 2, y + 2 + bob, 40);
+        ty += 30;
+      }
+      if (d.title) text(ctx, d.title, W / 2, ty, { size: 30, color: PAL.terracotta, maxWidth: w - 40 });
       if (d.draw) d.draw(ctx, x, y, w, h);
-      if (d.body) wrapText(ctx, d.body, x + 30, y + (d.title ? 80 : 30), w - 60, { size: 21 });
+      if (d.body) wrapText(ctx, d.body, x + 30, y + top + (d.icon ? 6 : 0), w - 60, { size: 21 });
       const bs = d.buttons || [{ label: 'OK' }];
       const bw = Math.min(200, (w - 40 - (bs.length - 1) * 14) / bs.length);
       bs.forEach((bb, i) => {
         const bx = W / 2 - (bs.length * bw + (bs.length - 1) * 14) / 2 + i * (bw + 14);
-        this.button(ctx, { id: 'dlg_' + (bb.id || bb.label), x: bx, y: y + h - 86, w: bw, h: 62, label: bb.label, style: bb.style || (i === bs.length - 1 ? 'primary' : 'secondary'),
+        this.button(ctx, { id: 'dlg_' + (bb.id || bb.label), x: bx, y: y + h - 88, w: bw, h: 62, label: bb.label, icon: bb.icon, disabled: bb.disabled, color: bb.color,
+          style: bb.style || (i === bs.length - 1 ? 'primary' : 'secondary'),
           onTap: () => { this.closeDialog(); bb.onTap && bb.onTap(); } });
       });
+      ctx.restore();
     }
     let ty = 120;
     for (const t of this.toasts) {
-      const a = Math.min(1, t.t * 5, (2.6 - t.t) * 3);
-      ctx.save(); ctx.globalAlpha = a;
-      ctx.font = font(22); const tw = ctx.measureText(t.msg).width + (t.ic ? 70 : 44);
-      panel(ctx, W / 2 - tw / 2, ty - 24 - (1 - Math.min(1, t.t * 5)) * 20, tw, 50, { fill: t.color || PAL.white, r: 25 });
-      if (t.ic) icon(ctx, t.ic, W / 2 - tw / 2 + 30, ty + 1, 26);
-      text(ctx, t.msg, W / 2 + (t.ic ? 14 : 0), ty + 1, { size: 22 });
-      ctx.restore(); ty += 60;
+      const kin = Math.min(1, t.t / 0.35), a = Math.min(1, t.t * 6, (2.6 - t.t) * 3);
+      ctx.save(); ctx.globalAlpha = Math.max(0, a);
+      ctx.font = font(22); const tw = Math.min(W - 30, ctx.measureText(t.msg).width + (t.ic ? 78 : 48));
+      const yy = ty - (1 - easeOutBack(kin)) * 26;
+      const sc = 0.9 + 0.1 * easeOutBack(kin);
+      ctx.translate(W / 2, yy); ctx.scale(sc, sc); ctx.translate(-W / 2, -yy);
+      panel(ctx, W / 2 - tw / 2, yy - 26, tw, 54, { fill: t.color || PAL.white, r: 27 });
+      if (t.ic) {
+        ctx.beginPath(); ctx.arc(W / 2 - tw / 2 + 30, yy + 1, 19, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,217,122,0.55)'; ctx.fill();
+        icon(ctx, t.ic, W / 2 - tw / 2 + 30, yy + 1, 26);
+      }
+      text(ctx, t.msg, W / 2 + (t.ic ? 15 : 0), yy + 1, { size: 22, maxWidth: tw - (t.ic ? 78 : 40) });
+      ctx.restore(); ty += 62;
     }
   },
 };
 
 // Need bar with icon, used by HUDs. value 0..100
 export function needBar(ctx, x, y, w, value, ic, color) {
-  icon(ctx, ic, x + 14, y + 12, 24);
-  ctx.fillStyle = 'rgba(90,61,49,0.18)'; roundRect(ctx, x + 32, y + 4, w - 32, 16, 8); ctx.fill();
-  ctx.fillStyle = value < 25 ? PAL.coral : color; roundRect(ctx, x + 32, y + 4, Math.max(16, (w - 32) * value / 100), 16, 8); ctx.fill();
+  value = Math.max(0, Math.min(100, +value || 0));
+  const low = value < 25;
+  const t = ui.time;
+  icon(ctx, ic, x + 14, y + 12 + (low ? Math.sin(t * 8) * 1.5 : 0), 24);
+  ctx.save();
+  ctx.fillStyle = 'rgba(90,61,49,0.16)'; roundRect(ctx, x + 32, y + 4, w - 32, 16, 8); ctx.fill();
+  const fw = Math.max(16, (w - 32) * value / 100), c = low ? PAL.coral : (color || PAL.sage);
+  const g = ctx.createLinearGradient(0, y + 4, 0, y + 20);
+  g.addColorStop(0, shade(c, 0.25)); g.addColorStop(1, c);
+  ctx.fillStyle = g; roundRect(ctx, x + 32, y + 4, fw, 16, 8); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.45)'; roundRect(ctx, x + 37, y + 6.5, Math.max(4, fw - 10), 4, 2); ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, x + 32, y + 4, w - 32, 16, 8); ctx.stroke();
+  ctx.restore();
 }

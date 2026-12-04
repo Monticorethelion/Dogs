@@ -1,19 +1,35 @@
 plugins { id 'com.android.application' }
 
+// Every build must install over the previous one without uninstalling:
+//  - applicationId never changes
+//  - every build is signed with the SAME key (keystore/doggame.jks, committed on purpose so
+//    CI and local builds match; replace with a private key before any public store release)
+//  - versionCode always increases (CI run number; local builds use 1)
+def ciRun = (System.getenv('GITHUB_RUN_NUMBER') ?: '0') as int
+
 android {
+    signingConfigs {
+        shared {
+            storeFile rootProject.file('keystore/doggame.jks')
+            storePassword 'doggame-dev'
+            keyAlias 'doggame'
+            keyPassword 'doggame-dev'
+        }
+    }
     namespace 'com.monti.doggame'
     compileSdk 35
     defaultConfig {
         applicationId 'com.monti.doggame'
         minSdk 24
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 100 + ciRun
+        versionName "0.1.${ciRun}"
     }
     // The game itself is the web app in /game, packaged as assets.
     sourceSets { main { assets.srcDirs = ['../../game'] } }
     buildTypes {
-        release { minifyEnabled false }
+        debug { signingConfig signingConfigs.shared }
+        release { minifyEnabled false; signingConfig signingConfigs.shared }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

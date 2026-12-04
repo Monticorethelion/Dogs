@@ -11,6 +11,10 @@ import './foster-sim.js';
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 Object.assign(game, { ctx, canvas, scenes, ui, audio, saveState });
+// Default background music per scene (scenes may override in enter()).
+const SCENE_MUSIC = { home: 'home', training: 'home', foster: 'home', gallery: null, contest: 'contest' };
+const goRaw = game.go.bind(game);
+game.go = (name, params) => { if (name in SCENE_MUSIC) audio.music(SCENE_MUSIC[name]); goRaw(name, params); };
 ui.audio = audio;
 
 window.__game = game; // debug + test harness hook
@@ -58,6 +62,7 @@ canvas.addEventListener('pointercancel', up);
 // Android back button (sent by the native shell) and Escape key
 window.addEventListener('keydown', e => { if (e.key === 'Escape') onBack(); });
 function onBack() {
+  if (ui.dialogStack.length) { ui.closeDialog(); return; }
   if (game.scene && game.scene.onBack && game.scene.onBack()) return;
   if (game.sceneName !== 'home' && game.sceneName !== 'title') game.go('home');
 }

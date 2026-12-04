@@ -1,15 +1,789 @@
-// Scene: shop (stub - to be implemented by its piece)
+// Scene: shop. "Market Lane" shopping street with three shops (Bramble's Pantry, Velvet Ribbon,
+// Nest & Nook), Mags' Swap & Sell cart, a daily deal board, the wallet HUD and the bag view.
+// Params: game.go('shop', { shop: 'pantry'|'boutique'|'home', mode: 'street'|'sell'|'bag', item: itemId })
 import { game } from '../game.js';
-import { ui, PAL, text } from '../ui.js';
-import { drawNav } from '../nav.js';
+import { ui, PAL, text, wrapText, icon, roundRect, font } from '../ui.js';
+import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
+import { audio } from '../audio.js';
+import { ITEMS, shopOf, sellValue } from '../data/items.js';
+import { activeDog } from '../state.js';
+import { drawDog, dogBounds } from '../dog/render.js';
+import { drawItemArt, drawWallpaper, drawFloor, drawRug, drawBed, shade } from '../shop/art.js';
+import { SHOPS, drawKeeper, drawFacade, drawCart, drawDealBoard, bunting, lampPost, speech, dfont, tree, planterRow } from '../shop/street.js';
+import { ensureShopState, shopItems, dailyDeal, isUnlocked, ownedCount, priceOf, isDealToday, isOneOff, canBuy, buy, sellableIds, canSell, sell, inUse, dayKey } from '../shop/economy.js';
+
+const INK = PAL.cocoa;
+const TOP = 88;            // HUD height
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+const KIND_LABEL = { food: 'Food', treat: 'Treat', water: 'Water', grooming: 'Grooming', toy: 'Toy', accessory: 'Accessory', decor: 'Home decor', found: 'Walk find' };
+const SLOT_LABEL = { wallpaper: 'Walls', floor: 'Floor', rug: 'Rug', bed: 'Bed' };
+const BAG_TABS = [['all', 'All'], ['eat', 'Food'], ['care', 'Care'], ['toy', 'Toys'], ['style', 'Style'], ['home', 'Home'], ['found', 'Finds']];
+const bagGroup = (it) => it.kind === 'food' || it.kind === 'treat' || it.kind === 'water' ? 'eat' : it.kind === 'grooming' ? 'care' : it.kind === 'accessory' ? 'style' : it.kind === 'decor' ? 'home' : it.kind;
+
+function hit(r, p) { return r && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h; }
+function ell(ctx, x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); }
+function padlock(ctx, x, y, s, c = INK) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s / 20, s / 20);
+  ctx.lineWidth = 3; ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(0, -4, 6, Math.PI, 0); ctx.stroke();
+  ctx.fillStyle = c; roundRect(ctx, -9, -4, 18, 14, 3); ctx.fill(); ctx.fillStyle = '#fff'; ell(ctx, 0, 2, 2, 2.4); ctx.fill();
+  ctx.restore();
+}
+function bagGlyph(ctx, x, y, s) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s / 28, s / 28); ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.arc(0, -6, 6, Math.PI, 0); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-12, -6); ctx.lineTo(12, -6); ctx.lineTo(14, 12); ctx.quadraticCurveTo(0, 15, -14, 12); ctx.closePath(); ctx.fillStyle = PAL.terracotta; ctx.fill(); ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = PAL.butter; ell(ctx, 0, 3, 4, 4); ctx.fill();
+  ctx.restore();
+}
+// A button-looking shape we hit-test ourselves (used inside scrolled lists).
+function fakeButton(ctx, r, label, { color = PAL.coral, textColor = PAL.white, size = 18, down = false, disabled = false } = {}) {
+  const dy = down ? 3 : 0;
+  if (!down) { ctx.fillStyle = 'rgba(59,42,34,0.25)'; roundRect(ctx, r.x, r.y + 4, r.w, r.h, 14); ctx.fill(); }
+  ctx.fillStyle = disabled ? '#d9cfc5' : color; roundRect(ctx, r.x, r.y + dy, r.w, r.h, 14); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.28)'; roundRect(ctx, r.x + 5, r.y + dy + 3, r.w - 10, r.h * 0.36, 9); ctx.fill();
+  text(ctx, label, r.x + r.w / 2, r.y + r.h / 2 + dy + 1, { size, color: disabled ? PAL.cocoa : textColor, maxWidth: r.w - 12 });
+}
 
 export const shop = {
-  enter(params) { },
-  update(dt) { },
+  mode: 'street', shopId: 'pantry', tab: 'all', bagTab: 'all', sellTab: 'found',
+  scroll: 0, scrollV: 0, maxScroll: 0, drag: null, cells: [], rows: [],
+  detail: null, parts: [], floats: [], money: 0, moneyFlash: 0, pawFlash: 0,
+  mood: 'wave', moodT: 0, line: '', lineT: 0, trans: null, press: null, dogTap: 0,
+
+  enter(params = {}) {
+    ensureShopState(game.state);
+    this.parts = []; this.floats = []; this.detail = null; this.trans = null; this.drag = null;
+    this.money = game.state.money;
+    this.setMode(params.mode || (params.shop ? 'store' : 'street'), params.shop || 'pantry');
+    if (params.item && ITEMS[params.item]) {
+      const s = shopOf(params.item); if (s && !params.mode) this.setMode('store', s);
+      this.openDetail(params.item);
+    }
+    audio.music && audio.music('shop');
+  },
+  exit() { this.detail = null; },
+
+  setMode(mode, shopId) {
+    this.mode = mode; if (shopId) this.shopId = shopId;
+    this.scroll = 0; this.scrollV = 0;
+    if (mode === 'store') this.tab = SHOPS[this.shopId].tabs[0][0];
+    const key = mode === 'sell' ? 'sell' : mode === 'store' ? this.shopId : null;
+    if (key) this.say(pick(SHOPS[key].lines.hello), 'wave');
+  },
+  say(line, mood = 'idle', dur = 1.4) { this.line = line; this.lineT = 0; this.mood = mood; this.moodT = dur; },
+  keeperKey() { return this.mode === 'sell' ? 'sell' : this.shopId; },
+
+  // ---------------- update ----------------
+  update(dt) {
+    const st = game.state;
+    if (st.money !== this.money) { const d = st.money - this.money; this.money += Math.sign(d) * Math.max(1, Math.min(Math.abs(d), Math.abs(d) * dt * 6)); if (Math.abs(st.money - this.money) < 1) this.money = st.money; }
+    this.moneyFlash = Math.max(0, this.moneyFlash - dt); this.pawFlash = Math.max(0, this.pawFlash - dt);
+    this.lineT += dt; this.moodT -= dt; if (this.moodT <= 0) this.mood = 'idle';
+    this.dogTap = Math.max(0, this.dogTap - dt); this.bagBump = Math.max(0, (this.bagBump || 0) - dt * 3);
+    if (this.detail) { this.detail.t += dt; this.detail.shake = Math.max(0, this.detail.shake - dt * 1.6); this.detail.pop = Math.max(0, (this.detail.pop || 0) - dt * 2.5); }
+    if (!this.drag) { this.scroll += this.scrollV * dt; this.scrollV *= Math.pow(0.04, dt); if (Math.abs(this.scrollV) < 5) this.scrollV = 0; }
+    if (this.scroll < 0) { this.scroll += (0 - this.scroll) * Math.min(1, dt * 12); if (!this.drag) this.scrollV = 0; }
+    if (this.scroll > this.maxScroll) { this.scroll += (this.maxScroll - this.scroll) * Math.min(1, dt * 12); if (!this.drag) this.scrollV = 0; }
+    for (const p of this.parts) {
+      p.life -= dt; p.age = (p.age || 0) + dt;
+      if (p.target) { const u = ease(p.age / p.dur); p.x = p.sx + (p.target.x - p.sx) * u; p.y = p.sy + (p.target.y - p.sy) * u - Math.sin(u * Math.PI) * p.arc; if (p.age >= p.dur && !p.done) { p.done = true; p.life = 0; p.onArrive && p.onArrive(); } }
+      else { p.vy += (p.g ?? 900) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot = (p.rot || 0) + (p.vr || 0) * dt; }
+    }
+    this.parts = this.parts.filter(p => p.life > 0);
+    for (const f of this.floats) f.t += dt; this.floats = this.floats.filter(f => f.t < 1.4);
+    if (this.trans) {
+      this.trans.t += dt;
+      if (!this.trans.switched && this.trans.t >= 0.32) { this.trans.switched = true; this.trans.go(); }
+      if (this.trans.t >= 0.7) this.trans = null;
+    }
+  },
+
+  // ---------------- input ----------------
+  onDown(p) {
+    if (this.trans) return;
+    if (this.detail) return;
+    this.press = null;
+    const area = this.listArea();
+    if (area && p.y >= area.y0 && p.y <= area.y1) { this.drag = { y0: p.y, x0: p.x, last: p.y, moved: false, s0: this.scroll, tPrev: performance.now() }; this.scrollV = 0; this.press = { p }; return; }
+    if (this.mode === 'street') this.press = { target: this.streetTarget(p), p };
+  },
+  onMove(p) {
+    const d = this.drag; if (!d) return;
+    if (Math.abs(p.y - d.y0) > 10) d.moved = true;
+    if (d.moved) {
+      const now = performance.now(), dy = p.y - d.last, dtm = Math.max(1, now - d.tPrev);
+      let s = d.s0 - (p.y - d.y0);
+      if (s < 0) s *= 0.4; if (s > this.maxScroll) s = this.maxScroll + (s - this.maxScroll) * 0.4;
+      this.scroll = s; this.scrollV = -dy / dtm * 1000 * 0.9; d.last = p.y; d.tPrev = now;
+    }
+  },
+  onUp(p) {
+    const d = this.drag; this.drag = null;
+    const press = this.press; this.press = null;
+    if (this.trans || this.detail) return;
+    if (d) { if (!d.moved) this.tapList(p); return; }
+    if (this.mode === 'street' && press) { const t = this.streetTarget(p); if (t && t === press.target) this.tapStreet(t, p); }
+  },
+  onBack() {
+    if (this.detail) { this.detail = null; return true; }
+    if (this.mode !== 'street') { this.back(); return true; }
+    return false;
+  },
+  back() {
+    if (this.mode === 'bag' && this.prevMode && this.prevMode !== 'street') { const m = this.prevMode; this.prevMode = null; this.transition(W / 2, TOP, PAL.paper, () => { const tab = this.tab; this.setMode(m); this.tab = tab; }); }
+    else this.goStreet();
+  },
+
+  goStreet() { this.transition(W / 2, TOP, PAL.paper, () => this.setMode('street')); },
+  transition(x, y, color, go) { if (this.trans) return; this.trans = { t: 0, x, y, color, go, switched: false }; },
+
+  // ---------------- street ----------------
+  streetLayout() {
+    const avail = H - NAV_H - TOP;
+    const fh = Math.max(310, Math.min(470, avail * 0.5));
+    const fy = TOP + 44;
+    const fw = 172, gap = (W - 3 * fw) / 4;
+    const facades = ['pantry', 'boutique', 'home'].map((id, i) => ({ id, x: gap + i * (fw + gap), y: fy, w: fw, h: fh }));
+    const walkY = fy + fh;               // sidewalk top
+    const plazaY = walkY + 34;
+    const bottom = H - NAV_H;
+    const plazaH = bottom - plazaY;
+    const ch = Math.max(200, Math.min(340, plazaH - 30));
+    const cart = { x: 10, y: bottom - ch - 22, w: 220, h: ch };
+    const bh = Math.max(200, Math.min(280, plazaH * 0.72));
+    const board = { x: W - 162, y: bottom - bh - 12, w: 152, h: bh };
+    const dog = { x: 312, y: bottom - 26 };
+    return { facades, walkY, plazaY, cart, board, dog, bottom, fh };
+  },
+  streetTarget(p) {
+    const L = this.streetLayout();
+    for (const f of L.facades) if (hit({ x: f.x, y: f.y - 20, w: f.w, h: f.h + 20 }, p)) return f.id;
+    if (hit(L.cart, p)) return 'sell';
+    if (hit(L.board, p)) return 'deal';
+    const dg = activeDog(game.state);
+    if (dg && Math.abs(p.x - L.dog.x) < 70 && p.y > L.dog.y - 140 && p.y < L.dog.y + 10) return 'dog';
+    return null;
+  },
+  tapStreet(t, p) {
+    const L = this.streetLayout();
+    if (t === 'pantry' || t === 'boutique' || t === 'home') {
+      audio.play('pop'); const f = L.facades.find(f => f.id === t);
+      this.transition(f.x + f.w * 0.84, f.y + f.h * 0.75, SHOPS[t].interior, () => this.setMode('store', t));
+    } else if (t === 'sell') { audio.play('pop'); this.transition(L.cart.x + L.cart.w / 2, L.cart.y + L.cart.h / 2, SHOPS.sell.interior, () => { this.sellTab = sellableIds(game.state, 'found').length ? 'found' : 'spare'; this.setMode('sell'); }); }
+    else if (t === 'deal') {
+      const d = dailyDeal(game.now()); audio.play('pop');
+      this.transition(L.board.x + L.board.w / 2, L.board.y + 60, SHOPS[shopOf(d.id)].interior, () => { this.setMode('store', shopOf(d.id)); this.openDetail(d.id); });
+    } else if (t === 'dog') {
+      this.dogTap = 1.2; audio.play('yip');
+      for (let i = 0; i < 5; i++) this.parts.push({ kind: 'heart', x: L.dog.x + (Math.random() - 0.5) * 50, y: L.dog.y - 100, vx: (Math.random() - 0.5) * 80, vy: -160 - Math.random() * 80, g: 120, life: 1.2, max: 1.2, size: 16 + Math.random() * 8 });
+    }
+  },
+  drawStreet(ctx) {
+    const t = game.time, L = this.streetLayout(), st = game.state;
+    // sky
+    const g = ctx.createLinearGradient(0, 0, 0, L.walkY); g.addColorStop(0, '#9fd3ef'); g.addColorStop(1, '#fdf0dc');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, L.walkY);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    for (let i = 0; i < 4; i++) { const cx = ((i * 190 + t * (8 + i * 3)) % (W + 160)) - 80, cy = TOP + 18 + (i % 2) * 26; ell(ctx, cx, cy, 34, 12); ctx.fill(); ell(ctx, cx + 18, cy - 8, 20, 12); ctx.fill(); ell(ctx, cx - 16, cy - 4, 16, 9); ctx.fill(); }
+    // distant rooftops
+    ctx.fillStyle = '#d8c3e6'; ctx.beginPath(); ctx.moveTo(0, L.facades[0].y + 120);
+    for (let x = 0; x <= W; x += 45) { const hh = 40 + ((x * 37) % 50); ctx.lineTo(x, L.facades[0].y + 120 - hh); ctx.lineTo(x + 22, L.facades[0].y + 104 - hh); ctx.lineTo(x + 45, L.facades[0].y + 120 - hh); }
+    ctx.lineTo(W, L.walkY); ctx.lineTo(0, L.walkY); ctx.closePath(); ctx.fill();
+    // bunting between shops
+    bunting(ctx, L.facades[0].x + L.facades[0].w - 6, L.facades[0].y + 40, L.facades[1].x + 6, L.facades[1].y + 40, 20, t, 3);
+    bunting(ctx, L.facades[1].x + L.facades[1].w - 6, L.facades[1].y + 40, L.facades[2].x + 6, L.facades[2].y + 40, 20, t + 1, 3);
+    for (const f of L.facades) drawFacade(ctx, f.id, f.x, f.y, f.w, f.h, t, { pressed: this.press && this.press.target === f.id, keeperMood: ((t + f.x * 0.01) % 9) < 1.2 ? 'wave' : 'idle' });
+    // sidewalk + plaza
+    ctx.fillStyle = '#e5d6c3'; ctx.fillRect(0, L.walkY, W, L.bottom - L.walkY);
+    ctx.fillStyle = '#d3c1aa'; ctx.fillRect(0, L.walkY, W, 8);
+    ctx.strokeStyle = 'rgba(90,61,49,0.16)'; ctx.lineWidth = 2;
+    for (let y = L.walkY + 8, r = 0; y < L.bottom; y += 26, r++) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); for (let x = (r % 2) * 22; x < W; x += 44) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 26); ctx.stroke(); } }
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'; for (let i = 0; i < 30; i++) { ell(ctx, (i * 97) % W, L.walkY + 20 + (i * 61) % (L.bottom - L.walkY - 20), 8, 3); ctx.fill(); }
+    // planters along the shop fronts, a shady tree and the lamp
+    if (L.bottom - L.walkY > 380) planterRow(ctx, L.walkY + 40, t);
+    tree(ctx, 352, L.bottom - 60, Math.max(110, Math.min(250, (L.bottom - 110 - L.walkY) / 1.15)), t);
+    // street name sign
+    ctx.save(); ctx.translate(W / 2, L.walkY + 4);
+    ctx.fillStyle = '#3f6a8a'; roundRect(ctx, -92, 0, 184, 32, 8); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; roundRect(ctx, -86, 4, 172, 24, 6); ctx.stroke();
+    ctx.font = dfont(19); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('MARKET LANE', 0, 17);
+    ctx.restore();
+
+    lampPost(ctx, 248, L.bottom - 20, Math.max(120, Math.min(260, (L.bottom - L.walkY) * 0.55)), t);
+    // cart & deal board
+    drawCart(ctx, L.cart.x, L.cart.y, L.cart.w, L.cart.h, t, { pressed: this.press && this.press.target === 'sell', mood: ((t + 3) % 7) < 1 ? 'wave' : 'idle' });
+    const finds = sellableIds(st, 'found').reduce((a, id) => a + st.inventory[id], 0);
+    if (finds) { const bx = L.cart.x + L.cart.w - 30, by = L.cart.y + L.cart.h * 0.5; const pul = 1 + Math.sin(t * 5) * 0.08; ctx.save(); ctx.translate(bx, by); ctx.scale(pul, pul); ell(ctx, 0, 0, 16, 16); ctx.fillStyle = PAL.coral; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, String(finds), 0, 1, { size: 16, color: '#fff' }); ctx.restore(); }
+    const deal = dailyDeal(game.now());
+    drawDealBoard(ctx, L.board.x, L.board.y, L.board.w, L.board.h, t, deal, ITEMS[deal.id].name, { pressed: this.press && this.press.target === 'deal', bought: st.shop.dealBought === deal.day });
+    // the active dog waits on the pavement
+    const dg = activeDog(st);
+    if (dg) {
+      const happy = this.dogTap > 0;
+      const o = { x: L.dog.x, y: L.dog.y, scale: 0.62, facing: -1, pose: happy ? 'jump' : 'sit', t, expression: happy ? 'excited' : 'happy', tailWag: happy ? 1 : 0.6, lookAt: { x: L.board.x, y: L.board.y + 80 }, now: game.now() };
+      if (happy) o.y -= Math.abs(Math.sin(this.dogTap * 8)) * 10;
+      drawDog(ctx, dg, o);
+    }
+    // butterflies over the plaza
+    for (let i = 0; i < 2; i++) {
+      const bx = W / 2 + Math.sin(t * 0.45 + i * 2.5) * 200, by = L.walkY + 90 + Math.sin(t * 0.8 + i) * 40 + i * 50, fl = Math.abs(Math.sin(t * 14 + i));
+      ctx.save(); ctx.translate(bx, by); ctx.fillStyle = i ? PAL.lilac : PAL.butter; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;
+      for (const sd of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sd * 6 * fl, -2, 7 * fl + 1, 6, sd * 0.4, 0, 7); ctx.fill(); ctx.stroke(); }
+      ctx.fillStyle = INK; ctx.fillRect(-1, -6, 2, 10); ctx.restore();
+    }
+    // little hint
+    text(ctx, 'Tap a shop to go in', W / 2, L.facades[0].y - 24, { size: 17, color: INK, stroke: { color: 'rgba(255,255,255,0.8)', width: 5 } });
+  },
+
+  // ---------------- store / bag / sell lists ----------------
+  listArea() {
+    if (this.mode === 'store') return { y0: TOP + 262, y1: H - NAV_H - 4 };
+    if (this.mode === 'bag') return { y0: TOP + 128, y1: H - NAV_H - 4 };
+    if (this.mode === 'sell') return { y0: TOP + 300, y1: H - NAV_H - 4 };
+    return null;
+  },
+  storeIds() {
+    const st = game.state;
+    let ids = shopItems(this.shopId);
+    if (this.shopId === 'home') ids = ids.filter(id => ITEMS[id].slot === this.tab);
+    else if (this.shopId === 'boutique') ids = ids.filter(id => this.tab === 'all' || ITEMS[id].style === this.tab);
+    else ids = ids.filter(id => this.tab === 'all' || ITEMS[id].kind === this.tab);
+    void st; return ids;
+  },
+  bagIds() {
+    const st = game.state;
+    return Object.keys(ITEMS).filter(id => ownedCount(st, id) > 0 && (this.bagTab === 'all' || bagGroup(ITEMS[id]) === this.bagTab));
+  },
+  // Build grid rows (with paw-point tier headers in shops).
+  buildGrid(ids, tiers) {
+    const rows = []; let tier = -1, cur = [];
+    const flush = () => { if (cur.length) rows.push({ type: 'items', ids: cur }); cur = []; };
+    for (const id of ids) {
+      const u = ITEMS[id].unlock || 0;
+      if (tiers && u !== tier) { flush(); if (u > 0) rows.push({ type: 'tier', unlock: u }); tier = u; }
+      cur.push(id); if (cur.length === 3) flush();
+    }
+    flush();
+    return rows;
+  },
+  rowH(r) { return r.type === 'tier' ? 50 : 214; },
+
+  drawGrid(ctx, area, ids, { tiers, mode }) {
+    const st = game.state, t = game.time;
+    const rows = this.buildGrid(ids, tiers);
+    const total = rows.reduce((a, r) => a + this.rowH(r), 0) + 20;
+    this.maxScroll = Math.max(0, total - (area.y1 - area.y0));
+    this.cells = [];
+    ctx.save(); ctx.beginPath(); ctx.rect(0, area.y0, W, area.y1 - area.y0); ctx.clip();
+    let y = area.y0 + 8 - this.scroll;
+    const cw = (W - 24) / 3;
+    for (const r of rows) {
+      const rh = this.rowH(r);
+      if (y + rh < area.y0 - 10 || y > area.y1 + 10) { y += rh; continue; }
+      if (r.type === 'tier') {
+        const open = (st.pawPoints || 0) >= r.unlock;
+        ctx.fillStyle = open ? 'rgba(156,197,161,0.55)' : 'rgba(90,61,49,0.12)'; roundRect(ctx, 14, y + 8, W - 28, 34, 17); ctx.fill();
+        if (open) icon(ctx, 'paw', 38, y + 25, 20, PAL.cocoa); else padlock(ctx, 38, y + 26, 18);
+        text(ctx, open ? `Paw tier ${r.unlock}: unlocked!` : `Unlocks at ${r.unlock} paw points`, 58, y + 26, { size: 17, align: 'left', color: INK });
+        if (!open) { const pw = 120, px = W - 28 - pw; ctx.fillStyle = 'rgba(255,255,255,0.7)'; roundRect(ctx, px, y + 18, pw, 14, 7); ctx.fill(); ctx.fillStyle = PAL.butter; roundRect(ctx, px, y + 18, Math.max(14, pw * (st.pawPoints || 0) / r.unlock), 14, 7); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; roundRect(ctx, px, y + 18, pw, 14, 7); ctx.stroke(); }
+        y += rh; continue;
+      }
+      // shelf plank for the row
+      const plankY = y + 126;
+      ctx.fillStyle = 'rgba(59,42,34,0.15)'; ctx.fillRect(14, plankY + 12, W - 28, 8);
+      ctx.fillStyle = '#c98b55'; roundRect(ctx, 10, plankY, W - 20, 16, 5); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(14, plankY + 3, W - 28, 3);
+      ctx.fillStyle = '#a7703f'; ctx.fillRect(12, plankY + 10, W - 24, 5);
+      r.ids.forEach((id, i) => {
+        const cx = 12 + i * cw, cell = { x: cx, y, w: cw, h: rh, id };
+        this.cells.push(cell);
+        this.drawCell(ctx, cell, mode, t);
+      });
+      y += rh;
+    }
+    if (!rows.length) text(ctx, mode === 'bag' ? 'Nothing here yet!' : 'Nothing on this shelf.', W / 2, area.y0 + 80, { size: 22, color: INK });
+    ctx.restore();
+    this.scrollbar(ctx, area);
+  },
+  scrollbar(ctx, area) {
+    if (this.maxScroll <= 0) return;
+    const h = area.y1 - area.y0, bh = Math.max(40, h * h / (h + this.maxScroll)), by = area.y0 + (h - bh) * Math.min(1, Math.max(0, this.scroll / this.maxScroll));
+    ctx.fillStyle = 'rgba(90,61,49,0.3)'; roundRect(ctx, W - 7, by, 5, bh, 3); ctx.fill();
+    // fade hints at edges
+    if (this.scroll < this.maxScroll - 4) { const g = ctx.createLinearGradient(0, area.y1 - 26, 0, area.y1); g.addColorStop(0, 'rgba(59,42,34,0)'); g.addColorStop(1, 'rgba(59,42,34,0.16)'); ctx.fillStyle = g; ctx.fillRect(0, area.y1 - 26, W, 26); }
+  },
+  drawCell(ctx, c, mode, t) {
+    const st = game.state, id = c.id, it = ITEMS[id];
+    const locked = mode === 'store' && !isUnlocked(st, id);
+    const owned = ownedCount(st, id);
+    const deal = mode === 'store' && isDealToday(st, id, game.now());
+    const cx = c.x + c.w / 2;
+    // spotlight
+    if (deal) { ctx.fillStyle = 'rgba(255,217,122,0.45)'; ell(ctx, cx, c.y + 78, 70, 62); ctx.fill(); }
+    drawItemArt(ctx, id, cx, c.y + 72, 104, { t, locked });
+    if (locked) { ctx.fillStyle = 'rgba(255,255,255,0.65)'; ell(ctx, cx, c.y + 74, 22, 22); ctx.fill(); padlock(ctx, cx, c.y + 76, 26); }
+    // name
+    text(ctx, it.name, cx, c.y + 160, { size: 16, color: locked ? 'rgba(59,42,34,0.55)' : PAL.ink, maxWidth: c.w - 12 });
+    // tag / pill
+    const pw = c.w - 22, px = c.x + 11, py = c.y + 176, ph = 30;
+    if (mode === 'bag') {
+      const n = owned;
+      const worn = it.kind === 'accessory' && st.dogs.filter(d => d.accessory === id);
+      let label = isOneOff(id) ? 'Owned' : `x${n}`;
+      if (it.kind === 'decor' && st.decor[it.slot] === it.decor) label = 'In your home';
+      else if (worn && worn.length) label = 'Worn by ' + worn[0].name;
+      ctx.fillStyle = PAL.mint; roundRect(ctx, px, py, pw, ph, 15); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+      text(ctx, label, cx, py + ph / 2 + 1, { size: 16, maxWidth: pw - 10 });
+    } else if (locked) {
+      ctx.fillStyle = '#e8dccd'; roundRect(ctx, px - 4, py, pw + 8, ph, 15); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(90,61,49,0.6)'; ctx.stroke();
+      text(ctx, `unlocks at ${it.unlock} paw points`, cx, py + ph / 2 + 1, { size: 12.5, color: INK, maxWidth: pw });
+    } else if (isOneOff(id) && owned > 0) {
+      let label = 'Owned';
+      if (it.kind === 'decor' && st.decor[it.slot] === it.decor) label = 'In your home';
+      else if (it.kind === 'accessory') { const w = st.dogs.find(d => d.accessory === id); if (w) label = 'Worn by ' + w.name; }
+      ctx.fillStyle = PAL.mint; roundRect(ctx, px, py, pw, ph, 15); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+      text(ctx, '✓ ' + label, cx, py + ph / 2 + 1, { size: 15, maxWidth: pw - 10 });
+    } else {
+      const price = priceOf(st, id, game.now()), afford = st.money >= price;
+      const sw = Math.sin(t * 2 + c.x) * 0.03;
+      ctx.save(); ctx.translate(cx, py); ctx.rotate(sw);
+      ctx.fillStyle = deal ? PAL.coral : '#fff6ea'; roundRect(ctx, -pw / 2 + 14, 0, pw - 28, ph, 8); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.fillStyle = INK; ell(ctx, -pw / 2 + 24, ph / 2, 3, 3); ctx.fill();
+      icon(ctx, 'coin', -22, ph / 2, 20);
+      text(ctx, String(price), 10, ph / 2 + 1, { size: 18, color: deal ? '#fff' : afford ? PAL.ink : PAL.terracotta });
+      ctx.restore();
+      if (!isOneOff(id) && owned > 0) { ell(ctx, c.x + c.w - 22, c.y + 22, 17, 14); ctx.fillStyle = PAL.sky; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, 'x' + owned, c.x + c.w - 22, c.y + 23, { size: 14 }); }
+    }
+    if (deal) { ctx.save(); ctx.translate(c.x + 30, c.y + 20); ctx.rotate(-0.22); ctx.fillStyle = PAL.coral; roundRect(ctx, -30, -12, 60, 24, 6); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, 'DEAL!', 0, 1, { size: 15, color: '#fff' }); ctx.restore(); }
+  },
+  tapList(p) {
+    if (this.mode === 'sell') return this.tapSell(p);
+    const c = this.cells.find(c => hit(c, p));
+    if (c) this.openDetail(c.id);
+  },
+
+  // ---------------- store ----------------
+  drawStoreHeader(ctx) {
+    const s = SHOPS[this.shopId], t = game.time;
+    const hy = TOP, hh = 200;
+    // back wall
+    ctx.fillStyle = s.interior; ctx.fillRect(0, hy, W, H - hy);
+    ctx.fillStyle = s.interior2;
+    if (this.shopId === 'pantry') { for (let i = 0; i * 36 < W; i++) for (let j = 0; hy + j * 36 < H; j++) if ((i + j) % 2 === 0) ctx.fillRect(i * 36, hy + j * 36, 36, 36); }
+    else if (this.shopId === 'boutique') { for (let x = 0; x < W; x += 40) ctx.fillRect(x, hy, 18, H); }
+    else { for (let x = 0; x < W + 30; x += 30) for (let y = hy; y < H; y += 30) { ell(ctx, x + ((y / 30) % 2) * 15, y, 6, 3.5); ctx.fill(); } }
+    // wall shelf with jars behind the counter
+    ctx.fillStyle = '#a7703f'; ctx.fillRect(290, hy + hh - 64, 240, 7); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.strokeRect(290, hy + hh - 64, 240, 7);
+    (SHOPS[this.shopId].shelf || []).slice(0, 5).forEach((id, i) => drawItemArt(ctx, id, 316 + i * 48, hy + hh - 80, 32, { t, bob: false }));
+    // keeper + counter
+    drawKeeper(ctx, s.keeper, 112, hy + hh - 34, 1.05, t, this.mood);
+    ctx.fillStyle = '#b97c45'; roundRect(ctx, 0, hy + hh - 40, W, 30, 0); ctx.fill(); ctx.fillStyle = '#d9a066'; ctx.fillRect(0, hy + hh - 44, W, 10);
+    ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.beginPath(); ctx.moveTo(0, hy + hh - 44); ctx.lineTo(W, hy + hh - 44); ctx.moveTo(0, hy + hh - 10); ctx.lineTo(W, hy + hh - 10); ctx.stroke();
+    // till
+    this.drawTill(ctx, 230, hy + hh - 44, t);
+    // speech
+    speech(ctx, this.line, 400, hy + 16, 250, 190, hy + 70, { t: this.lineT, size: 18 });
+    // name plate
+    ctx.font = dfont(18); const nw = ctx.measureText(s.keeperName).width + 24;
+    ctx.fillStyle = s.sign; roundRect(ctx, 112 - nw / 2, hy + hh - 38, nw, 24, 8); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+    text(ctx, s.keeperName, 112, hy + hh - 25, { size: 16, color: '#fff' });
+    // tabs
+    const tabs = s.tabs, tw = (W - 20 - (tabs.length - 1) * 6) / tabs.length;
+    tabs.forEach(([id, label], i) => ui.button(ctx, { id: 'tab_' + id, x: 10 + i * (tw + 6), y: hy + hh + 6, w: tw, h: 46, label, size: tabs.length > 5 ? 15 : 17, style: this.tab === id ? 'primary' : 'secondary', color: this.tab === id ? s.awning[0] : undefined, onTap: () => { this.tab = id; this.scroll = 0; this.scrollV = 0; } }));
+  },
+  drawTill(ctx, x, y, t) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = '#e2a33b'; roundRect(ctx, -30, -40, 60, 40, 8); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.fillStyle = '#34413a'; roundRect(ctx, -22, -56, 44, 18, 4); ctx.fill(); ctx.stroke();
+    ctx.font = font(12, 900); ctx.fillStyle = '#9cf5b0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(Math.round(this.money)).slice(-5), 0, -46);
+    ctx.fillStyle = '#fff6ea'; for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) { roundRect(ctx, -22 + i * 16, -32 + j * 13, 12, 9, 2); ctx.fill(); }
+    ctx.restore();
+  },
+
+  // ---------------- detail overlay ----------------
+  openDetail(id) {
+    const st = game.state;
+    const dogs = st.dogs; const ad = activeDog(st);
+    this.detail = { id, t: 0, shake: 0, pop: 1, dogIdx: Math.max(0, dogs.indexOf(ad)) };
+    st.shop.seen[id] = true;
+    audio.play('pop');
+  },
+  detailRect() {
+    const want = this.detail && this.detail.ch ? this.detail.ch + 104 : 640;
+    const h = Math.min(H - TOP - 50, Math.max(500, want)), w = 496;
+    return { x: (W - w) / 2, y: TOP + Math.max(10, (H - TOP - NAV_H - h) / 2 + 30), w, h };
+  },
+  drawDetail(ctx) {
+    const d = this.detail, st = game.state, id = d.id, it = ITEMS[id], t = game.time;
+    const R = this.detailRect();
+    ctx.fillStyle = 'rgba(40,25,18,0.5)'; ctx.fillRect(0, 0, W, H);
+    // blocker: taps outside the card close it, inside are swallowed
+    ui._frame.push({ id: 'detail_block', x: 0, y: 0, w: W, h: H, onTap: () => { this.detail = null; } });
+    ui._frame.push({ id: 'detail_card', x: R.x, y: R.y, w: R.w, h: R.h, onTap: () => { } });
+    const sx = Math.sin(d.t * 42) * 10 * d.shake;
+    const sc = 1 - 0.08 * ease(d.pop);
+    ctx.save(); ctx.translate(W / 2 + sx, R.y + R.h / 2); ctx.scale(sc, sc); ctx.translate(-W / 2, -(R.y + R.h / 2));
+    const x = R.x, y = R.y, w = R.w;
+    ctx.fillStyle = PAL.shadow; roundRect(ctx, x, y + 8, w, R.h, 28); ctx.fill();
+    ctx.fillStyle = PAL.cream; roundRect(ctx, x, y, w, R.h, 28); ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = INK; ctx.stroke();
+    const locked = shopOf(id) && !isUnlocked(st, id);
+    // preview stage
+    const ph = H > 1000 ? 320 : 262, px = x + 16, py = y + 16, pw = w - 32;
+    ctx.save(); roundRect(ctx, px, py, pw, ph, 20); ctx.clip();
+    if (it.kind === 'decor') this.drawRoomPreview(ctx, px, py, pw, ph, it);
+    else {
+      const sh = this.mode === 'sell' ? SHOPS.sell : SHOPS[shopOf(id) || this.shopId] || SHOPS.pantry;
+      const g = ctx.createRadialGradient(W / 2, py + ph * 0.45, 10, W / 2, py + ph * 0.45, pw * 0.6); g.addColorStop(0, '#fffaf0'); g.addColorStop(1, sh.interior2 || PAL.paper);
+      ctx.fillStyle = g; ctx.fillRect(px, py, pw, ph);
+      ctx.save(); ctx.translate(W / 2, py + ph * 0.45); ctx.rotate(t * 0.15); ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(pw, -40); ctx.lineTo(pw, 40); ctx.closePath(); if (i % 2) ctx.fill(); }
+      ctx.restore();
+      if (it.kind === 'accessory') this.drawTryOn(ctx, px, py, pw, ph, it, id);
+      else {
+        ctx.fillStyle = '#d9a066'; ell(ctx, W / 2, py + ph - 46, 110, 22); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.fillStyle = '#c98b55'; ctx.fillRect(W / 2 - 110, py + ph - 46, 220, 18); ctx.fillStyle = '#e8b57a'; ell(ctx, W / 2, py + ph - 46, 106, 19); ctx.fill();
+        drawItemArt(ctx, id, W / 2, py + ph * 0.45, Math.min(210, ph * 0.66), { t, locked });
+      }
+    }
+    for (let i = 0; i < 6; i++) { const a = (t * 0.7 + i / 6) % 1; ctx.globalAlpha = Math.sin(a * Math.PI); icon(ctx, 'sparkle', px + 40 + ((i * 131) % (pw - 80)), py + ph * (0.85 - a * 0.7), 14 + (i % 3) * 5, i % 2 ? '#fff' : PAL.butter); } ctx.globalAlpha = 1;
+    ctx.restore();
+    roundRect(ctx, px, py, pw, ph, 20); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+    if (locked) { ctx.fillStyle = 'rgba(59,42,34,0.35)'; roundRect(ctx, px, py, pw, ph, 20); ctx.fill(); padlock(ctx, W / 2, py + ph / 2, 60, '#fff6ea'); }
+    // texts
+    let ty = py + ph + 20;
+    ctx.font = dfont(32); ctx.fillStyle = PAL.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(it.name, x + 26, ty, w - 52);
+    ty += 44;
+    const chips = [KIND_LABEL[it.kind] || it.kind];
+    if (it.slot && it.kind === 'decor') chips.push(SLOT_LABEL[it.slot]);
+    if (it.kind === 'accessory') chips.push(it.slot === 'head' ? 'Worn on head' : 'Worn on neck');
+    if (it.reusable) chips.push('Never runs out');
+    if (it.fill) chips.push(`Tummy +${it.fill}`);
+    if (it.happy) chips.push(`Joy +${it.happy}`);
+    if (it.kind === 'found' || this.mode === 'sell') chips.push(`Mags pays ${sellValue(id)}`);
+    let cx = x + 26;
+    for (const c of chips) { ctx.font = font(15, 800); const cw = ctx.measureText(c).width + 22; if (cx + cw > x + w - 20) break; ctx.fillStyle = PAL.paper; roundRect(ctx, cx, ty, cw, 28, 14); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke(); text(ctx, c, cx + cw / 2, ty + 15, { size: 15, color: INK }); cx += cw + 8; }
+    ty += 40;
+    ty += wrapText(ctx, it.desc || '', x + 26, ty, w - 52, { size: 19, color: PAL.ink, weight: 700 }) + 6;
+    // owned + price line
+    const owned = ownedCount(st, id);
+    const ownedTxt = owned > 0 ? (isOneOff(id) ? 'You own this' : `You have ${owned}`) : 'Not in your bag yet';
+    icon(ctx, 'heart', x + 38, ty + 14, 20, owned > 0 ? PAL.coral : '#d9cfc5');
+    text(ctx, ownedTxt, x + 56, ty + 15, { size: 18, align: 'left', color: INK });
+    if (locked) {
+      ty += 36;
+      const need = it.unlock, have = st.pawPoints || 0;
+      text(ctx, `Unlocks at ${need} paw points (you have ${have})`, x + 26, ty + 12, { size: 17, align: 'left', color: PAL.terracotta, maxWidth: w - 52 });
+      ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, x + 26, ty + 30, w - 52, 16, 8); ctx.fill();
+      ctx.fillStyle = PAL.butter; roundRect(ctx, x + 26, ty + 30, Math.max(16, (w - 52) * Math.min(1, have / need)), 16, 8); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; roundRect(ctx, x + 26, ty + 30, w - 52, 16, 8); ctx.stroke();
+      ty += 20;
+    }
+    d.ch = ty + 40 - y;
+    ctx.restore();
+    // buttons (not scaled, so taps line up)
+    const by = R.y + R.h - 84, bw = (R.w - 60) / 2;
+    const sellable = shopOf(id);
+    const btns = [];
+    if (it.kind === 'accessory' && st.dogs.length) {
+      const dog = st.dogs[d.dogIdx % st.dogs.length], wearing = dog.accessory === id;
+      if (owned > 0) btns.push({ id: 'equip', label: wearing ? 'Take off' : 'Equip on ' + dog.name, disabled: false, color: wearing ? PAL.cream : PAL.sage, onTap: () => this.toggleEquip(id, dog) });
+    }
+    if (it.kind === 'decor') {
+      const placed = st.decor[it.slot] === it.decor;
+      if (owned > 0) btns.push({ id: 'place', label: placed ? 'In your home' : 'Place in home', disabled: placed, color: PAL.sage, onTap: () => this.placeDecor(id) });
+    }
+    if (sellable && !(isOneOff(id) && owned > 0)) {
+      const price = priceOf(st, id, game.now());
+      btns.push({ id: 'buy', label: locked ? 'Locked' : `Buy  ${price}`, disabled: locked, icon: locked ? undefined : 'coin', color: st.money >= price ? PAL.coral : '#e9b8a8', onTap: () => this.tryBuy(id) });
+    }
+    if (!btns.length) btns.push({ id: 'close2', label: 'Close', color: PAL.cream, onTap: () => { this.detail = null; } });
+    const n = btns.length, bw2 = n === 1 ? Math.min(300, R.w - 60) : bw;
+    btns.forEach((b, i) => {
+      const bx = n === 1 ? W / 2 - bw2 / 2 : R.x + 20 + i * (bw2 + 20);
+      ui.button(ctx, { id: 'd_' + b.id, x: bx + sx, y: by, w: bw2, h: 64, label: b.label, icon: b.icon, disabled: b.disabled, color: b.color, size: 22, onTap: b.onTap });
+    });
+    // deal strike-through label above buy
+    if (sellable && isDealToday(st, id, game.now()) && !(isOneOff(id) && owned > 0)) {
+      const bi = btns.findIndex(b => b.id === 'buy'), bx = n === 1 ? W / 2 : R.x + 20 + bi * (bw2 + 20) + bw2 / 2;
+      ctx.save(); ctx.translate(bx + 50, by - 6); ctx.rotate(0.12); ctx.fillStyle = PAL.butter; roundRect(ctx, -58, -14, 116, 28, 8); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+      text(ctx, `Deal! was ${it.price}`, 0, 1, { size: 15 }); ctx.restore();
+    }
+    ui.button(ctx, { id: 'd_close', x: R.x + R.w - 50, y: R.y - 14, w: 56, h: 56, label: '\u00d7', size: 38, style: 'round', color: PAL.cream, onTap: () => { this.detail = null; } });
+    // try-on dog switcher
+    if (it.kind === 'accessory' && st.dogs.length > 1) {
+      const ay = py + ph - 40;
+      ui.button(ctx, { id: 'd_prevdog', x: px + 10, y: ay - 6, w: 46, h: 46, icon: 'back', style: 'round', color: PAL.cream, onTap: () => { d.dogIdx = (d.dogIdx + st.dogs.length - 1) % st.dogs.length; audio.play('tap'); } });
+      ui.button(ctx, { id: 'd_nextdog', x: px + pw - 56, y: ay - 6, w: 46, h: 46, label: '', style: 'round', color: PAL.cream, onTap: () => { d.dogIdx = (d.dogIdx + 1) % st.dogs.length; audio.play('tap'); } });
+      ctx.save(); ctx.translate(px + pw - 33, ay + 17); ctx.scale(-1, 1); icon(ctx, 'back', 0, 0, 25); ctx.restore();
+    }
+  },
+  drawTryOn(ctx, px, py, pw, ph, it, id) {
+    const st = game.state, d = this.detail, t = game.time;
+    // little dressing-room: mirror frame + rug
+    ctx.fillStyle = '#f8d6df'; ctx.fillRect(px, py + ph - 60, pw, 60);
+    ctx.fillStyle = '#c76b98'; ell(ctx, W / 2, py + ph - 34, 150, 22); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+    if (!st.dogs.length) { drawItemArt(ctx, id, W / 2, py + ph * 0.45, 180, { t }); return; }
+    const dog = st.dogs[d.dogIdx % st.dogs.length];
+    const preview = { ...dog, accessory: id };
+    const base = { x: W / 2, y: py + ph - 34, scale: 1, facing: 1, pose: 'sit', view: 'front', t, expression: 'excited', tailWag: 1, now: game.now() };
+    const b = dogBounds(preview, base);
+    base.scale = Math.min(1.5, (ph - 90) / Math.max(1, b.h), (pw * 0.55) / Math.max(1, b.w));
+    drawDog(ctx, preview, base);
+    // item badge
+    ctx.fillStyle = '#fff'; ell(ctx, px + 58, py + 58, 42, 42); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+    drawItemArt(ctx, id, px + 58, py + 56, 62, { t, bob: false });
+    text(ctx, (dog.accessory === id ? 'Wearing it: ' : 'Trying on: ') + dog.name, W / 2, py + ph - 18, { size: 18, color: INK, stroke: { color: '#fff', width: 5 } });
+  },
+  drawRoomPreview(ctx, px, py, pw, ph, it) {
+    const st = game.state, t = game.time;
+    const dec = { ...st.decor, [it.slot]: it.decor };
+    const fy = py + ph * 0.62;
+    drawWallpaper(ctx, dec.wallpaper, px, py, pw, fy - py);
+    // window
+    ctx.fillStyle = '#bfe6fa'; roundRect(ctx, px + 40, py + 30, 110, 90, 8); ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px + 95, py + 30); ctx.lineTo(px + 95, py + 120); ctx.moveTo(px + 40, py + 75); ctx.lineTo(px + 150, py + 75); ctx.stroke();
+    // picture frame
+    ctx.fillStyle = '#fff6ea'; roundRect(ctx, px + pw - 140, py + 40, 80, 60, 4); ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = '#c98b55'; ctx.stroke(); icon(ctx, 'paw', px + pw - 100, py + 70, 30, PAL.coral);
+    drawFloor(ctx, dec.floor, px, fy, pw, py + ph - fy);
+    ctx.fillStyle = '#fff6ea'; ctx.fillRect(px, fy - 8, pw, 10); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(px - 2, fy - 8, pw + 4, 10);
+    drawRug(ctx, dec.rug, px + pw * 0.4, fy + (py + ph - fy) * 0.55, 180, 56);
+    drawBed(ctx, dec.bed, px + pw * 0.78, fy + 34, 110);
+    const dg = activeDog(st);
+    if (dg) drawDog(ctx, dg, { x: px + pw * 0.4, y: fy + (py + ph - fy) * 0.62, scale: 0.55, facing: 1, pose: 'lie', t, expression: 'blissful', tailWag: 0.4, now: game.now() });
+    // highlight the slot being previewed
+    ctx.fillStyle = PAL.butter; roundRect(ctx, px + 12, py + ph - 40, 170, 28, 14); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+    text(ctx, 'Preview: ' + SLOT_LABEL[it.slot], px + 97, py + ph - 25, { size: 15 });
+  },
+
+  // ---------------- actions ----------------
+  tryBuy(id) {
+    const st = game.state, now = game.now();
+    const res = canBuy(st, id, now), lines = SHOPS[shopOf(id)].lines;
+    if (!res.ok) {
+      if (this.detail) this.detail.shake = 0.6;
+      if (res.reason === 'money') { this.say(pick(lines.poor), 'sad'); audio.play('fail'); this.moneyFlash = 1; this.floats.push({ x: this.walletRect().x + 70, y: TOP - 6, t: 0, str: `need ${res.price - st.money} more`, color: PAL.terracotta }); }
+      else if (res.reason === 'locked') { this.say(pick(lines.locked), 'idle'); audio.play('fail'); this.pawFlash = 1; }
+      else if (res.reason === 'owned') this.say(pick(lines.owned), 'idle');
+      return;
+    }
+    buy(st, id, now);
+    game.save();
+    audio.play('coin'); setTimeout(() => audio.play('success'), 160);
+    this.say(pick(lines.buy), 'happy', 1.6);
+    const R = this.detailRect(), bx = W / 2, by = R.y + R.h - 52;
+    this.coinBurst(bx, by, 18);
+    this.floats.push({ x: this.walletRect().x + 60, y: TOP - 4, t: 0, str: '-' + res.price, color: PAL.terracotta });
+    const bag = this.bagRect();
+    this.parts.push({ kind: 'item', id, sx: W / 2, sy: R.y + 180, x: W / 2, y: R.y + 180, target: { x: bag.x + bag.w / 2, y: bag.y + bag.h / 2 }, dur: 0.8, arc: 120, life: 2, onArrive: () => { this.bagBump = 1; audio.play('pop'); } });
+    if (this.detail) this.detail.pop = 0.6;
+    // Auto-close after a beat for consumables? Keep open so the player sees the new count.
+  },
+  coinBurst(x, y, n) {
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2, sp = 260 + Math.random() * 300;
+      this.parts.push({ kind: 'coin', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vr: (Math.random() - 0.5) * 20, life: 0.9 + Math.random() * 0.4, max: 1.2, size: 18 + Math.random() * 10 });
+    }
+    for (let i = 0; i < 10; i++) { const a = Math.random() * Math.PI * 2, sp = 120 + Math.random() * 160; this.parts.push({ kind: 'spark', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 0, life: 0.6, max: 0.6, size: 14 + Math.random() * 10 }); }
+  },
+  coinsToWallet(x, y, n, onFirst) {
+    const wr = this.walletRect();
+    for (let i = 0; i < n; i++) this.parts.push({ kind: 'coin', sx: x + (Math.random() - 0.5) * 40, sy: y + (Math.random() - 0.5) * 20, x, y, target: { x: wr.x + 30, y: wr.y + wr.h / 2 }, dur: 0.55 + i * 0.05, arc: 80 + Math.random() * 60, life: 3, size: 22, onArrive: i === 0 ? onFirst : (i === n - 1 ? () => { this.moneyFlash = 0.6; } : null) });
+  },
+  toggleEquip(id, dog) {
+    const st = game.state;
+    if (ownedCount(st, id) <= 0) return;
+    if (dog.accessory === id) { dog.accessory = null; this.say(SHOPS.boutique.lines.hello[1], 'idle'); audio.play('pop'); }
+    else { dog.accessory = id; audio.play('sparkle'); this.say(pick(SHOPS.boutique.lines.buy), 'happy'); const R = this.detailRect(); for (let i = 0; i < 12; i++) { const a = Math.random() * Math.PI * 2; this.parts.push({ kind: 'heart', x: W / 2, y: R.y + 150, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160 - 80, g: 200, life: 1, max: 1, size: 18 }); } }
+    game.save();
+  },
+  placeDecor(id) {
+    const st = game.state, it = ITEMS[id];
+    if (ownedCount(st, id) <= 0) return;
+    st.decor[it.slot] = it.decor; game.save();
+    audio.play('sparkle'); this.say(pick(SHOPS.home.lines.buy), 'happy');
+    ui.toast('Placed in your home!', { icon: 'house' });
+    const R = this.detailRect(); for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2; this.parts.push({ kind: 'spark', x: W / 2, y: R.y + 150, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, g: 0, life: 0.8, max: 0.8, size: 18 }); }
+  },
+
+  // ---------------- sell counter ----------------
+  sellRows() {
+    const st = game.state;
+    return sellableIds(st, this.sellTab);
+  },
+  drawSell(ctx) {
+    const s = SHOPS.sell, t = game.time, st = game.state;
+    const hy = TOP;
+    ctx.fillStyle = s.interior; ctx.fillRect(0, hy, W, H - hy);
+    ctx.fillStyle = s.interior2; for (let y = hy; y < H; y += 30) ctx.fillRect(0, y, W, 3);
+    // umbrella edge
+    for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc(30 + i * 60, hy, 32, 0, Math.PI); ctx.fillStyle = i % 2 ? '#fff6ea' : '#e2a33b'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke(); }
+    // shelf of curios behind Mags
+    ctx.fillStyle = '#a7703f'; ctx.fillRect(250, hy + 172, 280, 8);
+    ['fossil', 'sea_glass', 'acorn', 'bottle_cap', 'button'].forEach((id, i) => drawItemArt(ctx, id, 280 + i * 54, hy + 154, 36, { t, bob: false }));
+    drawKeeper(ctx, 'mags', 110, hy + 196, 1.25, t, this.mood);
+    ctx.fillStyle = '#c98b55'; ctx.fillRect(0, hy + 190, W, 26); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.beginPath(); ctx.moveTo(0, hy + 190); ctx.lineTo(W, hy + 190); ctx.moveTo(0, hy + 216); ctx.lineTo(W, hy + 216); ctx.stroke();
+    speech(ctx, this.line, 390, hy + 44, 270, 180, hy + 100, { t: this.lineT, size: 17 });
+    // tabs
+    const tabs = [['found', 'Walk finds'], ['spare', 'Spares ½ price']];
+    const tw = (W - 30) / 2;
+    tabs.forEach(([id, label], i) => ui.button(ctx, { id: 'stab_' + id, x: 10 + i * (tw + 10), y: hy + 226, w: tw, h: 46, label, size: 18, style: this.sellTab === id ? 'primary' : 'secondary', color: this.sellTab === id ? '#e2a33b' : undefined, onTap: () => { this.sellTab = id; this.scroll = 0; } }));
+    // rows
+    const area = this.listArea();
+    const ids = this.sellRows();
+    const rh = 96;
+    const extra = this.sellTab === 'found' && ids.length ? 80 : 0;
+    this.maxScroll = Math.max(0, ids.length * rh + extra + 20 - (area.y1 - area.y0));
+    this.sellCells = [];
+    ctx.save(); ctx.beginPath(); ctx.rect(0, area.y0, W, area.y1 - area.y0); ctx.clip();
+    let y = area.y0 + 8 - this.scroll;
+    if (extra) {
+      const total = ids.reduce((a, id) => a + (canSell(st, id) ? sellValue(id) * st.inventory[id] : 0), 0);
+      const r = { x: 60, y: y + 6, w: W - 120, h: 58 };
+      fakeButton(ctx, r, `Sell all finds  +${total}`, { color: '#e2a33b', textColor: PAL.ink, size: 22 });
+      icon(ctx, 'coin', r.x + 30, r.y + 29, 28);
+      this.sellCells.push({ ...r, all: true });
+      y += extra;
+    }
+    for (const id of ids) {
+      if (y + rh >= area.y0 && y <= area.y1) {
+        const it = ITEMS[id], n = st.inventory[id], v = sellValue(id), ok = canSell(st, id);
+        ctx.fillStyle = PAL.shadow; roundRect(ctx, 14, y + 5, W - 28, rh - 10, 18); ctx.fill();
+        ctx.fillStyle = PAL.cream; roundRect(ctx, 14, y, W - 28, rh - 10, 18); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.fillStyle = '#fff'; ell(ctx, 60, y + 43, 34, 34); ctx.fill();
+        drawItemArt(ctx, id, 60, y + 42, 62, { t, bob: false });
+        text(ctx, it.name, 106, y + 28, { size: 20, align: 'left', maxWidth: 220 });
+        text(ctx, `x${n}  ·  ${it.kind === 'found' ? 'walk find' : 'half of ' + it.price}`, 106, y + 58, { size: 15, align: 'left', color: 'rgba(59,42,34,0.7)', maxWidth: 220 });
+        const r = { x: W - 150, y: y + 16, w: 122, h: 54 };
+        if (ok) { fakeButton(ctx, r, `+${v}`, { color: '#e2a33b', textColor: PAL.ink, size: 22, down: this.pressSell === id }); icon(ctx, 'coin', r.x + 24, r.y + 27, 22); }
+        else { ctx.fillStyle = '#eee3d6'; roundRect(ctx, r.x, r.y, r.w, r.h, 14); ctx.fill(); text(ctx, inUse(st, id) ? 'In use' : '-', r.x + r.w / 2, r.y + r.h / 2, { size: 17, color: 'rgba(59,42,34,0.6)' }); }
+        this.sellCells.push({ ...r, id, ok });
+      }
+      y += rh;
+    }
+    if (!ids.length) {
+      drawItemArt(ctx, this.sellTab === 'found' ? 'pinecone' : 'ball', W / 2, area.y0 + 90, 90, { t, locked: true });
+      wrapText(ctx, this.sellTab === 'found' ? 'No walk finds yet. Go for a walk: pups sniff out shells, coins, feathers and more!' : 'No spare items to sell right now.', 60, area.y0 + 160, W - 120, { size: 19, align: 'left', color: INK });
+    }
+    ctx.restore();
+    this.scrollbar(ctx, area);
+  },
+  tapSell(p) {
+    const st = game.state;
+    const c = (this.sellCells || []).find(c => hit(c, p));
+    if (!c) { const row = (this.sellCells || []).find(c => c.id && p.y >= c.y - 16 && p.y <= c.y + 70); if (row) this.openDetail(row.id); return; }
+    if (c.all) {
+      let total = 0;
+      for (const id of sellableIds(st, 'found')) while (canSell(st, id)) total += sell(st, id);
+      if (total) this.afterSell(c.x + c.w / 2, c.y + 20, total, 16);
+      return;
+    }
+    if (!c.ok) { this.say(SHOPS.sell.lines.inuse[0], 'sad'); audio.play('fail'); return; }
+    const v = sell(st, c.id);
+    if (v) this.afterSell(c.x + c.w / 2, c.y + 20, v, Math.min(10, 3 + Math.floor(v / 8)));
+  },
+  afterSell(x, y, v, n) {
+    game.save();
+    audio.play('coin');
+    this.say(pick(SHOPS.sell.lines.buy), 'happy');
+    this.coinsToWallet(x, y, n, () => { audio.play('coin'); });
+    this.floats.push({ x: this.walletRect().x + 60, y: TOP - 4, t: 0, str: '+' + v, color: '#3f7a45' });
+    for (let i = 0; i < 8; i++) { const a = Math.random() * Math.PI * 2; this.parts.push({ kind: 'spark', x, y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, g: 0, life: 0.5, max: 0.5, size: 16 }); }
+  },
+
+  // ---------------- bag ----------------
+  drawBag(ctx) {
+    const t = game.time, st = game.state;
+    ctx.fillStyle = '#f3e1c7'; ctx.fillRect(0, TOP, W, H - TOP);
+    ctx.fillStyle = '#ead2b0'; for (let x = -H; x < W; x += 34) { ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x + 14, TOP); ctx.lineTo(x + 14 + H, H); ctx.lineTo(x + H, H); ctx.closePath(); ctx.fill(); }
+    ctx.save(); ctx.translate(46, TOP + 34); bagGlyph(ctx, 0, 0, 44); ctx.restore();
+    ctx.font = dfont(30); ctx.fillStyle = PAL.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Your Bag', 80, TOP + 36);
+    const kinds = Object.keys(ITEMS).filter(id => (st.inventory[id] || 0) > 0).length;
+    text(ctx, `${kinds} kinds of things`, W - 20, TOP + 36, { size: 17, align: 'right', color: 'rgba(59,42,34,0.7)' });
+    const tw = (W - 20 - 6 * 5) / 7;
+    BAG_TABS.forEach(([id, label], i) => ui.button(ctx, { id: 'btab_' + id, x: 10 + i * (tw + 5), y: TOP + 66, w: tw, h: 46, label, size: 15, style: this.bagTab === id ? 'primary' : 'secondary', color: this.bagTab === id ? PAL.terracotta : undefined, onTap: () => { this.bagTab = id; this.scroll = 0; } }));
+    this.drawGrid(ctx, this.listArea(), this.bagIds(), { tiers: false, mode: 'bag' });
+    void t;
+  },
+
+  // ---------------- HUD ----------------
+  walletRect() { return { x: W - 296, y: 14, w: 214, h: 58 }; },
+  bagRect() { return { x: W - 72, y: 14, w: 58, h: 58 }; },
+  drawHUD(ctx) {
+    const st = game.state, t = game.time;
+    ctx.fillStyle = PAL.paper; ctx.fillRect(0, 0, W, TOP - 6);
+    ctx.beginPath(); ctx.moveTo(0, TOP - 6); for (let x = 0; x <= W; x += 30) ctx.quadraticCurveTo(x + 15, TOP + 4, x + 30, TOP - 6); ctx.lineTo(W, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.beginPath(); ctx.moveTo(0, TOP - 6); for (let x = 0; x <= W; x += 30) ctx.quadraticCurveTo(x + 15, TOP + 4, x + 30, TOP - 6); ctx.stroke();
+    if (this.mode === 'street') {
+      ctx.font = dfont(28); ctx.fillStyle = PAL.terracotta; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Market Lane', 18, 40);
+    } else {
+      ui.button(ctx, { id: 'shop_back', x: 14, y: 14, w: 58, h: 58, icon: 'back', style: 'round', color: PAL.cream, onTap: () => { this.detail = null; this.back(); } });
+      const title = this.mode === 'store' ? SHOPS[this.shopId].name : this.mode === 'sell' ? SHOPS.sell.name : '';
+      ctx.font = dfont(this.mode === 'bag' ? 26 : 22); ctx.fillStyle = PAL.terracotta; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(title, 82, 42, 150);
+    }
+    this.drawWallet(ctx);
+    this.drawBagButton(ctx);
+  },
+  drawWallet(ctx) {
+    const st = game.state, t = game.time;
+    const wr = this.walletRect();
+    const wob = this.moneyFlash > 0 ? Math.sin(this.moneyFlash * 30) * 3 * this.moneyFlash : 0;
+    ctx.save(); ctx.translate(wob, 0);
+    ctx.fillStyle = PAL.shadow; roundRect(ctx, wr.x, wr.y + 4, wr.w, wr.h, 29); ctx.fill();
+    ctx.fillStyle = PAL.cream; roundRect(ctx, wr.x, wr.y, wr.w, wr.h, 29); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(wr.x + 118, wr.y + 10); ctx.lineTo(wr.x + 118, wr.y + wr.h - 10); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.3)'; ctx.stroke();
+    const spin = Math.cos(t * 2.5);
+    ctx.save(); ctx.translate(wr.x + 28, wr.y + wr.h / 2); ctx.scale(0.75 + 0.25 * Math.abs(spin), 1); icon(ctx, 'coin', 0, 0, 30); ctx.restore();
+    text(ctx, Math.round(this.money).toLocaleString('en-US'), wr.x + 48, wr.y + wr.h / 2 + 1, { size: 22, align: 'left', color: this.moneyFlash > 0.3 ? PAL.terracotta : PAL.ink, maxWidth: 66 });
+    icon(ctx, 'paw', wr.x + 140, wr.y + wr.h / 2, 26, this.pawFlash > 0 ? PAL.coral : PAL.terracotta);
+    text(ctx, String(st.pawPoints || 0), wr.x + 158, wr.y + wr.h / 2 + 1, { size: 22, align: 'left', maxWidth: 50 });
+    ctx.restore();
+  },
+  drawBagButton(ctx) {
+    const st = game.state;
+    const br = this.bagRect(); const bump = this.bagBump || 0;
+    if (this.mode !== 'bag') {
+      ui.button(ctx, { id: 'shop_bag', x: br.x, y: br.y - bump * 6, w: br.w, h: br.h, label: '', style: 'round', color: PAL.butter, onTap: () => { this.detail = null; this.transition(br.x + 29, br.y + 29, '#f3e1c7', () => { this.prevMode = this.mode; this.setMode('bag'); }); } });
+      bagGlyph(ctx, br.x + br.w / 2, br.y + br.h / 2 + 2 - bump * 6, 32 + bump * 8);
+      const n = Object.values(st.inventory).reduce((a, b) => a + (b > 0 ? b : 0), 0);
+      ell(ctx, br.x + br.w - 4, br.y + 8, 14, 12); ctx.fillStyle = PAL.coral; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+      text(ctx, n > 99 ? '99+' : String(n), br.x + br.w - 4, br.y + 9, { size: 13, color: '#fff' });
+    }
+  },
+
+  drawParticles(ctx) {
+    for (const p of this.parts) {
+      const a = p.max ? Math.min(1, p.life / p.max * 2) : 1;
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(p.x, p.y);
+      if (p.kind === 'coin') { ctx.rotate(p.rot || 0); ctx.scale(Math.abs(Math.cos((p.age || 0) * 12)) * 0.7 + 0.3, 1); icon(ctx, 'coin', 0, 0, p.size || 22); }
+      else if (p.kind === 'spark') icon(ctx, 'sparkle', 0, 0, p.size, PAL.butter);
+      else if (p.kind === 'heart') icon(ctx, 'heart', 0, 0, p.size);
+      else if (p.kind === 'item') { const u = ease(p.age / p.dur); const s = 1 - u * 0.6; ctx.scale(s, s); drawItemArt(ctx, p.id, 0, 0, 90, { bob: false }); }
+      ctx.restore();
+    }
+    for (const f of this.floats) {
+      const a = Math.min(1, (1.4 - f.t) * 2);
+      ctx.save(); ctx.globalAlpha = a;
+      text(ctx, f.str, f.x, f.y + 20 + f.t * 22, { size: 22, color: f.color, stroke: { color: '#fff', width: 5 } });
+      ctx.restore();
+    }
+  },
+
   draw(ctx) {
-    ctx.fillStyle = PAL.paper; ctx.fillRect(0, 0, W, H);
-    text(ctx, 'shop (coming soon)', W / 2, H / 2, { size: 30 });
+    if (this.mode === 'street') this.drawStreet(ctx);
+    else if (this.mode === 'store') {
+      this.drawStoreHeader(ctx);
+      this.drawGrid(ctx, this.listArea(), this.storeIds(), { tiers: true, mode: 'store' });
+    } else if (this.mode === 'sell') this.drawSell(ctx);
+    else if (this.mode === 'bag') this.drawBag(ctx);
+    this.drawHUD(ctx);
     drawNav(ctx, 'shop');
+    if (this.detail) { this.drawDetail(ctx); this.drawWallet(ctx); }
+    this.drawParticles(ctx);
+    if (this.trans) {
+      const tr = this.trans;
+      if (tr.t < 0.32) { const r = ease(tr.t / 0.32) * 1300; ctx.fillStyle = tr.color; ell(ctx, tr.x, tr.y, r, r); ctx.fill(); }
+      else { ctx.save(); ctx.globalAlpha = 1 - ease((tr.t - 0.32) / 0.38); ctx.fillStyle = tr.color; ctx.fillRect(0, 0, W, H); ctx.restore(); }
+    }
   },
 };
+void dayKey; void shade; void sellValue;

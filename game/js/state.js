@@ -1,13 +1,29 @@
 // Save data, real-time simulation, and dog helpers. This file is the shared data contract.
 import { STAGES, MS_PER_DOG_MONTH, DECAY_PER_HOUR } from './config.js';
 
-const KEY = 'doggame.save.v1';
+const KEY = 'doggame.save.v1';      // never rename: the save must survive app updates
+export const SAVE_VERSION = 2;
+
+// Save migrations: each entry upgrades a save from version N to N+1. Never delete old entries.
+// Add a new entry (and bump SAVE_VERSION) whenever the save format changes, so players keep
+// their dogs across updates instead of losing them.
+const MIGRATIONS = {
+  1: (s) => { s.home ??= { food: null, water: 100, poops: [] }; s.trophies ??= []; },
+};
+export function migrate(s, now) {
+  s.version ??= 1;
+  while (s.version < SAVE_VERSION) { const m = MIGRATIONS[s.version]; if (m) m(s, now); s.version++; }
+  // Defensive fill for any missing top-level fields (forward-compatible with new features).
+  const d = newGame(now);
+  for (const k of Object.keys(d)) if (s[k] === undefined) s[k] = d[k];
+  return s;
+}
 const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
 export { clamp };
 
 export function newGame(now) {
   return {
-    version: 1,
+    version: SAVE_VERSION,
     createdAt: now,
     lastSim: now,
     playerName: '',
@@ -24,6 +40,8 @@ export function newGame(now) {
     contest: { day: '', entriesToday: 0, classes: {} }, // classes: { disc: 0, obedience: 0, agility: 0 }
     flags: { introDone: false },
     mail: [],              // { id, at, from, title, body, read, dogId? } letters & notices
+    home: { food: null, water: 100, poops: [] },
+    trophies: [],
   };
 }
 
@@ -98,7 +116,15 @@ export function saveState(state, now) {
   try { state.savedAt = now; localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn('save failed', e); }
 }
 export function loadState() {
-  try { const s = localStorage.getItem(KEY); return s ? JSON.parse(s) : null; } catch { return null; }
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch { return null; }
+  if (!raw) return null;
+  try { return migrate(JSON.parse(raw), Date.now()); }
+  catch (e) {
+    // Never silently wipe a save we can't read: keep a backup copy.
+    try { localStorage.setItem(KEY + '.backup.' + Date.now(), raw); } catch { }
+    console.error('save load failed', e); return null;
+  }
 }
 
 // Inventory helpers

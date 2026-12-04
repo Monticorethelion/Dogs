@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);          // localStorage save games
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE); // always load the game files shipped in this APK version
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {

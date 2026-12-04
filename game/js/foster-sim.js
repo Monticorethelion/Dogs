@@ -1,5 +1,110 @@
 // Fostering + growth simulation hooks (owned by the fostering piece).
-// Registers functions in simHooks (state.js) that run on every real-time tick:
-// new foster offers arriving, readiness for forever homes, letters from alumni, growth milestones.
-import { simHooks } from './state.js';
-simHooks.push((state, now, dtH) => { /* implemented by fostering piece */ });
+// Registers a function in simHooks (state.js) that runs on every real-time tick:
+// care tracking, readiness + family applicants, growth milestones ("Grew up!" cards),
+// new foster offers, letters from alumni. Pending cards pop up as dialogs on main scenes.
+import { simHooks, stageOf } from './state.js';
+import { STAGES } from './config.js';
+import { game } from './game.js';
+import { ui, PAL, text, wrapText } from './ui.js';
+import { ensureFoster, ensureDog, careNow, readiness, pickApplicants, makeOffer, nextOfferDelay, addMail, deliverLetters, DAY, findDog } from './foster/logic.js';
+import { drawGrewUp, Particles, CONFETTI } from './foster/art.js';
+import { RESCUE } from './data/names.js';
+
+const stageIndex = id => STAGES.findIndex(s => s.id === id);
+
+export function fosterTick(state, now, dtH) {
+  const f = ensureFoster(state);
+  for (const dog of state.dogs) {
+    ensureDog(dog, now);
+    // care score: slow moving average of how well needs are met (tau ~ 10 h)
+    const k = 1 - Math.exp(-dtH / 10);
+    dog.careScore += (careNow(dog) - dog.careScore) * k;
+    dog.stats && (dog.stats.daysCared = Math.floor((now - dog.arrivedAt) / DAY));
+    // growth milestones
+    const st = stageOf(dog, now).id;
+    if (st !== dog.lastStageSeen) {
+      if (stageIndex(st) > stageIndex(dog.lastStageSeen)) {
+        const from = dog.lastStageSeen;
+        f.pendingCards.push({ dogId: dog.id, from, to: st, at: now });
+        const label = STAGES.find(s => s.id === st).label.toLowerCase();
+        addMail(state, { at: now, kind: 'growth', dogId: dog.id, title: `${dog.name} grew up!`, from: RESCUE.coordinatorFull,
+          body: `Look at that! ${dog.name} is ${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label} now. Bigger paws, new habits, same wonderful dog. Thank you for helping ${dog.name} grow.` });
+      }
+      dog.lastStageSeen = st;
+    }
+    // readiness for a forever home
+    if (dog.status === 'foster') {
+      const r = readiness(dog, now);
+      if (r.ready && !dog.readyForHome) {
+        dog.readyForHome = true;
+        if (!dog.applicants.length) { dog.applicants = pickApplicants(state, dog, now); dog.applicantsAt = now; }
+        addMail(state, { at: now, kind: 'notice', dogId: dog.id, action: 'meet', title: `Families want to meet ${dog.name}!`,
+          body: `${dog.name} is happy, settled and ready for a forever home. ${dog.applicants.length} families have applied. Visit the Foster centre to meet them, or keep ${dog.name} as long as you like. There is never any rush.` });
+        if (game.ui && game.sceneName && game.sceneName !== 'title') ui.toast(`${dog.name} is ready for a home!`, { icon: 'house' });
+      } else if (!r.ready) dog.readyForHome = false;
+      // refresh one applicant every few days so waiting brings new faces
+      if (dog.applicants.length && now - (dog.applicantsAt || now) > 3 * DAY) {
+        const fresh = pickApplicants(state, dog, now, 3).find(a => !dog.applicants.some(b => b.family === a.family));
+        if (fresh) { dog.applicants.shift(); dog.applicants.push(fresh); }
+        dog.applicantsAt = now;
+      }
+    }
+  }
+  if (!state.flags.introDone) return;
+  // offers expire after a few days (another foster stepped in)
+  f.offers = f.offers.filter(o => !o.expiresAt || o.expiresAt > now);
+  // new foster offers
+  let guard = 0;
+  while (now >= f.nextArrivalAt && guard++ < 2) {
+    if (f.offers.length < 3) {
+      const o = makeOffer(state, now);
+      f.offers.push(o);
+      addMail(state, { at: now, kind: 'offer', action: 'offers', title: `${o.name} needs a foster`, offerId: o.id,
+        body: `${o.name} just arrived at ${RESCUE.name}. ${o.backstory} Could you make room for ${o.sex === 'girl' ? 'her' : 'him'}?` });
+    }
+    f.nextArrivalAt = Math.max(f.nextArrivalAt, now - DAY) + nextOfferDelay(state.fosterStars);
+  }
+  if (f.nextArrivalAt < now) f.nextArrivalAt = now + nextOfferDelay(state.fosterStars);
+  // alumni letters
+  const got = deliverLetters(state, now);
+  if (got.length && game.ui && game.sceneName && game.sceneName !== 'title') ui.toast(`A letter from ${got[got.length - 1].alum.dog.name}!`, { icon: 'heart' });
+  maybeShowCard(state);
+}
+
+// ---- "Grew up!" cards: shown next time the player is on a main scene ----
+const CARD_SCENES = new Set(['home', 'foster', 'walk', 'training', 'shop', 'contest']);
+let cardFx = null;
+export function maybeShowCard(state) {
+  const f = state.foster;
+  if (!f || !f.pendingCards.length || !game.ui || !CARD_SCENES.has(game.sceneName)) return false;
+  if (ui.dialogStack.length || (game.scene && game.scene.busy)) return false;
+  const card = f.pendingCards.shift();
+  const dog = findDog(state, card.dogId);
+  if (!dog) return false;
+  game.audio && game.audio.play('success');
+  ui.toast(`${dog.name} grew up!`, { icon: 'star' });
+  cardFx = new Particles(); let started = false, last = game.time;
+  ui.dialog({
+    w: 500, h: 620, title: '',
+    draw(ctx, x, y, w, h) {
+      const t = game.time, dt = Math.min(0.05, t - last); last = t;
+      if (!started) { started = true; cardFx.burst(x + w / 2, y + 120, 40, 'confetti', { colors: CONFETTI, speed: 420, spread: Math.PI * 1.6, size: 18, life: 2.2 }); }
+      cardFx.update(dt);
+      ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, w - 6, h - 6); ctx.clip();
+      const { toSt } = drawGrewUp(ctx, dog, card, x + 10, y + 76, w - 20, 370, t, game.now());
+      ctx.restore();
+      const pop = 1 + Math.max(0, 0.25 - (t % 3) * 0.3);
+      ctx.save(); ctx.translate(x + w / 2, y + 44); ctx.scale(pop, pop);
+      text(ctx, 'Grew up!', 0, 0, { size: 40, color: PAL.terracotta, stroke: { color: PAL.white, width: 8 } });
+      ctx.restore();
+      text(ctx, `${dog.name} is ${/^[aeiou]/i.test(toSt.label) ? 'an' : 'a'} ${toSt.label.toLowerCase()} now!`, x + w / 2, y + 462, { size: 24 });
+      const line = { young: 'Longer legs, bigger appetite, and ready to learn harder tricks.', adult: 'All grown up: calmer, steadier and full of love.', senior: 'A grey muzzle and a golden heart. Extra naps, please.' }[toSt.id] || 'So much bigger already!';
+      wrapText(ctx, line, x + w / 2, y + 486, w - 60, { size: 18, align: 'center', color: PAL.cocoa });
+      cardFx.draw(ctx);
+    },
+    buttons: [{ id: 'grewup_ok', label: 'Aww!', onTap: () => { game.audio && game.audio.play('bark'); game.save(); } }],
+  });
+  return true;
+}
+
+simHooks.push((state, now, dtH) => fosterTick(state, now, dtH));
