@@ -440,7 +440,7 @@ export const ui = {
     if (!prefs.vibrate) return false;
     if (typeof ms === 'number' && ms < 15 && this.time - this._lastHaptic < 0.06) return false; // no buzz storms
     this._lastHaptic = this.time;
-    try { if (typeof navigator !== 'undefined' && navigator.vibrate) return navigator.vibrate(ms); } catch { }
+    try { if (typeof navigator !== "undefined" && navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) return navigator.vibrate(ms); } catch { }
     return false;
   },
 
