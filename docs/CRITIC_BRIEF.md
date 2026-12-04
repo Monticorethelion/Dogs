@@ -40,3 +40,11 @@ ORIGINALITY: <ok / issues>
 SOURCES: <urls>
 SCREENSHOTS: <paths of the most telling shots>
 ```
+
+## 3D build (v0.2+)
+The game now renders the world and dogs in 3D (Three.js) with a 2D HUD on top. Judge it as a 3D game against the
+reference: look at the dogs from several camera angles (orbit the camera: 1-finger drag on empty space, or the
+scene's debug helpers), mid-turn, mid-animation, close up while petting and from far away. Flat, stiff, floaty,
+clipping, skating feet, popping between poses, z-fighting, jaggy shadows or empty-looking rooms are flaws. Check
+`g.gfx.stats` (draw calls, triangles) against the phone budget in `docs/BUILDER_BRIEF.md`. Headless rendering is
+software-only, so don't judge fps; judge the counts.

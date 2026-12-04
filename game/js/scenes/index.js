@@ -9,5 +9,6 @@ import { contest } from './contest.js';
 import { shop } from './shop.js';
 import { foster } from './foster.js';
 import { gallery } from './gallery.js';
+import { dog3d } from './dog3d.js';
 
-export const scenes = { title, intro, home, walk, training, contest, shop, foster, gallery };
+export const scenes = { title, intro, home, walk, training, contest, shop, foster, gallery, dog3d };

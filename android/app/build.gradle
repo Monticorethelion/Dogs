@@ -23,7 +23,7 @@ android {
         minSdk 24
         targetSdk 35
         versionCode 100 + ciRun
-        versionName "0.1.${ciRun}"
+        versionName "0.2.${ciRun}"
     }
     // The game itself is the web app in /game, packaged as assets.
     sourceSets { main { assets.srcDirs = ['../../game'] } }

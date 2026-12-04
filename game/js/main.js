@@ -7,14 +7,16 @@ import { ui } from './ui.js';
 import { audio } from './audio.js';
 import { scenes } from './scenes/index.js';
 import './foster-sim.js';
+import { gfx } from './gfx/gfx.js';
 
 const canvas = document.getElementById('game');
+gfx.init(canvas);
 const ctx = canvas.getContext('2d');
-Object.assign(game, { ctx, canvas, scenes, ui, audio, saveState });
+Object.assign(game, { ctx, canvas, scenes, ui, audio, saveState, gfx });
 // Default background music per scene (scenes may override in enter()).
 const SCENE_MUSIC = { home: 'home', training: 'training', foster: 'foster', shop: 'shop', walk: 'walk', gallery: null, contest: 'contest' };
 const goRaw = game.go.bind(game);
-game.go = (name, params) => { if (name in SCENE_MUSIC) audio.music(SCENE_MUSIC[name]); goRaw(name, params); };
+game.go = (name, params) => { if (name in SCENE_MUSIC) audio.music(SCENE_MUSIC[name]); gfx.use(null); goRaw(name, params); };
 ui.audio = audio;
 
 window.__game = game; // debug + test harness hook
@@ -32,6 +34,7 @@ function resize() {
   canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
   canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
   game.pixelRatio = (cw * dpr) / W;
+  gfx.resize(game.offX, game.offY, cw, ch, dpr);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -89,6 +92,7 @@ function frame(t) {
   try {
     if (game.scene && game.scene.update) game.scene.update(dt);
     ui.update(dt);
+    gfx.render(dt);
     ui.beginFrame();
     ctx.setTransform(game.pixelRatio, 0, 0, game.pixelRatio, 0, 0);
     ctx.clearRect(0, 0, W, H);
