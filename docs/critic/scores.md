@@ -2,14 +2,14 @@
 
 | Piece | Round 1 | Round 2 | Round 3 | Round 4 |
 |---|---|---|---|---|
-| Dog art and animation | 6 | 6 | | |
-| Home room and care | 6 | 6 | | |
-| Walks | 6 | 7 | | |
-| Trick training | 5 | 6 | | |
-| Contests | 6 | 6 | | |
-| Shops and economy | 5 | 7 | | |
-| Fostering and growth | 7 | 7 | | |
-| First impression, UI, audio | 6 | 7 | | |
+| Dog art and animation | 6 | 6 | 6 | |
+| Home room and care | 6 | 6 | 6 | |
+| Walks | 6 | 7 | 8 | |
+| Trick training | 5 | 6 | 7 | |
+| Contests | 6 | 6 | 6 | |
+| Shops and economy | 5 | 7 | 7 | |
+| Fostering and growth | 7 | 7 | 7 | |
+| First impression, UI, audio | 6 | 7 | 6 | |
 
 ## Round 1 biggest flaws
 - Dog art: rigid "paper puppet" motion, no spine flex or ear/tail follow-through.
@@ -30,3 +30,13 @@
 - Shop: shops cut off from the world; swap cart only sells.
 - Fostering: emotional peaks let down by art (collar over mouth, identical album photos, seniors look young).
 - UI/audio: all-synth dog voices; inconsistent headers and wallets across scenes.
+
+## Round 3 biggest flaws
+- Dog art: in play the dog is small and side-on; doesn't follow the finger or lean into the hand like the reference.
+- Home: fetch and tug still happen on small dogs at the back of the room.
+- Walks: timed prompts with a control legend; leash not physical; landmark events dropped by spacing code.
+- Tricks: signs drawn in empty sky far from the dog; the "it clicked" bulb echoes the reference's icon.
+- Contests: obedience crash from Expert class up (reset code commented out); big dogs miss in-reach discs.
+- Shop: deal can be a locked item for new players; walk-to-shop link unreliable; no "how to earn" guidance.
+- Fostering: farewell staging (dog hidden behind family, 1-second look-back window).
+- UI/audio: still all-synth audio; header anchors differ per scene; condensed text; large-text mode too weak.
