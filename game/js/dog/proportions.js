@@ -12,7 +12,7 @@ const SENIOR_FROM = (STAGES.find(s => s.id === 'senior') || { fromMonths: 96 }).
 const BUILD = {
   medium: {},
   sturdy: { chest: 1.1, hip: 1.06, legW: 1.14, body: 1.06, head: 1.04, neck: 1.0 },
-  long:   { body: 1.62, leg: 0.5, legW: 1.18, chest: 0.98, hip: 0.92, neck: 0.75, paw: 1.08 },
+  long:   { body: 1.62, leg: 0.6, legW: 1.18, chest: 0.98, hip: 0.92, neck: 0.75, paw: 1.08, chestY: 0.86, hipY: 0.88 }, // long + low, but legs still read below the belly
   slim:   { chest: 0.86, hip: 0.82, leg: 1.2, legW: 0.8, body: 0.88, neck: 1.25, head: 0.92 },
   stocky: { body: 0.74, chest: 1.12, hip: 1.04, leg: 0.68, legW: 1.25, head: 1.2, neck: 0.5 },
 };
@@ -91,9 +91,9 @@ export function proportions(dog, now) {
     headR: 33 * bm('head') * (1 + 0.6 * pp) * (T.head || 1),
     bodyLen: 68 * bm('body') * (1 - 0.32 * pp + 0.05 * lanky),
     chestRx: 33 * bm('chest') * (1 - 0.06 * pp - 0.06 * lanky),
-    chestRy: 33 * bm('chest') * (1 + 0.05 * pp - 0.08 * lanky),
+    chestRy: 33 * bm('chest') * bm('chestY') * (1 + 0.05 * pp - 0.08 * lanky),
     hipRx: 28 * bm('hip') * (1 - 0.04 * pp - 0.05 * lanky),
-    hipRy: 27.5 * bm('hip') * (1 + 0.06 * pp - 0.07 * lanky),
+    hipRy: 27.5 * bm('hip') * bm('hipY') * (1 + 0.06 * pp - 0.07 * lanky),
     legLen: 60 * bm('leg') * (1 - 0.36 * pp + 0.1 * lanky),
     legW: 13.5 * bm('legW') * (1 + 0.14 * pp - 0.1 * lanky),
     pawRx: 9.5 * bm('paw') * (1 + 0.42 * pp),

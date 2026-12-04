@@ -1,6 +1,8 @@
 // Neighbours of Bramblewick (original characters) and the little art for people and found items.
 import { PAL, roundRect, icon } from '../ui.js';
 import { makeDog } from '../state.js';
+import { ITEMS } from '../data/items.js';
+import { drawItemArt as shopItemArt } from '../shop/art.js';
 
 export const NEIGHBOURS = [
   { id: 'rosa', name: 'Rosa', dog: { name: 'Pickle', breed: 'dachshund', ageMonths: 30 }, skin: '#f1c7a5', hair: '#5a3d31', style: 'bun', coat: '#c7b6e8', pants: '#5d6f8f',
@@ -109,9 +111,43 @@ export function drawItemArt(ctx, id, x, y, s = 1) {
     case 'treat': icon(ctx, 'bone', 0, 0, 34, '#e9b26a'); ctx.beginPath(); ctx.restore(); return;
     case 'ball': icon(ctx, 'ball', 0, 0, 30); ctx.restore(); return;
     default:
+      if (ITEMS[id]) { ctx.restore(); shopItemArt(ctx, id, x, y, 40 * s, { bob: false }); return; }
       ctx.fillStyle = PAL.lilac; roundRect(ctx, -14, -10, 28, 24, 4); ctx.fill(); ctx.stroke();
       ctx.fillStyle = PAL.coral; ctx.fillRect(-3, -10, 6, 24); ctx.fillRect(-14, -1, 28, 5);
       ctx.beginPath(); ctx.ellipse(-6, -14, 6, 4, 0.5, 0, 7); ctx.ellipse(6, -14, 6, 4, -0.5, 0, 7); ctx.fill(); ctx.stroke();
   }
   ctx.restore();
+}
+
+// You, the owner, sitting on a bench (side view, facing right). (x, by): bench centre on the pavement's back edge.
+// Returns the hand point holding the leash.
+export function drawSeatedOwner(ctx, x, by, t, { pet = 0 } = {}) {
+  const sy = by - 30, breathe = Math.sin(t * 2) * 1.5;
+  ctx.save(); ctx.translate(x, 0); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
+  // legs: thigh along the seat, shin down to the ground, trainers
+  ctx.fillStyle = '#5d6f8f';
+  roundRect(ctx, -22, sy - 20, 66, 22, 10); ctx.fill(); ctx.stroke();
+  roundRect(ctx, 26, sy - 14, 20, 52, 9); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff6ea'; roundRect(ctx, 26, sy + 30, 32, 14, 7); ctx.fill(); ctx.stroke();
+  // body (blue striped jumper, same as the sleeve you see while walking)
+  ctx.save(); ctx.translate(-10, sy - 18 + breathe * 0.3);
+  ctx.fillStyle = '#7fb6d9';
+  ctx.beginPath(); ctx.moveTo(-22, 0); ctx.quadraticCurveTo(-28, -60, -14, -84); ctx.quadraticCurveTo(6, -92, 22, -80); ctx.quadraticCurveTo(30, -50, 24, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.save(); ctx.clip(); ctx.fillStyle = 'rgba(255,255,255,0.35)'; for (let i = 0; i < 5; i++) ctx.fillRect(-30, -78 + i * 17, 64, 7); ctx.restore();
+  // head
+  const hy = -112;
+  ctx.fillStyle = '#f2c9a6'; ctx.beginPath(); ctx.arc(6, hy, 24, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#6b4a35'; ctx.beginPath(); ctx.arc(2, hy - 6, 25, Math.PI * 0.95, Math.PI * 1.9); ctx.quadraticCurveTo(10, hy - 14, -20, hy + 4); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(18, hy + 2, 2.6, 0, 7); ctx.fill();
+  ctx.strokeStyle = PAL.ink; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(16, hy + 8, 5, 0.2, Math.PI - 0.6); ctx.stroke();
+  ctx.fillStyle = 'rgba(239,138,106,0.45)'; ctx.beginPath(); ctx.arc(22, hy + 10, 4.5, 0, 7); ctx.fill();
+  // arm reaching down toward the dog (petting bob)
+  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.fillStyle = '#7fb6d9';
+  const a = -0.9 + Math.sin(t * 5) * 0.12 * pet;
+  ctx.save(); ctx.translate(14, -70); ctx.rotate(a);
+  roundRect(ctx, -8, 0, 16, 64, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#f2c9a6'; ctx.beginPath(); ctx.arc(0, 68, 9, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+  ctx.restore(); ctx.restore();
+  return { x: x - 10 + 14 - Math.sin(a) * 68, y: sy - 18 - 70 + Math.cos(a) * 68 };
 }

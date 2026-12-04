@@ -17,7 +17,7 @@
 //   { type: 'pose', pose, dur, expression, tailWag, lookAt, face, wiggle, onTick(a,dt,task) }
 //   { type: 'do', fn(a) }                                             run a callback instantly
 // Every task may also have onStart(a, task), onEnd(a, task) and until(a) -> true to finish early.
-import { drawDog, dogHitTest, dogBounds } from './render.js';
+import { drawDog, dogHitTest, dogBounds, dogAnchors } from './render.js';
 import { moodOf, stageOf } from '../state.js';
 import { PAL, icon } from '../ui.js';
 import { drawBowl } from '../room.js';
@@ -38,6 +38,7 @@ export class DogActor {
     this.tasks = []; this.cur = null;
     this.sq = 0; this.vsq = 0;            // squash spring
     this.wiggle = 0;                      // shake-off wobble amplitude
+    this.lean = 0; this.leanT = 0;        // lean (radians) around the feet, e.g. into a petting hand
     this.bubble = null;                   // { kind, t, dur }
     this.idleFor = 0; this.moving = false; this.speed = 0;
     this.lookOverride = null; this.lookOverrideT = 0;
@@ -75,6 +76,7 @@ export class DogActor {
     this.vsq += (-140 * this.sq - 11 * this.vsq) * dt; this.sq += this.vsq * dt;
     if (this.z > 0 || this.vz > 0) { this.vz -= 2600 * dt; this.z += this.vz * dt; if (this.z <= 0) { this.z = 0; this.vz = 0; this.squashImpulse(0.35); } }
     this.wiggle *= Math.exp(-2.5 * dt);
+    this.lean += (this.leanT - this.lean) * Math.min(1, dt * 8); this.leanT *= Math.exp(-2.5 * dt);
     if (this.bubble) { this.bubble.t += dt; if (this.bubble.t > this.bubble.dur) this.bubble = null; }
     if (this.lookOverrideT > 0) { this.lookOverrideT -= dt; if (this.lookOverrideT <= 0) this.lookOverride = null; }
 
@@ -167,10 +169,13 @@ export class DogActor {
       ctx.fillStyle = `rgba(59,42,34,${0.16 * Math.max(0.3, 1 - this.z / 200)})`;
       ctx.beginPath(); ctx.ellipse(o.x, this.y, b.w * 0.35 * Math.max(0.5, 1 - this.z / 300), 8, 0, 0, 7); ctx.fill();
     }
-    ctx.translate(o.x + wig * 6 * o.scale, o.y);
-    ctx.rotate(wig * 0.12);
+    const tx = o.x + wig * 6 * o.scale, ty = o.y;
+    ctx.translate(tx, ty);
+    ctx.rotate(wig * 0.12 + this.lean);
     ctx.scale(sx, sy);
-    drawDog(ctx, this.dog, { ...o, x: 0, y: 0 });
+    // drawn at the origin under a transform: lookAt must be in the same local space
+    const lookAt = o.lookAt ? { x: o.lookAt.x - tx, y: o.lookAt.y - ty } : null;
+    drawDog(ctx, this.dog, { ...o, x: 0, y: 0, lookAt, shadow: o.shadow ?? !(this.z > 1 || this.lift > 0) });
     ctx.restore();
   }
   drawBubble(ctx, now) {
@@ -178,7 +183,7 @@ export class DogActor {
     const b = this.bubble, k = Math.min(1, b.t * 5, (b.dur - b.t) * 4);
     if (k <= 0) return;
     const h = this.head(now);
-    const bx = h.x + this.facing * 26, by = h.y - 62 * this.scale - 10;
+    const bx = h.x + this.facing * 26, by = h.y - 44 * this.scale - 10;
     ctx.save(); ctx.globalAlpha = k; ctx.translate(bx, by + Math.sin(b.t * 3) * 3); ctx.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k);
     // cloud bubble with two trailing puffs
     ctx.fillStyle = 'rgba(59,42,34,0.15)'; ctx.beginPath(); ctx.ellipse(2, 4, 34, 27, 0, 0, 7); ctx.fill();
@@ -194,15 +199,9 @@ export class DogActor {
   // ---------------------------------------------------------- geometry helpers
   bounds(now) { return dogBounds(this.dog, this.opts(now)); }
   hit(p, now) { return dogHitTest(this.dog, this.opts(now), p); }
-  head(now) {
-    const b = this.bounds(now), low = this.pose === 'lie' || this.pose === 'sleep' || this.pose === 'belly';
-    return { x: this.x + this.facing * b.w * 0.36, y: b.y + b.h * (low ? 0.55 : 0.3) };
-  }
-  mouth(now) {
-    const b = this.bounds(now);
-    const down = this.pose === 'eat' || this.pose === 'drink';
-    return { x: this.x + this.facing * b.w * (down ? 0.44 : 0.46), y: b.y + b.h * (down ? 0.78 : 0.45) };
-  }
+  anchors(now) { return dogAnchors(this.dog, this.opts(now)); }
+  head(now) { const h = this.anchors(now).head; return { x: h.x, y: h.y }; }
+  mouth(now) { const m = this.anchors(now).mouth; return { x: m.x, y: m.y }; }
   stage(now) { return stageOf(this.dog, now).id; }
 }
 

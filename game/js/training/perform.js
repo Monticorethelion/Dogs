@@ -1,5 +1,7 @@
 // Performing a trick on cue. Shared by the training scene (practice) and contests (obedience).
-//   performTrick(dog, trickId, rng = Math.random) -> { ok, pose, quality, fail?, did? }
+//   performTrick(dog, trickId, rng = Math.random, { clarity } = {}) -> { ok, pose, quality, fail?, did? }
+//     clarity: optional 0..1, how cleanly the sign was drawn (recognizeForDog().score). A clean sign makes
+//              the dog likelier to get it and crisper; a sloppy one costs both. Omitted = neutral.
 //     ok:      the dog did the asked trick
 //     pose:    renderer pose the dog actually ends up in (the trick's pose, a wrong trick's pose,
 //              'stand' when confused, 'walk' when it wanders off)
@@ -22,13 +24,16 @@ export function successChance(dog, trickId) {
   return clamp01(Math.min(0.98, p));
 }
 
-export function performTrick(dog, trickId, rng = Math.random) {
+export function performTrick(dog, trickId, rng = Math.random, { clarity } = {}) {
   const t = TRICKS[trickId];
   const m = dog.tricks?.[trickId] || 0;
   if (!t) return { ok: false, pose: 'stand', quality: 0, fail: 'confused' };
-  const p = successChance(dog, trickId);
+  const c = clarity == null ? null : clamp01(clarity);
+  let p = successChance(dog, trickId);
+  if (c != null) p = clamp01(Math.min(0.98, p * (0.78 + 0.3 * c)));
   if (rng() < p) {
-    const q = 0.3 + 0.62 * (m / 100) + (rng() - 0.5) * 0.24 * (1.15 - m / 100);
+    let q = 0.3 + 0.62 * (m / 100) + (rng() - 0.5) * 0.24 * (1.15 - m / 100);
+    if (c != null) q += (c - 0.6) * 0.3;
     const e = dog.needs?.energy ?? 80;
     return { ok: true, pose: t.pose, quality: clamp01(q * (e < 25 ? 0.85 : 1)), trick: trickId };
   }

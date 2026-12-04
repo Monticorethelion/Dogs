@@ -23,6 +23,8 @@ export const DECOR = {
     sky:    { name: 'Cloud Nine',      base: '#dcecf7', alt: '#ffffff', accent: '#9ccbe8', curtain: '#ffd97a' },
     lilac:  { name: 'Lilac Trellis',   base: '#ece3f6', alt: '#d9c9ee', accent: '#b49ad9', curtain: '#f7b98b' },
     butter: { name: 'Sunny Pawprints', base: '#fff1c4', alt: '#f8df98', accent: '#e8b74e', curtain: '#9cc5a1' },
+    stripes: { name: 'Candy Stripes',  base: '#fbe3c4', alt: '#f4a7b9', accent: '#fff6ea', curtain: '#9cc5a1' },
+    stars:  { name: 'Starry Night',    base: '#3d4a7a', alt: '#ffd97a', accent: '#c7b6e8', curtain: '#ffd97a', dark: true },
   },
   floor: {
     wood:     { name: 'Honey Planks',  a: '#e2b07a', b: '#d39d65', line: '#b57d4a' },
@@ -30,6 +32,7 @@ export const DECOR = {
     birch:    { name: 'Birch Planks',  a: '#f0dcb8', b: '#e6cda3', line: '#c9a877' },
     tile:     { name: 'Terracotta Tile', a: '#e9a27e', b: '#f6dcc4', line: '#c87b5b' },
     carpet:   { name: 'Moss Carpet',   a: '#a9c8a0', b: '#9dbe94', line: '#86a87e' },
+    checker:  { name: 'Checkerboard',  a: '#fff6ea', b: '#4a4e69', line: '#3a3d55' },
   },
   rug: {
     none:    { name: 'No Rug' },
@@ -38,12 +41,17 @@ export const DECOR = {
     bone:    { name: 'Bone Rug',        a: '#fff1de', b: '#f3dcc0', c: '#c8a27e' },
     paw:     { name: 'Paw Print Rug',   a: '#c7b6e8', b: '#e7dcf7', c: '#8f78bf' },
     rainbow: { name: 'Rainbow Rug',     a: '#f4a7b9', b: '#ffd97a', c: '#a9d6f0' },
+    round_red: { name: 'Round Red Rug', a: '#d9534a', b: '#ffd97a', c: '#f7b98b' },
+    oval_blue: { name: 'Oval Blue Rug', a: '#4a7fd8', b: '#a9d6f0', c: '#2f5fae' },
   },
   bed: {
     basic:  { name: 'Comfy Cushion', a: '#c8644a', b: '#f7d9bf', c: '#9e4a35' },
     donut:  { name: 'Fluffy Donut',  a: '#efe6dc', b: '#d9c7b5', c: '#bba48d' },
     basket: { name: 'Wicker Basket', a: '#c99a5b', b: '#f4a7b9', c: '#9a6f3a' },
     royal:  { name: 'Royal Velvet',  a: '#7b3b8c', b: '#c7a3d6', c: '#e5b94a' },
+    cushion: { name: 'Cloud Cushion', a: '#a9d6f0', b: '#e6f4fb', c: '#7fb3d2' },
+    tent:   { name: 'Teepee Tent',   a: '#f3ece2', b: '#5a3d31', c: '#c8a27e' },
+    sofa:   { name: 'Tiny Sofa',     a: '#7c4a8a', b: '#a274b0', c: '#ffd97a' },
   },
 };
 const pick = (slot, id, def) => DECOR[slot][id] || DECOR[slot][def];
@@ -141,6 +149,14 @@ function drawWall(ctx, wp, L) {
   } else if (id === 'butter') {
     ctx.globalAlpha = 0.5;
     for (let row = 0, y = 26; y < ft; y += 52, row++) for (let x = (row % 2) * 34 + 18; x < W; x += 68) miniPaw(ctx, x, y, 0.45 * (row % 2 ? 1 : -1), wp.accent);
+  } else if (id === 'stripes') {
+    for (let x = 0; x < W; x += 40) { ctx.fillStyle = wp.alt; ctx.fillRect(x, 0, 15, ft); ctx.fillStyle = wp.accent; ctx.fillRect(x + 22, 0, 5, ft); }
+  } else if (id === 'stars') {
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    for (let i = 0; i < 90; i++) { ctx.beginPath(); ctx.arc(rnd() * W, rnd() * ft, 0.8 + rnd() * 1.2, 0, 7); ctx.fill(); }
+    for (let row = 0, y = 26; y < ft; y += 54, row++) for (let x = (row % 2) * 36 + 20; x < W; x += 72) star5(ctx, x + rnd() * 8, y + rnd() * 8, 6 + rnd() * 4, wp.alt, rnd() * 1.2);
+    ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(470, 40, 16, 0, 7); ctx.fill(); ctx.fillStyle = wp.base; ctx.beginPath(); ctx.arc(478, 34, 14, 0, 7); ctx.fill();
   } else { // cream dots
     for (let row = 0, y = 14; y < ft; y += 28, row++) for (let x = (row % 2) * 14 + 7; x < W; x += 28) { ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); }
   }
@@ -158,6 +174,11 @@ function drawWall(ctx, wp, L) {
   ctx.fillStyle = '#fff6ea'; ctx.fillRect(0, ft - 22, W, 22);
   ctx.fillStyle = 'rgba(90,61,49,0.15)'; ctx.fillRect(0, ft - 22, W, 3);
   ctx.fillStyle = 'rgba(90,61,49,0.3)'; ctx.fillRect(0, ft - 2, W, 3);
+}
+function star5(ctx, x, y, r, c, rot = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = c; ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fill(); ctx.restore();
 }
 function flower(ctx, x, y, r, c, c2) {
   ctx.save(); ctx.globalAlpha = 0.75; ctx.fillStyle = c2;
@@ -195,6 +216,17 @@ function drawFloor(ctx, fl, L) {
     ctx.strokeStyle = fl.line; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.5;
     for (const [y0] of rows) { ctx.beginPath(); ctx.moveTo(0, y0); ctx.lineTo(W, y0); ctx.stroke(); }
     for (let i = -14; i < 15; i++) { const a = vx + i * 78; ctx.beginPath(); ctx.moveTo(xAt(a, ft), ft); ctx.lineTo(a, fb); ctx.stroke(); }
+  } else if (id === 'checker') {
+    const rows = []; let y = ft, h = 24; while (y < fb) { rows.push([y, Math.min(fb, y + h)]); y += h; h *= 1.14; }
+    rows.forEach(([y0, y1], r) => {
+      for (let i = -16; i < 16; i++) {
+        if ((i + r) % 2 === 0) continue;
+        const a = vx + i * 60, b = a + 60;
+        ctx.fillStyle = fl.b; ctx.beginPath();
+        ctx.moveTo(xAt(a, y0), y0); ctx.lineTo(xAt(b, y0), y0); ctx.lineTo(xAt(b, y1), y1); ctx.lineTo(xAt(a, y1), y1); ctx.fill();
+      }
+    });
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(0, ft, W, (fb - ft) * 0.35);
   } else if (id === 'carpet') {
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < 1400; i++) {
@@ -265,6 +297,19 @@ function drawRug(ctx, id, r, L) {
     for (const [px, py] of [[-0.78, -0.25], [-0.3, -0.72], [0.3, -0.72], [0.78, -0.25]]) { ctx.beginPath(); ctx.ellipse(x + px * rx, y + py * ry, rx * 0.2, ry * 0.34, 0, 0, 7); ctx.fill(); }
     ctx.fillStyle = r.b; ctx.beginPath(); ctx.ellipse(x, y + ry * 0.25, rx * 0.4, ry * 0.5, 0, 0, 7); ctx.fill();
     ctx.strokeStyle = r.c; ctx.lineWidth = 2; ctx.setLineDash([3, 5]); ctx.stroke(); ctx.setLineDash([]);
+  } else if (id === 'round_red') {
+    const k = Math.min(rx, ry * 2.4);
+    ctx.fillStyle = r.a; ctx.beginPath(); ctx.ellipse(x, y, k, k * ry / rx * 1.15, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = r.b; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(x, y, k * 0.74, k * ry / rx * 0.85, 0, 0, 7); ctx.stroke();
+    ctx.strokeStyle = r.c; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y, k * 0.44, k * ry / rx * 0.5, 0, 0, 7); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.ellipse(x - k * 0.2, y - ry * 0.3, k * 0.4, ry * 0.25, 0, 0, 7); ctx.fill();
+    fringe(ctx, x, y, k, k * ry / rx * 1.15, r.b);
+  } else if (id === 'oval_blue') {
+    for (let i = 0; i < 6; i++) { // braided rings
+      const k = 1 - i * 0.15; ctx.fillStyle = [r.a, r.b, r.c, r.a, r.b, '#e6f4fb'][i];
+      ctx.beginPath(); ctx.ellipse(x, y, rx * k, ry * k, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+    }
   } else if (id === 'rainbow') {
     const cols = ['#f4a7b9', '#f7b98b', '#ffd97a', '#cfe9d2', '#a9d6f0', '#c7b6e8', '#fff6ea'];
     cols.forEach((c, i) => { const k = 1 - i * 0.13; ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y, rx * k, ry * k, 0, 0, 7); ctx.fill(); });
@@ -511,6 +556,35 @@ export function drawBed(ctx, id, x, y, part, t = 0) {
       ctx.fillStyle = b.b; ctx.beginPath(); ctx.ellipse(x, y - 6, rx * 0.86, ry * 0.7, 0, 0, 7); ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,0.5)';
       for (let i = -3; i <= 3; i++) for (let j = -1; j <= 1; j++) { ctx.fillRect(x + i * 18 - 4, y - 6 + j * 10 - 2, 8, 4); }
+    } else if (id === 'cushion') {
+      ctx.fillStyle = b.c; ctx.beginPath(); ctx.ellipse(x, y - 6, rx + 2, ry + 10, 0, 0, 7); ctx.fill();
+      for (let a = 0; a < Math.PI * 2; a += 0.5) { ctx.fillStyle = b.a; ctx.beginPath(); ctx.arc(x + Math.cos(a) * rx * 0.82, y - 10 + Math.sin(a) * (ry + 2) * 0.8, 20, 0, 7); ctx.fill(); }
+      ctx.fillStyle = b.b; ctx.beginPath(); ctx.ellipse(x, y - 6, rx * 0.72, ry * 0.6, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.beginPath(); ctx.ellipse(x - 26, y - 30, 26, 7, -0.1, 0, 7); ctx.fill();
+      ctx.fillStyle = b.c; for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.arc(x + i * 18, y - 6 + Math.abs(i) * 2, 2.5, 0, 7); ctx.fill(); }
+    } else if (id === 'tent') {
+      ctx.fillStyle = b.b; ctx.beginPath(); ctx.ellipse(x, y - 2, rx * 0.9, ry * 0.7, 0, 0, 7); ctx.fill(); // floor mat
+      // poles
+      ctx.strokeStyle = '#a77a43'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      for (const s2 of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + s2 * 10, y - 150); ctx.lineTo(x - s2 * 4, y - 118); ctx.stroke(); }
+      ctx.fillStyle = b.a; ctx.strokeStyle = 'rgba(90,61,49,0.55)'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(x - rx * 0.95, y + 4); ctx.lineTo(x, y - 128); ctx.lineTo(x + rx * 0.95, y + 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(200,162,126,0.25)'; ctx.beginPath(); ctx.moveTo(x, y - 128); ctx.lineTo(x + rx * 0.95, y + 4); ctx.lineTo(x + rx * 0.4, y + 4); ctx.closePath(); ctx.fill();
+      // dark doorway with flaps tied back
+      ctx.fillStyle = '#6b4a3a'; ctx.beginPath(); ctx.moveTo(x - 46, y + 2); ctx.lineTo(x, y - 84); ctx.lineTo(x + 46, y + 2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f7d9bf'; ctx.beginPath(); ctx.ellipse(x, y - 4, 40, 12, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#e9dccb'; for (const s2 of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x, y - 84); ctx.quadraticCurveTo(x + s2 * 30, y - 40, x + s2 * 54, y + 2); ctx.lineTo(x + s2 * 40, y + 2); ctx.quadraticCurveTo(x + s2 * 20, y - 40, x, y - 84); ctx.fill(); }
+      // bunting
+      const cols = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose];
+      for (let i = 0; i < 7; i++) { const u = (i + 0.5) / 7, bx = x - rx * 0.62 + u * rx * 1.24, by = y - 60 + Math.abs(bx - x) * 0.05 + Math.sin(u * Math.PI) * 10;
+        ctx.fillStyle = cols[i % 5]; ctx.beginPath(); ctx.moveTo(bx - 7, by); ctx.lineTo(bx + 7, by); ctx.lineTo(bx, by + 12 + Math.sin(t * 2 + i) * 1.2); ctx.closePath(); ctx.fill(); }
+      ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x - rx * 0.62, y - 60); ctx.quadraticCurveTo(x, y - 40, x + rx * 0.62, y - 60); ctx.stroke();
+    } else if (id === 'sofa') {
+      ctx.fillStyle = b.a; roundRect(ctx, x - rx, y - 74, w, 66, 26); ctx.fill(); // backrest
+      ctx.fillStyle = 'rgba(255,255,255,0.12)'; roundRect(ctx, x - rx + 10, y - 68, w - 20, 16, 8); ctx.fill();
+      ctx.fillStyle = '#4e2d5a'; for (const bx of [-40, 0, 40]) { ctx.beginPath(); ctx.arc(x + bx, y - 46, 3, 0, 7); ctx.fill(); }
+      ctx.fillStyle = b.b; roundRect(ctx, x - rx + 14, y - 26, w - 28, 30, 12); ctx.fill(); // seat
+      for (const s2 of [-1, 1]) { ctx.fillStyle = '#8d5a9c'; roundRect(ctx, x + s2 * (rx - 6) - 16, y - 46, 32, 52, 14); ctx.fill(); } // arms
     } else if (id === 'royal') {
       ctx.fillStyle = b.a; roundRect(ctx, x - rx, y - 46, w, 46, 20); ctx.fill();
       ctx.strokeStyle = b.c; ctx.lineWidth = 3; roundRect(ctx, x - rx + 4, y - 42, w - 8, 40, 17); ctx.stroke();
@@ -535,6 +609,17 @@ export function drawBed(ctx, id, x, y, part, t = 0) {
       ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI); ctx.ellipse(x, y - 6, rx * 0.9, ry * 0.55, 0, Math.PI, 0, true); ctx.closePath();
       ctx.fillStyle = b.a; ctx.fill(); ctx.save(); ctx.clip(); weave(ctx, x, y, rx, ry, b.c, false); ctx.restore();
       ctx.strokeStyle = b.c; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y - 6, rx * 0.95, ry * 0.6, 0, 0.1, Math.PI - 0.1); ctx.stroke();
+    } else if (id === 'cushion') {
+      ctx.fillStyle = b.a; ctx.beginPath(); ctx.ellipse(x, y + 4, rx - 2, ry * 0.6, 0, 0.05, Math.PI - 0.05); ctx.ellipse(x, y - 4, rx * 0.72, ry * 0.4, 0, Math.PI - 0.1, 0.1, true); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)'; for (let a = 0.35; a < Math.PI - 0.3; a += 0.4) { ctx.beginPath(); ctx.arc(x + Math.cos(a) * rx * 0.82, y + 4 + Math.sin(a) * ry * 0.45, 6, 0, 7); ctx.fill(); }
+    } else if (id === 'tent') {
+      ctx.fillStyle = b.a; ctx.beginPath(); ctx.moveTo(x - rx * 0.95, y + 4); ctx.lineTo(x - 50, y + 4); ctx.lineTo(x - 56, y - 10); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + rx * 0.95, y + 4); ctx.lineTo(x + 50, y + 4); ctx.lineTo(x + 56, y - 10); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f7d9bf'; ctx.beginPath(); ctx.ellipse(x, y + 4, 44, 7, 0, 0, Math.PI); ctx.fill();
+    } else if (id === 'sofa') {
+      ctx.fillStyle = b.b; roundRect(ctx, x - rx + 14, y - 4, w - 28, 16, 8); ctx.fill();
+      ctx.fillStyle = b.a; roundRect(ctx, x - rx + 4, y + 6, w - 8, 18, 9); ctx.fill(); // skirt
+      for (const s2 of [-1, 1]) { ctx.fillStyle = '#8d5a9c'; roundRect(ctx, x + s2 * (rx - 6) - 16, y - 20, 32, 42, 14); ctx.fill(); ctx.fillStyle = b.c; roundRect(ctx, x + s2 * (rx - 14) - 4, y + 22, 8, 10, 3); ctx.fill(); }
     } else if (id === 'royal') {
       ctx.fillStyle = b.a; roundRect(ctx, x - rx, y - 8, w, 26, 12); ctx.fill();
       ctx.strokeStyle = b.c; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - rx + 10, y + 2); ctx.lineTo(x + rx - 10, y + 2); ctx.stroke();

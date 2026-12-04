@@ -7,13 +7,19 @@
 // ui.button styles: 'primary' | 'secondary' | 'round' | 'ghost'. Optional: color, size, disabled, badge
 // (true or a number: draws a notification dot), sound (sfx name on tap, default 'tap'; false = silent).
 // ui.dialog({ title, body, icon?, buttons: [{label, onTap, style, id}], draw?(ctx,x,y,w,h), w?, h?, dismissable? })
-// ui.toast(msg, { icon, color })
+// ui.toast(msg, { icon, color }): shown low on screen (just above the bottom nav / action row), at most 2
+//   at once, identical messages are merged. Scenes may set ui.toastY (centre y of the newest toast).
+// ui.header(ctx, title, { subtitle, x, y, color, wallet: {money, pawPoints} }) -> bottom y. One shared
+//   scene-title style (display font, terracotta, cream outline) + optional wallet at the top right.
+// ui.wallet(ctx, x, y, { money, pawPoints, align: 'left'|'right' }) -> {x, y, w, h}: one pill with coins
+//   then paw points, numbers formatted 1,200. ui.fmt(n) formats a number the same way.
+// PAL.primary is the default primary-button fill (white label passes WCAG AA, 5.4:1).
 import { W, H } from './config.js';
 
 export const PAL = {
   cream: '#fff6ea', paper: '#fbe8d3', peach: '#f7b98b', coral: '#ef8a6a', terracotta: '#c8644a',
   cocoa: '#5a3d31', ink: '#3b2a22', sage: '#9cc5a1', mint: '#cfe9d2', sky: '#a9d6f0', butter: '#ffd97a',
-  rose: '#f4a7b9', lilac: '#c7b6e8', white: '#ffffff', shadow: 'rgba(59,42,34,0.18)',
+  rose: '#f4a7b9', lilac: '#c7b6e8', white: '#ffffff', shadow: 'rgba(59,42,34,0.18)', primary: '#b04a33',
 };
 // Nunito and Baloo 2 are bundled in game/fonts (OFL) and loaded by index.html before boot.
 export const FONT = '"Nunito", "Varela Round", "Quicksand", "Trebuchet MS", system-ui, sans-serif';
@@ -293,7 +299,7 @@ export const ui = {
   dialogStack: [],
   time: 0,
   _anim: new Map(),   // per-button animation state: id -> { p (press 0..1), pop (time of last tap), seen }
-  resetButtons() { this.buttons = []; this._frame = []; this.pressed = null; },
+  resetButtons() { this.buttons = []; this._frame = []; this.pressed = null; this.toastY = null; },
   beginFrame() { this.buttons = this._frame; this._frame = []; },
 
   // Draws and registers a button. style: 'primary' | 'secondary' | 'round' | 'ghost'
@@ -312,7 +318,7 @@ export const ui = {
     const sc = 1 - a.p * 0.05 + bounce;
     const lift = 5, dy = a.p * (lift - 1);
 
-    const base = disabled ? '#ddd3c9' : (color || (style === 'secondary' ? PAL.cream : style === 'ghost' ? 'rgba(255,255,255,0.72)' : PAL.coral));
+    const base = disabled ? '#ddd3c9' : (color || (style === 'secondary' ? PAL.cream : style === 'ghost' ? 'rgba(255,255,255,0.72)' : PAL.primary));
     const r = style === 'round' ? Math.min(w, h) / 2 : Math.min(18, h / 2);
     const solid = typeof base === 'string' && base[0] === '#';
     ctx.save();
@@ -323,13 +329,13 @@ export const ui = {
     ctx.fillStyle = solid ? shade(base, -0.22) : 'rgba(90,61,49,0.35)'; roundRect(ctx, x, y + lift, w, h, r); ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
     // face
-    if (solid) { const g = ctx.createLinearGradient(0, y + dy, 0, y + dy + h); g.addColorStop(0, shade(base, 0.16)); g.addColorStop(1, base); ctx.fillStyle = g; }
+    if (solid) { const g = ctx.createLinearGradient(0, y + dy, 0, y + dy + h); g.addColorStop(0, shade(base, base === PAL.primary ? 0.08 : 0.16)); g.addColorStop(1, base); ctx.fillStyle = g; }
     else ctx.fillStyle = base;
     roundRect(ctx, x, y + dy, w, h, r); ctx.fill(); ctx.stroke();
     // gloss
-    ctx.fillStyle = 'rgba(255,255,255,0.3)'; roundRect(ctx, x + 7, y + dy + 4, w - 14, Math.max(4, h * 0.3), Math.max(2, r * 0.6)); ctx.fill();
+    ctx.fillStyle = base === PAL.primary ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.3)'; roundRect(ctx, x + 7, y + dy + 4, w - 14, Math.max(4, h * 0.22), Math.max(2, r * 0.6)); ctx.fill();
     const tc = style === 'primary' && !disabled && !color ? PAL.white : PAL.ink;
-    const shadowC = tc === PAL.white ? 'rgba(140,60,40,0.45)' : null;
+    const shadowC = tc === PAL.white ? 'rgba(70,22,12,0.5)' : null;
     const label_ = (lx, ly, opts) => { if (shadowC) text(ctx, label, lx, ly + 2, { ...opts, color: shadowC }); text(ctx, label, lx, ly, opts); };
     const cy = y + h / 2 + dy;
     if (ic && label) {
@@ -387,7 +393,51 @@ export const ui = {
   },
 
   // ---- Toasts: short floating messages ----
-  toast(msg, { icon: ic, color } = {}) { this.toasts.push({ msg: String(msg ?? ''), ic, color, t: 0 }); if (this.toasts.length > 3) this.toasts.shift(); },
+  toastY: null,
+  toast(msg, { icon: ic, color } = {}) {
+    msg = String(msg ?? '');
+    const dup = this.toasts.find(t => t.msg === msg);
+    if (dup) { dup.t = Math.min(dup.t, 0.4); dup.n = (dup.n || 1) + 1; dup.bump = this.time; return; } // merge repeats
+    this.toasts.push({ msg, ic, color, t: 0 });
+    while (this.toasts.length > 2) this.toasts.shift();
+  },
+  fmt(n) { n = Math.round(+n || 0); return (n < 0 ? '-' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); },
+
+  // Scene title in the shared style. Returns the y just below the header.
+  header(ctx, title, { subtitle, x = 20, y = 14, color = PAL.terracotta, size = 34, wallet, maxWidth } = {}) {
+    let ww = 0;
+    if (wallet) ww = this.wallet(ctx, W - 14, y + 4, { ...wallet, align: 'right' }).w + 12;
+    ctx.save();
+    ctx.font = displayFont(size); ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
+    const mw = maxWidth || (W - x - 14 - ww);
+    ctx.lineWidth = 6; ctx.strokeStyle = PAL.cream; ctx.strokeText(title, x, y, mw);
+    ctx.fillStyle = color; ctx.fillText(title, x, y, mw);
+    let by = y + size * 1.05;
+    if (subtitle) { text(ctx, subtitle, x + 2, by + 2, { size: 16, weight: 800, color: PAL.cocoa, align: 'left', baseline: 'top', maxWidth: mw }); by += 22; }
+    ctx.restore();
+    return by + 6;
+  },
+
+  // Wallet pill: coins then paw points. x,y = top-left (align 'right': x is the right edge).
+  wallet(ctx, x, y, { money, pawPoints, align = 'left', h = 40 } = {}) {
+    const parts = [];
+    if (money != null) parts.push(['coin', this.fmt(money)]);
+    if (pawPoints != null) parts.push(['paw', this.fmt(pawPoints)]);
+    ctx.save(); ctx.font = font(19, 900);
+    const ws = parts.map(([, s]) => 30 + ctx.measureText(s).width);
+    const w = 16 + ws.reduce((a, b) => a + b, 0) + (parts.length - 1) * 14;
+    const x0 = align === 'right' ? x - w : x;
+    panel(ctx, x0, y, w, h, { fill: PAL.cream, r: h / 2, shadow: true });
+    let cx = x0 + 10;
+    parts.forEach(([ic, s], i) => {
+      if (i) { ctx.fillStyle = 'rgba(90,61,49,0.25)'; ctx.fillRect(cx - 8, y + 9, 2, h - 18); }
+      icon(ctx, ic, cx + 12, y + h / 2, 24, ic === 'paw' ? PAL.terracotta : undefined);
+      text(ctx, s, cx + 28, y + h / 2 + 1, { size: 19, weight: 900, color: PAL.ink, align: 'left' });
+      cx += ws[i] + 14;
+    });
+    ctx.restore();
+    return { x: x0, y, w, h };
+  },
 
   // ---- Modal dialog: { title, body, buttons: [{label, onTap, style}], draw?(ctx, x, y, w, h) } ----
   dialog(d) { d._t = 0; this.dialogStack.push(d); this.pressed = null; this.audio && this.audio.play('open'); },
@@ -410,9 +460,12 @@ export const ui = {
       ctx.save();
       ctx.fillStyle = `rgba(40,25,18,${0.5 * Math.min(1, age / 0.18)})`; ctx.fillRect(0, 0, W, H);
       const w = d.w || 460;
-      let h = d.h || 360;
       const top = (d.icon ? 36 : 0) + (d.title ? 80 : 30);
-      if (d.body && !d.draw) h = Math.max(h, Math.min(H - 80, top + measureWrap(ctx, d.body, w - 60, 21) + 110)); // grow to fit text
+      let h = d.h || 360;
+      if (d.body && !d.draw) { // fit height to the text (never a big empty band); d.h acts as a minimum
+        const fit = top + (d.icon ? 6 : 0) + measureWrap(ctx, d.body, w - 60, 21) + 22 + 88;
+        h = Math.min(H - 80, d.h ? Math.max(d.h, fit) : Math.max(220, fit));
+      } else if (!d.body && !d.draw && !d.h) h = top + 100;
       const x = (W - w) / 2, y = Math.max(20, (H - h) / 2);
       d._rect = { x, y, w, h };
       const sc = 0.82 + 0.18 * easeOutBack(k);
@@ -444,22 +497,28 @@ export const ui = {
       });
       ctx.restore();
     }
-    let ty = 120;
-    for (const t of this.toasts) {
+    // toasts sit low (above the bottom nav and action row), newest at the bottom; older ones slide up
+    const baseY = this.toastY ?? (H - 104 - 132);
+    const n = this.toasts.length;
+    this.toasts.forEach((t, i) => {
+      const target = baseY - (n - 1 - i) * 62;
+      t._y = t._y == null ? target : t._y + (target - t._y) * 0.25;
       const kin = Math.min(1, t.t / 0.35), a = Math.min(1, t.t * 6, (2.6 - t.t) * 3);
       ctx.save(); ctx.globalAlpha = Math.max(0, a);
-      ctx.font = font(22); const tw = Math.min(W - 30, ctx.measureText(t.msg).width + (t.ic ? 78 : 48));
-      const yy = ty - (1 - easeOutBack(kin)) * 26;
-      const sc = 0.9 + 0.1 * easeOutBack(kin);
+      const label = t.n > 1 ? `${t.msg}  x${t.n}` : t.msg;
+      ctx.font = font(22); const tw = Math.min(W - 30, ctx.measureText(label).width + (t.ic ? 78 : 48));
+      const yy = t._y + (1 - easeOutBack(kin)) * 26;
+      const bump = t.bump ? Math.max(0, 1 - (this.time - t.bump) / 0.25) * 0.06 : 0;
+      const sc = 0.9 + 0.1 * easeOutBack(kin) + bump;
       ctx.translate(W / 2, yy); ctx.scale(sc, sc); ctx.translate(-W / 2, -yy);
       panel(ctx, W / 2 - tw / 2, yy - 26, tw, 54, { fill: t.color || PAL.white, r: 27 });
       if (t.ic) {
         ctx.beginPath(); ctx.arc(W / 2 - tw / 2 + 30, yy + 1, 19, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,217,122,0.55)'; ctx.fill();
         icon(ctx, t.ic, W / 2 - tw / 2 + 30, yy + 1, 26);
       }
-      text(ctx, t.msg, W / 2 + (t.ic ? 15 : 0), yy + 1, { size: 22, maxWidth: tw - (t.ic ? 78 : 40) });
-      ctx.restore(); ty += 62;
-    }
+      text(ctx, label, W / 2 + (t.ic ? 15 : 0), yy + 1, { size: 22, maxWidth: tw - (t.ic ? 78 : 40) });
+      ctx.restore();
+    });
   },
 };
 

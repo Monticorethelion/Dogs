@@ -34,6 +34,13 @@ export function addMail(state, m) {
   if (state.mail.length > 80) state.mail.length = 80;
   return mail;
 }
+// Drop "Families want to meet X" mail once X has gone home (or was adopted): it would be a dead end.
+export function pruneMail(state) {
+  const fosters = new Set(state.dogs.filter(d => d.status === 'foster').map(d => d.id));
+  const n = state.mail.length;
+  state.mail = state.mail.filter(m => m.action !== 'meet' || fosters.has(m.dogId));
+  return n !== state.mail.length;
+}
 export function unreadCount(state) { return (state.mail || []).filter(m => !m.read).length; }
 
 // ---------- care / readiness ----------
@@ -56,7 +63,7 @@ export function readiness(dog, now) {
       hint: 'Every dog needs a few days to settle. Just keep caring.', icon: 'house' },
     { id: 'trick', label: 'Knows a trick', detail: tr.length ? tr.map(trickName).join(', ') : `Best trick ${Math.round(best)}%`, ok: tr.length >= 1, p: best / READY.trickMastery,
       hint: 'Practise a trick (like Sit) in Tricks until it is known.', icon: 'star' },
-    { id: 'age', label: 'Old enough', detail: `${Math.floor(m)} months old`, ok: m >= READY.minAgeMonths, p: m / READY.minAgeMonths,
+    { id: 'age', label: 'Old enough', detail: `${Math.floor(m)} month${Math.floor(m) === 1 ? '' : 's'} old`, ok: m >= READY.minAgeMonths, p: m / READY.minAgeMonths,
       hint: `Puppies stay with you until about ${READY.minAgeMonths} months old.`, icon: 'paw' },
   ];
   for (const c of checks) c.p = clamp(c.p, 0, 1);
@@ -158,6 +165,7 @@ export function sendToFamily(state, dogId, familyId, now) {
   state.alumni.push(alum);
   state.pawPoints += r.pawPoints; state.fosterStars += r.stars; state.money += r.coins;
   state.foster.homed++;
+  pruneMail(state);
   if (state.activeDogId === dogId) state.activeDogId = state.dogs[0]?.id ?? null;
   const p = pronouns(dog.sex);
   addMail(state, { at: now, kind: 'notice', dogId: dog.id, title: `Thank you for fostering ${dog.name}`,
@@ -174,6 +182,7 @@ export function adoptSelf(state, dogId, now) {
   const r = { pawPoints: 60 };
   state.pawPoints += r.pawPoints; state.foster.adopted++;
   state.inventory.collar_red = (state.inventory.collar_red || 0) + 1;
+  pruneMail(state);
   addMail(state, { at: now, kind: 'notice', dogId: dog.id, title: `${dog.name} is yours forever!`,
     body: `Official adoption papers for ${dog.name}, signed, stamped and covered in paw prints. A little red collar from all of us is in your bag. Welcome to the family!` });
   return { dog, rewards: r };
@@ -193,7 +202,7 @@ export function nextOfferDelay(stars, rnd = Math.random) {
 }
 const r01 = (rnd, a, b) => a + (b - a) * rnd();
 
-export function makeOffer(state, now, rnd = Math.random, forceKind) {
+export function makeOffer(state, now, rnd = Math.random, forceKind, extraTaken) {
   const lvl = starLevel(state.fosterStars).level;
   const roll = rnd();
   let kind = forceKind || (roll < 0.38 ? 'puppy' : roll < 0.62 ? 'young' : roll < 0.8 ? 'adult' : roll < 0.92 ? 'senior' : 'special');
@@ -201,7 +210,7 @@ export function makeOffer(state, now, rnd = Math.random, forceKind) {
   if (kind === 'special' && lvl < 3 && !forceKind) kind = 'young';
   const shy = kind === 'special' ? rnd() < 0.3 : rnd() < 0.25;
   const sex = rnd() < 0.5 ? 'girl' : 'boy';
-  const taken = new Set([...state.dogs.map(d => d.name), ...state.foster.offers.map(o => o.name)]);
+  const taken = new Set([...state.dogs.map(d => d.name), ...state.foster.offers.map(o => o.name), ...(state.alumni || []).map(a => a.dog.name), ...(extraTaken || [])]);
   const names = DOG_NAMES[sex].filter(n => !taken.has(n));
   const name = pick(names.length ? names : DOG_NAMES[sex], rnd);
   const breed = pick(breedsForLevel(lvl), rnd);
@@ -250,52 +259,167 @@ export function acceptOffer(state, offerId, now) {
 export const LETTER_DAYS = [1, 3, 6, 10, 15, 22, 30, 45, 60, 90];
 export function letterDay(i) { return i < LETTER_DAYS.length ? LETTER_DAYS[i] : 90 + 30 * (i - LETTER_DAYS.length + 1); }
 
-const SCENE_BY_HOME = { flat: ['sofa', 'park'], house: ['garden', 'park', 'sofa'], farm: ['field', 'garden'], cottage: ['beach', 'sofa'],
+const SCENE_BY_HOME = { flat: ['park', 'sofa'], house: ['garden', 'park', 'sofa'], farm: ['field', 'garden'], cottage: ['beach', 'sofa'],
   boat: ['canal', 'beach'], bungalow: ['garden', 'sofa'], loft: ['sofa', 'park'] };
+// Letters are woven from several pools: an opener, a personality line, a family-member line, a trick line,
+// a milestone (growth / days home), an adventure, and a sign-off with a P.S. Lines don't repeat per dog.
 const FIRST = [
-  'Dear {player},\n{name} arrived home safe and sound! {He} sniffed every room twice, then chose the best spot on the {spot} and fell asleep with a big sigh. We think {he} likes it here.',
-  'Dear {player},\nJust a quick note: {name} has settled in. {He} followed us from room to room all evening, tail going like a windscreen wiper. Thank you for getting {him} ready for us.',
+  '{name} arrived home safe and sound! {He} sniffed every room twice, then chose the best spot on the {spot} and fell asleep with a big sigh. We think {he} likes it here.',
+  'Just a quick note: {name} has settled in. {He} followed us from room to room all evening, tail going like a windscreen wiper. Thank you for getting {him} ready for us.',
+  'Well, {name} is home! The first thing {he} did was find {his} new bed, carry it to the {spot}, and lie down with a look that said "this will do nicely".',
+  '{name} cried a little in the car (we think {he} was saying goodbye to you), but the moment the front door opened {his} tail started up and has not stopped since.',
 ];
-const LETTERS = [
-  '{name} discovered {thing} today and has not stopped talking about it (in dog). {kidLine}',
+const OPEN = [
+  'It has been {since} since {name} came home, and the house already feels different. Fuller. Muddier. Happier.',
+  'Time for an update from the {home}! {name} has been home {since} now and {he} has opinions about everything.',
+  'We promised to keep writing, so here is the latest from {name} (who is sitting on my feet as I write this).',
+  'Another week, another hundred photos of {name} on our phones. Here are a few stories to go with them.',
+  '{name} says hello! Well, {he} said "woof" at the pen, which we have decided means hello.',
+  'Life with {name} is never boring. Here is what {he} has been up to.',
+];
+const PERSONALITY = {
+  energy: [
+    '{name} still has more energy than the rest of us put together. Morning zoomies round the {spot} are now a daily event.',
+    'We bought a "tough" ball. It lasted two days. {name} is very proud of {him}self.',
+    '{He} has discovered that the stairs are a racetrack. We have discovered earplugs.',
+  ],
+  cuddly: [
+    '{name} has decided that every lap is {his} lap, no matter how small {he} thinks {he} is.',
+    'Every evening {name} squeezes onto the sofa between us and lets out the happiest sigh you have ever heard.',
+    '{He} leans on our legs when {he} wants a cuddle. {He} wants a cuddle roughly every eleven minutes.',
+  ],
+  smart: [
+    '{name} worked out which cupboard the treats live in by the second day. We have had to get a child lock.',
+    'We hide biscuits around the {home} for {him} to find. {He} finds them faster every week, the clever thing.',
+    '{He} watches us put shoes on and is already waiting at the door. We cannot sneak out anywhere.',
+  ],
+  shy: [
+    'Remember how shy {name} was? Yesterday {he} walked up to a stranger in the park and asked for a scratch. We nearly cried.',
+    '{name} still hides when the doorbell goes, but {he} comes out a bit quicker every time. You taught {him} that people are kind.',
+    '{He} has started sleeping on {his} back with {his} paws in the air. The vet says that means {he} feels completely safe.',
+  ],
+  calm: [
+    '{name} is the calmest member of the household. {He} supervises everything from the {spot} like a tiny, furry manager.',
+    'Our neighbours say {name} is the politest dog on the street. {He} even waits for the cat next door to pass first.',
+  ],
+};
+const FAMILY_LINES = [
+  '{m1} reads {name} a story every night. {He} usually falls asleep before the end, snoring gently.',
+  '{m1} has taught {name} to "help" with the gardening. Mostly {he} digs holes where the carrots were meant to go.',
+  '{m1} says {name} is the best listener in the family. {He} tilts {his} head at every word.',
+  '{m1} and {name} have a secret handshake now. Well, a paw-shake followed by a lick.',
+  '{m1} insists {name} must have a jumper for cold days. {He} looks very dashing in stripes.',
+  'Every morning {name} wakes {m1} up with a cold nose exactly one minute before the alarm.',
+  '{m1} built {name} a little bed by the window so {he} can watch the world go by.',
+];
+const KID_LINES = [
+  '{kid} has given {name} a job: official sock inspector. {He} takes it very seriously.',
+  '{kid} and {name} are inseparable. They even have a den under the stairs that grown-ups are not allowed in.',
+  '{kid} taught {name} to wait at the kerb before crossing. We are so proud of them both.',
+  'When {kid} had a bad day at school, {name} climbed into bed and stayed there until the smiles came back.',
+];
+const PET_LINES = [
+  '{pet} was not sure about {name} at first. This morning we found them asleep in the same sunbeam.',
+  '{name} and {pet} have worked out a deal: {pet} gets the top of the sofa, {name} gets the cushions.',
+];
+const TRICK_LINES = [
+  '{name} showed off {his} {trick} to the whole street. Everyone clapped and {he} looked SO proud of {him}self.',
+  'We have been practising {trick} every day, just like you did. {name} does it perfectly now, especially when cheese is involved.',
+  '{He} does {trick} without even being asked whenever {he} wants something. It works every single time.',
+];
+const NO_TRICK_LINES = [
+  'We have started learning tricks together. Sit is going well. Stay is... a work in progress.',
+];
+const ADVENTURES = [
+  '{name} discovered {thing} today and has not stopped talking about it (in dog).',
   'We took {name} to {place}. {He} met six dogs, two ducks and one very surprised postman. Best day ever, apparently.',
-  'Guess who showed off {his} {trick} to the whole street? Everyone clapped and {name} looked SO proud of {him}self.',
   '{name} has a new favourite toy: a squeaky carrot. It squeaks at 6am. Every morning. We would not change a thing.',
-  'It rained all day, so {name} and the family built a blanket fort. {He} refused to leave it until dinner.',
+  'It rained all day, so we built a blanket fort. {name} refused to leave it until dinner.',
   'The vet says {name} is in perfect health and the happiest patient of the week. {He} got a biscuit for being brave.',
   '{name} learned to ring a little bell by the door when {he} wants to go out. Clever {name}!',
   'We celebrated {name}\'s "gotcha day" with a dog-safe cake. {He} wore a paper hat for nearly four seconds.',
+  'We went to {place} and {name} made friends with a very old, very fluffy dog called Mr Biscuit.',
+  '{name} tried to carry a stick three times longer than {him}self through a gate. It took a while.',
 ];
-const THINGS = ['puddles', 'the garden hose', 'snowflakes', 'a hedgehog (gently!)', 'the joy of a sunny windowsill', 'falling leaves'];
-const PLACES = ['the big park', 'the beach', 'the farmers\' market', 'a dog-friendly cafe', 'the woods behind the school'];
+const PS = [
+  'P.S. {name} sends a big lick.',
+  'P.S. The photo was the only one where {he} was not a blur!',
+  'P.S. {He} still sleeps with the blanket you sent with {him}.',
+  'P.S. We think {he} recognised your name when we read this out.',
+  'P.S. Paw print attached (it was a bit muddy, sorry).',
+];
+const SIGN = ['Love from {fam} & {name}', 'With love and wet-nose kisses, {fam} & {name}', 'All our love, {fam} (and {name}, of course)', 'Warmest wags, {fam} & {name}'];
+const THINGS = ['puddles', 'the garden hose', 'snowflakes', 'a hedgehog (gently!)', 'the joy of a sunny windowsill', 'falling leaves', 'bubbles', 'a robot vacuum (they are now friends)'];
+const PLACES = ['the big park', 'the beach', 'the farmers\' market', 'a dog-friendly cafe', 'the woods behind the school', 'the river path', 'Grandma\'s garden'];
 const SPOTS = { flat: 'sofa', house: 'rug by the fire', farm: 'porch', cottage: 'window seat', boat: 'deck', bungalow: 'armchair', loft: 'beanbag' };
+const HOME_WORD = { flat: 'flat', house: 'house', farm: 'farm', cottage: 'cottage', boat: 'boat', bungalow: 'bungalow', loft: 'loft' };
+const SIZE_LINES = ['{He} has doubled in size, we are sure of it. {His} paws are enormous!', 'We measured {name} against the door frame. {He} has grown a whole paw-width since last time.', '{His} old collar does not fit any more. We had to buy the next size up!'];
+
+function since(ms) {
+  const d = Math.max(1, Math.round(ms / DAY));
+  if (d < 7) return `${d} day${d > 1 ? 's' : ''}`;
+  const w = Math.round(d / 7); if (d < 45) return `${w} week${w > 1 ? 's' : ''}`;
+  const mo = Math.round(d / 30); return `${mo} month${mo > 1 ? 's' : ''}`;
+}
+function dominantTrait(dog) {
+  const p = dog.personality || {};
+  if ((p.shy ?? 0) > 0.55) return 'shy';
+  const opts = [['energy', p.energy ?? 0.5], ['cuddly', p.cuddly ?? 0.5], ['smart', p.smart ?? 0.5], ['calm', 1 - (p.energy ?? 0.5) - 0.1]];
+  return opts.sort((a, b) => b[1] - a[1])[0][0];
+}
+// Pick a line from a pool, avoiding lines this dog already sent.
+function fresh(alum, key, pool, rnd) {
+  alum.used ??= [];
+  const avail = pool.map((l, i) => i).filter(i => !alum.used.includes(key + i));
+  const i = avail.length ? avail[Math.floor(rnd() * avail.length)] : Math.floor(rnd() * pool.length);
+  alum.used.push(key + i); if (alum.used.length > 60) alum.used.splice(0, 20);
+  return pool[i];
+}
 
 export function makeLetter(state, alum, idx, at, rnd = Math.random) {
   const dog = alum.dog, fam = FAMILY_BY_ID[alum.family] || FAMILIES[0];
   const p = pronouns(dog.sex);
-  const stHome = stageOf(dog, alum.homedAt), stNow = stageOf(dog, at);
+  const stNow = stageOf(dog, at);
   const tr = knownTricks(dog);
-  let body;
-  if (idx === 0) body = pick(FIRST, rnd);
-  else {
-    const pool = LETTERS.filter(l => tr.length || !l.includes('{trick}'));
-    body = 'Dear {player},\n' + pool[(idx * 3 + Math.floor(rnd() * 3)) % pool.length];
-  }
-  let grew = '';
+  const kids = fam.members.filter(m => m.age === 'kid');
+  const m1 = fam.members[(idx + Math.floor(rnd() * 3)) % fam.members.length];
+  const kid = kids.length ? kids[idx % kids.length] : null;
+  const paras = [];
+  if (idx === 0) paras.push(fresh(alum, 'F', FIRST, rnd));
+  else paras.push(fresh(alum, 'O', OPEN, rnd));
+  // milestone: stage change since last letter, or visible growth for young dogs
   const prevAt = idx === 0 ? alum.homedAt : alum.letters[alum.letters.length - 1]?.at ?? alum.homedAt;
-  if (stageOf(dog, prevAt).id !== stNow.id) grew = ` Big news: ${dog.name} is ${/^[AEIOU]/.test(stNow.label) ? "an" : "a"} ${stNow.label.toLowerCase()} now!`;
-  else if (stHome.id === 'puppy' && idx > 0) grew = ` ${p.He} has grown so much since ${p.he} left you!`;
-  const kids = kidsOf(fam);
-  const kidLine = kids ? `The kids think ${p.he} is the funniest dog in the world.` : `${p.He} is the best company we could ask for.`;
-  body = (body + grew + `\nLove from ${fam.name}` + ' & ' + dog.name)
-    .replace(/\{player\}/g, state.playerName || 'friend').replace(/\{thing\}/g, pick(THINGS, rnd)).replace(/\{place\}/g, pick(PLACES, rnd))
-    .replace(/\{spot\}/g, SPOTS[fam.home] || 'sofa').replace(/\{trick\}/g, tr.length ? trickName(pick(tr, rnd)) : 'Sit').replace(/\{kidLine\}/g, kidLine);
-  body = fillText(body, dog);
+  const grewStage = stageOf(dog, prevAt).id !== stNow.id;
+  if (grewStage) paras.push(`Big news: ${dog.name} is ${/^[AEIOU]/.test(stNow.label) ? 'an' : 'a'} ${stNow.label.toLowerCase()} now! ${stNow.id === 'young' ? '{His} puppy fluff is going and {his} legs seem to get longer every morning.' : stNow.id === 'adult' ? 'All grown up, steadier and calmer, but still silly when the lead comes out.' : 'A little grey around the muzzle, and wiser than ever.'}`);
+  else if (idx > 0 && (stNow.id === 'puppy' || stNow.id === 'young')) paras.push(fresh(alum, 'Z', SIZE_LINES, rnd));
+  // the heart of the letter: two or three of these, in a varied order
+  const body = [];
+  if (idx > 0) body.push(fresh(alum, 'P' + dominantTrait(dog), PERSONALITY[dominantTrait(dog)], rnd));
+  if (kid && rnd() < 0.6) body.push(fresh(alum, 'K', KID_LINES, rnd).replace(/\{kid\}/g, kid.n));
+  else body.push(fresh(alum, 'M', FAMILY_LINES, rnd).replace(/\{m1\}/g, m1.n));
+  if (fam.pets.length && rnd() < 0.6) body.push(fresh(alum, 'T', PET_LINES, rnd).replace(/\{pet\}/g, fam.petNames?.[0] || 'the ' + fam.pets[0]));
+  if (idx > 0) body.push(tr.length ? fresh(alum, 'R', TRICK_LINES, rnd) : NO_TRICK_LINES[0]);
+  body.push(fresh(alum, 'A', ADVENTURES, rnd));
+  body.sort(() => rnd() - 0.5);
+  paras.push(...body.slice(0, idx === 0 ? 2 : 3));
+  paras.push(`Thank you for everything you did for ${dog.name}. ${idx === 0 ? 'We will write again soon!' : 'We think of you every time ' + p.he + ' does something wonderful, which is a lot.'}`);
+  const sign = fresh(alum, 'S', SIGN, rnd);
+  const ps = rnd() < 0.7 ? '\n\n' + fresh(alum, 'X', PS, rnd) : '';
+  const greet = pick(['Dear {player},', 'Hello {player}!', 'Hi {player},'], rnd);
+  let text = greet + '\n' + paras.join('\n\n') + '\n\n' + sign + ps;
+  text = text.replace(/\{player\}/g, state.playerName || 'friend').replace(/\{thing\}/g, pick(THINGS, rnd)).replace(/\{place\}/g, pick(PLACES, rnd))
+    .replace(/\{spot\}/g, SPOTS[fam.home] || 'sofa').replace(/\{home\}/g, HOME_WORD[fam.home] || 'house').replace(/\{since\}/g, since(at - alum.homedAt))
+    .replace(/\{trick\}/g, tr.length ? trickName(pick(tr, rnd)) : 'Sit').replace(/\{fam\}/g, fam.name);
+  text = fillText(text, dog);
   const scenes = SCENE_BY_HOME[fam.home] || ['garden'];
-  const pose = pick(['sit', 'stand', 'lie', 'run', 'sit', 'beg'], rnd);
-  const titles = idx === 0 ? [`${dog.name} is home!`] : [`News from ${dog.name}`, `${dog.name}'s big adventure`, `A photo of ${dog.name}`, `Hello from ${fam.name}`];
-  const letter = { at, title: pick(titles, rnd), body, scene: pick(scenes, rnd), pose, gift: (idx === 1 || idx % 4 === 3) ? 20 + 10 * starLevel(state.fosterStars).level : 0 };
-  return letter;
+  const pose = pick(['sit', 'stand', 'sit', 'beg', 'stand'], rnd);
+  // who is in the photo: rotate through the family, kids first
+  const order = fam.members.map((m, i) => i).sort((a, b) => (fam.members[b].age === 'kid') - (fam.members[a].age === 'kid'));
+  const members = fam.members.length > 1 && idx % 3 === 2 ? [order[0], order[1]] : [order[idx % order.length]];
+  const titles = idx === 0 ? [`${dog.name} is home!`] : [`News from ${dog.name}`, `${dog.name}'s big adventure`, `A photo of ${dog.name}`, `Hello from ${fam.name}`, `${dog.name}, ${since(at - alum.homedAt)} on`];
+  if (grewStage) titles.splice(0, titles.length, `${dog.name} grew up!`);
+  return { at, title: pick(titles, rnd), body: text, scene: pick(scenes, rnd), pose, members,
+    gift: (idx === 1 || idx % 4 === 3) ? 20 + 10 * starLevel(state.fosterStars).level : 0 };
 }
 
 // Deliver letters whose time has come (catch-up capped). Returns letters delivered.
@@ -310,13 +434,13 @@ export function deliverLetters(state, now, rnd = Math.random) {
       const letter = makeLetter(state, alum, alum.letterIdx, at, rnd);
       alum.letterIdx++;
       alum.nextLetterAt = alum.homedAt + letterDay(alum.letterIdx) * DAY;
-      // keep only the latest few when catching up after a long break
-      if (now - at > 10 * DAY && now >= alum.nextLetterAt) continue;
-      alum.letters.push(letter);
+      alum.letters.push(letter); // every photo goes in the album
       if (alum.letters.length > 12) alum.letters.shift();
+      // ...but only the latest few reach the mailbox when catching up after a long break
+      if (now - at > 10 * DAY && now >= alum.nextLetterAt) continue;
       const fam = FAMILY_BY_ID[alum.family];
       addMail(state, { at, kind: 'letter', from: fam ? fam.name : 'A family', title: letter.title, body: letter.body, dogId: alum.dog.id,
-        photo: { scene: letter.scene, pose: letter.pose, at }, gift: letter.gift });
+        photo: { scene: letter.scene, pose: letter.pose, at, members: letter.members }, gift: letter.gift });
       out.push({ alum, letter });
     }
   }

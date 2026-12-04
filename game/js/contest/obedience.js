@@ -7,7 +7,7 @@ import { drawDog } from '../dog/render.js';
 import { audio } from '../audio.js';
 import { TRICKS } from '../data/tricks.js';
 import { CONTESTS } from './data.js';
-import { Particles, drawPerson, makeRng, DISPLAY_FONT, obedienceTrickCount, star } from './common.js';
+import { Particles, drawPerson, drawCrowd, makeRng, DISPLAY_FONT, obedienceTrickCount, star } from './common.js';
 import { recognizeLocal, gesturePath, GESTURE_LABEL } from './gestures.js';
 import { performTrick as performFallback } from './perform-fallback.js';
 
@@ -22,10 +22,15 @@ const ready = (async () => {
 })();
 
 const KNOWN_GESTURES = new Set(Object.values(TRICKS).map(t => t.gesture));
-function recognize(pts) {
+function recognize(pts, dog) {
   if (recognizeImpl) {
     try {
-      let r = recognizeImpl(pts);
+      let r = recognizeImpl(pts, dog);
+      // Personal (per-dog) signs: trust the training recogniser, never fall back (it would misread them).
+      if (dog && dog.signs && Object.keys(dog.signs).length) {
+        if (r && typeof r === 'object') r = r.gesture || r.id || r.name;
+        return typeof r === 'string' && KNOWN_GESTURES.has(r) ? r : null;
+      }
       if (r && typeof r === 'object') r = r.gesture || r.name || r.id;
       if (typeof r === 'string' && KNOWN_GESTURES.has(r)) return r;
     } catch { }
@@ -37,7 +42,7 @@ function perform(dog, id, rng) {
   return performFallback(dog, id, rng);
 }
 
-const POOL = [
+export const POOL = [
   ['sit', 'down', 'shake', 'spin'],
   ['sit', 'down', 'shake', 'spin', 'jump'],
   ['sit', 'down', 'shake', 'spin', 'jump', 'beg', 'bow'],
@@ -46,36 +51,65 @@ const POOL = [
 ];
 const LIMIT = [8, 7, 6, 5.2, 4.6];
 const CALLS = ['{t}, please!', 'And now... {t}!', "Let's see {t}!", '{t}, if you would!', 'Next: {t}!'];
+export const KNOWN_MASTERY = 50;
+// Which tricks a class can call, and which of them this dog knows.
+export function classTricks(cls) { return POOL[Math.max(0, Math.min(4, cls))].slice(); }
+export function knownForClass(dog, cls) { return classTricks(cls).filter(id => (dog.tricks?.[id] || 0) >= KNOWN_MASTERY); }
+// Routine for a class: plain tricks, plus "Stay" holds and two-trick chains from the 3rd class up.
+function buildRoutine(cls, rng, dog) {
+  const n = obedienceTrickCount(cls);
+  const holds = cls >= 4 ? 2 : cls >= 2 ? 1 : 0, chains = cls >= 3 ? 2 : cls >= 2 ? 1 : 0;
+  const known = knownForClass(dog, cls);
+  const pool = POOL[cls].slice(); const pick = () => { if (!pool.length) pool.push(...POOL[cls]); return pool.splice(Math.floor(rng() * pool.length), 1)[0]; };
+  const items = [];
+  for (let i = 0; i < n - holds - chains; i++) items.push({ kind: 'trick', ids: [pick()] });
+  for (let i = 0; i < chains; i++) {
+    // chains lean on tricks the dog knows so they stay fair
+    const a = known.length ? known[Math.floor(rng() * known.length)] : pick();
+    let b = pick(); if (b === a) b = pick();
+    items.push({ kind: 'chain', ids: [a, b] });
+  }
+  for (let i = 0; i < holds; i++) items.push({ kind: 'hold', ids: [], secs: 3 + (i && cls >= 4 ? 1 : 0) });
+  // shuffle but keep the opener a plain trick
+  for (let i = items.length - 1; i > 1; i--) { const j = 1 + Math.floor(rng() * i); [items[i], items[j]] = [items[j], items[i]]; }
+  return items;
+}
+const itemName = (it) => it.kind === 'hold' ? `Stay ${it.secs} s` : it.ids.map(id => TRICKS[id].name).join(' + ');
 
-export function createObedience({ dog, cls, onFinish }) {
+export function createObedience({ dog, cls, onFinish, practice = false }) {
   const C = CONTESTS.obedience;
   const rng = makeRng('ob' + game.now());
   const n = obedienceTrickCount(cls);
-  const pool = POOL[cls].slice(); const seq = [];
-  for (let i = 0; i < n; i++) { if (!pool.length) pool.push(...POOL[cls]); seq.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]); }
+  const routine = buildRoutine(cls, rng, dog);
+  const seq = routine.map(it => it.ids[0] || 'sit');   // first trick of each item (legacy/test helper)
   const S = {
     phase: 'intro', t: 0, i: 0, total: 0, marks: [], stroke: null, trail: [], fx: new Particles(),
     pose: 'sit', expression: 'happy', judgeLine: 'Welcome to Lantern Hall!', card: null, retry: 0, applause: 0,
+    step: 0, part: [], hold: null,
   };
   const limit = LIMIT[cls];
   const matY = () => H * 0.6, matH = () => H - matY() - 26;
   const showGhost = cls <= 2;
 
+  const item = () => routine[Math.min(S.i, routine.length - 1)];
+  const limitFor = (it) => it.kind === 'chain' ? limit * 1.7 : it.kind === 'hold' ? limit + it.secs : limit;
   function callTrick() {
-    const id = seq[S.i];
-    S.phase = 'call'; S.t = 0; S.pose = 'sit'; S.expression = 'curious'; S.card = null; S.trail = [];
-    S.judgeLine = CALLS[S.i % CALLS.length].replace('{t}', TRICKS[id].name);
+    const it = item();
+    S.phase = 'call'; S.t = 0; S.pose = 'sit'; S.expression = 'curious'; S.card = null; S.trail = []; S.step = 0; S.part = []; S.hold = null;
+    S.judgeLine = it.kind === 'hold' ? `Stay... for ${it.secs} seconds!` : it.kind === 'chain' ? `${TRICKS[it.ids[0]].name}, then ${TRICKS[it.ids[1]].name}!`
+      : CALLS[S.i % CALLS.length].replace('{t}', TRICKS[it.ids[0]].name);
     audio.play('whistle');
   }
-  function judge(gesture, elapsed) {
-    const id = seq[S.i], tr = TRICKS[id];
+  // Score one trick cue. Returns { pts, line, ok }.
+  function scoreTrick(id, gesture, elapsed, lim) {
+    const tr = TRICKS[id];
     let pts = 0, line, ok = false;
     if (gesture === tr.gesture) {
       const res = perform(dog, id, rng);
       S.pose = res.pose || (res.ok ? tr.pose : 'stand');
       if (res.ok) {
         ok = true;
-        pts = 6 + 3 * Math.max(0, Math.min(1, res.quality ?? 0.6)) + Math.max(0, 1 - elapsed / limit);
+        pts = 6 + 3 * Math.max(0, Math.min(1, res.quality ?? 0.6)) + Math.max(0, 1 - elapsed / lim);
         line = pts >= 9 ? 'Exquisite!' : pts >= 7.5 ? 'Lovely form!' : 'Very good.';
         S.expression = 'excited';
       } else { pts = 2; line = 'A brave try!'; S.expression = 'curious'; }
@@ -88,11 +122,37 @@ export function createObedience({ dog, cls, onFinish }) {
       } else { S.pose = 'stand'; line = 'Hmm, not quite.'; }
       pts = 1; S.expression = 'neutral';
     }
-    pts = Math.round(pts * 2) / 2;
-    finishTrick(pts, line, ok);
+    return { pts, line, ok };
+  }
+  function judge(gesture, elapsed) {
+    const it = item();
+    const r = scoreTrick(it.ids[S.step], gesture, elapsed, limitFor(it));
+    if (it.kind === 'chain') {
+      S.part.push(r);
+      if (S.step === 0) { // first link done: dog holds the pose briefly, then wants the next cue
+        S.step = 1; S.judgeLine = r.ok ? `Good! Now ${TRICKS[it.ids[1]].name}!` : `And ${TRICKS[it.ids[1]].name}?`;
+        S.trail = []; audio.play(r.ok ? 'pop' : 'whine'); S.fx.burst(W * 0.36, H * 0.42, 'star', r.ok ? 6 : 0);
+        return;
+      }
+      const both = S.part.every(p => p.ok);
+      const pts = Math.min(10, (S.part[0].pts + S.part[1].pts) / 2 + (both ? 1 : 0));
+      finishTrick(Math.round(pts * 2) / 2, both ? 'A flawless chain!' : S.part.some(p => p.ok) ? 'Half the chain!' : r.line, both);
+      return;
+    }
+    finishTrick(Math.round(r.pts * 2) / 2, r.line, r.ok);
+  }
+  function holdResult(heldFor, broke) {
+    const it = item(), steady = Math.min(1, ((dog.tricks?.sit || 0) / 100) * 0.7 + ((dog.bond ?? 40) / 100) * 0.3);
+    if (!broke && heldFor >= it.secs) {
+      S.pose = 'sit'; S.expression = 'happy';
+      finishTrick(Math.round((7 + 3 * steady) * 2) / 2, steady > 0.7 ? 'Rock steady!' : 'Nicely held.', true);
+    } else {
+      S.pose = 'stand'; S.expression = 'curious';
+      finishTrick(Math.round(5 * Math.min(1, heldFor / it.secs) * 2) / 2, broke ? 'Oh! The stay broke.' : 'Released too soon!', false);
+    }
   }
   function finishTrick(pts, line, ok) {
-    S.marks.push({ id: seq[S.i], pts, ok }); S.total += pts;
+    S.marks.push({ id: seq[S.i], name: itemName(item()), kind: item().kind, pts, ok }); S.total += pts; S.hold = null;
     S.card = { pts, t: 0 }; S.judgeLine = line;
     S.phase = 'perform'; S.t = 0;
     if (ok) {
@@ -109,7 +169,16 @@ export function createObedience({ dog, cls, onFinish }) {
       if (S.phase === 'intro' && S.t > 1.8) callTrick();
       else if (S.phase === 'call' && S.t > 1.0) { S.phase = 'input'; S.t = 0; }
       else if (S.phase === 'input') {
-        if (S.t >= limit) { S.pose = 'stand'; S.expression = 'curious'; finishTrick(0, "Time's up!", false); }
+        const it = item();
+        if (S.hold) {
+          S.hold.t += dt;
+          // a nervous dog may wobble: low sit mastery makes the stay shakier near the end
+          if (S.hold.t >= it.secs) { audio.play('sparkle'); holdResult(S.hold.t, false); }
+        } else if (S.t >= limitFor(it)) {
+          S.pose = 'stand'; S.expression = 'curious';
+          if (it.kind === 'chain' && S.part.length) { const p0 = S.part[0]; finishTrick(Math.round(p0.pts / 2 * 2) / 2, "Time's up for the second cue!", false); }
+          else finishTrick(0, "Time's up!", false);
+        }
       } else if (S.phase === 'perform' && S.t > 2.0) {
         S.i++;
         if (S.i >= seq.length) { S.phase = 'done'; S.t = 0; S.pose = 'sit'; S.expression = 'happy'; S.judgeLine = 'Thank you!'; S.applause = 1; audio.play('success'); }
@@ -117,24 +186,28 @@ export function createObedience({ dog, cls, onFinish }) {
       } else if (S.phase === 'done' && S.t > 1.6 && !S.finished) {
         S.finished = true;
         const max = n * 10, score = Math.round(S.total * 2) / 2;
-        onFinish({ score, label: `${score.toFixed(1)} / ${max}`, detail: S.marks.map(m => `${TRICKS[m.id].name} ${m.pts}`).join(' · ') });
+        const tops = S.marks.filter(m => m.pts >= 9).length;
+        onFinish({ score, label: `${score.toFixed(1)} / ${max}`, tb: tops, tbLabel: 'more top marks', quality: score / max,
+          successes: S.marks.filter(m => m.ok && m.kind !== 'hold').map(m => m.id),
+          detail: S.marks.map(m => `${m.name} ${m.pts}`).join(' · ') });
       }
     },
     draw(ctx) {
       const t = game.time, mY = matY();
       hall(ctx, mY, t, S.applause);
-      // judge at the desk (right)
-      const jx = W - 108, jy = mY - 64;
-      drawPerson(ctx, jx, jy, { s: 1.0, look: C.judge.look, facing: -1, t, mouth: S.phase === 'call' ? 'open' : 'smile',
+      audience(ctx, mY, t, S.applause);
+      // judge at the desk (right), big enough to read
+      const jx = W - 100, jy = mY - 40;
+      drawPerson(ctx, jx, jy, { s: 1.45, look: C.judge.look, facing: -1, t, mouth: S.phase === 'call' ? 'open' : 'smile',
         arm: S.card && S.card.t < 1.8 ? -2.6 : 0.2, arm2: 0.2 });
       // desk
       ctx.fillStyle = '#8a5432'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
-      roundRect(ctx, jx - 76, jy - 46, 150, 70, 8); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#f6e3c8'; roundRect(ctx, jx - 54, jy - 30, 106, 26, 6); ctx.fill(); ctx.stroke();
-      text(ctx, 'JUDGE', jx - 1, jy - 17, { size: 15, color: PAL.cocoa });
+      roundRect(ctx, jx - 84, jy - 62, 168, 80, 8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f6e3c8'; roundRect(ctx, jx - 60, jy - 46, 120, 28, 6); ctx.fill(); ctx.stroke();
+      text(ctx, 'JUDGE', jx, jy - 32, { size: 16, color: PAL.cocoa });
       // scorecard
       if (S.card && S.card.t < 1.8) {
-        const k = Math.min(1, S.card.t * 5), cx = jx + 30, cy = jy - 232 - 16 * k;
+        const k = Math.min(1, S.card.t * 5), cx = jx + 26, cy = jy - 290 - 16 * k;
         ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.08); ctx.scale(k, k);
         panel(ctx, -44, -36, 88, 72, { fill: '#fff', r: 10 });
         text(ctx, S.card.pts.toFixed(1), 0, 2, { size: 34, color: S.card.pts >= 8 ? '#2f7a45' : S.card.pts >= 5 ? PAL.terracotta : '#8f6a5a' });
@@ -146,20 +219,25 @@ export function createObedience({ dog, cls, onFinish }) {
         expression: S.expression, tailWag: S.expression === 'excited' ? 1 : 0.5, lookAt: S.phase === 'input' ? { x: W / 2, y: mY + 80 } : { x: jx, y: jy - 100 } });
       S.fx.draw(ctx);
       // judge speech
-      if (S.judgeLine) speechBubble(ctx, W - 210, jy - 178, S.judgeLine, S.phase === 'call');
+      if (S.judgeLine) speechBubble(ctx, W - 230, jy - 250, S.judgeLine, S.phase === 'call');
       hud(ctx, t);
       mat(ctx, t);
     },
     onDown(p) {
       if (S.phase !== 'input' || p.y < matY()) return;
+      if (item().kind === 'hold') { S.hold = { x: p.x, y: p.y, t: 0 }; S.judgeLine = 'Stay... stay...'; S.pose = 'sit'; audio.play('tap'); return; }
       S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke;
     },
-    onMove(p) { if (S.stroke) { S.stroke.push({ x: p.x, y: p.y, t: game.time }); if (Math.random() < 0.3) S.fx.burst(p.x, p.y, 'star', 1, PAL.butter); } },
+    onMove(p) {
+      if (S.hold) { if (Math.hypot(p.x - S.hold.x, p.y - S.hold.y) > 22) { audio.play('whine'); holdResult(S.hold.t, true); } return; }
+      if (S.stroke) { S.stroke.push({ x: p.x, y: p.y, t: game.time }); if (Math.random() < 0.3) S.fx.burst(p.x, p.y, 'star', 1, PAL.butter); }
+    },
     onUp(p) {
+      if (S.hold) { holdResult(S.hold.t, false); return; }
       if (!S.stroke) return;
       const pts = S.stroke; S.stroke = null;
       if (S.phase !== 'input') return;
-      const g = recognize(pts);
+      const g = recognize(pts, dog);
       if (!KNOWN_GESTURES.has(g)) {
         S.retry++; S.judgeLine = 'Try that cue again?'; audio.play('pop');
         return;
@@ -168,7 +246,8 @@ export function createObedience({ dog, cls, onFinish }) {
     },
     state: S, seq,
     // Test helper: the correct cue path for the current trick, in logical coords on the mat.
-    cuePath(id = seq[S.i]) {
+    routine, item,
+    cuePath(id = (item().ids[S.step] || seq[S.i])) {
       const cx = W / 2, cy = matY() + matH() / 2 + 40, sc = Math.min(150, matH() * 0.3);
       return gesturePath(TRICKS[id].gesture).map(p => [cx + p.x * sc, cy + p.y * sc]);
     },
@@ -176,8 +255,8 @@ export function createObedience({ dog, cls, onFinish }) {
 
   function hud(ctx, t) {
     panel(ctx, 14, 14, W - 28, 92, { fill: PAL.cream, r: 22 });
-    ctx.font = DISPLAY_FONT(24); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Manners', 34, 42);
-    text(ctx, C.classes[cls], 34, 76, { size: 17, color: PAL.cocoa, align: 'left' });
+    ctx.font = DISPLAY_FONT(24); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(practice ? 'Rehearsal' : 'Manners', 34, 42);
+    text(ctx, practice ? `${C.classes[cls]} · no judges' marks` : C.classes[cls], 34, 76, { size: 17, color: PAL.cocoa, align: 'left' });
     for (let i = 0; i < n; i++) {
       const m = S.marks[i], x = 300 - (n - 1) * 15 + i * 30;
       ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa;
@@ -185,7 +264,7 @@ export function createObedience({ dog, cls, onFinish }) {
       ctx.beginPath(); ctx.arc(x, 44, 12, 0, 7); ctx.fill(); ctx.stroke();
       if (m) text(ctx, m.ok ? '✓' : '·', x, 45, { size: 15 });
     }
-    text(ctx, `Trick ${Math.min(S.i + 1, n)} of ${n}`, 300, 78, { size: 14, color: PAL.cocoa });
+    text(ctx, `Cue ${Math.min(S.i + 1, n)} of ${n}`, 300, 78, { size: 14, color: PAL.cocoa });
     text(ctx, S.total.toFixed(1), W - 66, 46, { size: 32, color: PAL.terracotta });
     text(ctx, `of ${n * 10}`, W - 66, 77, { size: 14, color: PAL.cocoa });
   }
@@ -197,18 +276,44 @@ export function createObedience({ dog, cls, onFinish }) {
     panel(ctx, x, y, w, h, { fill: active ? '#fff8ee' : '#f3e7da', r: 26 });
     // stitched border
     ctx.setLineDash([8, 8]); ctx.strokeStyle = 'rgba(122,98,168,0.5)'; ctx.lineWidth = 2.5; roundRect(ctx, x + 12, y + 12, w - 24, h - 24, 18); ctx.stroke(); ctx.setLineDash([]);
-    const id = seq[Math.min(S.i, seq.length - 1)], tr = TRICKS[id];
+    const it = item();
     if (S.phase === 'input' || S.phase === 'call') {
-      // trick card
-      ctx.font = DISPLAY_FONT(34); ctx.fillStyle = C.dark; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(tr.name, W / 2, y + 44);
-      text(ctx, GESTURE_LABEL[tr.gesture] || tr.gesture, W / 2, y + 78, { size: 18, color: PAL.cocoa });
-      const cx = W / 2, cy = y + h / 2 + 40, sc = Math.min(150, h * 0.3);
-      if (showGhost) ghost(ctx, gesturePath(tr.gesture), cx, cy, sc, t);
-      else { text(ctx, 'Draw the cue from memory!', W / 2, cy, { size: 18, color: 'rgba(90,61,49,0.45)' }); }
+      const lim = limitFor(it);
+      if (it.kind === 'hold') {
+        ctx.font = DISPLAY_FONT(34); ctx.fillStyle = C.dark; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(`Stay ${it.secs} s`, W / 2, y + 44);
+        text(ctx, 'Press and keep your finger perfectly still', W / 2, y + 78, { size: 18, color: PAL.cocoa });
+        const cx = W / 2, cy = y + h / 2 + 40, R = Math.min(90, h * 0.22);
+        const u = S.hold ? Math.min(1, S.hold.t / it.secs) : 0;
+        ctx.lineWidth = 16; ctx.strokeStyle = 'rgba(122,98,168,0.15)'; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+        ctx.strokeStyle = PAL.sage; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + u * Math.PI * 2); ctx.stroke();
+        if (S.hold) { ctx.fillStyle = 'rgba(122,98,168,0.25)'; ctx.beginPath(); ctx.arc(S.hold.x, S.hold.y, 34 + Math.sin(t * 6) * 3, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(122,98,168,0.5)'; ctx.lineWidth = 2; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.arc(S.hold.x, S.hold.y, 22, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+        ctx.font = DISPLAY_FONT(44); ctx.fillStyle = S.hold ? '#2f7a45' : 'rgba(90,61,49,0.35)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(S.hold ? Math.max(0, it.secs - S.hold.t).toFixed(1) : 'Hold', cx, cy);
+      } else {
+        const id = it.ids[S.step], tr = TRICKS[id];
+        ctx.font = DISPLAY_FONT(it.kind === 'chain' ? 28 : 34); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (it.kind === 'chain') {
+          // two-link chain: show both, highlight the current one
+          const names = it.ids.map(k => TRICKS[k].name), gap = 46;
+          ctx.font = DISPLAY_FONT(28); const w0 = ctx.measureText(names[0]).width, w1 = ctx.measureText(names[1]).width;
+          const x0 = W / 2 - (w0 + w1 + gap) / 2;
+          ctx.fillStyle = S.step === 0 ? C.dark : 'rgba(122,98,168,0.4)'; ctx.textAlign = 'left'; ctx.fillText(names[0], x0, y + 44);
+          ctx.fillStyle = S.step === 1 ? C.dark : 'rgba(122,98,168,0.4)'; ctx.fillText(names[1], x0 + w0 + gap, y + 44);
+          text(ctx, '→', x0 + w0 + gap / 2, y + 44, { size: 24, color: PAL.cocoa });
+          if (S.part[0]) text(ctx, S.part[0].ok ? '✓' : '×', x0 + w0 / 2, y + 16, { size: 18, color: S.part[0].ok ? '#2f7a45' : PAL.coral });
+          text(ctx, `Chain, cue ${S.step + 1} of 2 · ` + (GESTURE_LABEL[tr.gesture] || tr.gesture), W / 2, y + 78, { size: 18, color: PAL.cocoa });
+        } else {
+          ctx.fillStyle = C.dark; ctx.fillText(tr.name, W / 2, y + 44);
+          text(ctx, GESTURE_LABEL[tr.gesture] || tr.gesture, W / 2, y + 78, { size: 18, color: PAL.cocoa });
+        }
+        const cx = W / 2, cy = y + h / 2 + 40, sc = Math.min(150, h * 0.3);
+        if (showGhost) ghost(ctx, gesturePath(tr.gesture), cx, cy, sc, t);
+        else { text(ctx, 'Draw the cue from memory!', W / 2, cy, { size: 18, color: 'rgba(90,61,49,0.45)' }); }
+      }
       // timer
       if (active) {
-        const u = Math.max(0, 1 - S.t / limit), bx = x + 30, bw = w - 60, by = y + h - 40;
+        const u = Math.max(0, 1 - S.t / lim), bx = x + 30, bw = w - 60, by = y + h - 40;
         ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, bx, by, bw, 16, 8); ctx.fill();
         ctx.fillStyle = u < 0.3 ? PAL.coral : u < 0.6 ? PAL.butter : PAL.sage; roundRect(ctx, bx, by, Math.max(16, bw * u), 16, 8); ctx.fill();
         ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, bx, by, bw, 16, 8); ctx.stroke();
@@ -217,7 +322,7 @@ export function createObedience({ dog, cls, onFinish }) {
       const m = S.marks[S.marks.length - 1];
       ctx.font = DISPLAY_FONT(40); ctx.fillStyle = m.ok ? '#2f7a45' : PAL.terracotta; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(`+${m.pts.toFixed(1)}`, W / 2, y + h / 2 - 10);
-      text(ctx, m.ok ? `${TRICKS[m.id].name} done!` : 'Keep practising at home', W / 2, y + h / 2 + 34, { size: 20, color: PAL.cocoa });
+      text(ctx, m.ok ? `${m.name} done!` : 'Keep practising at home', W / 2, y + h / 2 + 34, { size: 20, color: PAL.cocoa });
     } else if (S.phase === 'intro') {
       ctx.font = DISPLAY_FONT(32); ctx.fillStyle = C.dark; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Your cue mat', W / 2, y + 50);
       wrapText(ctx, 'When the judge calls a trick, draw its gesture here before the timer runs out.', x + 40, y + 90, w - 80, { size: 20, align: 'left', color: PAL.cocoa });
@@ -330,4 +435,29 @@ function hall(ctx, floorY, t, applause) {
   ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(W * 0.36, floorY - 50, 160, 60, 0, 0, 7); ctx.fill();
   // applause sparkles
   if (applause > 0.05) for (let i = 0; i < 6; i++) { const a = t * 2 + i; ctx.globalAlpha = applause; star(ctx, 100 + i * 70, 200 + Math.sin(a) * 20, 8, '#ffe9a8'); ctx.globalAlpha = 1; }
+}
+
+// A balcony of spectators filling the upper hall; they cheer with the applause level.
+function audience(ctx, floorY, t, applause) {
+  const top = floorY > 640 ? 250 + Math.max(0, (floorY - 560) * 0.35) + 74 : 150;
+  const bottom = floorY - 128;
+  if (bottom - top < 90) return;
+  const h = Math.min(190, bottom - top), y0 = bottom - h;
+  ctx.save();
+  // balcony box
+  ctx.fillStyle = '#4a2c40'; roundRect(ctx, 70, y0, W - 140, h, 12); ctx.fill();
+  ctx.fillStyle = 'rgba(255,220,140,0.08)'; roundRect(ctx, 76, y0 + 6, W - 152, h - 40, 10); ctx.fill();
+  ctx.beginPath(); ctx.rect(70, y0, W - 140, h); ctx.clip();
+  const rows = h > 150 ? 3 : 2;
+  for (let r = 0; r < rows; r++) {
+    const ry = y0 + 34 + r * ((h - 50) / rows);
+    ctx.fillStyle = r % 2 ? '#6b3e57' : '#5d3550'; ctx.fillRect(70, ry + 14, W - 140, 22);
+    drawCrowd(ctx, 70 + (r % 2) * 14, W - 70, ry, t + r, applause > 0.2 ? applause : 0, 21 + r);
+  }
+  ctx.restore();
+  // railing
+  ctx.fillStyle = '#8e2f3c'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
+  roundRect(ctx, 60, bottom - 30, W - 120, 30, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#f2c14e'; for (let x = 84; x < W - 70; x += 30) { ctx.beginPath(); ctx.arc(x, bottom - 15, 4, 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#c0485a'; roundRect(ctx, 56, bottom - 36, W - 112, 10, 5); ctx.fill(); ctx.stroke();
 }

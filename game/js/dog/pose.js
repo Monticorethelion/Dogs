@@ -8,7 +8,8 @@ export const SX = n++, SY = n++, HX = n++, HY = n++, FLIP = n++,
   FNX = n++, FNY = n++, FFX = n++, FFY = n++, BNX = n++, BNY = n++, BFX = n++, BFY = n++,
   TANG = n++, TAMP = n++, LIFT = n++, ROT = n++, ROTY = n++, HAUNCH = n++, EYES = n++, MOUTH = n++, TONGUE = n++,
   EAR = n++, EARSWING = n++, FRONTOVER = n++, BREATH = n++, DIG = n++, ZZZ = n++, STIFF = n++, SQY = n++,
-  PEEK = n++, CHEW = n++, LAP = n++, TAILGROUND = n++, HEADSIDE = n++;
+  PEEK = n++, CHEW = n++, LAP = n++, TAILGROUND = n++, HEADSIDE = n++,
+  BEND = n++, EARLAG = n++, TAILLAG = n++; // spine arch (local units, + = arched up), gait-driven ear / tail follow-through (rad)
 export const RIG_N = n;
 
 export const POSES = ['stand', 'sit', 'lie', 'sleep', 'walk', 'run', 'beg', 'roll', 'belly', 'jump', 'eat', 'drink', 'shake', 'spin', 'playdead', 'bow', 'dig'];
@@ -63,8 +64,9 @@ function gait(r, P, t, run) {
   const hz = run ? P.walkHz * 1.55 : P.walkHz;
   const ph = t * hz;
   const duty = run ? 0.38 : 0.62;
-  const stride = P.legLen * (run ? 1.05 : 0.6) + (run ? 8 : 4);
-  const lift = P.legLen * (run ? 0.42 : 0.24) + 2;
+  const short = P.build === 'long' || P.build === 'stocky' ? 1 : 0; // short legs: longer reach, flatter swing so they stay visible
+  const stride = P.legLen * (run ? 1.05 + 0.55 * short : 0.6 + 0.2 * short) + (run ? 8 : 4);
+  const lift = P.legLen * (run ? 0.42 - 0.12 * short : 0.24) + 2;
   const offs = run ? [0.0, 0.1, 0.52, 0.62] : [0.25, 0.75, 0.0, 0.5];
   const idx = [FNX, FFX, BNX, BFX];
   const clumsy = P.pp;
@@ -79,16 +81,28 @@ function gait(r, P, t, run) {
   }
   const c2 = Math.sin(ph * TAU * 2);
   if (run) {
-    const c = Math.sin(ph * TAU);
-    r[SX] += Math.cos(ph * TAU) * P.bodyLen * 0.06;
-    r[HX] -= Math.cos(ph * TAU) * P.bodyLen * 0.05;
-    r[SY] += -c * P.legLen * 0.1; r[HY] += c * P.legLen * 0.1;
-    r[LIFT] = Math.abs(Math.sin(ph * TAU)) * P.legLen * 0.16;
-    r[EARSWING] = 1; r[MOUTH] = 0.8; r[TONGUE] = 1; r[TAMP] = 0.6; r[TANG] = -0.1;
+    // rotary gallop: the spine gathers (arches) as the hind legs swing under, then stretches out flat
+    const c = Math.sin(ph * TAU), co = Math.cos(ph * TAU);
+    const long = P.build === 'long' ? 1 : 0;
+    r[SX] += co * P.bodyLen * 0.06;
+    r[HX] -= co * P.bodyLen * 0.05;
+    r[SY] += -c * P.legLen * 0.12; r[HY] += c * P.legLen * (0.12 + 0.12 * long);
+    r[HY] -= Math.max(0, Math.sin(ph * TAU + 2.2)) * P.hipRy * 0.14 * (1 + long); // rump bounce
+    r[BEND] = -co * P.bodyLen * 0.075 + P.bodyLen * 0.01;
+    r[LIFT] = Math.abs(Math.sin(ph * TAU)) * P.legLen * (0.16 + 0.2 * short);
+    r[EARSWING] = 0.25; r[MOUTH] = 0.8; r[TONGUE] = 1; r[TAMP] = 0.6; r[TANG] = -0.1;
+    r[EARLAG] = 0.55 + Math.sin(ph * TAU - 1.9) * 0.4;   // ears stream back and flap a beat behind the body
+    r[TAILLAG] = Math.sin(ph * TAU - 1.7) * 0.35;
   } else {
-    r[SY] += -Math.abs(c2) * 1.4 * (1 + clumsy);
-    r[HY] += -Math.abs(Math.sin(ph * TAU * 2 + 1.2)) * 1.2 * (1 + clumsy);
-    r[EARSWING] = 0.35 + 0.4 * clumsy;
+    // walk: the chest dips as each forefoot takes weight, the hips roll a beat later, the spine sways
+    const w1 = Math.sin(ph * TAU * 2), w2 = Math.sin(ph * TAU * 2 + 1.6);
+    r[SY] += (w1 * 0.5 + 0.5) * 2.4 * (1 + clumsy);
+    r[HY] += (w2 * 0.5 + 0.5) * 2.0 * (1 + clumsy);
+    r[SX] += Math.sin(ph * TAU) * 1.2;
+    r[BEND] = Math.sin(ph * TAU * 2 + 2.4) * (3.2 + 1.2 * clumsy) + 0.8;
+    r[EARSWING] = 0;
+    r[EARLAG] = 0.16 + Math.sin(ph * TAU * 2 - 1.1) * (0.3 + 0.15 * clumsy);
+    r[TAILLAG] = Math.sin(ph * TAU * 2 - 1.3) * 0.2;
     r[ROT] = Math.sin(ph * TAU) * 0.035 * clumsy; // puppy waddle
   }
   return ph;
@@ -97,15 +111,17 @@ P_.walk = (r, P, t) => {
   P_.stand(r, P, 0);
   const ph = gait(r, P, t, false);
   headUp(r, P, 0.08, -0.05);
-  r[HDY] += Math.sin(ph * TAU * 2 + 0.6) * (1.2 + 2.2 * P.pp);
-  r[HANG] = Math.sin(ph * TAU * 2) * 0.03 * (1 + 2 * P.pp);
+  // head counters the stride: it rises as the chest drops, nodding slightly behind
+  r[HDY] += -Math.sin(ph * TAU * 2 + 0.3) * (2.2 + 2.4 * P.pp);
+  r[HDX] += Math.sin(ph * TAU) * 1.2;
+  r[HANG] = Math.sin(ph * TAU * 2 - 0.6) * 0.05 * (1 + P.pp);
 };
 P_.run = (r, P, t) => {
   P_.stand(r, P, 0);
   const ph = gait(r, P, t, true);
   headUp(r, P, 0.3, -0.25);
-  r[HDY] += Math.sin(ph * TAU + 1) * 2.5;
-  r[HANG] = Math.sin(ph * TAU) * 0.06;
+  r[HDY] += Math.sin(ph * TAU + 1) * 2.5 - Math.sin(ph * TAU) * P.legLen * 0.06;
+  r[HANG] = Math.sin(ph * TAU - 0.5) * 0.09;
 };
 
 function sitBody(r, P, steep = 1) {
@@ -228,11 +244,16 @@ P_.jump = (r, P, t) => {
   r[MOUTH] = 0.9; r[TONGUE] = 0.6; r[EAR] = 0.3; r[EARSWING] = 0.8 * tuck; r[TANG] = -0.2;
   void fr;
 };
+// Head lowered toward the floor. At depth 1 the muzzle tip dips just inside a bowl (rim ~11 units high):
+// the head height is solved from the snout geometry so long and flat muzzles both reach in without
+// poking through the floor.
 function headDown(r, P, depth = 1) {
   const nb = neckBase(r, P, _pt);
-  r[HDX] = nb.x + P.neckLen * 0.6 + P.headR * 0.55;
-  r[HDY] = lerp(nb.y - P.headR * 0.3, -P.headR * 0.98 - 3, depth);
-  r[HANG] = 0.5 * depth;
+  const R = P.headR, h = 0.5 * depth;
+  const tipDrop = Math.sin(h) * (R * 0.7 + P.snoutLen) + Math.cos(h) * R * 0.5;
+  r[HDX] = nb.x + P.neckLen * 0.6 + R * 0.55;
+  r[HDY] = lerp(nb.y - R * 0.3, -tipDrop - 5, depth);
+  r[HANG] = h;
 }
 P_.eat = (r, P, t) => {
   P_.stand(r, P, t);
@@ -244,7 +265,7 @@ P_.drink = (r, P, t) => {
   P_.stand(r, P, t);
   r[SY] += 3; headDown(r, P, 1.05);
   const c = Math.sin(t * 11);
-  r[HDY] += c * 0.8; r[LAP] = 1; r[MOUTH] = 0.35; r[TONGUE] = 0.6 + 0.4 * Math.max(0, c);
+  r[HDY] += c * 0.8; r[LAP] = 1; r[MOUTH] = 0.35; r[TONGUE] = 0.35 + 0.25 * Math.max(0, c);
 };
 P_.bow = (r, P, t) => {
   base(r, P);
@@ -296,10 +317,18 @@ P_.roll = (r, P, t) => {
   r[BFX] = lerp(r[BFX], hr.x + tk * 0.7, k); r[BFY] = lerp(r[BFY], hr.y + tk * 0.5 * sgn, k);
   r[ROT] = m * -0.12; r[ROTY] = -P.chestRy;
   r[LIFT] = m * 5; r[SQY] = 1 - m * 0.08;
+  // keep every paw above the floor: drawn y = SQY * (y rotated by ROT about the body centre) - LIFT
+  const gy = (r[LIFT] - P.pawRy * 1.1) / r[SQY];
+  const pcx = (r[SX] + r[HX]) / 2, pcy = r[ROTY], cr = Math.cos(r[ROT]), sr = Math.sin(r[ROT]);
+  for (const i of PAWS) {
+    const yr = pcy + (r[i] - pcx) * sr + (r[i + 1] - pcy) * cr;
+    if (yr > gy) r[i + 1] -= (yr - gy) / cr;
+  }
   r[EAR] = -0.3 * m; r[EARSWING] = m;
 };
 P_.spin = (r, P, t) => { P_.walk(r, P, t * 1.4); r[MOUTH] = 0.8; r[TONGUE] = 0.8; r[TAMP] = 1.5; };
 const _tmpB = new Float32Array(RIG_N);
+const PAWS = [FNX, FFX, BNX, BFX];
 
 export function poseRig(pose, r, P, t) {
   (P_[pose] || P_.stand)(r, P, t);

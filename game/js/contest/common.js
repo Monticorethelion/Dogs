@@ -65,6 +65,42 @@ export function dogAbility(dog, now) {
   return { speed, jump, focus, stage: st, size: b.size };
 }
 
+// ---------- Per-dog event skills (0..100), grown by contest runs and practice ----------
+export const SKILL_TYPES = ['disc', 'agility'];
+export const PRACTICE_FULL = 4;           // practice runs per dog, per event, per day at full gain
+export const PRACTICE_TAPER = 0.2;        // gain multiplier after the soft cap
+export function dogSkills(dog) {
+  if (!dog.skills || typeof dog.skills !== 'object') dog.skills = {};
+  for (const k of SKILL_TYPES) if (typeof dog.skills[k] !== 'number' || !isFinite(dog.skills[k])) dog.skills[k] = 0;
+  return dog.skills;
+}
+export function skillOf(dog, type) { return SKILL_TYPES.includes(type) ? clamp(dogSkills(dog)[type], 0, 100) : 0; }
+function practiceDay(dog, now) {
+  const key = dayKey(now);
+  if (!dog.practiceDay || dog.practiceDay.day !== key) dog.practiceDay = { day: key, disc: 0, agility: 0, obedience: 0 };
+  return dog.practiceDay;
+}
+export function practiceRunsToday(dog, type, now) { return practiceDay(dog, now)[type] || 0; }
+export function practiceFullLeft(dog, type, now) { return Math.max(0, PRACTICE_FULL - practiceRunsToday(dog, type, now)); }
+// quality 0..1 (how well the run went). Contest runs teach more than practice; gains taper as skill rises.
+export function gainSkill(dog, type, quality, now, { practice = false } = {}) {
+  const before = skillOf(dog, type);
+  let mul = 1, tapered = false;
+  if (practice) {
+    const pd = practiceDay(dog, now);
+    if ((pd[type] || 0) >= PRACTICE_FULL) { mul = PRACTICE_TAPER; tapered = true; }
+    pd[type] = (pd[type] || 0) + 1;
+  }
+  if (!SKILL_TYPES.includes(type)) return { type, before: 0, after: 0, gain: 0, tapered };
+  const q = clamp(quality ?? 0.5, 0, 1);
+  const base = practice ? 2.2 + 2.6 * q : 4 + 4 * q;
+  const gain = Math.round(base * mul * (1 - before / 135) * 10) / 10;
+  dogSkills(dog)[type] = clamp(Math.round((before + gain) * 10) / 10, 0, 100);
+  return { type, before, after: dogSkills(dog)[type], gain, tapered };
+}
+// How much a skill multiplies an ability: 0 -> lo, 100 -> hi.
+export function skillMul(dog, type, lo, hi) { return lo + (hi - lo) * skillOf(dog, type) / 100; }
+
 // ---------- Rivals ----------
 export function rivalDog(r, now, i = 0) {
   const b = BREEDS[r.breed] ? r.breed : 'mutt';
@@ -97,13 +133,13 @@ export function rivalResult(type, cls, skill, rng) {
   if (type === 'disc') {
     const base = [55, 80, 105, 130, 155][cls];
     const score = Math.round(base * (0.55 + 0.45 * k) * 10) / 10;
-    return { score, label: `${score.toFixed(1)} pts` };
+    return { score, label: `${score.toFixed(1)} pts`, tb: Math.round(score * (0.3 + 0.15 * rng()) * 10) / 10, tbLabel: 'longer best throw' };
   }
   if (type === 'obedience') {
     const max = obedienceMax(cls);
     const frac = clamp([0.5, 0.58, 0.65, 0.72, 0.8][cls] * (0.55 + 0.5 * k), 0.15, 0.97);
     const score = Math.round(max * frac * 2) / 2;
-    return { score, label: `${score.toFixed(1)} / ${max}` };
+    return { score, label: `${score.toFixed(1)} / ${max}`, tb: Math.floor(rng() * (obedienceTrickCount(cls) + 1)), tbLabel: 'more top marks' };
   }
   // agility: time + faults
   const len = agilityLength(cls);
@@ -111,7 +147,7 @@ export function rivalResult(type, cls, skill, rng) {
   const time = len / speed + 1.2 + rng() * 1.2;
   const faults = Math.max(0, Math.round((1.6 - k) * 1.6 * rng()));
   const tm = Math.round(time * 10) / 10;
-  return { time: tm, faults, score: -(tm + 5 * faults), label: agilityLabel(tm, faults) };
+  return { time: tm, faults, score: -(tm + 5 * faults), label: agilityLabel(tm, faults), tb: Math.floor(rng() * 9), tbLabel: 'more perfect cues' };
 }
 export function agilityLabel(time, faults) { return faults ? `${(time + 5 * faults).toFixed(1)}s (${faults}F)` : `${time.toFixed(1)}s clear`; }
 export function obedienceTrickCount(cls) { return [3, 4, 5, 5, 6][cls]; }
@@ -126,7 +162,15 @@ export function settleContest(state, dog, type, cls, result, field, now) {
   const entrants = [
     { you: true, dog: dog.name, owner: 'You', dogObj: dog, result },
     ...field.map(f => ({ you: false, dog: f.dog, owner: f.owner, dogObj: f.dogObj, result: f.result })),
-  ].sort((a, b) => b.result.score - a.result.score);
+  ].sort((a, b) => (b.result.score - a.result.score) || ((b.result.tb ?? 0) - (a.result.tb ?? 0)) || (a.you ? -1 : b.you ? 1 : 0));
+  // Tie-breaks: when two neighbours show the same score, say why the higher one placed first.
+  for (let i = 0; i + 1 < entrants.length; i++) {
+    const a = entrants[i], b = entrants[i + 1];
+    if (Math.abs(a.result.score - b.result.score) < 0.05) {
+      a.tie = b.tie = true;
+      a.tieNote = (a.result.tb ?? 0) !== (b.result.tb ?? 0) ? `tie-break: ${a.result.tbLabel || 'judges'} (${a.result.tb} v ${b.result.tb})` : "tie-break: judges' call";
+    }
+  }
   const place = entrants.findIndex(e => e.you) + 1;
   const n = entrants.length;
   const money = place <= 3 ? Math.round(PRIZE_MONEY[cls] * PLACE_SHARE[place - 1]) : PARTICIPATION.money;

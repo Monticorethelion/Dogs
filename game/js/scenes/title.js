@@ -1,21 +1,39 @@
 // Scene: title. Sunny hillside with parallax layers, a hand-lettered bouncing "DogGame" logo,
-// three playful pups (tap them: they bark and hop), drifting hearts and butterflies,
-// Start / Continue, and a sound toggle. Plays the 'title' music loop.
+// three playful pups (on Continue: the player's OWN dogs, with name tags and their own voices; tap them:
+// they bark / whimper / huff and hop), bunting, a kite, drifting clouds and birds, hearts and butterflies,
+// Start / Continue, and a Sound button (opens the shared sound settings). Plays the 'title' music loop.
 import { game } from '../game.js';
 import { ui, PAL, text, icon, roundRect, shade, DISPLAY_FONT, font } from '../ui.js';
 import { W, H } from '../config.js';
 import { makeDog } from '../state.js';
 import { drawDog, dogBounds } from '../dog/render.js';
 import { audio } from '../audio.js';
+import { openSettings } from '../nav.js';
 
 const LOGO = 'DogGame';
 const LETTER_COLORS = ['#ef8a6a', '#ffc65c', '#8fc79a', '#7fc3ea', '#f4a7b9', '#c7a5e8', '#ef8a6a'];
 const TAGLINE = 'Foster a pup, love them big, and help them home.';
 
-let dogs = [], hearts = [], flies = [], clouds = [], t0 = 0, leaving = -1, leaveTo = null, drawErr = false;
+let dogs = [], birds = [], hearts = [], flies = [], clouds = [], t0 = 0, leaving = -1, leaveTo = null, drawErr = false;
 
 function easeOutBack(k) { const c = 1.7; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); }
 const clamp01 = v => Math.max(0, Math.min(1, v));
+
+const SLOTS = [
+  { x: 150, facing: 1, pose: 'run', mode: 'run', timer: 3, speed: 120, scale: 1.05, xmin: 70, xmax: 300, layer: 1 },
+  { x: 410, facing: -1, pose: 'sit', mode: 'sit', timer: 99, speed: 0, scale: 1.08, layer: 0 },
+  { x: 270, facing: 1, pose: 'lie', mode: 'lie', timer: 5, speed: 0, scale: 1.0, layer: 0 },
+];
+// On Continue the title shows the player's own dogs (read-only: nothing is changed or saved).
+function ownCast(st) {
+  const list = (st && Array.isArray(st.dogs) ? st.dogs : []).slice(0, 3);
+  if (!list.length) return null;
+  // biggest voice sits calmly on the right, the smallest zooms about
+  const withV = list.map(d => ({ d, v: audio.voiceFor(d) })).sort((a, b) => a.v.size - b.v.size);
+  const order = withV.length === 3 ? [withV[0], withV[2], withV[1]] : withV.length === 2 ? [withV[0], withV[1]] : [withV[0]];
+  const slots = withV.length === 1 ? [SLOTS[2]] : withV.length === 2 ? [SLOTS[0], SLOTS[1]] : SLOTS;
+  return order.map((e, i) => ({ ...slots[i], x: withV.length === 1 ? W / 2 : slots[i].x, dog: e.d, own: true, size: e.v.size, voice: e.v.voice, hop: -1 }));
+}
 
 function makeCast(now) {
   // Made-up title pups (not saved): a corgi puppy who zooms about, a calm retriever, a curious beagle.
@@ -28,13 +46,20 @@ function makeCast(now) {
 }
 
 function groundY() { return Math.round(H - 335); }
-function logoY() { return Math.round(Math.min(H * 0.2, 150 + (H - 860) * 0.25)); }
+function logoY() { return Math.round(Math.min(H * 0.17, 150 + (H - 860) * 0.12)); }
+// clouds live in two bands: high (behind the logo) and a lower, bigger band in the middle of the sky
+function cloudAt(x, i) {
+  const low = i % 2 === 1, top = logoY() + 230, bot = groundY() - 260;
+  return { x, y: low ? top + Math.random() * Math.max(40, bot - top) : 40 + Math.random() * 150, s: low ? 0.9 + Math.random() * 0.5 : 0.55 + Math.random() * 0.45, v: low ? 9 + Math.random() * 6 : 5 + Math.random() * 5 };
+}
 
 export const title = {
   enter() {
     t0 = game.time; leaving = -1; leaveTo = null; hearts = [];
-    dogs = makeCast(game.now());
-    clouds = Array.from({ length: 5 }, (_, i) => ({ x: i * 140 + Math.random() * 60, y: 70 + Math.random() * 180, s: 0.6 + Math.random() * 0.6, v: 6 + Math.random() * 8 }));
+    const cont = !!(game.state && game.state.flags && game.state.flags.introDone);
+    dogs = (cont && ownCast(game.state)) || makeCast(game.now());
+    clouds = Array.from({ length: 7 }, (_, i) => cloudAt(i * 110 + Math.random() * 60, i));
+    birds = Array.from({ length: 3 }, (_, i) => ({ x: -60 - i * 26, y: 0, ph: i * 0.7, v: 34 + i * 3 }));
     flies = Array.from({ length: 2 }, (_, i) => ({ x: 100 + i * 300, y: 0, ph: Math.random() * 9, c: i ? PAL.lilac : PAL.butter }));
     audio.music('title');
   },
@@ -42,7 +67,8 @@ export const title = {
 
   update(dt) {
     const gy = groundY();
-    for (const c of clouds) { c.x += c.v * dt; if (c.x > W + 120) { c.x = -140; c.y = 60 + Math.random() * 200; } }
+    for (const c of clouds) { c.x += c.v * dt; if (c.x > W + 140) Object.assign(c, cloudAt(-170, Math.floor(Math.random() * 7))); }
+    for (const b of birds) { b.x += b.v * dt; if (b.x > W + 80) b.x = -80 - Math.random() * 300; }
     for (const d of dogs) {
       d.timer -= dt;
       if (d.hop >= 0) { d.hop += dt; if (d.hop > 0.55) d.hop = -1; }
@@ -51,8 +77,8 @@ export const title = {
         if (d.x > d.xmax) { d.x = d.xmax; d.facing = -1; }
         if (d.x < d.xmin) { d.x = d.xmin; d.facing = 1; }
         if (d.timer < 0) { d.mode = 'sit'; d.pose = 'sit'; d.timer = 1.6 + Math.random() * 1.5; }
-      } else if (d === dogs[0] && d.timer < 0) { d.mode = 'run'; d.pose = 'run'; d.timer = 2.5 + Math.random() * 2; if (Math.random() < 0.5) d.facing *= -1; }
-      if (d === dogs[2] && d.timer < 0) { // beagle alternates lying and begging
+      } else if (d.speed && d.timer < 0) { d.mode = 'run'; d.pose = 'run'; d.timer = 2.5 + Math.random() * 2; if (Math.random() < 0.5) d.facing *= -1; }
+      if (d.mode === 'lie' || d.mode === 'beg') if (d.timer < 0) { // beagle alternates lying and begging
         if (d.mode === 'lie') { d.mode = 'beg'; d.pose = 'beg'; d.timer = 1.8; } else { d.mode = 'lie'; d.pose = 'lie'; d.timer = 4 + Math.random() * 3; }
       }
     }
@@ -68,6 +94,8 @@ export const title = {
     const px = ((game.pointer && game.pointer.x) || W / 2) / W - 0.5; // pointer parallax -0.5..0.5
     drawSky(ctx, tt, px);
     for (const c of clouds) drawCloud(ctx, c.x - px * 14 * c.s, c.y, c.s);
+    drawKite(ctx, tt, px);
+    for (const b of birds) drawBird(ctx, b, tt);
     drawHills(ctx, tt, px, gy);
 
     // pups (back layer first, then front)
@@ -77,11 +105,12 @@ export const title = {
       const o = {
         x: d.x - px * 8, y: gy + 14 + d.layer * 22 - jump, scale: d.scale, facing: d.facing, pose: d.hop >= 0 ? 'jump' : d.pose, t: tt + d.x * 0.01,
         expression: d.hop >= 0 ? 'excited' : d.pose === 'lie' ? 'blissful' : 'happy', tailWag: d.pose === 'run' ? 1 : 0.8,
-        lookAt: d === dogs[1] ? { x: game.pointer.x || W / 2, y: game.pointer.y || gy - 200 } : null, now: game.now(),
+        lookAt: d.mode === 'sit' ? { x: game.pointer.x || W / 2, y: game.pointer.y || gy - 200 } : null, now: game.now(),
       };
       d._o = o;
       try { drawDog(ctx, d.dog, o); } catch (e) { if (!drawErr) { drawErr = true; console.warn('drawDog failed on title', e); } }
     }
+    for (const d of dogs) if (d.own && d._o) nameTag(ctx, d);
     drawFlowers(ctx, tt, gy, px);
     for (const f of flies) drawButterfly(ctx, f, tt);
     for (const h of hearts) {
@@ -90,9 +119,10 @@ export const title = {
     }
 
     drawLogo(ctx, t, tt);
-    // tagline ribbon
-    const ry = logoY() + 108;
+    // tagline ribbon + bunting garlands filling the sky
+    const ry = logoY() + 112;
     drawRibbon(ctx, W / 2, ry, 440, clamp01((t - 0.6) / 0.5));
+    drawBunting(ctx, tt, ry + 70, clamp01((t - 0.8) / 0.6));
 
     // Start / Continue
     const cont = !!(game.state && game.state.flags && game.state.flags.introDone);
@@ -105,11 +135,17 @@ export const title = {
     const sub = cont ? continueLine() : 'A new foster pup is on the way!';
     ctx.globalAlpha = bk; text(ctx, sub, W / 2, by + 122, { size: 19, color: PAL.cocoa, weight: 700, maxWidth: W - 60 }); ctx.globalAlpha = 1;
 
-    // sound toggle
-    ui.button(ctx, { id: 'sound', x: W - 78, y: 22, w: 58, h: 58, style: 'round', icon: audio.muted ? 'soundOff' : 'soundOn', color: PAL.cream, sound: false,
-      onTap: () => { audio.unlock(); audio.toggleMute(); if (!audio.muted) audio.music('title'); } });
+    // sound settings (same dialog as the gear in the bottom bar)
+    ui.button(ctx, { id: 'sound', x: W - 74, y: 18, w: 56, h: 56, style: 'round', icon: audio.muted ? 'soundOff' : 'soundOn', color: PAL.cream,
+      onTap: () => { audio.unlock(); openSettings(); } });
 
-    text(ctx, 'Tap a pup to say hi', W / 2, H - 34, { size: 15, color: 'rgba(90,61,49,0.6)', weight: 700 });
+    // hint pill, readable on the path
+    { const hy = H - 38, hw = 250; ctx.save(); ctx.globalAlpha = bk * (0.85 + Math.sin(tt * 2) * 0.15);
+      ctx.fillStyle = 'rgba(255,246,234,0.92)'; roundRect(ctx, W / 2 - hw / 2, hy - 19, hw, 38, 19); ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.stroke();
+      icon(ctx, 'paw', W / 2 - hw / 2 + 24, hy, 20, PAL.terracotta);
+      text(ctx, dogs.some(d => d.own) ? 'Tap your pups to say hi' : 'Tap a pup to say hi', W / 2 + 12, hy + 1, { size: 18, color: PAL.ink, weight: 800, maxWidth: hw - 50 });
+      ctx.restore(); }
 
     // fade in / out
     const fadeIn = 1 - clamp01(t / 0.6), fadeOut = leaving >= 0 ? clamp01(leaving / 0.45) : 0;
@@ -120,7 +156,8 @@ export const title = {
   start(cont) {
     if (leaving >= 0) return;
     audio.unlock();
-    audio.play('bark', { size: 0.25, count: 2 });
+    const lead = dogs.find(d => d.own) || dogs[0];
+    audio.play('bark', { size: lead.size, voice: lead.voice || 'pip', count: 2 });
     for (const d of dogs) d.hop = 0;
     leaving = 0; leaveTo = cont ? 'home' : 'intro';
   },
@@ -133,7 +170,9 @@ export const title = {
       let b; try { b = dogBounds(d.dog, d._o); } catch { continue; }
       if (p.x >= b.x - 10 && p.x <= b.x + b.w + 10 && p.y >= b.y - 10 && p.y <= b.y + b.h + 10) {
         if (d.hop < 0) d.hop = 0;
-        audio.play('bark', { size: d.size, count: 1 + (Math.random() < 0.4 ? 1 : 0) });
+        const v = { size: d.size, voice: d.voice || d.dog.name };
+        const r = Math.random(), snd = r < 0.55 ? 'bark' : r < 0.75 ? 'whimper' : r < 0.88 ? 'huff' : 'sneeze';
+        audio.play(snd, { ...v, count: snd === 'bark' ? 1 + (Math.random() < 0.4 ? 1 : 0) : undefined });
         for (let i = 0; i < 4; i++) hearts.push({ x: p.x + (Math.random() - 0.5) * 50, y: p.y - 20, vy: -60 - Math.random() * 50, t: 0, s: 16 + Math.random() * 10, ph: Math.random() * 6 });
         return;
       }
@@ -254,7 +293,7 @@ function drawButterfly(ctx, f, tt) {
 function drawLogo(ctx, t, tt) {
   const cx = W / 2, cy = logoY();
   ctx.save();
-  ctx.font = `800 104px ${DISPLAY_FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.font = `800 110px ${DISPLAY_FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   const widths = [...LOGO].map(ch => ctx.measureText(ch).width);
   const kern = -4, total = widths.reduce((a, b) => a + b, 0) + kern * (LOGO.length - 1);
   // paw-print badge behind
@@ -305,5 +344,70 @@ function drawRibbon(ctx, cx, cy, w, k) {
   ctx.setLineDash([5, 5]); ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(255,255,255,0.7)'; roundRect(ctx, -w / 2 + 6, -h / 2 + 6, w - 12, h - 12, 8); ctx.stroke(); ctx.setLineDash([]);
   ctx.font = font(20, 800); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = PAL.white; ctx.fillText(TAGLINE, 0, 1, w - 30);
+  ctx.restore();
+}
+
+// Name tag under each of the player's own dogs.
+function nameTag(ctx, d) {
+  let b; try { b = dogBounds(d.dog, d._o); } catch { return; }
+  const name = d.dog.name || 'Pup', x = b.x + b.w / 2, y = Math.min(H - 250, b.y + b.h + 16);
+  ctx.save(); ctx.font = font(17, 900); const w = ctx.measureText(name).width + 28;
+  ctx.fillStyle = 'rgba(59,42,34,0.18)'; roundRect(ctx, x - w / 2 + 1, y - 13 + 3, w, 26, 13); ctx.fill();
+  ctx.fillStyle = PAL.cream; roundRect(ctx, x - w / 2, y - 13, w, 26, 13); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+  text(ctx, name, x, y + 1, { size: 17, weight: 900, color: PAL.terracotta });
+  ctx.restore();
+}
+
+// Two draped garlands of little pennants, gently swaying.
+function drawBunting(ctx, tt, y0, k) {
+  if (k <= 0) return;
+  const cols = [PAL.coral, PAL.butter, PAL.sage, PAL.sky, PAL.rose, PAL.lilac];
+  ctx.save(); ctx.globalAlpha = k;
+  const swags = [[-20, y0, W * 0.52, y0 + 18, 70], [W * 0.48, y0 + 18, W + 20, y0, 70]];
+  swags.forEach(([x1, y1, x2, y2, sag], si) => {
+    const sway = Math.sin(tt * 1.1 + si) * 4;
+    const pt = u => { const x = x1 + (x2 - x1) * u, y = y1 + (y2 - y1) * u + Math.sin(Math.PI * u) * (sag + sway); return [x, y]; };
+    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath();
+    for (let i = 0; i <= 30; i++) { const [x, y] = pt(i / 30); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke();
+    const n = si === 2 ? 13 : 7;
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n, [x, y] = pt(u), [xa, ya] = pt(u - 0.02), [xb, yb] = pt(u + 0.02);
+      const a = Math.atan2(yb - ya, xb - xa), flut = Math.sin(tt * 3 + i * 1.3 + si) * 0.08;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a + flut);
+      ctx.fillStyle = cols[(i + si * 2) % cols.length];
+      ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(12, 0); ctx.lineTo(0, 26); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = 1.6; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.moveTo(-8, 2); ctx.lineTo(0, 2); ctx.lineTo(-3, 10); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  });
+  ctx.restore();
+}
+
+// A bone-shaped kite bobbing on the breeze, string running down to the hills.
+function drawKite(ctx, tt, px) {
+  const kx = W * 0.24 + Math.sin(tt * 0.6) * 26 - px * 10, ky = groundY() - 330 + Math.sin(tt * 0.9) * 16;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(90,61,49,0.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(kx, ky + 30);
+  ctx.quadraticCurveTo(kx + 60, groundY() - 140, W * 0.34, groundY() - 40); ctx.stroke();
+  // tail with bows
+  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(kx, ky + 30);
+  const tail = []; for (let i = 1; i <= 6; i++) tail.push([kx - i * 9 + Math.sin(tt * 4 + i) * 6, ky + 30 + i * 14]);
+  for (const [x, y] of tail) ctx.lineTo(x, y); ctx.stroke();
+  tail.forEach(([x, y], i) => { if (i % 2) return; ctx.fillStyle = [PAL.coral, PAL.sky, PAL.butter][i / 2 % 3]; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 7, y - 5); ctx.lineTo(x - 7, y + 5); ctx.closePath(); ctx.moveTo(x, y); ctx.lineTo(x + 7, y - 5); ctx.lineTo(x + 7, y + 5); ctx.closePath(); ctx.fill(); });
+  ctx.translate(kx, ky); ctx.rotate(Math.sin(tt * 0.9) * 0.15);
+  ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(24, 0); ctx.lineTo(0, 30); ctx.lineTo(-24, 0); ctx.closePath();
+  ctx.fillStyle = PAL.butter; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(24, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fillStyle = PAL.coral; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, 30); ctx.lineTo(-24, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fillStyle = PAL.coral; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(24, 0); ctx.lineTo(0, 30); ctx.lineTo(-24, 0); ctx.closePath(); ctx.stroke();
+  icon(ctx, 'paw', 0, 0, 18, PAL.cream);
+  ctx.restore();
+}
+
+function drawBird(ctx, b, tt) {
+  const y = logoY() + 300 + Math.sin(tt * 0.7 + b.ph) * 20 + b.ph * 18, f = Math.sin(tt * 9 + b.ph * 3) * 5;
+  ctx.save(); ctx.strokeStyle = 'rgba(90,61,49,0.7)'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(b.x - 9, y - f); ctx.quadraticCurveTo(b.x - 4, y - 4, b.x, y); ctx.quadraticCurveTo(b.x + 4, y - 4, b.x + 9, y - f); ctx.stroke();
   ctx.restore();
 }

@@ -1,12 +1,14 @@
 // Bottom navigation bar shared by the main scenes. Call drawNav(ctx, 'home') at the end of draw().
 // Tabs register themselves in the ui button registry (ids 'nav_<scene>'), so taps, pressButton and
 // dialogs behave exactly like ui.button. A red dot appears on Foster when there is unread mail or a
-// waiting foster offer.
+// waiting foster offer. A small Sound button sits at the bar's right end on every main scene and opens
+// openSettings(): mute, music volume and sound-effect volume (persisted by audio.js).
 import { game } from './game.js';
 import { ui, PAL, text, icon, roundRect, shade } from './ui.js';
 import { W, H } from './config.js';
 
 export const NAV_H = 104;
+const GEAR_W = 50; // right-hand column of the bar for the Sound settings button
 const ITEMS = [
   { id: 'home', label: 'Home', icon: 'house', color: PAL.peach },
   { id: 'walk', label: 'Walk', icon: 'paw', color: PAL.sage },
@@ -40,7 +42,7 @@ export function drawNav(ctx, current) {
   ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(90,61,49,0.25)';
   ctx.beginPath(); ctx.moveTo(10, top + 16); ctx.lineTo(W - 10, top + 16); ctx.stroke(); ctx.setLineDash([]);
 
-  const bw = W / ITEMS.length, badgeN = fosterBadge();
+  const bw = (W - GEAR_W) / ITEMS.length, badgeN = fosterBadge();
   ITEMS.forEach((it, i) => {
     const sel = it.id === current;
     const cx = i * bw + bw / 2;
@@ -70,5 +72,66 @@ export function drawNav(ctx, current) {
       text(ctx, badgeN > 9 ? '9+' : String(badgeN), bx, by + 1, { size: 13, color: PAL.white, weight: 900 });
     }
   });
+  // Sound settings button (right end of the bar)
+  const gx = W - GEAR_W + 4, gy = top + 26;
+  ctx.fillStyle = 'rgba(90,61,49,0.18)'; ctx.fillRect(W - GEAR_W - 1, top + 26, 2, NAV_H - 44);
+  const au = game.audio;
+  ui.button(ctx, { id: 'nav_settings', x: gx, y: gy, w: 40, h: 40, style: 'round', icon: au && au.muted ? 'soundOff' : 'gear', color: PAL.cream, onTap: () => openSettings() });
+  text(ctx, 'Sound', gx + 20, H - 15, { size: 13, color: PAL.cocoa, weight: 800, maxWidth: GEAR_W - 4 });
   ctx.restore();
+}
+
+// ---- Sound settings dialog (also opened from the title screen) ----
+function slider(ctx, id, x, y, w, value, onSet) {
+  const h = 26, steps = 10;
+  ui.button(ctx, { id: id + '_minus', x: x, y: y - 6, w: 38, h: 38, style: 'round', icon: 'minus', color: PAL.cream, sound: false, onTap: () => onSet(Math.max(0, Math.round(value * 10 - 1) / 10)) });
+  ui.button(ctx, { id: id + '_plus', x: x + w - 38, y: y - 6, w: 38, h: 38, style: 'round', icon: 'plus', color: PAL.cream, sound: false, onTap: () => onSet(Math.min(1, Math.round(value * 10 + 1) / 10)) });
+  const tx = x + 50, tw = w - 100;
+  ctx.save();
+  ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, tx, y + 2, tw, h - 4, (h - 4) / 2); ctx.fill();
+  const fw = Math.max(h - 4, tw * value);
+  const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, shade(PAL.coral, 0.25)); g.addColorStop(1, PAL.coral);
+  if (value > 0) { ctx.fillStyle = g; roundRect(ctx, tx, y + 2, fw, h - 4, (h - 4) / 2); ctx.fill(); }
+  ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, tx, y + 2, tw, h - 4, (h - 4) / 2); ctx.stroke();
+  for (let i = 1; i < steps; i++) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(tx + tw * i / steps - 1, y + 8, 2, h - 16); }
+  // knob
+  const kx = tx + tw * value;
+  ctx.beginPath(); ctx.arc(kx, y + h / 2, 15, 0, Math.PI * 2); ctx.fillStyle = PAL.white; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+  icon(ctx, 'paw', kx, y + h / 2 + 1, 16, PAL.terracotta);
+  ctx.restore();
+  for (let i = 0; i <= steps; i++) { // tap anywhere on the track to set the level
+    const sx = tx + tw * (i - 0.5) / steps;
+    ui._frame.push({ id: id + '_seg' + i, x: Math.max(tx - 8, sx), y: y - 6, w: tw / steps + (i === 0 || i === steps ? 8 : 0), h: h + 12, sound: false, onTap: () => onSet(i / steps) });
+  }
+}
+
+export function openSettings() {
+  const au = game.audio;
+  if (!au) return;
+  au.unlock && au.unlock();
+  ui.dialog({
+    title: 'Sound', icon: au.muted ? 'soundOff' : 'soundOn', w: 460, h: 480, dismissable: true,
+    buttons: [{ id: 'settings_done', label: 'Done' }],
+    draw(ctx, x, y, w) {
+      const lx = x + 34, rw = w - 68;
+      // master on / off
+      let ry = y + 128;
+      text(ctx, 'All sound', lx, ry + 22, { size: 22, align: 'left', weight: 900, color: PAL.ink });
+      ui.button(ctx, { id: 'settings_mute', x: x + w - 34 - 150, y: ry, w: 150, h: 48, label: au.muted ? 'Off' : 'On', icon: au.muted ? 'soundOff' : 'soundOn',
+        style: 'secondary', color: au.muted ? '#e3d8cc' : PAL.mint, sound: false,
+        onTap: () => { au.toggleMute(); this.icon = au.muted ? 'soundOff' : 'soundOn'; } });
+      ctx.save(); if (au.muted) ctx.globalAlpha *= 0.45;
+      ry += 84;
+      icon(ctx, 'musicOn', lx + 12, ry, 26);
+      text(ctx, 'Music', lx + 34, ry, { size: 20, align: 'left', weight: 900, color: PAL.ink });
+      text(ctx, Math.round(au.musicVolume * 100) + '%', x + w - 34, ry, { size: 18, align: 'right', weight: 800, color: PAL.cocoa });
+      slider(ctx, 'settings_music', lx, ry + 28, rw, au.musicVolume, v => { au.musicVolume = v; au.play('tick'); });
+      ry += 100;
+      icon(ctx, 'paw', lx + 12, ry, 24, PAL.terracotta);
+      text(ctx, 'Dog & effects', lx + 34, ry, { size: 20, align: 'left', weight: 900, color: PAL.ink });
+      text(ctx, Math.round(au.sfxVolume * 100) + '%', x + w - 34, ry, { size: 18, align: 'right', weight: 800, color: PAL.cocoa });
+      slider(ctx, 'settings_sfx', lx, ry + 28, rw, au.sfxVolume, v => { au.sfxVolume = v; au.play('bark', { count: 1 }); });
+      ctx.restore();
+    },
+  });
 }

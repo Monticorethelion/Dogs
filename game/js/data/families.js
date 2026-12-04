@@ -85,5 +85,20 @@ export const FAMILIES = [
     wishes: ['playful', 'walks', 'trick_spin'], blurb: 'Agility hobbyists with a homemade jump course in the garden.' },
 ];
 
+// First names for each member (same order as members), used in letters: "Kai reads Pickle a story every night".
+const MEMBER_NAMES = {
+  okafor: ['Chidi', 'Ada', 'Zara', 'Tobi'], lindqvist: ['Ingrid', 'Bo'], nakamura: ['Yui'], garcia: ['Lucía', 'Mateo', 'Sofi'],
+  mcbride: ['Fergus'], adeyemi: ['Tola', 'Priya'], kowalski: ['Kasia', 'Marek', 'Ola'], osei: ['Grandma Efua'],
+  brennan: ['Siobhan', 'Liam', 'Rory', 'Aoife', 'Finn'], haddad: ['Sami'], fischer: ['Lena', 'Jonas'], liu: ['Wei', 'Mei'],
+  murphy: ['Coach'], silva: ['Ana', 'Tiago'], patel: ['Raj', 'Meera', 'Dada', 'Anya'], obrien: ['Nell'], dubois: ['Camille', 'Theo'],
+  ahmed: ['Omar', 'Layla', 'Nadia'], jensen: ['Erik', 'Mia'], rossi: ['Nonna'], novak: ['Petr', 'Hana', 'Jakub'],
+  kimura: ['Hana', 'Kai'], baker: ['June'], evans: ['Dylan', 'Megan'],
+};
+const PET_NAMES = { garcia: ['Duquesa'], mcbride: ['Jess'], kowalski: ['Sir Hopsalot'], fischer: ['Bruno'], liu: ['Mochi'], ahmed: ['Salt', 'Pepper'], novak: ['Bodie', 'Clover'] };
+for (const f of FAMILIES) {
+  f.members.forEach((m, i) => { m.n = MEMBER_NAMES[f.id]?.[i] || (m.age === 'kid' ? 'the little one' : 'everyone'); });
+  f.petNames = PET_NAMES[f.id] || f.pets.map(p => 'the ' + p);
+}
+
 export const FAMILY_BY_ID = Object.fromEntries(FAMILIES.map(f => [f.id, f]));
 export function kidsOf(f) { return f.members.filter(m => m.age === 'kid').length; }

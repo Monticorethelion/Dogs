@@ -388,3 +388,27 @@ export function nearestNode(x, y) {
   for (const [k, n] of Object.entries(NODES)) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = k; } }
   return { id: best, d: bd };
 }
+
+// A "Surprise" loop that is worth walking: tries many random loops and prefers ones that pass landmarks
+// and today's unused "?" spots, at a comfortable length. spots: dailySpots(); used: Set of used spot ids.
+export function suggestLoop(targetUnits, seed, spots = [], used = new Set()) {
+  const r = rng(seed);
+  const cands = [];
+  for (let i = 0; i < 70; i++) {
+    const want = targetUnits * (0.75 + r() * 0.45);
+    const route = suggestRoute(want, seed + ':' + i);
+    if (route.length <= 3) continue;
+    const L = routeUnits(route);
+    if (L < targetUnits * 0.55 || L > targetUnits * 1.25) continue;
+    const edges = new Set(); let repeats = 0;
+    for (let k = 1; k < route.length; k++) { const ek = edgeKey(route[k - 1], route[k]); if (edges.has(ek)) repeats++; edges.add(ek); }
+    const places = new Set(route.filter((n, k) => k > 0 && k < route.length - 1 && placeAt[n]).map(n => placeAt[n].id));
+    const q = spots.filter(s => !used.has(s.id) && edges.has(edgeKey(s.a, s.b)));
+    const visibleQ = q.filter(s => !s.hidden).length;
+    const score = places.size * 2 + visibleQ * 3 - repeats * 1.5 + (q.length - visibleQ) * 1 - Math.abs(L - targetUnits) / targetUnits * 3 + r() * 1.5;
+    cands.push({ route, score });
+  }
+  cands.sort((a, b) => b.score - a.score);
+  if (!cands.length) return suggestRoute(targetUnits, seed);
+  return cands[Math.floor(r() * Math.min(3, cands.length))].route;
+}

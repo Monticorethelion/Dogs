@@ -6,11 +6,35 @@ import { simHooks, stageOf } from './state.js';
 import { STAGES } from './config.js';
 import { game } from './game.js';
 import { ui, PAL, text, wrapText } from './ui.js';
-import { ensureFoster, ensureDog, careNow, readiness, pickApplicants, makeOffer, nextOfferDelay, addMail, deliverLetters, DAY, findDog } from './foster/logic.js';
+import { ensureFoster, ensureDog, careNow, readiness, pickApplicants, makeOffer, nextOfferDelay, addMail, deliverLetters, DAY, findDog, pruneMail } from './foster/logic.js';
+import { audio } from './audio.js';
 import { drawGrewUp, Particles, CONFETTI } from './foster/art.js';
 import { RESCUE } from './data/names.js';
 
 const stageIndex = id => STAGES.findIndex(s => s.id === id);
+
+// ---- gentle notices: queued one at a time (never stacked), deduped by key ----
+// Letters merge into one notice ("3 letters from Pickle, Hazel & Rufus").
+const notices = [];
+const canToast = () => game.ui && game.sceneName && game.sceneName !== 'title' && game.sceneName !== 'intro';
+export function notify(key, msg, ic = 'heart', names = null) {
+  const q = notices.find(n => n.key === key);
+  if (q) { if (names) { for (const n of names) if (!q.names.includes(n)) q.names.push(n); q.count += names.length; } else q.msg = msg; return; }
+  notices.push({ key, msg, ic, names: names ? [...new Set(names)] : null, count: names ? names.length : 1 });
+}
+function noticeText(n) {
+  if (!n.names) return n.msg;
+  const nm = n.names.length > 2 ? n.names.slice(0, 2).join(', ') + ' & more' : n.names.join(' & ');
+  return n.count > 1 ? `${n.count} letters from ${nm}!` : `A letter from ${nm}!`;
+}
+function drainNotices() {
+  if (!notices.length || !canToast()) return;
+  if (ui.toasts.length || ui.dialogStack.length || (game.scene && game.scene.busy)) return;
+  const n = notices.shift();
+  ui.toast(noticeText(n), { icon: n.ic });
+  if (n.key === 'letters') audio.play('mail');
+}
+if (typeof window !== 'undefined') setInterval(drainNotices, 500);
 
 export function fosterTick(state, now, dtH) {
   const f = ensureFoster(state);
@@ -40,7 +64,7 @@ export function fosterTick(state, now, dtH) {
         if (!dog.applicants.length) { dog.applicants = pickApplicants(state, dog, now); dog.applicantsAt = now; }
         addMail(state, { at: now, kind: 'notice', dogId: dog.id, action: 'meet', title: `Families want to meet ${dog.name}!`,
           body: `${dog.name} is happy, settled and ready for a forever home. ${dog.applicants.length} families have applied. Visit the Foster centre to meet them, or keep ${dog.name} as long as you like. There is never any rush.` });
-        if (game.ui && game.sceneName && game.sceneName !== 'title') ui.toast(`${dog.name} is ready for a home!`, { icon: 'house' });
+        notify('ready_' + dog.id, `${dog.name} is ready for a home!`, 'house');
       } else if (!r.ready) dog.readyForHome = false;
       // refresh one applicant every few days so waiting brings new faces
       if (dog.applicants.length && now - (dog.applicantsAt || now) > 3 * DAY) {
@@ -67,7 +91,8 @@ export function fosterTick(state, now, dtH) {
   if (f.nextArrivalAt < now) f.nextArrivalAt = now + nextOfferDelay(state.fosterStars);
   // alumni letters
   const got = deliverLetters(state, now);
-  if (got.length && game.ui && game.sceneName && game.sceneName !== 'title') ui.toast(`A letter from ${got[got.length - 1].alum.dog.name}!`, { icon: 'heart' });
+  if (got.length) notify('letters', '', 'heart', got.map(g => g.alum.dog.name));
+  pruneMail(state);
   maybeShowCard(state);
 }
 
@@ -81,8 +106,7 @@ export function maybeShowCard(state) {
   const card = f.pendingCards.shift();
   const dog = findDog(state, card.dogId);
   if (!dog) return false;
-  game.audio && game.audio.play('success');
-  ui.toast(`${dog.name} grew up!`, { icon: 'star' });
+  audio.play('levelup');
   cardFx = new Particles(); let started = false, last = game.time;
   ui.dialog({
     w: 500, h: 620, title: '',
@@ -102,7 +126,7 @@ export function maybeShowCard(state) {
       wrapText(ctx, line, x + w / 2, y + 486, w - 60, { size: 18, align: 'center', color: PAL.cocoa });
       cardFx.draw(ctx);
     },
-    buttons: [{ id: 'grewup_ok', label: 'Aww!', onTap: () => { game.audio && game.audio.play('bark'); game.save(); } }],
+    buttons: [{ id: 'grewup_ok', label: 'Aww!', onTap: () => { audio.play('bark', { size: 0.5 }); game.save(); } }],
   });
   return true;
 }

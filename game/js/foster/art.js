@@ -3,19 +3,35 @@ import { PAL, font, text, roundRect, icon, wrapText } from '../ui.js';
 import { drawDog, dogBounds } from '../dog/render.js';
 import { stageOf } from '../state.js';
 import { STAGES, MS_PER_DOG_MONTH } from '../config.js';
+import { drawHome, drawPerson } from './people.js';
 
 // Scale so a dog (at time `now`) fits a box of w x h. Pass a reference dog/now to share scale between two drawings.
-export function fitScale(dog, now, w, h, pose = 'stand') {
-  const b = dogBounds(dog, { x: 0, y: 0, scale: 1, now, pose });
+export function fitScale(dog, now, w, h, pose = 'stand', o = {}) {
+  const b = dogBounds(dog, { x: 0, y: 0, scale: 1, now, pose, facing: o.facing ?? 1, view: o.view || 'side', t: 0, blend: false });
   return Math.min(w / Math.max(1, b.w), h / Math.max(1, b.h));
 }
-// Draw a dog fitted in a box (feet at the box bottom centre).
+// Where to put a dog so its whole bounding box is centred in (x,y,w,h), feet on the box bottom.
+// Returns { x, y, scale } for drawDog. o: { pose, facing, view, scale (fixed), fill (0..1 margin), footPad }.
+export function fitPlace(dog, now, x, y, w, h, o = {}) {
+  const pose = o.pose || 'sit', facing = o.facing ?? 1, view = o.view || 'side';
+  const b = dogBounds(dog, { x: 0, y: 0, scale: 1, now, pose, facing, view, t: 0, blend: false });
+  const sc = o.scale ?? Math.min(w / Math.max(1, b.w), h / Math.max(1, b.h)) * (o.fill ?? 0.92);
+  return { x: x + w / 2 - (b.x + b.w / 2) * sc, y: y + h - (b.y + b.h) * sc - (o.footPad ?? 2), scale: sc };
+}
+// Draw a whole dog fitted and centred in a box (feet at the box bottom).
 export function drawDogFit(ctx, dog, x, y, w, h, o = {}) {
   const now = o.now;
-  const sc = o.scale ?? fitScale(dog, now, w, h, o.pose);
-  drawDog(ctx, dog, { x: x + w / 2, y: y + h - (o.footPad ?? 4), scale: sc, now, facing: o.facing ?? 1, pose: o.pose || 'sit', t: o.t || 0,
-    expression: o.expression || 'happy', tailWag: o.tailWag ?? 0.6, view: o.view || 'side', lookAt: o.lookAt || null, dirty: o.dirty || 0 });
-  return sc;
+  const pl = fitPlace(dog, now, x, y, w, h, o);
+  drawDog(ctx, dog, { x: pl.x, y: pl.y, scale: pl.scale, now, facing: o.facing ?? 1, pose: o.pose || 'sit', t: o.t || 0,
+    expression: o.expression || 'happy', tailWag: o.tailWag ?? 0.6, view: o.view || 'side', lookAt: o.lookAt || null, dirty: o.dirty || 0,
+    key: o.key, blend: o.blend, accessory: o.accessory });
+  return pl.scale;
+}
+// Expression that suits a dog's temperament: shy dogs that don't trust you yet look wary, not tongue-out happy.
+export function moodFace(dog, happy = 'happy') {
+  const shy = dog.personality?.shy ?? 0;
+  if (shy > 0.6 && (dog.bond ?? 0) < 45) return (dog.bond ?? 0) < 20 ? 'neutral' : 'curious';
+  return happy;
 }
 
 // ---------- particles ----------
@@ -72,6 +88,23 @@ export function sceneBg(ctx, scene, x, y, w, h, t = 0) {
       roundRect(ctx, x + w * 0.02, y + h * 0.55, w * 0.96, h * 0.25, 12); ctx.fill(); ctx.stroke();
       ctx.fillStyle = PAL.butter; roundRect(ctx, x + w * 0.1, y + h * 0.42, w * 0.18, h * 0.16, 8); ctx.fill(); ctx.stroke();
       break; }
+    case 'kennel': { // the rescue's cosy meeting room: paw wallpaper, skirting, a plaid blanket on the floor
+      ctx.fillStyle = g('#fbe3c6', '#f5d2aa', y, y + h * 0.7); ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(200,100,74,0.10)';
+      for (let yy = y + 18, r = 0; yy < y + h * 0.66; yy += 40, r++) for (let xx = x + 16 + (r % 2) * 22; xx < x + w; xx += 44) icon(ctx, 'paw', xx, yy, 15, 'rgba(200,100,74,0.13)');
+      const fy = y + h * 0.7;
+      ctx.fillStyle = '#c99a6b'; ctx.fillRect(x, fy - 8, w, 10);
+      ctx.fillStyle = '#e2b98a'; ctx.fillRect(x, fy, w, h);
+      ctx.strokeStyle = 'rgba(90,61,49,0.15)'; ctx.lineWidth = 1.5;
+      for (let yy = fy + 14; yy < y + h; yy += 16) { ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke(); }
+      // plaid blanket
+      const bw = w * 0.78, bh = h * 0.2, bx = x + (w - bw) / 2, by = y + h * 0.78;
+      ctx.save(); ctx.beginPath(); ctx.ellipse(bx + bw / 2, by + bh / 2, bw / 2, bh / 2, 0, 0, 7); ctx.clip();
+      ctx.fillStyle = '#e98f7a'; ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)'; for (let i = 0; i < 10; i++) { ctx.fillRect(bx + i * bw / 9, by, bw / 30, bh); ctx.fillRect(bx, by + i * bh / 5, bw, bh / 22); }
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(bx + bw / 2, by + bh / 2, bw / 2, bh / 2, 0, 0, 7); ctx.stroke();
+      break; }
     case 'canal':
       sky(); ctx.fillStyle = '#9cc5a1'; ctx.fillRect(x, hz - h * 0.08, w, h * 0.1); ctx.fillStyle = '#5f9fbf'; ctx.fillRect(x, hz + h * 0.02, w, h);
       ctx.fillStyle = '#c8644a'; roundRect(ctx, x - 10, hz - h * 0.02, w * 0.6, h * 0.12, 6); ctx.fill();
@@ -114,10 +147,26 @@ export function polaroid(ctx, cx, cy, w, h, angle, drawInner, caption, o = {}) {
 }
 
 // Photo of a dog at a given time (renders it at the age it was then).
-export function dogPhoto(ctx, dog, at, scene, pose, x, y, w, h, t = 0) {
+// o.fam: draw the dog with its new family + their home. People keep a fixed size, so a puppy visibly grows
+// from letter to letter. o.members: indices of the family members in the photo. o.facing: dog facing.
+const OUTDOOR = new Set(['garden', 'park', 'field', 'beach', 'canal', 'snow']);
+export const DOG_PER_PERSON = 0.6; // dog scale relative to person scale (adult retriever ~ hip height)
+export function dogPhoto(ctx, dog, at, scene, pose, x, y, w, h, t = 0, o = {}) {
   sceneBg(ctx, scene, x, y, w, h, t);
-  const sc = fitScale(dog, at, w * 0.8, h * 0.72, pose);
-  drawDog(ctx, dog, { x: x + w / 2, y: y + h * 0.9, scale: Math.min(sc, 1.4), now: at, pose, t, expression: 'happy', tailWag: 0.9, facing: (Math.floor(at / 1000) % 2) ? 1 : -1 });
+  const fam = o.fam;
+  if (!fam) {
+    drawDogFit(ctx, dog, x + w * 0.06, y + h * 0.08, w * 0.88, h * 0.86, { now: at, pose, t, expression: o.expression || 'happy', tailWag: 0.9, facing: o.facing ?? 1, key: o.key, blend: false });
+    return;
+  }
+  const ps = Math.min(h * 0.8 / 165, w / 260);
+  if (OUTDOOR.has(scene)) drawHome(ctx, fam.home, x + w * 0.2, y + h * 0.6, h * 0.3 / 29);
+  const ms = [...new Set((o.members || [0]).map(i => i % fam.members.length))].map(i => fam.members[i]).filter(Boolean);
+  const feet = y + h * 0.95;
+  ms.forEach((m, i) => drawPerson(ctx, m, x + w * (ms.length > 1 ? 0.66 + i * 0.2 : 0.76), feet - 6 - i * 4, ps, t + i, { wave: i === 0 }));
+  const k = ps * DOG_PER_PERSON;
+  const b = dogBounds(dog, { x: 0, y: 0, scale: k, now: at, pose, facing: 1, t: 0, blend: false });
+  const dx = x + w * (ms.length > 1 ? 0.34 : 0.4) - (b.x + b.w / 2);
+  drawDog(ctx, dog, { x: Math.max(x + 6 - b.x, dx), y: feet, scale: k, now: at, pose, t, expression: o.expression || 'happy', tailWag: 0.9, facing: 1, key: o.key, blend: false });
 }
 
 // Progress ring with centered label.
@@ -183,16 +232,21 @@ export function drawGrewUp(ctx, dog, card, x, y, w, h, t, now) {
   ctx.rotate(t * 0.2);
   for (let i = 0; i < 16; i++) { ctx.fillStyle = i % 2 ? 'rgba(255,217,122,0.35)' : 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, w * 0.6, i * Math.PI / 8, (i + 1) * Math.PI / 8); ctx.fill(); }
   ctx.restore();
-  const bw = w * 0.42, bh = h * 0.6, by = y + h * 0.12;
-  const scAfter = fitScale(dog, now, bw * 0.95, bh * 0.85, 'sit');
-  const now2 = now;
-  polaroid(ctx, x + w * 0.25, by + bh / 2, bw, bh + 40, -0.06, (c, px, py, pw, ph) => {
-    sceneBg(c, 'garden', px, py, pw, ph, t);
-    drawDog(c, dog, { x: px + pw / 2, y: py + ph - 6, scale: scAfter, now: before, pose: 'sit', t, expression: 'happy', tailWag: 0.6, facing: 1 });
+  // two polaroids side by side; both dogs drawn at ONE scale (fitted to the grown-up) so the size change is the payoff
+  const bw = w * 0.46, bh = Math.min(h * 0.86, bw * 1.12), by = y + (h - bh) / 2 - h * 0.04;
+  const pad = bw * 0.07, iw = bw - pad * 2, ih = bh - pad - Math.max(26, bh * 0.18);
+  const facing = 1, key = 'grew_' + dog.id;
+  const bA = dogBounds(dog, { x: 0, y: 0, scale: 1, now, pose: 'sit', facing, t: 0, blend: false });
+  const sc = Math.min((iw - 16) / bA.w, (ih * 0.8) / bA.h);
+  const snap = (c, at, px, py, pw, ph, exp, k2) => {
+    const b = dogBounds(dog, { x: 0, y: 0, scale: sc, now: at, pose: 'sit', facing, t: 0, blend: false });
+    drawDog(c, dog, { x: px + pw / 2 - (b.x + b.w / 2), y: py + ph - 8, scale: sc, now: at, pose: 'sit', t, expression: exp, tailWag: 0.8, facing, key: key + k2, blend: false });
+  };
+  polaroid(ctx, x + w * 0.25, by + bh / 2, bw, bh, -0.05, (c, px, py, pw, ph) => {
+    sceneBg(c, 'kennel', px, py, pw, ph, t); snap(c, before, px, py, pw, ph, 'happy', 'a');
   }, fromSt.label, { captionSize: 17 });
-  polaroid(ctx, x + w * 0.75, by + bh / 2, bw, bh + 40, 0.05, (c, px, py, pw, ph) => {
-    sceneBg(c, 'park', px, py, pw, ph, t);
-    drawDog(c, dog, { x: px + pw / 2, y: py + ph - 6, scale: scAfter, now: now2, pose: 'sit', t, expression: 'excited', tailWag: 1, facing: -1 });
+  polaroid(ctx, x + w * 0.75, by + bh / 2, bw, bh, 0.04, (c, px, py, pw, ph) => {
+    sceneBg(c, 'kennel', px, py, pw, ph, t); snap(c, now, px, py, pw, ph, 'excited', 'b');
   }, toSt.label, { captionSize: 17 });
   // arrow
   ctx.save(); ctx.translate(x + w / 2, by + bh / 2 + 10 + Math.sin(t * 4) * 3);

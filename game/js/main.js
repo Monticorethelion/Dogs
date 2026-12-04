@@ -12,7 +12,7 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 Object.assign(game, { ctx, canvas, scenes, ui, audio, saveState });
 // Default background music per scene (scenes may override in enter()).
-const SCENE_MUSIC = { home: 'home', training: 'home', foster: 'home', gallery: null, contest: 'contest' };
+const SCENE_MUSIC = { home: 'home', training: 'training', foster: 'foster', shop: 'shop', walk: 'walk', gallery: null, contest: 'contest' };
 const goRaw = game.go.bind(game);
 game.go = (name, params) => { if (name in SCENE_MUSIC) audio.music(SCENE_MUSIC[name]); goRaw(name, params); };
 ui.audio = audio;
@@ -85,13 +85,20 @@ function frame(t) {
   simAcc += dt; saveAcc += dt;
   if (simAcc > 2) { simAcc = 0; tickSim(false); }
   if (saveAcc > 10) { saveAcc = 0; game.save(); }
-  if (game.scene && game.scene.update) game.scene.update(dt);
-  ui.update(dt);
-  ui.beginFrame();
-  ctx.setTransform(game.pixelRatio, 0, 0, game.pixelRatio, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  if (game.scene && game.scene.draw) game.scene.draw(ctx);
-  ui.drawOverlay(ctx);
+  // One bad frame must never stop the game loop: log and keep going.
+  try {
+    if (game.scene && game.scene.update) game.scene.update(dt);
+    ui.update(dt);
+    ui.beginFrame();
+    ctx.setTransform(game.pixelRatio, 0, 0, game.pixelRatio, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (game.scene && game.scene.draw) game.scene.draw(ctx);
+    ui.drawOverlay(ctx);
+  } catch (e) {
+    if (!frame.errs) frame.errs = 0;
+    if (frame.errs++ < 5) console.error('frame error', e);
+    ctx.restore && ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
   requestAnimationFrame(frame);
 }
 

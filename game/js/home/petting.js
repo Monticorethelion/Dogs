@@ -8,7 +8,7 @@ import { clamp } from '../state.js';
 
 const REGION_LINES = {
   head: ['Head pats!', 'Good dog!'], chin: ['Chin scritches!', 'So soft!'], ears: ['Ear rubs!', 'Ear scratch!'],
-  back: ['Back rub!', 'Long strokes...'], belly: ['Belly rubs!!', 'Tummy time!'], tail: ['The tail?'], body: ['Pats!'],
+  back: ['Back rub!', 'Long strokes...'], chest: ['Chest scratches!', 'Ooh, right there!'], belly: ['Belly rubs!!', 'Tummy time!'], tail: ['The tail?'], body: ['Pats!'],
 };
 
 export function createPetting(env) {
@@ -67,6 +67,10 @@ export function createPetting(env) {
         case 'ears':
           v.expression = 'happy'; v.tailWag = 0.95; v.wiggle = 0.12; v.lookAt = { x: p.x, y: p.y + 30 };
           break;
+        case 'chest':
+          v.expression = 'blissful'; v.tailWag = 1; v.lookAt = { x: p.x, y: p.y - 300 };
+          this.backRub += d;
+          break;
         case 'back': case 'body':
           v.expression = this.rolled ? 'blissful' : 'happy'; v.tailWag = 1;
           this.backRub += d;
@@ -89,6 +93,13 @@ export function createPetting(env) {
         this.rollT = 0.65;
         env.fx.spawn('text', p.x, p.y - 40, { text: 'Belly rubs?', vy: -40, life: 1.5, size: 24, color: '#e05a7a' });
       }
+      // lean into the hand
+      if (!this.closeup) a.leanT = clamp((p.x - a.x) / 260, -1, 1) * 0.12 * (region === 'head' || region === 'ears' || region === 'chin' ? 1 : 0.6);
+      // the odd grateful lick
+      if (region !== 'tail' && a.dog.bond > 25 && Math.random() < d / 1400) {
+        env.sfx('lick'); env.fx.spawn('text', p.x + 26, p.y - 18, { text: 'lick!', vy: -50, life: 0.9, size: this.closeup ? 24 : 18, color: '#e05a7a' });
+        v.lookAt = { x: p.x, y: p.y }; if (this.closeup) v.expression = 'excited';
+      }
       if (this.task) { this.task.pose = v.pose; this.task.expression = v.expression; this.task.tailWag = v.tailWag; this.task.wiggle = v.wiggle; }
       // every ~70px of gentle stroking = one "pet": hearts + bond with diminishing returns
       while (this.acc > 70) {
@@ -99,8 +110,9 @@ export function createPetting(env) {
         a.dog.bond = clamp(a.dog.bond + 0.55 * dim * regionMul * (1 - a.dog.bond / 130));
         a.dog.needs.fun = clamp(a.dog.needs.fun + 1.1 * dim * regionMul);
         a.memo.sat = sat + 0.05;
-        const nh = dim > 0.45 ? (regionMul > 1.5 ? 2 : 1) : (Math.random() < dim * 2 ? 1 : 0);
-        if (nh) env.fx.hearts(p.x, p.y - 16, nh, regionMul > 1.5);
+        const nh = dim > 0.45 ? (regionMul > 1.5 ? 3 : 2) : (Math.random() < dim * 2 ? 1 : 0);
+        if (nh) env.fx.hearts(p.x, p.y - 16, nh, this.closeup || regionMul > 1.5);
+        if (nh && this.units % 3 === 0) { const h = a.head(env.now()); if (!this.closeup) env.fx.hearts(h.x, h.y - 12, 1, true); }
         if (this.units % 4 === 1) { const lines = REGION_LINES[region] || REGION_LINES.body; if (!this.said || this.said !== region) { this.said = region; env.fx.spawn('text', p.x, p.y - 50, { text: lines[Math.floor(Math.random() * lines.length)], vy: -45, life: 1.3, size: 22, color: '#c8644a' }); } }
         if (this.units % 5 === 0) env.sfx(region === 'chin' ? 'lick' : 'pant');
       }

@@ -9,15 +9,36 @@ import { makeDog } from './state.js';
 import { MS_PER_DOG_MONTH } from './config.js';
 import { ensureFoster, ensureDog, pickApplicants, makeOffer, deliverLetters, addMail, DAY, HOUR, LETTER_DAYS } from './foster/logic.js';
 
+// Alumni in forever homes (homed counter always matches the wall).
+function addAlumni(state, now, list) {
+  for (const a of list) {
+    const homedAt = now - a.days * DAY;
+    const dog = makeDog({ ...a.seed, bond: 80 }, homedAt);
+    dog.tricks = a.tricks; dog.status = 'homed'; dog.arrivedAt = homedAt - 6 * DAY;
+    state.alumni.push({ dog, family: a.fam, homedAt, match: a.match, letters: [], letterIdx: 0, nextLetterAt: homedAt + LETTER_DAYS[0] * DAY });
+  }
+  state.foster.homed = state.alumni.length;
+}
+// Offers one at a time so names never repeat (each sees the ones before it).
+function addOffers(state, now, kinds) {
+  state.foster.offers = [];
+  kinds.forEach(([kind, h]) => state.foster.offers.push(makeOffer(state, now - h * HOUR, Math.random, kind)));
+}
+const PAST = [
+  { seed: { name: 'Pickle', breed: 'lab', sex: 'boy', ageMonths: 1.5, personality: { energy: 0.7, cuddly: 0.9, smart: 0.4, shy: 0.1 } }, fam: 'kimura', days: 40, match: 93, tricks: { sit: 80, shake: 70 } },
+  { seed: { name: 'Hazel', breed: 'beagle', sex: 'girl', ageMonths: 20, personality: { energy: 0.6, cuddly: 0.7, smart: 0.5, shy: 0.3 } }, fam: 'garcia', days: 23, match: 76, tricks: { sit: 100 } },
+  { seed: { name: 'Rufus', breed: 'collie', sex: 'boy', ageMonths: 30, personality: { energy: 0.9, cuddly: 0.5, smart: 0.9, shy: 0.2 } }, fam: 'mcbride', days: 4, match: 95, tricks: { sit: 100, spin: 90, jump: 60 } },
+];
+
 export function applyDemo(state, name, now) {
   state.flags.introDone = true;
   state.playerName ||= 'Sam';
   state.money = 1200; state.pawPoints = 140;
   Object.assign(state.inventory, { kibble: 8, premium_food: 2, shampoo: 4, ball: 1, disc: 1, rope: 1, treat: 10 });
   state.dogs = [
-    makeDog({ name: 'Biscuit', breed: 'corgi', ageMonths: 2.5, bond: 35, personality: { energy: 0.8, cuddly: 0.7, smart: 0.5, shy: 0.2 }, backstory: 'Found napping in a laundry basket at the bus depot.' }, now),
-    makeDog({ name: 'Maple', breed: 'shiba', ageMonths: 8, bond: 60, personality: { energy: 0.5, cuddly: 0.3, smart: 0.8, shy: 0.6 }, backstory: 'Surrendered when her family moved overseas.' }, now),
-    makeDog({ name: 'Otis', breed: 'lab', ageMonths: 30, bond: 80, status: 'adopted', personality: { energy: 0.6, cuddly: 0.9, smart: 0.6, shy: 0.1 } }, now),
+    makeDog({ name: 'Biscuit', sex: 'boy', breed: 'corgi', ageMonths: 2.5, bond: 35, personality: { energy: 0.8, cuddly: 0.7, smart: 0.5, shy: 0.2 }, backstory: 'Found napping in a laundry basket at the bus depot.' }, now),
+    makeDog({ name: 'Maple', sex: 'girl', breed: 'shiba', ageMonths: 8, bond: 60, personality: { energy: 0.5, cuddly: 0.3, smart: 0.8, shy: 0.6 }, backstory: 'Surrendered when her family moved overseas.' }, now),
+    makeDog({ name: 'Otis', sex: 'boy', breed: 'lab', ageMonths: 30, bond: 80, status: 'adopted', personality: { energy: 0.6, cuddly: 0.9, smart: 0.6, shy: 0.1 } }, now),
   ];
   state.dogs[1].tricks = { sit: 100, down: 60 };
   state.dogs[2].tricks = { sit: 100, down: 100, shake: 80, spin: 40 };
@@ -36,32 +57,29 @@ export function applyDemo(state, name, now) {
     maple.stats.walks = 6;
     maple.readyForHome = true; maple.applicants = pickApplicants(state, maple, now); maple.applicantsAt = now;
     addMail(state, { at: now - HOUR, kind: 'notice', dogId: maple.id, action: 'meet', title: 'Families want to meet Maple!',
-      body: 'Maple is happy, settled and ready for a forever home. 3 families have applied. Visit the Foster centre to meet them, or keep Maple as long as you like. There is never any rush.' });
+      body: `Maple is happy, settled and ready for a forever home. ${maple.applicants.length} families have applied. Visit the Foster centre to meet them, or keep Maple as long as you like. There is never any rush.` });
     const b = state.dogs[0]; b.arrivedAt = now - 1.5 * DAY; b.tricks = { sit: 30 }; b.careScore = 70;
-    state.fosterStars = 4; f.homed = 4;
+    addAlumni(state, now, PAST);
+    state.mail = state.mail.filter(m => m.kind !== 'letter');
+    deliverLetters(state, now);
+    state.mail.sort((x, y) => y.at - x.at);
+    state.mail.forEach(m => { if (m.kind === 'letter') { m.read = true; m.giftClaimed = true; } });
+    state.fosterStars = 4;
     f.nextArrivalAt = now + 9 * HOUR;
   }
 
   if (name === 'alumni') {
     state.dogs.splice(1, 1); // Maple went home: room for offers
-    state.fosterStars = 8; f.homed = 4; f.adopted = 1;
-    const al = [
+    state.fosterStars = 8; f.adopted = 1;
+    addAlumni(state, now, [
       { seed: { name: 'Maple', breed: 'shiba', sex: 'girl', ageMonths: 8, personality: { energy: 0.5, cuddly: 0.3, smart: 0.8, shy: 0.6 } }, fam: 'lindqvist', days: 12, match: 88, tricks: { sit: 100, down: 60 } },
-      { seed: { name: 'Pickle', breed: 'pug', sex: 'boy', ageMonths: 4.5, personality: { energy: 0.7, cuddly: 0.9, smart: 0.4, shy: 0.1 } }, fam: 'kimura', days: 40, match: 93, tricks: { sit: 80, shake: 70 } },
-      { seed: { name: 'Hazel', breed: 'beagle', sex: 'girl', ageMonths: 20, personality: { energy: 0.6, cuddly: 0.7, smart: 0.5, shy: 0.3 } }, fam: 'garcia', days: 23, match: 76, tricks: { sit: 100 } },
-      { seed: { name: 'Rufus', breed: 'collie', sex: 'boy', ageMonths: 30, personality: { energy: 0.9, cuddly: 0.5, smart: 0.9, shy: 0.2 } }, fam: 'mcbride', days: 4, match: 95, tricks: { sit: 100, spin: 90, jump: 60 } },
-    ];
-    for (const a of al) {
-      const homedAt = now - a.days * DAY;
-      const dog = makeDog({ ...a.seed, bond: 80 }, homedAt);
-      dog.tricks = a.tricks; dog.status = 'homed'; dog.arrivedAt = homedAt - 6 * DAY;
-      state.alumni.push({ dog, family: a.fam, homedAt, match: a.match, letters: [], letterIdx: 0, nextLetterAt: homedAt + LETTER_DAYS[0] * DAY });
-    }
+      ...PAST,
+    ]);
     state.mail = [];
     deliverLetters(state, now);
     state.mail.sort((x, y) => y.at - x.at);
     state.mail.forEach((m, i) => { m.read = i > 2; if (i > 3) m.giftClaimed = true; });
-    f.offers = [makeOffer(state, now - 5 * HOUR, Math.random, 'puppy'), makeOffer(state, now - 2 * HOUR, Math.random, 'senior'), makeOffer(state, now - HOUR, Math.random, 'special')];
+    addOffers(state, now, [['puppy', 5], ['senior', 2], ['special', 1]]);
     f.nextArrivalAt = now + 14 * HOUR;
   }
 

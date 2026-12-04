@@ -73,7 +73,7 @@ export function buildTrack(route, spots, used, stage, seed) {
     const th = themeAt(street, x);
     if (v < (pup ? 0.3 : 0.24)) add({ type: 'sniff', x });
     else if (v < (pup ? 0.5 : 0.4)) add({ type: 'pull', x, critter: r() < 0.5 ? 'squirrel' : 'cat' });
-    else if (v < 0.5) add({ type: 'puddle', x });
+    else if (v < 0.5) add({ type: 'puddle', x, lane: r() < 0.5 ? 0 : (r() < 0.5 ? -0.6 : 0.6) });
     else if (v < 0.57 && th !== 'beach') add({ type: 'gross', x });
     else if (v < 0.64) add({ type: 'find', x, item: r() < 0.25 ? 'treat' : pickFind(th, r) });
     else if (v < 0.7) add({ type: 'friend', x, npc: nextNpc() });

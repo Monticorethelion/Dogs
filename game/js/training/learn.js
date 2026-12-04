@@ -4,7 +4,10 @@ import { TRICKS, TRICK_IDS } from '../data/tricks.js';
 import { STAGES } from '../config.js';
 import { stageOf, clamp } from '../state.js';
 
-export const DAILY_CAP = 70;   // mastery points a dog can absorb per real day
+// Mastery points a dog can absorb per real day from lessons. A puppy gains ~8-10 per treat rep, so
+// this is roughly three tricks taken from New to Known in one sitting. Practising tricks the dog already
+// knows (mastery >= KNOWN) never uses the cap: showing off is always allowed and always helps.
+export const DAILY_CAP = 150;
 export const KNOWN = 50, RELIABLE = 100;
 
 export function dayKey(now) { const d = new Date(now); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
@@ -71,18 +74,20 @@ export function gainFor(dog, id, now, { reward = 'treat', practice = false } = {
 }
 
 // Apply learning, respecting the daily cap. Returns { gain, capped, milestones: [{tier:'known'|'reliable', pts}] }.
-export function applyLearning(state, dog, id, amount, now) {
+// practice: true for performing on cue; practice of a known trick is exempt from the daily cap.
+export function applyLearning(state, dog, id, amount, now, { practice = false } = {}) {
   const day = trainingDay(dog, now);
-  const left = Math.max(0, DAILY_CAP - day.learned);
   const before = dog.tricks[id] || 0;
+  const free = practice && before >= KNOWN;
+  const left = free ? Infinity : Math.max(0, DAILY_CAP - day.learned);
   const gain = Math.max(0, Math.min(amount, left, 100 - before));
   const after = before + gain;
-  dog.tricks[id] = after; day.learned += gain; day.reps++;
+  dog.tricks[id] = after; if (!free) day.learned += gain; day.reps++;
   const t = TRICKS[id]; const milestones = [];
   if (before < KNOWN && after >= KNOWN) milestones.push({ tier: 'known', pts: 4 + 2 * t.difficulty });
   if (before < RELIABLE && after >= RELIABLE) milestones.push({ tier: 'reliable', pts: 10 + 4 * t.difficulty });
   for (const ms of milestones) state.pawPoints = (state.pawPoints || 0) + ms.pts;
-  return { gain, before, after, capped: gain < amount && left - gain <= 0, milestones };
+  return { gain, before, after, free, capped: !free && gain < amount && left - gain <= 0, milestones };
 }
 
 // Training is tiring but fun.

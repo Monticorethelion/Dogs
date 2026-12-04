@@ -5,7 +5,9 @@ import { clamp, useItem } from '../state.js';
 import { ITEMS } from '../data/items.js';
 import { defaultCoat } from '../data/breeds.js';
 import { PAL, roundRect, icon } from '../ui.js';
-import { dogBounds } from '../dog/render.js';
+import { dogBounds, dogHitTest, dogAnchors } from '../dog/render.js';
+import { closeupOpts, coverGrid, drawCoat, drawBackdrop } from './closeup.js';
+import { HUD_H } from './hud.js';
 import { foodColor, goEat, goDrink } from './brain.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
@@ -114,174 +116,406 @@ export function giveTreat(env, itemId) {
   };
 }
 
-// ---------------------------------------------------------------- brushing
+// ---------------------------------------------------------------- shared close-up stage bits
+function shadeHex(hex, amt) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return hex || '#8a5a39';
+  const n = parseInt(hex.slice(1), 16), f = v => Math.round(clamp(v + (amt < 0 ? v : 255 - v) * amt, 0, 255));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+function stageDog(env, a, o, extra) {
+  return { ...o, expression: a.expression, tailWag: a.tailWag, dirty: clamp((72 - a.dog.needs.clean) / 62, 0, 1), ...extra };
+}
+// stroke along a segment: call fn(cell, weight) for grid cells within rad of the segment
+function sweep(cells, p0, p1, rad, fn) {
+  const dx = p1.x - p0.x, dy = p1.y - p0.y, l2 = dx * dx + dy * dy || 1;
+  for (const c of cells) {
+    const u = clamp(((c.x - p0.x) * dx + (c.y - p0.y) * dy) / l2, 0, 1);
+    const d = Math.hypot(c.x - p0.x - dx * u, c.y - p0.y - dy * u);
+    if (d < rad) fn(c, 1 - d / rad);
+  }
+}
+
+// ---------------------------------------------------------------- brushing (close-up on a towel)
 export function createBrush(env) {
   const a = env.active();
   const L = env.L();
   const coat = a.dog.coat || defaultCoat(a.dog.breed);
+  const dark = shadeHex(coat.base, -0.35), light = shadeHex(coat.base, 0.55);
   const b = {
-    progress: 0, cursor: null, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean,
+    kind: 'brush', progress: 0, cursor: null, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean, t: 0,
+    cells: null, lean: 0, bliss: 0, kick: 0,
     start() {
-      a.plan([{ type: 'goto', x: W / 2 + 20, y: L.walkY1 - 70, run: false, stop: 6, tag: 'groom', ignoreFinger: true },
-        { type: 'pose', pose: 'stand', dur: Infinity, tag: 'groom', expression: 'happy', tailWag: 0.8, ignoreFinger: true, face: 1, lookAt: () => this.cursor ? { x: this.cursor.x, y: this.cursor.y } : null }]);
+      a.hold('sit', { tag: 'groom', ignoreFinger: true, expression: 'happy', tailWag: 0.8 });
+      env.sfx('pant');
     },
-    ready() { return a.isDoing('groom') && a.cur && a.cur.type === 'pose'; },
+    ready() { return this.t > 0.35 && !this.done; },
+    opts(settled = false) {
+      const L2 = env.L();
+      const o = closeupOpts(a.dog, L2, { pose: 'sit', now: env.now(), t: a.t, groundY: L2.bottom - 40 });
+      const pop = settled ? 1 : ease(this.t / 0.35);
+      o.scale *= 0.75 + 0.25 * pop;
+      o.x += this.lean * 18;
+      return stageDog(env, a, o, {
+        expression: this.done ? 'excited' : this.bliss > 0.2 ? 'blissful' : 'happy', tailWag: this.bliss > 0.1 || this.done ? 1 : 0.7,
+        lookAt: this.cursor && !this.bliss ? this.cursor : this.bliss > 0.2 ? { x: o.x + this.lean * 120, y: o.y - 900 } : { x: o.x, y: o.y + 300 },
+      });
+    },
+    grid() {
+      if (!this.cells) { const o = this.opts(true), hy = dogAnchors(a.dog, o).head.y; this.cells = coverGrid(a.dog, o, 26, (r, x, y) => r !== 'chin' && (r !== 'head' || y < hy + 6)); if (!this.cells.length) this.cells = [{ x: W / 2, y: L.bottom - 200, v: 0 }]; }
+      return this.cells;
+    },
     pdown(p) { this.down = true; this.cursor = { x: p.x, y: p.y }; this.last = { x: p.x, y: p.y }; },
     pmove(p) {
       this.cursor = { x: p.x, y: p.y };
-      if (!this.down || !this.ready() || this.done) { this.last = { x: p.x, y: p.y }; return; }
-      const d = Math.hypot(p.x - this.last.x, p.y - this.last.y); this.last = { x: p.x, y: p.y };
-      const region = a.hit(p, env.now());
-      if (!region || d < 1) return;
-      this.progress = Math.min(1, this.progress + d / 1600);
+      const prev = this.last || p; this.last = { x: p.x, y: p.y };
+      if (!this.down || !this.ready()) return;
+      const d = Math.hypot(p.x - prev.x, p.y - prev.y);
+      if (d < 1) return;
+      const o = this.opts();
+      if (!dogHitTest(a.dog, o, p)) return;
+      let gained = 0;
+      sweep(this.grid(), prev, p, 40, (c, w) => { const nv = Math.min(1.2, c.v + w * d / 55); if (c.v < 1) gained += Math.min(1, nv) - c.v; c.v = nv; });
+      const cells = this.cells;
+      this.progress = cells.reduce((s, c) => s + Math.min(1, c.v), 0) / cells.length;
       a.dog.needs.clean = clamp(Math.max(a.dog.needs.clean, this.startClean + (Math.min(100, this.startClean + 30) - this.startClean) * this.progress));
-      // fur tufts fly off the brush
-      const n = Math.floor(d / 22 + Math.random());
-      for (let i = 0; i < n; i++) env.fx.spawn('fur', p.x + R(-10, 10), p.y + R(-6, 6), { vx: R(-90, 90), vy: R(-140, -40), g: 120, drag: 1.5, floor: a.y + R(-4, 12), life: R(1.6, 2.6), size: R(14, 22), vr: R(-3, 3), color: Math.random() < 0.7 ? coat.base : coat.accent });
-      this.snd -= d / 600; if (this.snd <= 0) { this.snd = 0.25; env.sfx('brush'); }
-      if (Math.random() < d / 400) { a.squashImpulse(0.06); }
-      if (Math.random() < d / 900) { const h = a.head(env.now()); env.fx.hearts(h.x, h.y - 10, 1); }
-      if (a.cur && a.cur.tag === 'groom') { a.cur.expression = 'blissful'; a.cur.tailWag = 1; }
-      if (this.progress >= 1) this.finish();
+      this.bliss = Math.min(1, this.bliss + d / 300);
+      this.lean += ((p.x > o.x ? 1 : -1) * 0.8 - this.lean) * Math.min(1, d / 200);
+      // tangles and loose fur fly off the brush
+      const n = Math.floor(d / 16 + Math.random() + gained * 6);
+      for (let i = 0; i < n; i++) env.fx.spawn('fur', p.x + R(-16, 16), p.y + R(-8, 8), { vx: R(-160, 160), vy: R(-240, -80), g: 260, drag: 1.2, floor: L.bottom - R(10, 40), life: R(1.4, 2.4), size: R(24, 38), vr: R(-4, 4), color: Math.random() < 0.7 ? coat.base : coat.accent });
+      if (gained > 0.02 && Math.random() < 0.5) env.fx.spawn('sparkle', p.x + R(-20, 20), p.y + R(-20, 20), { vy: -30, life: 0.7, size: R(16, 26) });
+      this.snd -= d / 500; if (this.snd <= 0) { this.snd = 0.25; env.sfx('brush'); }
+      if (Math.random() < d / 500) a.squashImpulse(0.05);
+      if (Math.random() < d / 600) { const h = dogAnchors(a.dog, o).head; env.fx.hearts(h.x + R(-40, 40), h.y - 20, 2, true); }
+      if (Math.random() < d / 2600) { env.sfx('pant'); const m = dogAnchors(a.dog, o).mouth; env.fx.spawn('text', m.x + 70, m.y - 30, { text: ['Ahh...', 'So nice!', '*happy sigh*'][Math.floor(Math.random() * 3)], vy: -40, life: 1.2, size: 24, color: '#c8644a' }); }
+      if (this.progress >= 0.86) this.finish();
     },
     pup() { this.down = false; },
     finish() {
-      this.done = true;
+      this.done = true; this.progress = 1;
       a.dog.bond = clamp(a.dog.bond + 2 * (1 - a.dog.bond / 130)); a.dog.needs.fun = clamp(a.dog.needs.fun + 3);
-      const bb = a.bounds(env.now());
-      env.fx.burst('sparkle', bb.x + bb.w / 2, bb.y + bb.h / 2, 12, { speed: [60, 200], size: 22, jitter: 30 });
-      env.fx.spawn('text', bb.x + bb.w / 2, bb.y - 10, { text: 'So fluffy!', vy: -40, life: 1.6, size: 28, color: '#c8644a' });
-      env.sfx('sparkle');
-      a.plan([{ type: 'pose', pose: 'stand', dur: 0.6, wiggle: 0.5, expression: 'blissful', tailWag: 1 }, { type: 'pose', pose: 'sit', dur: 1.5, expression: 'happy', tailWag: 1 }]);
+      a.dog.stats.brushes = (a.dog.stats.brushes || 0) + 1;
+      const o = this.opts(), bb = dogBounds(a.dog, o);
+      env.fx.burst('sparkle', bb.x + bb.w / 2, bb.y + bb.h / 2, 22, { speed: [100, 320], size: 30, jitter: 60 });
+      env.fx.hearts(bb.x + bb.w / 2, bb.y + 20, 5, true);
+      env.fx.spawn('text', W / 2, bb.y - 10, { text: 'So fluffy!', vy: -40, life: 1.6, size: 38, color: '#c8644a' });
+      env.sfx('sparkle'); env.sfx('bark'); a.squashImpulse(0.4); a.wiggle = 0.6;
       env.save();
     },
-    update(dt) { if (this.done) this.finishT += dt; },
-    draw(ctx) {
-      if (!this.cursor) return;
-      const { x, y } = this.cursor;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(-0.5 + (this.down ? Math.sin(env.time() * 25) * 0.15 : 0));
-      ctx.fillStyle = 'rgba(59,42,34,0.2)'; roundRect(ctx, -22, -10, 44, 22, 8); ctx.fill();
-      ctx.fillStyle = '#c8935e'; roundRect(ctx, -6, 6, 12, 40, 6); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = PAL.coral; roundRect(ctx, -24, -14, 48, 22, 9); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = PAL.cocoa; for (let i = -20; i <= 20; i += 5) { ctx.beginPath(); ctx.moveTo(i, -14); ctx.lineTo(i, -24); ctx.stroke(); }
-      ctx.restore();
+    update(dt) {
+      this.t += dt;
+      if (this.done) this.finishT += dt;
+      this.bliss = Math.max(0, this.bliss - dt * (this.down ? 0.25 : 1.2));
+      if (!this.down) this.lean *= Math.exp(-3 * dt);
     },
+    drawStage(ctx) {
+      const L2 = env.L(), o = this.opts(), t = env.time();
+      drawBackdrop(ctx, L2, 'brush', t);
+      drawTowel(ctx, L2, t);
+      const cells = this.grid(), s = o.scale;
+      ctx.save();
+      const wig = a.wiggle > 0.01 ? Math.sin(a.t * 40) * a.wiggle : 0;
+      ctx.translate(o.x, o.y); ctx.rotate(wig * 0.08 + this.lean * 0.05); ctx.scale(1 + a.sq * 0.4, 1 - a.sq * 0.6); ctx.translate(-o.x, -o.y);
+      drawCoat(ctx, a.dog, o, c => {
+        c.lineCap = 'round';
+        for (const cell of cells) {
+          const k = 1 - Math.min(1, cell.v);
+          if (k > 0.05) { // messy tufts of fur sticking out at odd angles
+            const hsh = Math.abs(Math.sin(cell.x * 12.9898 + cell.y * 78.233) * 43758.5453) % 1;
+            if (hsh > 0.62) continue;
+            const ang = hsh * 9, cx2 = cell.x + (hsh - 0.3) * 16, cy2 = cell.y + ((hsh * 7) % 1 - 0.5) * 14;
+            c.globalAlpha = 0.8 * k; c.strokeStyle = dark; c.lineWidth = 2.4;
+            for (let j = -1; j <= 1; j++) {
+              const a2 = ang + j * 0.5, l = 11 + j * 2;
+              c.beginPath(); c.moveTo(cx2, cy2); c.quadraticCurveTo(cx2 + Math.cos(a2 + 0.8) * l * 0.6, cy2 + Math.sin(a2 + 0.8) * l * 0.6, cx2 + Math.cos(a2) * l, cy2 + Math.sin(a2) * l); c.stroke();
+            }
+            c.strokeStyle = light; c.lineWidth = 1.6; c.globalAlpha = 0.6 * k;
+            c.beginPath(); c.moveTo(cx2 + 3, cy2 - 2); c.quadraticCurveTo(cx2 + Math.cos(ang + 2) * 7, cy2 + Math.sin(ang + 2) * 7, cx2 + Math.cos(ang + 1.6) * 10, cy2 + Math.sin(ang + 1.6) * 10); c.stroke();
+          } else { // brushed: soft glossy combed lines
+            c.globalAlpha = 0.28; c.strokeStyle = '#ffffff'; c.lineWidth = 2;
+            c.beginPath(); c.moveTo(cell.x - 4, cell.y - 9); c.quadraticCurveTo(cell.x - 1, cell.y, cell.x + 2, cell.y + 9); c.stroke();
+          }
+        }
+        c.globalAlpha = 1;
+      }, env.pr());
+      ctx.restore();
+      // twinkles on finished fur
+      if (this.done || this.progress > 0.5) for (let i = 0; i < 3; i++) { const cell = cells[Math.floor((t * 3 + i * 17) % cells.length)]; const k = Math.sin(t * 6 + i * 2); if (cell && cell.v >= 1 && k > 0.6) drawTwinkle(ctx, cell.x, cell.y, 10 * k); }
+      // the brush
+      let cx, cy, idle = false;
+      if (this.cursor && (this.down || this.t - (this.upT || 0) < 0.3)) { cx = this.cursor.x; cy = this.cursor.y; }
+      else { idle = true; const bb = dogBounds(a.dog, o); cx = bb.x + bb.w * 0.78 + Math.sin(t * 2.2) * 40; cy = bb.y + bb.h * 0.55 + Math.cos(t * 2.2) * 10; }
+      ctx.save(); ctx.globalAlpha = idle && !this.done ? 0.85 : 1; drawBrushTool(ctx, cx, cy, this.down ? Math.sin(t * 25) * 0.15 : 0, 1.5); ctx.restore();
+      if (idle && !this.done && this.progress < 0.05) { ctx.save(); ctx.globalAlpha = 0.6 + 0.3 * Math.sin(t * 4); ctx.strokeStyle = PAL.white; ctx.lineWidth = 5; ctx.setLineDash([2, 12]); ctx.beginPath(); ctx.moveTo(cx - 120, cy + 10); ctx.lineTo(cx - 20, cy); ctx.stroke(); ctx.restore(); }
+    },
+    draw() {},
   };
   return b;
 }
+function drawTwinkle(ctx, x, y, r) {
+  ctx.save(); ctx.fillStyle = '#fffbe6'; ctx.beginPath();
+  ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r); ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r); ctx.fill(); ctx.restore();
+}
+function drawTowel(ctx, L, t) {
+  const y = L.bottom - 40;
+  ctx.save();
+  ctx.fillStyle = 'rgba(59,42,34,0.15)'; ctx.beginPath(); ctx.ellipse(W / 2, y + 14, 250, 44, 0, 0, 7); ctx.fill();
+  // fluffy towel spread on your lap
+  ctx.beginPath(); ctx.ellipse(W / 2, y, 246, 50, 0, 0, 7); ctx.fillStyle = '#a9d6f0'; ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = '#fff6ea'; for (let x = -260; x < 260; x += 56) ctx.fillRect(W / 2 + x, y - 60, 20, 120);
+  ctx.fillStyle = 'rgba(255,255,255,0.25)'; for (let i = 0; i < 80; i++) { ctx.beginPath(); ctx.arc(W / 2 + ((i * 53) % 480) - 240, y - 46 + ((i * 29) % 92), 2.2, 0, 7); ctx.fill(); }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(W / 2, y, 246, 50, 0, 0, 7); ctx.stroke();
+  // fringe
+  ctx.strokeStyle = '#fff6ea'; ctx.lineWidth = 3;
+  for (let a = 0.15; a < Math.PI - 0.1; a += 0.07) { const x = W / 2 + Math.cos(a) * 246, yy = y + Math.sin(a) * 50; ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + Math.cos(a) * 4, yy + 9); ctx.stroke(); }
+  ctx.restore();
+}
+function drawBrushTool(ctx, x, y, wob, s = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.5 + wob); ctx.scale(s, s);
+  ctx.fillStyle = 'rgba(59,42,34,0.2)'; roundRect(ctx, -22, -6, 48, 22, 8); ctx.fill();
+  ctx.fillStyle = '#c8935e'; roundRect(ctx, -7, 6, 14, 46, 7); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.3)'; roundRect(ctx, -4, 10, 4, 36, 2); ctx.fill();
+  ctx.fillStyle = PAL.coral; roundRect(ctx, -26, -14, 52, 22, 9); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'; roundRect(ctx, -20, -10, 30, 5, 2.5); ctx.fill();
+  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; for (let i = -22; i <= 22; i += 4.4) { ctx.beginPath(); ctx.moveTo(i, -14); ctx.lineTo(i + wob * 8, -26); ctx.stroke(); }
+  ctx.restore();
+}
 
-// ---------------------------------------------------------------- bath
+// ---------------------------------------------------------------- bath (close-up in a big tub)
 export function createBath(env) {
   const a = env.active();
-  const L = env.L();
-  const tub = { x: W / 2, y: L.bottom - 40 };
   const shy = (a.dog.personality?.shy ?? 0.3) > 0.55;
+  const geo = () => { const L = env.L(); const rimY = L.bottom - 168; return { L, rimY, cx: W / 2, rx: 238, groundY: rimY + 50 }; };
   const bath = {
-    ts: 1, phase: 'enter', t: 0, slide: 0, progress: 0, suds: [], rinseT: 0, done: false, startClean: a.dog.needs.clean, tub, last: null, down: false, snd: 0,
+    kind: 'bath', phase: 'enter', t: 0, progress: 0, rinseP: 0, lather: [], cells: null, done: false, startClean: a.dog.needs.clean,
+    last: null, down: false, snd: 0, nozzle: null, idleT: 0, total: 0, shakeT: 0, drop: 0,
+    get tub() { const g = geo(); return { x: g.cx, y: g.rimY }; },
     start() {
-      const b0 = dogBounds(a.dog, { ...a.opts(env.now()), y: tub.y, pose: 'sit' });
-      this.ts = Math.max(0.7, Math.min(1.15, b0.w / 190));
-      a.plan([{ type: 'goto', x: tub.x - 150, y: tub.y - 6, stop: 8, run: true, tag: 'bath', ignoreFinger: true, expression: shy ? 'sad' : 'curious' },
-        { type: 'pose', pose: 'stand', dur: 0.3, tag: 'bath', face: 1 },
-        { type: 'do', fn: x => { x.hop(200); x.memo.jumpFrom = x.x; x.memo.jumpT = 0; } },
-        { type: 'pose', pose: 'stand', dur: 0.45, tag: 'bath', onTick: (x, dt, t) => { x.x = x.memo.jumpFrom + (tub.x - x.memo.jumpFrom) * ease(t.age / 0.45); } },
-        { type: 'do', fn: x => { x.x = tub.x; x.y = tub.y - 6; env.sfx('splash'); env.fx.burst('drop', tub.x, tub.y - 50, 14, { angle: -Math.PI / 2, spread: 2.4, speed: [120, 260], g: 900, floor: tub.y + 4, life: 1, size: 14 }); this.phase = 'scrub'; if (shy) { env.sfx('whine'); x.emote('?', 1.6); } } },
-        { type: 'pose', pose: 'sit', dur: Infinity, tag: 'bath', expression: shy ? 'sad' : 'happy', tailWag: shy ? 0.2 : 0.7, ignoreFinger: true, face: 1, lookAt: () => this.last || null,
-          onStart: x => { const b = dogBounds(x.dog, { ...x.opts(env.now()), pose: 'sit' }); x.lift = Math.max(0, 62 * this.ts - 6 - 0.14 * b.h); } }]);
+      a.hold('sit', { tag: 'bath', ignoreFinger: true, expression: shy ? 'sad' : 'curious', tailWag: shy ? 0.2 : 0.7 });
+      if (shy) { env.sfx('whine'); } else env.sfx('yip');
     },
-    pdown(p) { this.down = true; this.last = { x: p.x, y: p.y }; },
+    opts(settled = false) {
+      const g = geo();
+      const o = closeupOpts(a.dog, g.L, { pose: 'sit', now: env.now(), t: a.t, groundY: g.groundY, maxH: g.groundY - HUD_H - 40, widthFrac: 0.62 });
+      // drop into the tub at the start
+      const k = settled ? 1 : clamp(this.t / 0.55, 0, 1); o.y -= (1 - k * k) * 360;
+      let expression = shy ? (this.progress > 0.6 ? 'neutral' : 'sad') : (this.down && this.phase === 'scrub' ? 'blissful' : 'happy');
+      if (this.phase === 'rinse') expression = shy ? 'sad' : 'blissful';
+      if (this.phase === 'shake' || this.phase === 'out') expression = 'excited';
+      return stageDog(env, a, o, { expression, tailWag: shy && this.progress < 0.6 ? 0.2 : 1,
+        lookAt: this.phase === 'rinse' && this.nozzle ? this.nozzle : this.last && this.down ? this.last : { x: o.x, y: o.y + 300 } });
+    },
+    grid() { if (!this.cells) { const o = this.opts(true); const an = dogAnchors(a.dog, o), fr = Math.abs(an.mouth.y - an.head.y) * 0.95;
+      this.cells = coverGrid(a.dog, o, 28, (r, x, y) => y < geo().rimY + 4 && r !== 'chin' && !(y > an.head.y + 4 && y < an.mouth.y + 30 && Math.abs(x - an.head.x) < fr)); if (!this.cells.length) this.cells = [{ x: W / 2, y: geo().rimY - 60, v: 0 }]; } return this.cells; },
+    pdown(p) { this.down = true; this.last = { x: p.x, y: p.y }; this.idleT = 0; if (this.phase === 'rinse') this.nozzle = { x: p.x, y: p.y }; },
     pmove(p) {
       const prev = this.last; this.last = { x: p.x, y: p.y };
-      if (!this.down || this.phase !== 'scrub' || !prev) return;
+      if (!this.down) return;
+      if (this.phase === 'rinse') { this.nozzle = { x: p.x, y: p.y }; this.idleT = 0; return; }
+      if (this.phase !== 'scrub' || !prev) return;
       const d = Math.hypot(p.x - prev.x, p.y - prev.y); if (d < 1) return;
-      const region = a.hit(p, env.now()); if (!region) return;
-      this.progress = Math.min(1, this.progress + d / 1900);
+      const o = this.opts();
+      if (!dogHitTest(a.dog, o, p) || p.y > geo().rimY + 10) return;
+      const face = this.face || (this.face = (() => { const an = dogAnchors(a.dog, this.opts(true)); return { x: an.head.x, y0: an.head.y + 4, y1: an.mouth.y + 30, rx: Math.abs(an.mouth.y - an.head.y) * 0.95 }; })());
+      const onFace = q => q.y > face.y0 && q.y < face.y1 && Math.abs(q.x - face.x) < face.rx; // keep soap out of the eyes
+      // lather blobs stick to the coat (clipped to the silhouette when drawn)
+      const steps = Math.max(1, Math.floor(d / 10));
+      for (let i = 0; i < steps && this.lather.length < 260; i++) {
+        const u = (i + 1) / steps;
+        const q = { x: prev.x + (p.x - prev.x) * u + R(-12, 12), y: prev.y + (p.y - prev.y) * u + R(-12, 12), r: R(20, 34), r0: 0, ph: R(0, 6) };
+        if (onFace(q)) { if (Math.random() < 0.3) env.fx.spawn('bubble', q.x, q.y, { vx: R(-30, 30), vy: R(-90, -40), life: 1.2, size: R(14, 26) }); continue; }
+        this.lather.push(q);
+      }
+      sweep(this.grid(), prev, p, 40, (c, w) => { c.v = Math.min(1, c.v + w * d / 45); });
+      this.progress = this.cells.reduce((s, c) => s + c.v, 0) / this.cells.length;
       a.dog.needs.clean = clamp(Math.max(a.dog.needs.clean, this.startClean + (90 - this.startClean) * this.progress));
-      if (Math.random() < d / 18 && this.suds.length < 80) this.suds.push({ dx: p.x - a.x + R(-8, 8), dy: p.y - a.y + R(-8, 8), r: R(10, 22) * this.ts, wob: R(0, 6) });
-      if (Math.random() < d / 40) env.fx.spawn('bubble', p.x + R(-10, 10), p.y, { vx: R(-30, 30), vy: R(-80, -40), life: R(1, 2), size: R(10, 22) });
-      this.snd -= d / 500; if (this.snd <= 0) { this.snd = 0.2; env.sfx(Math.random() < 0.5 ? 'brush' : 'pop'); }
-      if (a.cur && a.cur.tag === 'bath' && !shy && this.progress > 0.3) { a.cur.expression = 'blissful'; a.cur.tailWag = 1; }
-      if (a.cur && shy && this.progress > 0.6) { a.cur.expression = 'neutral'; a.cur.tailWag = 0.5; }
-      if (this.progress >= 1 && this.phase === 'scrub') { this.phase = 'rinseReady'; env.sfx('sparkle'); }
+      if (Math.random() < d / 35) env.fx.spawn('bubble', p.x + R(-20, 20), p.y + R(-10, 10), { vx: R(-40, 40), vy: R(-110, -50), life: R(1.2, 2.2), size: R(18, 40) });
+      this.snd -= d / 400; if (this.snd <= 0) { this.snd = 0.2; env.sfx(Math.random() < 0.5 ? 'brush' : 'pop'); }
+      if (!shy && Math.random() < d / 900) { const h = dogAnchors(a.dog, o).head; env.fx.hearts(h.x + R(-50, 50), h.y - 10, 1, true); }
+      if (Math.random() < d / 400) a.squashImpulse(0.05);
+      if (this.progress >= 0.9 && this.phase === 'scrub') { this.phase = 'rinseReady'; env.sfx('sparkle'); env.fx.spawn('text', W / 2, geo().rimY - 330, { text: 'All soapy!', vy: -30, life: 1.4, size: 34, color: '#4a7fd8' }); }
     },
     pup() { this.down = false; },
-    rinse() { if (this.phase !== 'rinseReady') return; this.phase = 'rinse'; this.rinseT = 0; env.sfx('splash'); },
+    rinse() {
+      if (this.phase !== 'rinseReady') return;
+      this.phase = 'rinse'; this.rinseT = 0; this.idleT = 0; env.sfx('splash');
+      this.total = this.lather.reduce((s, l) => s + l.r * l.r, 0) || 1;
+      const o = this.opts(), bb = dogBounds(a.dog, o);
+      this.nozzle = { x: bb.x + bb.w * 0.2, y: bb.y - 20 };
+    },
     update(dt) {
-      this.t += dt; this.slide = Math.min(1, this.slide + dt * 3);
+      this.t += dt;
+      const g = geo();
+      for (const l of this.lather) l.r0 = Math.min(1, l.r0 + dt * 6);
+      if (this.t > 0.55 && !this.landed) { this.landed = true; env.sfx('splash'); a.squashImpulse(0.4); env.fx.burst('drop', W / 2, g.rimY - 10, 26, { angle: -Math.PI / 2, spread: 2.6, speed: [200, 480], g: 1200, floor: g.rimY + 60, life: 1, size: 18, color: '#8fd0f2' }); }
+      if (this.phase === 'enter' && this.t > 0.8) { this.phase = 'scrub'; if (shy) a.emote('?', 1.6); }
       if (this.phase === 'rinse') {
-        this.rinseT += dt;
-        const hy = a.head(env.now()).y - 70;
-        for (let i = 0; i < 4; i++) env.fx.spawn('drop', a.x + R(-40, 40) * a.scale, hy + 10, { vx: R(-10, 10), vy: R(500, 700), g: 900, floor: a.y - R(10, 70), life: 1, size: R(10, 16), color: '#8fd0f2' });
-        if (Math.random() < dt * 5) env.sfx('splash');
-        // suds wash away
-        for (const s of this.suds) s.dy += dt * 120;
-        this.suds = this.suds.filter(s => s.dy < 10 && Math.random() > dt * 1.5);
-        if (this.rinseT > 1.8) this.shakeOff();
+        this.rinseT += dt; this.idleT += dt;
+        const o = this.opts(), bb = dogBounds(a.dog, o);
+        if (!this.down && this.idleT > 1.2) { // gentle auto-sweep if you let go
+          const k = this.idleT - 1.2;
+          this.nozzle = { x: W / 2 + Math.sin(k * 1.7) * bb.w * 0.42, y: bb.y - 10 + Math.abs(Math.sin(k * 0.6)) * bb.h * 0.35 };
+        }
+        const n = this.nozzle; if (!n) return;
+        const sw = 46; // stream half-width at the dog
+        for (const l of this.lather) if (Math.abs(l.x - n.x) < sw + l.r * 0.5 && l.y > n.y - 10) { l.r -= dt * 70; l.y += dt * 60; }
+        this.lather = this.lather.filter(l => l.r > 5);
+        const left = this.lather.reduce((s, l) => s + l.r * l.r, 0);
+        this.rinseP = clamp(1 - left / this.total, 0, 1);
+        this.progress = this.rinseP;
+        for (let i = 0; i < 3; i++) env.fx.spawn('drop', n.x + R(-sw, sw), g.rimY - 4, { vx: R(-200, 200), vy: R(-260, -80), g: 1200, floor: g.rimY + 40, life: 0.7, size: R(10, 18), color: '#bfe6fa' });
+        if (Math.random() < dt * 4) env.sfx('splash');
+        if (this.rinseP >= 0.97 || this.rinseT > 14) this.shakeOff();
       }
-      if (this.phase === 'out') { this.slide = Math.max(0, 1 - (this.t - this.outAt) * 2); if (this.t - this.outAt > 1.3) this.done = true; }
+      if (this.phase === 'shake') {
+        this.shakeT += dt; a.wiggle = Math.max(a.wiggle, 1 - this.shakeT / 1.6);
+        if (this.shakeT < 1.2 && Math.random() < dt * 30) {
+          const o = this.opts(), bb = dogBounds(a.dog, o);
+          for (let i = 0; i < 4; i++) { const ang = R(0, Math.PI * 2), sp = R(250, 650); env.fx.spawn('drop', W / 2 + R(-bb.w * 0.4, bb.w * 0.4), bb.y + bb.h * R(0.15, 0.7), { vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 150, g: 1100, floor: g.L.bottom - R(0, 30), life: 1.3, size: R(14, 24), color: '#8fd0f2' }); }
+        }
+        if (this.shakeT > 1.9) { this.phase = 'out'; this.done = true; }
+      }
     },
     shakeOff() {
-      this.phase = 'out'; this.outAt = this.t; this.suds = [];
+      this.phase = 'shake'; this.shakeT = 0; this.lather = []; this.nozzle = null;
       const n = a.dog;
       n.needs.clean = 100; n.stats.baths = (n.stats.baths || 0) + 1; n.bond = clamp(n.bond + 2 * (1 - n.bond / 130)); n.needs.fun = clamp(n.needs.fun + (shy ? -2 : 4));
+      env.sfx('splash'); env.sfx('sparkle');
+      const o = this.opts(), bb = dogBounds(a.dog, o);
+      env.fx.spawn('text', W / 2, bb.y - 20, { text: 'Shake shake!', vy: -40, life: 1.4, size: 36, color: '#4a7fd8' });
+      env.fx.burst('sparkle', W / 2, bb.y + bb.h * 0.4, 18, { speed: [120, 320], size: 30, jitter: 60 });
       env.save();
-      const land = { x: tub.x + 150, y: tub.y - 10 };
-      a.plan([
-        { type: 'do', fn: x => { x.z = x.lift; x.lift = 0; x.vz = 0; x.hop(220); x.memo.jumpFrom = x.x; } },
-        { type: 'pose', pose: 'stand', dur: 0.45, onTick: (x, dt, t) => { x.x = x.memo.jumpFrom + (land.x - x.memo.jumpFrom) * ease(t.age / 0.45); x.y = tub.y - 6 + (land.y - tub.y + 6) * ease(t.age / 0.45); } },
-        { type: 'pose', pose: 'stand', dur: 1.2, wiggle: 1, expression: 'happy', tailWag: 1, onStart: x => {
-          env.sfx('splash');
-          const bb = x.bounds(env.now());
-          for (let i = 0; i < 40; i++) { const ang = R(0, Math.PI * 2), sp = R(150, 420); env.fx.spawn('drop', x.x + R(-bb.w * 0.4, bb.w * 0.4), bb.y + bb.h * R(0.3, 0.7), { vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 120, g: 900, floor: x.y + R(-10, 20), life: 1.4, size: R(10, 16), color: '#8fd0f2' }); }
-        } },
-        { type: 'do', fn: x => { const bb = x.bounds(env.now()); env.fx.burst('sparkle', x.x, bb.y + bb.h / 2, 14, { speed: [60, 220], size: 22, jitter: 30 }); env.fx.spawn('text', x.x, bb.y - 10, { text: 'Squeaky clean!', vy: -40, life: 1.8, size: 28, color: '#4a7fd8' }); env.sfx('sparkle'); } },
-        { type: 'pose', pose: 'sit', dur: 1.6, expression: 'happy', tailWag: 1 },
-      ]);
     },
-    drawBack(ctx) {
-      const y = tub.y + (1 - ease(this.slide)) * 200;
-      ctx.save(); ctx.translate(tub.x, y); ctx.scale(this.ts, this.ts); ctx.translate(-tub.x, -y);
-      ctx.fillStyle = 'rgba(59,42,34,0.22)'; ctx.beginPath(); ctx.ellipse(tub.x, y + 6, 135, 20, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = '#d7e9f2'; ctx.beginPath(); ctx.ellipse(tub.x, y - 66, 124, 26, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = '#9fd3ef'; ctx.beginPath(); ctx.ellipse(tub.x, y - 62, 112, 20, 0, 0, 7); ctx.fill();
+    drawStage(ctx) {
+      const g = geo(), t = env.time(), o = this.opts();
+      drawBackdrop(ctx, g.L, 'bath', t);
+      const slide = ease(this.t / 0.4), ty = (1 - slide) * 300;
+      ctx.save(); ctx.translate(0, ty);
+      drawTubBack(ctx, g, t);
       ctx.restore();
-    },
-    drawSuds(ctx) {
-      for (const s of this.suds) {
-        const x = a.x + s.dx, y = a.y + s.dy, r = s.r * (1 + 0.06 * Math.sin(this.t * 4 + s.wob));
-        ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-        ctx.strokeStyle = 'rgba(169,214,240,0.8)'; ctx.lineWidth = 1.5; ctx.stroke();
-        ctx.fillStyle = 'rgba(244,167,185,0.35)'; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.25, 0, 7); ctx.fill();
-      }
-    },
-    drawFront(ctx) {
-      const y = tub.y + (1 - ease(this.slide)) * 200;
-      ctx.save(); ctx.translate(tub.x, y); ctx.scale(this.ts, this.ts); ctx.translate(-tub.x, -y);
-      // foamy water surface + tub body
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      for (let i = -5; i <= 5; i++) { ctx.beginPath(); ctx.arc(tub.x + i * 21, y - 62 + Math.sin(this.t * 3 + i) * 2, 13 + (i % 2) * 4, 0, 7); ctx.fill(); }
-      ctx.fillStyle = '#f7fbfd';
-      ctx.beginPath(); ctx.moveTo(tub.x - 128, y - 66); ctx.quadraticCurveTo(tub.x - 124, y - 4, tub.x - 96, y - 2); ctx.lineTo(tub.x + 96, y - 2); ctx.quadraticCurveTo(tub.x + 124, y - 4, tub.x + 128, y - 66);
-      ctx.ellipse(tub.x, y - 66, 128, 22, 0, 0, Math.PI); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.stroke();
-      ctx.fillStyle = '#a9d6f0'; ctx.fillRect(tub.x - 118, y - 34, 236, 8);
-      ctx.fillStyle = 'rgba(255,255,255,0.7)'; roundRect(ctx, tub.x - 100, y - 54, 46, 10, 5); ctx.fill();
-      // claw feet
-      ctx.fillStyle = '#e5b94a'; for (const sx of [-80, 80]) { ctx.beginPath(); ctx.ellipse(tub.x + sx, y + 2, 12, 7, 0, 0, 7); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.stroke(); }
-      // rubber duck floating
-      ctx.save(); ctx.translate(tub.x + 92, y - 72 + Math.sin(this.t * 2) * 3); ctx.scale(-1, 1);
-      ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.ellipse(0, 3, 11, 7, 0, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(6, -5, 6, 0, 7); ctx.fill();
-      ctx.fillStyle = '#f08a3a'; ctx.beginPath(); ctx.moveTo(11, -6); ctx.lineTo(17, -4); ctx.lineTo(11, -2); ctx.fill(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(8, -7, 1.4, 0, 7); ctx.fill();
-      ctx.restore();
-      ctx.restore(); ctx.save();
-      // shower head while rinsing
-      if (this.phase === 'rinse' || this.phase === 'rinseReady') {
-        const sx = a.x, sy = a.head(env.now()).y - 60;
-        ctx.strokeStyle = '#9aa7ae'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(W + 10, sy - 50); ctx.quadraticCurveTo(sx + 80, sy - 80, sx + 10, sy - 18); ctx.stroke();
-        ctx.fillStyle = '#c9d4da'; ctx.beginPath(); ctx.ellipse(sx, sy - 10, 34, 12, 0, 0, 7); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.stroke();
+      // dog (with lather clipped to its coat)
+      const cells = this.grid(), wig = a.wiggle > 0.01 ? Math.sin(a.t * 44) * a.wiggle : 0;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, W, g.rimY + 6 + ty); ctx.clip(); // body below the waterline is hidden
+      ctx.translate(o.x, o.y); ctx.rotate(wig * 0.14); ctx.scale(1 + a.sq * 0.4, 1 - a.sq * 0.6); ctx.translate(-o.x, -o.y);
+      const wet = this.phase === 'rinse' || this.phase === 'shake' ? 1 : 0;
+      drawCoat(ctx, a.dog, o, c => {
+        if (wet) { c.fillStyle = 'rgba(60,110,160,0.12)'; c.fillRect(0, 0, W, g.L.H); c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 3; for (let i = 0; i < 14; i++) { const x = o.x - 140 + i * 21, y0 = g.rimY - 260 + ((t * 120 + i * 37) % 240); c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y0 + 14); c.stroke(); } }
+        for (const l of this.lather) { // foam layer 1: soft base
+          const r = l.r * l.r0 * (1 + 0.05 * Math.sin(t * 3 + l.ph));
+          c.fillStyle = '#eef8fd'; c.beginPath(); c.arc(l.x, l.y, r, 0, 7); c.fill();
+        }
+        for (const l of this.lather) { // layer 2: bubble shading + highlights
+          const r = l.r * l.r0;
+          c.fillStyle = 'rgba(255,255,255,0.95)'; c.beginPath(); c.arc(l.x - r * 0.15, l.y - r * 0.2, r * 0.7, 0, 7); c.fill();
+          c.strokeStyle = 'rgba(143,208,242,0.35)'; c.lineWidth = 2; c.beginPath(); c.arc(l.x, l.y, r * 0.8, 0.3, 2.2); c.stroke();
+        }
+      }, env.pr());
+      // foam that pokes out past the coat outline, so the suds look thick and 3D
+      for (let i = 0; i < this.lather.length; i += 5) {
+        const l = this.lather[i], r = l.r * l.r0 * 0.4, x = l.x + Math.sin(l.ph) * 10, y = l.y + Math.cos(l.ph) * 10;
+        ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.arc(x + r * 0.9, y + r * 0.3, r * 0.7, 0, 7); ctx.fill();
+        ctx.fillStyle = 'rgba(169,214,240,0.5)'; ctx.beginPath(); ctx.arc(x + r * 0.2, y + r * 0.45, r * 0.45, 0, Math.PI); ctx.fill();
+        ctx.fillStyle = 'rgba(244,167,185,0.5)'; ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.2, 0, 7); ctx.fill();
       }
       ctx.restore();
+      ctx.save(); ctx.translate(0, ty); drawTubFront(ctx, g, t, this.phase === 'scrub' || this.phase === 'rinseReady' ? 1 : 0.5); ctx.restore();
+      // tools
+      if (this.phase === 'scrub' || this.phase === 'rinseReady') {
+        let sx, sy, idle = false;
+        if (this.last && this.down) { sx = this.last.x; sy = this.last.y; }
+        else { idle = true; sx = W / 2 + 150 + Math.sin(t * 2) * 10; sy = g.rimY - 40 + Math.cos(t * 2) * 6; }
+        drawSponge(ctx, sx, sy, this.down ? Math.sin(t * 30) * 0.12 : 0.2, idle ? 0 : 1, t);
+      }
+      if (this.phase === 'rinse' && this.nozzle) drawShower(ctx, this.nozzle, g, t);
     },
+    draw() {},
   };
   return bath;
+}
+function drawTubBack(ctx, g, t) {
+  const { cx, rimY, rx } = g;
+  ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.ellipse(cx, rimY + 160, rx + 10, 26, 0, 0, 7); ctx.fill();
+  // inner back wall of the tub + water
+  ctx.fillStyle = '#e8f3f8'; ctx.beginPath(); ctx.ellipse(cx, rimY, rx, 44, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#9fd3ef'; ctx.beginPath(); ctx.ellipse(cx, rimY + 10, rx - 16, 32, 0, 0, 7); ctx.fill();
+}
+function drawTubFront(ctx, g, t, foam) {
+  const { cx, rimY, rx } = g;
+  // water surface foam in front of the dog
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  for (let i = -8; i <= 8; i++) { const r = 18 + ((i * 7) % 3 + 3) % 3 * 5; ctx.beginPath(); ctx.arc(cx + i * 27, rimY + 18 + Math.sin(t * 3 + i) * 3 - (1 - Math.abs(i) / 8) * 6 * foam, r * (0.6 + 0.4 * foam), 0, 7); ctx.fill(); }
+  // tub body
+  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.moveTo(cx - rx, rimY);
+  ctx.bezierCurveTo(cx - rx, rimY + 120, cx - rx + 40, rimY + 150, cx - rx + 90, rimY + 152);
+  ctx.lineTo(cx + rx - 90, rimY + 152);
+  ctx.bezierCurveTo(cx + rx - 40, rimY + 150, cx + rx, rimY + 120, cx + rx, rimY);
+  ctx.ellipse(cx, rimY, rx, 44, 0, 0, Math.PI);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  const gr = ctx.createLinearGradient(0, rimY, 0, rimY + 150); gr.addColorStop(0, 'rgba(169,214,240,0)'); gr.addColorStop(1, 'rgba(169,214,240,0.45)');
+  ctx.fillStyle = gr; ctx.fill();
+  // rim lip
+  ctx.strokeStyle = '#dbeef7'; ctx.lineWidth = 10; ctx.beginPath(); ctx.ellipse(cx, rimY, rx - 5, 41, 0, 0.05, Math.PI - 0.05); ctx.stroke();
+  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(cx, rimY, rx, 44, 0, 0, Math.PI); ctx.stroke();
+  ctx.fillStyle = '#f4a7b9'; for (let i = -4; i <= 4; i++) { ctx.beginPath(); ctx.arc(cx + i * 46, rimY + 92 + Math.abs(i) * -2, 9, 0, 7); ctx.fill(); } // polka dots
+  ctx.fillStyle = 'rgba(255,255,255,0.8)'; roundRect(ctx, cx - rx + 30, rimY + 52, 70, 12, 6); ctx.fill();
+  // claw feet
+  ctx.fillStyle = '#e5b94a'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
+  for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(cx + sx * (rx - 70), rimY + 156, 22, 12, 0, 0, 7); ctx.fill(); ctx.stroke(); }
+  // shampoo bottle on the rim + duck
+  ctx.save(); ctx.translate(cx - rx + 34, rimY - 6);
+  ctx.fillStyle = '#f4a7b9'; roundRect(ctx, -16, -52, 32, 52, 10); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = PAL.white; roundRect(ctx, -10, -36, 20, 20, 5); ctx.fill(); icon(ctx, 'paw', 0, -26, 14, '#e05a7a');
+  ctx.fillStyle = '#c7b6e8'; roundRect(ctx, -7, -64, 14, 14, 4); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  ctx.save(); ctx.translate(cx + rx - 58, rimY + 8 + Math.sin(t * 2) * 3); ctx.scale(-1.6, 1.6);
+  ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.ellipse(0, 3, 11, 7, 0, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(6, -5, 6, 0, 7); ctx.fill();
+  ctx.fillStyle = '#f08a3a'; ctx.beginPath(); ctx.moveTo(11, -6); ctx.lineTo(17, -4); ctx.lineTo(11, -2); ctx.fill(); ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(8, -7, 1.4, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function drawSponge(ctx, x, y, rot, active, t) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); const sq = active ? 1 + Math.sin(t * 24) * 0.06 : 1; ctx.scale(sq, 2 - sq);
+  ctx.fillStyle = 'rgba(59,42,34,0.2)'; roundRect(ctx, -34, -18, 72, 46, 14); ctx.fill();
+  ctx.fillStyle = '#ffd34d'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; roundRect(ctx, -36, -24, 72, 44, 14); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#7fc89a'; roundRect(ctx, -36, 8, 72, 12, 6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(200,140,40,0.45)'; for (const [px, py, r] of [[-20, -12, 4], [-4, -6, 3], [12, -14, 4.5], [22, -2, 3], [-14, 0, 2.5], [4, -18, 2.5]]) { ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill(); }
+  ctx.fillStyle = 'rgba(255,255,255,0.95)'; // foam on top
+  for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.arc(i * 10, -24 + Math.sin(t * 5 + i) * 1.5, 7 + (i & 1) * 3, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+function drawShower(ctx, n, g, t) {
+  const bottom = g.rimY + 14;
+  ctx.save();
+  // the hose comes in from the top-right corner, so the shower head is never floating
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 15;
+  ctx.beginPath(); ctx.moveTo(W + 20, HUD_H + 10); ctx.bezierCurveTo(W - 40, HUD_H + 120, n.x + 140, n.y - 140, n.x + 26, n.y - 34); ctx.stroke();
+  ctx.strokeStyle = '#b8c6cd'; ctx.lineWidth = 10; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 3; ctx.setLineDash([6, 8]); ctx.stroke(); ctx.setLineDash([]);
+  // water stream: thick, translucent, with moving streaks
+  const top = n.y + 10, w0 = 36, w1 = 66;
+  const sg = ctx.createLinearGradient(0, top, 0, bottom);
+  sg.addColorStop(0, 'rgba(150,215,250,0.92)'); sg.addColorStop(1, 'rgba(150,215,250,0.7)');
+  ctx.fillStyle = sg;
+  ctx.beginPath(); ctx.moveTo(n.x - w0, top); ctx.lineTo(n.x + w0, top); ctx.lineTo(n.x + w1, bottom); ctx.lineTo(n.x - w1, bottom); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(74,127,216,0.45)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(n.x - w0, top); ctx.lineTo(n.x - w1, bottom); ctx.moveTo(n.x + w0, top); ctx.lineTo(n.x + w1, bottom); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(n.x - w0, top); ctx.lineTo(n.x + w0, top); ctx.lineTo(n.x + w1, bottom); ctx.lineTo(n.x - w1, bottom); ctx.closePath();
+  ctx.save(); ctx.clip();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3;
+  for (let i = -4; i <= 4; i++) { for (let k = 0; k < 4; k++) { const yy = top + ((t * 520 + k * 90 + i * 37) % Math.max(60, bottom - top)); const xx = n.x + i * 9 * (1 + (yy - top) / Math.max(1, bottom - top) * 0.7); ctx.beginPath(); ctx.moveTo(xx, yy); ctx.lineTo(xx, yy + 22); ctx.stroke(); } }
+  ctx.restore();
+  // splash crown where the stream meets the water
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.arc(n.x + i * 16, bottom - 4 - Math.abs(Math.sin(t * 14 + i)) * 10, 8, 0, 7); ctx.fill(); }
+  // shower head (handheld), tilted down
+  ctx.translate(n.x, n.y); ctx.rotate(0.35);
+  ctx.fillStyle = '#d5dee3'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
+  roundRect(ctx, 8, -40, 18, 46, 8); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 4, 38, 15, 0, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#9aa7ae'; for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.arc(i * 9, 8, 2.4, 0, 7); ctx.fill(); }
+  ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.ellipse(-12, -2, 12, 4, 0, 0, 7); ctx.fill();
+  ctx.restore();
 }

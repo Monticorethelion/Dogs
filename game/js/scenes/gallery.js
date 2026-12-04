@@ -8,7 +8,8 @@ import { game } from '../game.js';
 import { ui, PAL, text, panel } from '../ui.js';
 import { W, H, MS_PER_DOG_MONTH } from '../config.js';
 import { BREEDS, BREED_IDS } from '../data/breeds.js';
-import { drawDog, dogBounds, dogHitTest, POSES, EXPRESSIONS } from '../dog/render.js';
+import { drawDog, dogBounds, dogHitTest, dogAnchors, dogSize, POSES, EXPRESSIONS } from '../dog/render.js';
+import { ITEMS } from '../data/items.js';
 
 const STAGE_AGES = [['Puppy', 2.5], ['Young', 8], ['Adult', 30], ['Senior', 120]];
 const fakeDogs = new Map();
@@ -77,6 +78,49 @@ function buildPages() {
     { dog: fake('beagle', 30, 0, 'ban2'), o: { view: 'front', pose: 'sit', accessory: 'bandana_blue' }, label: 'bandana front' },
     { dog: fake('husky', 8, 0, 'col2'), o: { view: 'front', pose: 'sit', accessory: 'collar_red', tailWag: 1 }, label: 'collar front, wag 1' },
   ] });
+  // close-up faces (expressions must read at a glance)
+  pages.push({ title: 'Faces close-up: sad / sleepy', cols: 2, rows: 3, scale: 'fit', zoom: 3, cells: [
+    { dog: fake('beagle', 3), o: { view: 'front', pose: 'sit', expression: 'happy' }, label: 'happy' },
+    { dog: fake('beagle', 3), o: { view: 'front', pose: 'sit', expression: 'sad' }, label: 'sad' },
+    { dog: fake('beagle', 3), o: { view: 'front', pose: 'sit', expression: 'sleepy' }, label: 'sleepy' },
+    { dog: fake('lab', 30), o: { view: 'front', pose: 'sit', expression: 'sad' }, label: 'lab sad' },
+    { dog: fake('husky', 30), o: { view: 'side', pose: 'sit', expression: 'sad' }, label: 'husky side sad' },
+    { dog: fake('husky', 30), o: { view: 'side', pose: 'sit', expression: 'sleepy' }, label: 'husky side sleepy' },
+  ] });
+  // seniors vs adults
+  pages.push({ title: 'Seniors vs adults', cols: 2, rows: 4, scale: 'fitAll', cells: [
+    { dog: fake('lab', 30), o: { pose: 'stand' }, label: 'lab adult' },
+    { dog: fake('lab', 130), o: { pose: 'stand' }, label: 'lab senior' },
+    { dog: fake('lab', 30), o: { pose: 'walk' }, label: 'adult walk' },
+    { dog: fake('lab', 130), o: { pose: 'walk' }, label: 'senior walk (slower)' },
+    { dog: fake('beagle', 30), o: { view: 'front', pose: 'sit' }, label: 'beagle adult' },
+    { dog: fake('beagle', 130), o: { view: 'front', pose: 'sit' }, label: 'beagle senior' },
+    { dog: fake('mutt', 30), o: { pose: 'sit' }, label: 'mutt adult' },
+    { dog: fake('mutt', 130), o: { pose: 'sit' }, label: 'mutt senior' },
+  ] });
+  // accessories: every style, side + front
+  const accIds = Object.keys(ITEMS).filter(k => ITEMS[k].kind === 'accessory');
+  const accBreeds = ['shiba', 'beagle', 'lab', 'corgi', 'husky', 'poodle', 'pug', 'collie', 'mutt', 'dachshund'];
+  for (let i = 0; i < accIds.length; i += 10) {
+    const ids = accIds.slice(i, i + 10);
+    pages.push({ title: 'Accessories - side (' + (i / 10 + 1) + ')', cols: 2, rows: 5, scale: 'fit', zoom: 1.6, cells: ids.map((id, j) => ({ dog: fake(accBreeds[(i + j) % accBreeds.length], j % 3 ? 30 : 4), o: { pose: j % 2 ? 'sit' : 'stand', accessory: id }, label: id })) });
+    pages.push({ title: 'Accessories - front (' + (i / 10 + 1) + ')', cols: 2, rows: 5, scale: 'fit', zoom: 1.6, cells: ids.map((id, j) => ({ dog: fake(accBreeds[(i + j + 3) % accBreeds.length], j % 3 ? 30 : 4), o: { view: 'front', pose: 'sit', accessory: id }, label: id })) });
+  }
+  // belly rubs (front view on the back)
+  pages.push({ title: 'Front view: belly / roll', cols: 2, rows: 3, scale: 'fit', zoom: 1.8, cells: [
+    { dog: fake('lab', 30), o: { view: 'front', pose: 'belly', expression: 'blissful' }, label: 'lab belly' },
+    { dog: fake('corgi', 3), o: { view: 'front', pose: 'belly', expression: 'blissful' }, label: 'corgi pup belly' },
+    { dog: fake('husky', 8), o: { view: 'front', pose: 'roll', expression: 'happy' }, label: 'husky roll' },
+    { dog: fake('pug', 30), o: { view: 'front', pose: 'belly', expression: 'blissful', accessory: 'bandana_picnic' }, label: 'pug belly + bandana' },
+    { dog: fake('poodle', 30), o: { view: 'front', pose: 'roll', expression: 'excited' }, label: 'poodle roll' },
+    { dog: fake('beagle', 3), o: { view: 'front', pose: 'belly', expression: 'happy' }, label: 'beagle pup belly' },
+  ] });
+  // eat / drink close-ups
+  pages.push({ title: 'Eat & drink', cols: 2, rows: 3, scale: 'fit', cells: [
+    { dog: fake('lab', 30), o: { pose: 'eat' }, label: 'lab eat' }, { dog: fake('lab', 30), o: { pose: 'drink' }, label: 'lab drink' },
+    { dog: fake('corgi', 3), o: { pose: 'eat' }, label: 'corgi pup eat' }, { dog: fake('pug', 30), o: { pose: 'drink' }, label: 'pug drink' },
+    { dog: fake('husky', 8), o: { pose: 'eat', facing: -1 }, label: 'husky eat (left)' }, { dog: fake('dachshund', 30), o: { pose: 'drink' }, label: 'dachshund drink' },
+  ] });
   pages.push({ title: 'Hit-test map (tap a dog)', cols: 1, rows: 3, scale: 'fit', zoom: 2.2, hit: true, cells: [
     { dog: fake('lab', 30), o: { pose: 'stand', blend: false }, label: 'side stand' },
     { dog: fake('corgi', 3), o: { pose: 'belly', blend: false }, label: 'side belly' },
@@ -98,7 +142,7 @@ export const gallery = {
     this.pages ??= buildPages();
     const cells = [];
     for (let i = 0; i < 10; i++) cells.push({ dog: fake(breed, months), o: Object.assign({ view, pose, blend: false, fixedT: i * dt }, extra), label: pose + ' t=' + (i * dt).toFixed(2) });
-    this.pages.push({ title: 'Strip: ' + breed + ' ' + pose, cols: 2, rows: 5, cells, scale: 'fit' });
+    this.pages.push({ title: 'Strip: ' + breed + ' ' + pose, cols: 2, rows: 5, cells, scale: 'fitAll' });
     this.page = this.pages.length - 1;
     return this.page;
   },
@@ -150,20 +194,28 @@ export const gallery = {
         // scale: fixed page scale (true relative sizes) or fit-to-cell
         let s = typeof pg.scale === 'number' ? pg.scale : 1;
         if (pg.scale === 'fitAll') { // one shared scale for the page (keeps relative sizes)
-          if (!pg._s) pg._s = Math.min(...pg.cells.map(cc => { const b = dogBounds(cc.dog, { ...cc.o, x: 0, y: 0, t: 0, now: game.now(), scale: 1, blend: false }); return Math.min((cw - 30) / b.w, (chh - 46) / b.h); }), 2);
+          if (!pg._s) pg._s = Math.min(...pg.cells.map(cc => { const b = dogBounds(cc.dog, { ...cc.o, x: 0, y: 0, t: 0, pose: cc.o.pose || (cc.o.cycle && cc.o.cycle[0]), now: game.now(), scale: 1, blend: false }); return Math.min((cw - 30) / b.w, (chh - 46) / b.h); }), 2);
           s = pg._s;
+          // centre each dog's (rest-pose) bounds in its cell, so heads and tails are never cut off
+          if (c._cx == null) { const b = dogBounds(c.dog, { ...c.o, x: 0, y: 0, t: 0, pose: c.o.pose || (c.o.cycle && c.o.cycle[0]), now: game.now(), scale: s, blend: false }); c._cx = b.x + b.w / 2; }
+          o.x -= c._cx;
         }
         if (pg.scale === 'fit') {
           const b = dogBounds(c.dog, { ...o, scale: 1, blend: false });
+          if (o.pose === 'eat' || o.pose === 'drink') { // include the bowl
+            const m = dogAnchors(c.dog, { ...o, scale: 1, blend: false }).mouth, bw = BOWL * dogSize(c.dog, game.now()) * 0.92 * 1.15;
+            const x0 = Math.min(b.x, m.x - bw), x1 = Math.max(b.x + b.w, m.x + bw); b.x = x0; b.w = x1 - x0;
+          }
           s = Math.min((cw - 30) / b.w, (chh - 46) / b.h, pg.zoom || 1.5);
           o.x -= (b.x + b.w / 2 - o.x) * s; // centre the dog's real bounds in the cell
         }
         o.scale = c.o.scale ?? s;
         if (o.view !== 'front' && (o.pose === 'jump')) o.y -= 0;
         ctx.save(); ctx.beginPath(); ctx.rect(cx + 6, cy + 4, cw - 12, chh - 10); ctx.clip();
-        if (o.pose === 'eat' || o.pose === 'drink') bowl(ctx, o, c.dog, o.pose);
+        const bowlAt = (o.pose === 'eat' || o.pose === 'drink') && o.view !== 'front' ? bowl(ctx, o, c.dog, o.pose) : null;
         if (o.lookAt) { ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(o.lookAt.x, o.lookAt.y, 6, 0, 7); ctx.fill(); }
         drawDog(ctx, c.dog, o);
+        if (bowlAt) bowlFront(ctx, bowlAt);
         if (pg.hit) hitMap(ctx, c.dog, o, cx + 6, cy + 4, cw - 12, chh - 10);
         ctx.restore();
         text(ctx, c.label, cx + cw / 2, cy + chh - 16, { size: 15, color: PAL.cocoa, weight: 800 });
@@ -200,14 +252,30 @@ export const gallery = {
   },
 };
 
+// Food / water bowl under the dog's mouth: back wall + contents first, then the dog, then the front wall,
+// so the muzzle visibly dips into the bowl.
+const BOWL = 36; // bowl half-width in dog-local units
 function bowl(ctx, o, dog, pose) {
-  const b = dogBounds(dog, { ...o, blend: false });
-  const x = o.facing === -1 ? b.x + 6 : b.x + b.w - 6, y = o.y;
-  const w = 26 * (o.scale || 1);
-  ctx.fillStyle = pose === 'eat' ? '#c8644a' : '#6cb7e6';
-  ctx.beginPath(); ctx.ellipse(x, y - w * 0.2, w, w * 0.32, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#e8eef2'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(x - w * 1.1, y - w * 0.25); ctx.lineTo(x - w * 0.8, y); ctx.lineTo(x + w * 0.8, y); ctx.lineTo(x + w * 1.1, y - w * 0.25); ctx.closePath(); ctx.fill(); ctx.stroke();
+  const m = dogAnchors(dog, { ...o, blend: false }).mouth;
+  const w = BOWL * dogSize(dog, game.now()) * 0.92 * (o.scale || 1);
+  const x = m.x + (o.facing === -1 ? -1 : 1) * w * 0.12, y = o.y, h = w * 0.42;
+  ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.ellipse(x, y + 1, w * 1.15, w * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
+  ctx.fillStyle = '#d9e2e8'; ctx.beginPath(); ctx.ellipse(x, y - h, w, w * 0.28, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); // inside of the bowl
+  ctx.fillStyle = pose === 'eat' ? '#c8744a' : '#6cb7e6';
+  ctx.beginPath(); ctx.ellipse(x, y - h + w * 0.05, w * 0.84, w * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+  if (pose === 'eat') { ctx.fillStyle = '#9c5434'; ctx.beginPath(); for (let i = 0; i < 7; i++) { const a = i * 2.4, rr = (i % 3) * 0.25 + 0.2; ctx.moveTo(x + Math.cos(a) * w * 0.6 * rr + 3, y - h + w * 0.05 + Math.sin(a) * w * 0.12 * rr); ctx.arc(x + Math.cos(a) * w * 0.6 * rr, y - h + w * 0.05 + Math.sin(a) * w * 0.12 * rr, 3, 0, Math.PI * 2); } ctx.fill(); }
+  else { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.ellipse(x - w * 0.3, y - h + w * 0.02, w * 0.25, w * 0.05, 0, 0, Math.PI * 2); ctx.fill(); }
+  return { x, y, w, h, pose };
+}
+function bowlFront(ctx, b) {
+  const { x, y, w, h } = b;
+  ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(x, y - h, w, w * 0.28, 0, Math.PI, 0, true); // front half of the rim
+  ctx.lineTo(x + w * 0.78, y); ctx.quadraticCurveTo(x, y + w * 0.12, x - w * 0.78, y); ctx.closePath();
+  ctx.fillStyle = b.pose === 'eat' ? '#ef8a6a' : '#8fc8ec'; ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.ellipse(x - w * 0.45, y - h * 0.45, w * 0.12, h * 0.25, 0.2, 0, Math.PI * 2); ctx.fill();
 }
 
 function hitMap(ctx, dog, o, x0, y0, w, h) {

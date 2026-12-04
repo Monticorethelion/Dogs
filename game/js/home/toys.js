@@ -2,7 +2,7 @@
 import { W } from '../config.js';
 import { clamp } from '../state.js';
 import { drawToy } from '../room.js';
-import { PAL } from '../ui.js';
+import { PAL, font } from '../ui.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const TOY_PHYS = {
@@ -158,97 +158,160 @@ export function createThrow(env, id) {
 
 // ---------------------------------------------------------------- rope tug
 export function createTug(env) {
+  // Tug of war: the dog braces backwards, shakes its head and growls in yanks; you drag the knot away.
+  // A meter runs from -1 (you win) to +1 (the dog wins).
   const L = env.L();
   const a = env.active();
+  const anchorX = W / 2 + 110, anchorY = L.bottom - 62;
+  const yankEvery = () => R(0.9, 1.7) * (a.dog.needs.energy < 30 ? 1.5 : 1);
   const tug = {
-    hand: { x: W / 2 - 120, y: L.bottom - 70 }, grabbed: false, tugs: 0, pull: 0, lastFar: false, over: false, anchorX: W / 2 + 90, t: 0, growl: 0, actor: a,
+    hand: { x: W / 2 - 130, y: L.bottom - 76 }, grabbed: false, started: false, over: false, winner: null, t: 0, overT: 0,
+    m: 0, yank: 0, yankIn: 1.2, tension: 0, shake: 0, tugs: 0, anchorX, actor: a, flyRope: null, bannerT: 0, actorFree: false,
     start() {
-      a.plan([{ type: 'goto', x: this.anchorX, y: L.bottom - 60, run: true, stop: 6, tag: 'tug', ignoreFinger: true },
+      a.plan([{ type: 'goto', x: anchorX, y: anchorY, run: true, stop: 6, tag: 'tug', ignoreFinger: true },
         { type: 'do', fn: (x) => { x.facing = -1; x.carry = 'rope'; env.sfx('yip'); x.hop(60); } }]);
-      this.task = { type: 'pose', pose: 'bow', dur: Infinity, tag: 'tug', expression: 'excited', tailWag: 1, face: -1, ignoreFinger: true, lookAt: () => this.hand };
+      this.task = { type: 'pose', pose: 'bow', dur: Infinity, tag: 'tug', expression: 'excited', tailWag: 1, face: -1, ignoreFinger: true, lookAt: () => this.look() };
       a.queue(this.task);
     },
-    ready() { return a.carry === 'rope'; },
-    mouth() { return a.mouth(env.now()); },
-    down(p) { if (!this.ready() || this.over) return false; if (Math.hypot(p.x - this.hand.x, p.y - this.hand.y) < 120) { this.grabbed = true; this.move(p); return true; } return false; },
-    move(p) {
-      if (!this.grabbed) return;
-      this.hand.x = clamp(p.x, 30, W - 30); this.hand.y = clamp(p.y, L.floorTop, L.bottom - 10);
+    look() { const s = Math.sin(this.t * 24) * this.shake; return { x: this.hand.x, y: this.hand.y + s * 160 }; },
+    ready() { return a.carry === 'rope' && a.isDoing('tug'); },
+    mouth() { // anchor mouth, rotated with the actor's lean around its feet
+      const m = a.mouth(env.now()), c = Math.cos(a.lean), s = Math.sin(a.lean), dx = m.x - a.x, dy = m.y - a.y;
+      return { x: a.x + dx * c - dy * s, y: a.y + dx * s + dy * c };
     },
+    down(p) { if (!this.ready() || this.over) return false; if (Math.hypot(p.x - this.hand.x, p.y - this.hand.y) < 120) { this.grabbed = true; if (!this.started) { this.started = true; env.sfx('bark'); } this.move(p); return true; } return false; },
+    move(p) { if (!this.grabbed) return; this.hand.x = clamp(p.x, 30, W - 30); this.hand.y = clamp(p.y, L.floorTop, L.bottom - 10); },
     up() { this.grabbed = false; },
     update(dt) {
-      this.t += dt;
-      if (!this.ready()) return;
+      this.t += dt; this.bannerT += dt;
+      if (this.flyRope) { this.flyRope.t += dt; if (this.flyRope.t > 0.5) this.flyRope = null; }
+      if (this.over || !this.ready()) return;
       const m = this.mouth();
       const dist = Math.hypot(m.x - this.hand.x, m.y - this.hand.y);
-      const slack = 150;
-      const tension = Math.max(0, dist - slack);
-      // dog pulls back in rhythmic yanks; player's pull drags the dog
-      const yank = Math.max(0, Math.sin(this.t * 5.5));
-      if (this.grabbed && tension > 0) {
-        const dir = Math.sign(this.hand.x - a.x) || -1;
-        a.x += dir * Math.min(tension, 200) * dt * 1.4;
-        a.wiggle = Math.max(a.wiggle, 0.25);
+      this.tension = clamp((dist - 120) / 110, 0, 1.6);
+      // the dog yanks in bursts
+      this.yankIn -= dt;
+      if (this.yankIn <= 0 && this.started) {
+        this.yankIn = yankEvery(); this.yank = 0.45;
+        env.sfx(Math.random() < 0.6 ? 'growlPlay' : 'bark'); a.squashImpulse(0.15);
+        const g = ['Grrr!', 'Rrrr!', 'Grrrr!', 'Rrff!'][Math.floor(Math.random() * 4)];
+        env.fx.spawn('text', m.x + R(-10, 30), m.y - 50, { text: g, vy: -70, life: 0.9, size: 30 + this.tension * 6, color: '#c8644a' });
+        if (this.grabbed) { this.tugs++; a.dog.needs.fun = clamp(a.dog.needs.fun + 2); a.dog.needs.energy = clamp(a.dog.needs.energy - 0.6); }
       }
-      a.x += (this.anchorX - a.x) * dt * 0.9 + yank * 30 * dt;
-      // a "tug" = pulling the knot 55px further away than the last slack point, then easing off
-      const far = tension > 20;
-      if (!this.grabbed) { this.valley = dist; this.pulling = true; }
-      else if (this.pulling) {
-        this.valley = Math.min(this.valley ?? dist, dist);
-        if (dist > this.valley + 55) { this.pulling = false; this.peak = dist; this.onTug(a); }
-      } else { this.peak = Math.max(this.peak, dist); if (dist < this.peak - 25) { this.pulling = true; this.valley = dist; } }
-      this.lastFar = far;
-      this.task.pose = far || yank > 0.6 ? 'bow' : 'stand';
+      this.yank = Math.max(0, this.yank - dt);
+      const yanking = this.yank > 0 ? 1 : 0;
+      this.shake = Math.max(yanking * 1, this.shake - dt * 2.5) + (this.grabbed ? 0.15 : 0);
+      // forces
+      const player = this.grabbed ? Math.min(1.9, this.tension * 1.6) : 0;
+      const pluck = (a.dog.personality?.playful ?? 0.5);
+      const dogF = this.started ? (0.32 + pluck * 0.2 + yanking * 1.5) * (a.dog.needs.energy < 25 ? 0.7 : 1) : 0;
+      if (this.started) this.m = clamp(this.m + (dogF - player) * dt * 0.42, -1, 1);
+      // body: dragged toward you as you win, braced and leaning back
+      const tx = anchorX + this.m * 80 + yanking * 16;
+      a.x += (tx - a.x) * Math.min(1, dt * 6);
+      a.leanT = 0.08 + this.tension * 0.12 + yanking * 0.1; // facing left: positive = leaning back
+      if (yanking && Math.random() < dt * 20) env.fx.spawn('dust', a.x + R(10, 40), a.y, { vx: R(20, 80), vy: R(-40, -10), life: 0.5, size: 12 });
+      a.wiggle = Math.max(a.wiggle, yanking * 0.2);
+      this.task.pose = 'bow'; this.task.expression = yanking ? 'excited' : 'happy';
+      if (this.m <= -1) this.finish(false);
+      else if (this.m >= 1) this.finish(true);
+      else if (this.started && this.t > 28) this.finish(this.m > 0);
     },
-    onTug(a) {
-      this.tugs++; env.sfx(this.tugs % 2 ? 'yip' : 'squeak'); a.squashImpulse(0.2); a.wiggle = Math.max(a.wiggle, 0.5);
-      env.fx.burst('dust', a.x, a.y, 4, { speed: [30, 90], angle: -Math.PI / 2, spread: 2, life: 0.6, size: 14 });
-      a.dog.needs.fun = clamp(a.dog.needs.fun + 3); a.dog.needs.energy = clamp(a.dog.needs.energy - 0.8);
-      const h = a.head(env.now());
-      if (this.tugs % 2 === 0) env.fx.spawn('text', h.x, h.y - 40, { text: ['Grrr!', 'Tug!', 'Rrrff!'][this.tugs % 3], vy: -50, life: 1, size: 22, color: '#c8644a' });
-      if (this.tugs >= 6) this.finish();
-    },
-    finish() {
-      this.over = true; this.grabbed = false;
-      const dogWins = Math.random() < 0.5;
+    finish(dogWins) {
+      this.over = true; this.winner = dogWins ? 'dog' : 'you'; this.bannerT = 0; this.grabbed = false;
       a.dog.bond = clamp(a.dog.bond + 2.5 * (1 - a.dog.bond / 130));
       a.dog.needs.fun = clamp(a.dog.needs.fun + 8);
       env.sfx('success');
-      const h = a.head(env.now()); env.fx.hearts(h.x, h.y - 10, 4, true);
+      const h = a.head(env.now()), m = this.mouth();
+      env.fx.hearts(h.x, h.y - 10, 5, true);
+      env.fx.burst('star', W / 2, L.floorTop + 120, 16, { speed: [120, 320], size: 26, life: 1.2 });
+      a.leanT = 0; a.lean = 0;
       if (dogWins) {
-        env.fx.spawn('text', h.x, h.y - 60, { text: `${a.dog.name} wins!`, vy: -45, life: 1.6, size: 26, color: '#c8644a' });
-        a.plan([{ type: 'do', fn: x => x.hop(120) }, { type: 'goto', x: R(120, 420), y: L.walkY0 + 60, run: true, expression: 'excited', tailWag: 1 }, { type: 'goto', x: R(120, 420), y: L.walkY1 - 40, run: true, expression: 'excited', tailWag: 1 },
-          { type: 'do', fn: x => { x.carry = null; } }, { type: 'pose', pose: 'bow', dur: 0.8, expression: 'excited', tailWag: 1 }]);
+        this.flyRope = { t: 0, from: { ...this.hand }, to: m }; // yanked out of your hand
+        env.sfx('bark');
+        a.plan([{ type: 'do', fn: x => x.hop(140) }, { type: 'goto', x: R(300, 470), y: L.walkY0 + 70, run: true, expression: 'excited', tailWag: 1, speedMul: 1.2 },
+          { type: 'pose', pose: 'stand', dur: 0.6, wiggle: 0.6, expression: 'excited', tailWag: 1 },
+          { type: 'goto', x: R(80, 260), y: L.walkY1 - 60, run: true, expression: 'excited', tailWag: 1, speedMul: 1.2 },
+          { type: 'do', fn: x => { x.carry = null; } }, { type: 'pose', pose: 'bow', dur: 0.9, expression: 'excited', tailWag: 1 }]);
       } else {
-        env.fx.spawn('text', h.x, h.y - 60, { text: 'You win! Good game!', vy: -45, life: 1.6, size: 24, color: '#4a7fd8' });
+        this.flyRope = { t: 0, from: m, to: { ...this.hand } }; // the dog lets go
         a.carry = null;
-        a.plan([{ type: 'pose', pose: 'bow', dur: 1, expression: 'excited', tailWag: 1, onStart: () => env.sfx('bark') }, { type: 'pose', pose: 'sit', dur: 1.5, expression: 'happy', tailWag: 1 }]);
+        env.fx.spawn('poof', m.x, m.y, { life: 0.5, size: 30 });
+        a.plan([{ type: 'do', fn: x => { x.hop(70); x.squashImpulse(0.4); } }, { type: 'pose', pose: 'sit', dur: 0.4, expression: 'curious', tailWag: 0.5 },
+          { type: 'pose', pose: 'bow', dur: 1.2, expression: 'excited', tailWag: 1, onStart: () => env.sfx('yip') }, { type: 'pose', pose: 'sit', dur: 1.5, expression: 'happy', tailWag: 1 }]);
       }
       env.save();
       return dogWins;
     },
     draw(ctx) {
-      if (!this.ready() && !this.over) return;
-      const m = this.mouth();
-      const hx = this.over && a.carry !== 'rope' ? null : this.hand;
-      if (!hx) return;
-      const end = a.carry === 'rope' && !this.over ? this.hand : { x: m.x - 60, y: a.y - 4 };
-      const dist = Math.hypot(m.x - end.x, m.y - end.y), sag = Math.max(0, 150 - dist) * 0.5 + 6;
-      ctx.save(); ctx.lineCap = 'round';
-      ctx.strokeStyle = '#e6d2b0'; ctx.lineWidth = 9;
-      ctx.beginPath(); ctx.moveTo(end.x, end.y); ctx.quadraticCurveTo((end.x + m.x) / 2, (end.y + m.y) / 2 + sag, m.x, m.y); ctx.stroke();
-      ctx.strokeStyle = PAL.coral; ctx.lineWidth = 3; ctx.setLineDash([6, 6]); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#4a7fd8'; ctx.beginPath(); ctx.arc(m.x, m.y, 7, 0, 7); ctx.fill();
-      // knot under the player's hand + glow
-      if (!this.over) {
-        const g = ctx.createRadialGradient(end.x, end.y, 4, end.x, end.y, this.grabbed ? 30 : 44); g.addColorStop(0, 'rgba(255,246,200,0.7)'); g.addColorStop(1, 'rgba(255,246,200,0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(end.x, end.y, 44, 0, 7); ctx.fill();
+      const t = this.t;
+      // tug meter under the HUD
+      const my = L.floorTop - 40, mw = 250, mx = W / 2 - mw / 2;
+      if (this.started || this.over) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,246,234,0.92)'; roundRectP(ctx, mx - 70, my - 22, mw + 140, 44, 22); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = '#cfe9d2'; roundRectP(ctx, mx, my - 7, mw / 2, 14, 7); ctx.fill();
+        ctx.fillStyle = '#f7c6b5'; roundRectP(ctx, mx + mw / 2, my - 7, mw / 2, 14, 7); ctx.fill();
+        ctx.fillStyle = PAL.cocoa; ctx.fillRect(W / 2 - 1.5, my - 10, 3, 20);
+        ctx.font = font(15, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#4a7fd8'; ctx.fillText('YOU', mx - 36, my + 1);
+        ctx.fillStyle = PAL.terracotta; ctx.fillText(a.dog.name.length > 7 ? a.dog.name.slice(0, 6).toUpperCase() + '.' : a.dog.name.toUpperCase(), mx + mw + 36, my + 1, 64);
+        const kx = W / 2 + this.m * mw / 2 + (this.yank > 0 ? Math.sin(t * 50) * 3 : 0);
+        ctx.fillStyle = '#4a7fd8'; ctx.beginPath(); ctx.arc(kx, my, 12, 0, 7); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.beginPath(); ctx.arc(kx - 4, my - 4, 4, 0, 7); ctx.fill();
+        ctx.restore();
       }
-      ctx.fillStyle = '#4a7fd8'; ctx.beginPath(); ctx.arc(end.x, end.y, 11, 0, 7); ctx.fill();
-      ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.stroke();
+      if (this.flyRope) { const f = this.flyRope, k = Math.min(1, f.t / 0.45); drawToy(ctx, 'rope', f.from.x + (f.to.x - f.from.x) * k, f.from.y + (f.to.y - f.from.y) * k - Math.sin(k * Math.PI) * 90, 1.6, k * 9); }
+      if (this.over) {
+        if (this.winner === 'you' && !this.flyRope) { drawToy(ctx, 'rope', this.hand.x, this.hand.y, 1.6, Math.sin(t * 6) * 0.3); drawFist(ctx, this.hand.x, this.hand.y + 6, 1.1); }
+        const k = Math.min(1, this.bannerT * 5), s = 0.6 + 0.4 * k + Math.sin(Math.min(1, this.bannerT * 4) * Math.PI) * 0.12;
+        const by = L.floorTop + 70;
+        ctx.save(); ctx.translate(W / 2, by); ctx.scale(s, s); ctx.globalAlpha = Math.min(1, k * 2);
+        ctx.fillStyle = this.winner === 'you' ? '#4a7fd8' : PAL.coral; roundRectP(ctx, -170, -36, 340, 72, 36); ctx.fill();
+        ctx.strokeStyle = PAL.white; ctx.lineWidth = 4; ctx.stroke();
+        ctx.font = font(32, 900); ctx.fillStyle = PAL.white; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(this.winner === 'you' ? 'You win!' : `${a.dog.name} wins!`, 0, -4);
+        ctx.font = font(15, 800); ctx.fillText(this.winner === 'you' ? 'Strong grip! Good game!' : 'Victory lap with the rope!', 0, 22);
+        ctx.restore();
+        return;
+      }
+      if (!this.ready()) return;
+      const m = this.mouth(), e = this.hand;
+      const dist = Math.hypot(m.x - e.x, m.y - e.y), taut = clamp(this.tension, 0, 1);
+      const sag = (1 - taut) * Math.max(10, 150 - dist * 0.4) * 0.6;
+      const vib = taut * Math.sin(t * 70) * 3;
+      const midX = (e.x + m.x) / 2, midY = (e.y + m.y) / 2 + sag + vib;
+      const thick = 12 - taut * 4; // the rope stretches thinner when pulled hard
+      ctx.save(); ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(59,42,34,0.18)'; ctx.lineWidth = thick + 4; ctx.beginPath(); ctx.moveTo(e.x, e.y + 10); ctx.quadraticCurveTo(midX, midY + 12, m.x, m.y + 10); ctx.stroke();
+      ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = thick + 3; ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.quadraticCurveTo(midX, midY, m.x, m.y); ctx.stroke();
+      ctx.strokeStyle = '#f0dfbf'; ctx.lineWidth = thick; ctx.stroke();
+      // twisted strands slide along as it stretches
+      ctx.strokeStyle = PAL.coral; ctx.lineWidth = thick * 0.45; ctx.setLineDash([7, 9 + taut * 6]); ctx.lineDashOffset = -t * 30 * taut; ctx.stroke();
+      ctx.strokeStyle = '#4a7fd8'; ctx.lineDashOffset = 8 - t * 30 * taut; ctx.stroke(); ctx.setLineDash([]);
+      // strain marks when taut
+      if (taut > 0.5) { ctx.strokeStyle = `rgba(90,61,49,${(taut - 0.5) * 1.4})`; ctx.lineWidth = 2.5;
+        for (const u of [0.3, 0.55, 0.8]) { const px = e.x + (m.x - e.x) * u, py = e.y + (m.y - e.y) * u + vib; ctx.beginPath(); ctx.moveTo(px - 4, py - 12); ctx.lineTo(px + 2, py - 20); ctx.moveTo(px + 4, py + 12); ctx.lineTo(px - 2, py + 20); ctx.stroke(); } }
+      ctx.fillStyle = '#4a7fd8'; ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 7); ctx.fill();
+      if (!this.grabbed) { // glowing knot invites a grab
+        const g = ctx.createRadialGradient(e.x, e.y, 4, e.x, e.y, 46); g.addColorStop(0, 'rgba(255,246,200,0.8)'); g.addColorStop(1, 'rgba(255,246,200,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(e.x, e.y, 46 + Math.sin(t * 5) * 4, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = '#4a7fd8'; ctx.beginPath(); ctx.arc(e.x, e.y, 14, 0, 7); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; ctx.stroke();
+      if (this.grabbed) drawFist(ctx, e.x, e.y + 6, 1.1 + taut * 0.05);
       ctx.restore();
     },
   };
   return tug;
+}
+function roundRectP(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+// your hand gripping the knot
+function drawFist(ctx, x, y, s = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.ellipse(-4, 10, 26, 22, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffd9c2'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.ellipse(-8, 4, 24, 20, -0.2, 0, 7); ctx.fill(); ctx.stroke();
+  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(8, -10 + i * 8, 8, 5.5, 0.2, 0, 7); ctx.fill(); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(-22, 16); ctx.quadraticCurveTo(-36, 36, -30, 52); ctx.lineTo(-6, 50); ctx.quadraticCurveTo(-8, 30, 0, 20); ctx.fill(); ctx.stroke(); // wrist
+  ctx.restore();
 }

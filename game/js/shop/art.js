@@ -3,6 +3,8 @@
 // Also exports decor painters (wallpaper / floor / rug / bed) reused by the room preview.
 import { ITEMS } from '../data/items.js';
 import { PAL, roundRect } from '../ui.js';
+import { DECOR, roomLayout, drawRoomBack, drawBed as roomBed } from '../room.js';
+import { W } from '../config.js';
 
 const INK = PAL.cocoa;
 function shade(hex, k) { // k<0 darker, k>0 lighter
@@ -314,21 +316,93 @@ export function drawBed(ctx, id, cx, cy, s) {
   else { ell(ctx, 0, 8, 46, 18); fs(ctx, '#c99b5f'); ctx.strokeStyle = '#a77a43'; ctx.lineWidth = 2; for (let i = -40; i <= 40; i += 8) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i * 0.9, 22); ctx.stroke(); } ell(ctx, 0, 0, 38, 10); fs(ctx, '#e57d6a', 2.5); ctx.fillStyle = '#fff'; for (let i = -24; i <= 24; i += 12) { ell(ctx, i, 0, 2, 2); ctx.fill(); } }
   ctx.restore();
 }
-function decorArt(ctx, it) {
+// ---------------- decor painted by the real home renderer (room.js) ----------------
+// Swatches are rendered once per decor id into small offscreen canvases using drawRoomBack, so the
+// shop shows exactly what the home will show. Ids the room does not know yet fall back to the
+// local painters above.
+export const PREVIEW_H = 860;                    // compact room layout used by previews and swatches
+const SW_PR = 0.75;                              // swatch pixel ratio (unique key for room.js' cache)
+const swatches = new Map();
+const hasRoomDecor = (slot, id) => !!(DECOR[slot] && DECOR[slot][id]);
+function noon() { const d = new Date(); d.setHours(12, 0, 0, 0); return d.getTime(); }
+// Layout with the window, clock and shelf pushed off-canvas so the wall is pure wallpaper.
+function bareLayout() {
+  const L = roomLayout(PREVIEW_H);
+  return { ...L, window: { x: -4000, y: -4000, w: 10, h: 10 }, clock: { x: -4000, y: -4000 }, shelf: { x: -4000, y: -4000, w: 10 } };
+}
+function paintRoom(decor) {
+  if (typeof document === 'undefined') return null;
+  const L = bareLayout();
+  const c = document.createElement('canvas');
+  c.width = Math.round(W * SW_PR); c.height = Math.round(PREVIEW_H * SW_PR);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.setTransform(SW_PR, 0, 0, SW_PR, 0, 0);
+  try { drawRoomBack(g, decor, L, { now: noon(), t: 0, pixelRatio: SW_PR }); } catch (e) { return null; }
+  return { c, L };
+}
+// Returns { canvas, sx, sy, sw, sh } (source rect in canvas pixels) or null.
+function roomSwatch(slot, id) {
+  const key = slot + ':' + id;
+  if (swatches.has(key)) return swatches.get(key);
+  let out = null;
+  const base = { wallpaper: 'cream', floor: 'wood', rug: null, bed: 'basic' };
+  if (slot === 'wallpaper') {
+    const r = paintRoom({ ...base, wallpaper: id });
+    if (r) out = { canvas: r.c, sx: 20 * SW_PR, sy: 12 * SW_PR, sw: 84 * SW_PR, sh: 108 * SW_PR };
+  } else if (slot === 'floor') {
+    const r = paintRoom({ ...base, floor: id });
+    if (r) out = { canvas: r.c, sx: 110 * SW_PR, sy: (r.L.floorTop + 2) * SW_PR, sw: 300 * SW_PR, sh: 154 * SW_PR };
+  } else if (slot === 'rug') {
+    const a = paintRoom({ ...base, rug: id }), b = paintRoom({ ...base, rug: null });
+    if (a && b) {
+      const R = a.L.rug, mx = 26, my = 26;
+      const sx = Math.max(0, Math.round((R.x - R.rx - mx) * SW_PR)), sy = Math.round((R.y - R.ry - my) * SW_PR);
+      const sw = Math.min(a.c.width - sx, Math.round((R.rx * 2 + mx * 2) * SW_PR)), sh = Math.round((R.ry * 2 + my * 2) * SW_PR);
+      const ia = a.c.getContext('2d').getImageData(sx, sy, sw, sh), ib = b.c.getContext('2d').getImageData(sx, sy, sw, sh);
+      const da = ia.data, db = ib.data;
+      for (let i = 0; i < da.length; i += 4) {
+        const diff = Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]);
+        da[i + 3] = diff < 6 ? 0 : Math.min(255, diff * 12);
+      }
+      const c = document.createElement('canvas'); c.width = sw; c.height = sh; c.getContext('2d').putImageData(ia, 0, 0);
+      out = { canvas: c, sx: 0, sy: 0, sw, sh };
+    }
+  }
+  swatches.set(key, out);
+  return out;
+}
+function blit(ctx, s, x, y, w, h) { ctx.drawImage(s.canvas, s.sx, s.sy, s.sw, s.sh, x, y, w, h); }
+// Draws a bed exactly as the home does (back + front), centred at (cx, cy) inside a box ~size wide.
+export function drawRoomBedArt(ctx, id, cx, cy, size, t = 0) {
+  if (!hasRoomDecor('bed', id)) { drawBed(ctx, id, cx, cy, size); return; }
+  const k = size / 200;                           // room beds are ~184 px wide (156 * 1.18)
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(k, k);
+  roomBed(ctx, id, 0, 20, 'back', t); roomBed(ctx, id, 0, 20, 'front', t);
+  ctx.restore();
+}
+function decorArt(ctx, it, t) {
+  const sw = hasRoomDecor(it.slot, it.decor) ? roomSwatch(it.slot, it.decor) : null;
   if (it.slot === 'wallpaper') {
     // a wallpaper roll partly unrolled
-    ctx.save(); rr(ctx, -34, -36, 56, 72, 4); ctx.clip(); drawWallpaper(ctx, it.decor, -34, -36, 56, 72); ctx.restore();
+    ctx.save(); rr(ctx, -34, -36, 56, 72, 4); ctx.clip();
+    if (sw) blit(ctx, sw, -34, -36, 56, 72); else drawWallpaper(ctx, it.decor, -34, -36, 56, 72);
+    ctx.restore();
     rr(ctx, -34, -36, 56, 72, 4); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-    rr(ctx, 18, -40, 22, 80, 11); fs(ctx, WALL_COLORS[it.decor] || '#eee');
-    ell(ctx, 29, -30, 8, 6); fs(ctx, shade(WALL_COLORS[it.decor] || '#eee', -0.2), 2);
+    const base = (DECOR.wallpaper[it.decor] && DECOR.wallpaper[it.decor].base) || WALL_COLORS[it.decor] || '#eee';
+    rr(ctx, 18, -40, 22, 80, 11); fs(ctx, base);
+    ell(ctx, 29, -30, 8, 6); fs(ctx, shade(base, -0.2), 2);
     ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(22, -20, 4, 54);
   } else if (it.slot === 'floor') {
     ctx.save(); ctx.beginPath(); ctx.moveTo(-26, -30); ctx.lineTo(42, -30); ctx.lineTo(26, 34); ctx.lineTo(-42, 34); ctx.closePath(); ctx.clip();
-    ctx.transform(1, 0, -0.25, 1, 0, 0); drawFloor(ctx, it.decor, -40, -30, 100, 64); ctx.restore();
+    if (sw) blit(ctx, sw, -50, -30, 128, 66); else { ctx.transform(1, 0, -0.25, 1, 0, 0); drawFloor(ctx, it.decor, -40, -30, 100, 64); }
+    ctx.restore();
     ctx.beginPath(); ctx.moveTo(-26, -30); ctx.lineTo(42, -30); ctx.lineTo(26, 34); ctx.lineTo(-42, 34); ctx.closePath(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
     ctx.beginPath(); ctx.moveTo(-42, 34); ctx.lineTo(-42, 40); ctx.lineTo(26, 40); ctx.lineTo(42, -24); ctx.lineTo(42, -30); ctx.lineTo(26, 34); ctx.closePath(); fs(ctx, 'rgba(90,61,49,0.4)', 2);
-  } else if (it.slot === 'rug') { drawRug(ctx, it.decor, 0, 4, 88, it.decor === 'paw' ? 70 : 56); }
-  else if (it.slot === 'bed') drawBed(ctx, it.decor, 0, 8, 90);
+  } else if (it.slot === 'rug') {
+    if (sw) { const w = 100, h = w * sw.sh / sw.sw; ctx.save(); ctx.translate(0, 6); ctx.scale(1, 1.25); blit(ctx, sw, -w / 2, -h / 2, w, h); ctx.restore(); }
+    else drawRug(ctx, it.decor, 0, 4, 88, it.decor === 'paw' ? 70 : 56);
+  }
+  else if (it.slot === 'bed') drawRoomBedArt(ctx, it.decor, 0, 4, 100, t);
 }
 // ---------------- found items ----------------
 function foundArt(ctx, it, t) {
@@ -361,7 +435,7 @@ export function drawItemArt(ctx, id, x, y, size, { t = 0, locked = false, bob = 
   ctx.fillStyle = 'rgba(59,42,34,0.13)'; ell(ctx, 0, 44, 34, 6); ctx.fill();
   const a = { ...it, id };
   if (it.kind === 'accessory') accessoryArt(ctx, a, t);
-  else if (it.kind === 'decor') decorArt(ctx, a);
+  else if (it.kind === 'decor') decorArt(ctx, a, t);
   else if (it.kind === 'found') foundArt(ctx, a, t);
   else switch (it.art) {
     case 'bag': bagArt(ctx, a, id); break;

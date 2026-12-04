@@ -261,6 +261,10 @@ function drawEye(ctx, P, st, E, near) {
   ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU);
   ctx.fillStyle = P.T.eyeColor ? gIrisBlue : gIris; ctx.fill();
   if (P.T.eyeColor) { ctx.fillStyle = EYE_DARK; ctx.beginPath(); ctx.arc(st.lookX * 0.25, st.lookY * 0.2 + 0.05, 0.48, 0, TAU); ctx.fill(); }
+  if (pal.sen > 0.05) { // seniors: soft milky haze over the iris
+    ctx.globalAlpha = 0.42 * pal.sen; ctx.fillStyle = '#c9d6e2';
+    ctx.beginPath(); ctx.arc(0, 0.15, 0.85, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+  }
   ctx.restore();
   ctx.beginPath(); ell(ctx, x, y, xr, yr);
   if (pal.dark) { ctx.lineWidth = Math.max(1.2, ow * 1.3); ctx.strokeStyle = mix(pal.base, '#ffffff', 0.4); ctx.stroke(); }
@@ -277,8 +281,9 @@ function drawEye(ctx, P, st, E, near) {
     ctx.moveTo(sx, sy2 - s); ctx.quadraticCurveTo(sx, sy2, sx + s, sy2); ctx.quadraticCurveTo(sx, sy2, sx, sy2 + s);
     ctx.quadraticCurveTo(sx, sy2, sx - s, sy2); ctx.quadraticCurveTo(sx, sy2, sx, sy2 - s); ctx.fill();
   }
-  // lids
-  const lid = exp === 'sleepy' ? 0.5 : exp === 'sad' ? 0.32 : 0;
+  // lids. inner = the side of this eye nearest the nose bridge (+x for the near/left eye, -x for the far/right eye)
+  const inner = near ? 1 : -1;
+  const lid = exp === 'sleepy' ? 0.52 + 0.08 * Math.sin(st.t * 0.9) : exp === 'sad' ? 0.26 : 0;
   const senLid = P.pal.sen * 0.18;
   const fur = near ? pal.base : pal.base;
   if (lid > 0 || senLid > 0 || closed > 0.05) {
@@ -286,14 +291,37 @@ function drawEye(ctx, P, st, E, near) {
     ctx.beginPath(); ell(ctx, x, y, xr * 1.02, yr * 1.02); ctx.clip();
     const top = y - yr - 1;
     const h = Math.max(lid + senLid, closed) * yr * 2;
+    const xo = x - inner * xr * 1.2, xi = x + inner * xr * 1.2; // outer / inner corner
     ctx.beginPath();
-    if (exp === 'sad') { // outer corner droops
-      ctx.moveTo(x - xr * 1.2, top); ctx.lineTo(x + xr * 1.2, top);
-      ctx.lineTo(x + xr * 1.2, top + h * 1.5); ctx.lineTo(x - xr * 1.2, top + h * 0.5); ctx.closePath();
-    } else { ctx.rect(x - xr * 1.2, top, xr * 2.4, h); }
+    if (exp === 'sad' && closed < 0.5) { // worried lids: low at the outer corner, lifted at the inner corner
+      ctx.moveTo(xo, top); ctx.lineTo(xi, top); ctx.lineTo(xi, top + h * 0.25);
+      ctx.quadraticCurveTo(x, top + h * 0.9, xo, top + h * 1.7);
+    } else { // heavy, rounded lids (drowsy, never a flat 'annoyed' line)
+      ctx.moveTo(xo, top); ctx.lineTo(xi, top); ctx.lineTo(xi, top + h * 0.55);
+      ctx.quadraticCurveTo(x, top + h * 1.45, xo, top + h * 0.55);
+    }
+    ctx.closePath();
     ctx.fillStyle = fur; ctx.fill();
-    ctx.strokeStyle = EYE_DARK; ctx.lineWidth = ow * 1.2; ctx.stroke();
+    ctx.strokeStyle = exp === 'sleepy' ? mix(EYE_DARK, pal.base, 0.25) : EYE_DARK; ctx.lineWidth = ow * (exp === 'sleepy' ? 0.9 : 1.2); ctx.stroke();
     ctx.restore();
+    if (exp === 'sleepy' && closed < 0.5) { // soft lashes at the outer corner
+      ctx.strokeStyle = EYE_DARK; ctx.lineWidth = ow * 0.7;
+      const ly2 = top + h * 0.55;
+      ctx.beginPath(); ctx.moveTo(x - inner * xr * 0.95, ly2 + 0.5); ctx.lineTo(x - inner * xr * 1.3, ly2 + yr * 0.12); ctx.stroke();
+    }
+  }
+  if (st.tear > 0 && closed < 0.5) { // wet, glassy eyes and a welling tear at the inner corner
+    ctx.save(); ctx.beginPath(); ell(ctx, x, y, xr * 1.02, yr * 1.02); ctx.clip();
+    ctx.strokeStyle = 'rgba(200,235,255,0.85)'; ctx.lineWidth = Math.max(1, yr * 0.16);
+    ctx.beginPath(); ctx.ellipse(x, y + yr * 0.05, xr * 0.78, yr * 0.78, 0, 0.35, Math.PI - 0.35); ctx.stroke();
+    ctx.restore();
+    const tx = x + inner * xr * 0.55, ty = y + yr * 0.95 + st.tear * yr * 0.25, tr = Math.max(1.2, er * 0.26);
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath(); ctx.moveTo(tx, ty - tr * 1.9); ctx.quadraticCurveTo(tx + tr * 1.1, ty - tr * 0.2, tx, ty + tr);
+    ctx.quadraticCurveTo(tx - tr * 1.1, ty - tr * 0.2, tx, ty - tr * 1.9);
+    ctx.fillStyle = '#aee0fb'; ctx.fill(); ctx.lineWidth = Math.max(0.6, ow * 0.45); ctx.strokeStyle = '#5a9cc6'; ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(tx - tr * 0.3, ty - tr * 0.2, tr * 0.32, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
   }
   // happy cheek squint (lower lid)
   if (exp === 'happy' || exp === 'excited') {
@@ -301,13 +329,17 @@ function drawEye(ctx, P, st, E, near) {
     ctx.beginPath(); ell(ctx, x, y + yr * 1.55, xr * 1.4, yr * 0.75);
     ctx.fillStyle = fur; ctx.fill(); ctx.restore();
   }
-  // brows for expression
-  if (exp === 'sad' || exp === 'curious' || exp === 'excited') {
-    ctx.strokeStyle = pal.dark ? pal.light : pal.outline; ctx.lineWidth = ow * 1.0;
+  // brows for expression (inner = toward the nose bridge)
+  if (exp === 'sad' || exp === 'curious' || exp === 'excited' || exp === 'sleepy') {
+    ctx.strokeStyle = pal.dark ? pal.light : pal.outline; ctx.lineWidth = ow * (exp === 'sad' ? 1.3 : 1.0);
     ctx.beginPath();
     const bx = x, by = y - yr * 1.55;
-    if (exp === 'sad') { ctx.moveTo(bx - xr * 0.8, by + yr * 0.15 * (near ? -1 : 1)); ctx.lineTo(bx + xr * 0.7, by - yr * 0.1 * (near ? -1 : 1)); }
-    else if (exp === 'curious' && near) { ctx.moveTo(bx - xr * 0.7, by - yr * 0.05); ctx.quadraticCurveTo(bx, by - yr * 0.45, bx + xr * 0.7, by); }
+    if (exp === 'sad') { // worried: inner ends lifted high, outer ends dropping
+      ctx.moveTo(bx - inner * xr * 0.85, by + yr * 0.22);
+      ctx.quadraticCurveTo(bx + inner * xr * 0.1, by - yr * 0.05, bx + inner * xr * 0.7, by - yr * 0.42);
+    } else if (exp === 'sleepy') { // relaxed, raised arcs
+      ctx.moveTo(bx - xr * 0.6, by - yr * 0.05); ctx.quadraticCurveTo(bx, by - yr * 0.3, bx + xr * 0.6, by - yr * 0.05);
+    } else if (exp === 'curious' && near) { ctx.moveTo(bx - xr * 0.7, by - yr * 0.05); ctx.quadraticCurveTo(bx, by - yr * 0.45, bx + xr * 0.7, by); }
     else if (exp === 'excited') { ctx.moveTo(bx - xr * 0.6, by - yr * 0.1); ctx.quadraticCurveTo(bx, by - yr * 0.4, bx + xr * 0.6, by - yr * 0.1); }
     ctx.stroke();
   }
@@ -398,9 +430,13 @@ function drawEar(ctx, P, st, e, back) {
   }
   // puppies: prick ears are softer and fold at the tip
   const fold = kind === 'tipped' ? 0.45 : (kind === 'prick' ? clamp((P.pp - 0.4) * 1.6, 0, 0.5) : 0);
-  if (hang) { ang = Math.PI / 2 - s * (0.12 + 0.38 * Math.max(0, perk) - 0.12 * Math.min(0, perk)) + sw; if (st.hflip < 0) ang = -ang + 0.5 * s; } // upside-down: ears fall the other way
-  else if (kind === 'button') ang = Math.PI / 2 - s * (1.4 - 0.25 * perk) + sw * 0.5;
-  else ang = -Math.PI / 2 + s * (0.32 + 0.55 * Math.max(0, -perk) - 0.12 * Math.max(0, perk) + 0.06 * (1 - perk)) + sw * 0.6;
+  // follow-through: earLag swings the ears back (side view), earFlap lifts them outward (front view)
+  const syaw = Math.abs(Math.sin(st.yaw || 0));
+  const lagA = (st.earLag || 0) * syaw - s * (st.earFlap || 0) * (1 - 0.6 * syaw);
+  if (hang) { ang = Math.PI / 2 - s * (0.12 + 0.38 * Math.max(0, perk) - 0.12 * Math.min(0, perk)) + sw + lagA * (kind === 'long' ? 0.8 : 1); if (st.hflip < 0) ang = -ang + 0.5 * s; } // upside-down: ears fall the other way
+  else if (kind === 'button') ang = Math.PI / 2 - s * (1.4 - 0.25 * perk) + sw * 0.5 + lagA * 0.6;
+  else ang = -Math.PI / 2 + s * (0.32 + 0.55 * Math.max(0, -perk) - 0.12 * Math.max(0, perk) + 0.06 * (1 - perk)) + sw * 0.6 - lagA * 0.22;
+  if (hang) len *= st.earStretch || 1;
   const fill = P.T.darkEars ? (back ? mix(pal.accent, '#000000', 0.2) : pal.accent) : back ? pal.far : hang ? mix(pal.base, pal.shade, 0.45) : pal.base;
   ctx.save();
   ctx.translate(e.x, e.y);

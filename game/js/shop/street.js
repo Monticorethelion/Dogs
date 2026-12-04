@@ -400,3 +400,59 @@ export function planterRow(ctx, y, t) {
     for (let k = 0; k < 7; k++) { const fx = x - 32 + k * 11, fy = y - 4 + Math.sin(t * 2 + k + i) * 1.2; ctx.fillStyle = '#5fae5a'; ell(ctx, fx, fy + 4, 7, 7); ctx.fill(); ctx.fillStyle = [PAL.butter, PAL.rose, '#fff', PAL.coral][k % 4]; ell(ctx, fx, fy - 2, 4.5, 4.5); ctx.fill(); }
   }
 }
+
+// Sky band above the shop roofs on tall phones: sun, a drifting hot-air balloon, a flock of birds,
+// a festival banner and long swags of bunting so the top of the street never feels empty.
+export function skyDressing(ctx, y0, y1, t, W) {
+  const h = y1 - y0; if (h < 30) return;
+  // sun with slow-turning rays
+  const sx = W - 70, sy = y0 + Math.min(40, h * 0.3);
+  ctx.save(); ctx.translate(sx, sy); ctx.rotate(t * 0.12);
+  ctx.fillStyle = 'rgba(255,217,122,0.45)';
+  for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.moveTo(-5, 34); ctx.lineTo(0, 52); ctx.lineTo(5, 34); ctx.closePath(); ctx.fill(); }
+  ctx.restore();
+  ell(ctx, sx, sy, 28, 28); fs(ctx, '#ffd34d', 2.5);
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'; ell(ctx, sx - 9, sy - 9, 8, 6); ctx.fill();
+  // hot-air balloon drifting left to right
+  const bx = ((t * 9) % (W + 200)) - 100, by = y0 + h * 0.42 + Math.sin(t * 0.7) * 6;
+  ctx.save(); ctx.translate(bx, by);
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-10, 18); ctx.lineTo(-6, 34); ctx.moveTo(10, 18); ctx.lineTo(6, 34); ctx.stroke();
+  roundRect(ctx, -8, 32, 16, 11, 3); fs(ctx, '#b97c45', 2);
+  ctx.beginPath(); ctx.moveTo(0, 22); ctx.bezierCurveTo(-30, 4, -26, -30, 0, -30); ctx.bezierCurveTo(26, -30, 30, 4, 0, 22); fs(ctx, PAL.coral, 2.5);
+  ctx.save(); ctx.clip(); ctx.fillStyle = '#fff6ea'; for (const ox of [-14, 6]) ctx.fillRect(ox, -32, 8, 56); ctx.restore();
+  ctx.beginPath(); ctx.moveTo(0, 22); ctx.bezierCurveTo(-30, 4, -26, -30, 0, -30); ctx.bezierCurveTo(26, -30, 30, 4, 0, 22); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.restore();
+  // a small flock of birds
+  for (let i = 0; i < 5; i++) {
+    const px = ((t * (22 + i * 3) + i * 70) % (W + 120)) - 60, py = y0 + 22 + (i % 3) * 16 + Math.sin(t * 1.3 + i) * 5;
+    const fl = Math.sin(t * 9 + i * 1.7) * 5;
+    ctx.beginPath(); ctx.moveTo(px - 9, py - fl); ctx.quadraticCurveTo(px - 4, py - 4, px, py); ctx.quadraticCurveTo(px + 4, py - 4, px + 9, py - fl);
+    ctx.lineWidth = 2.2; ctx.strokeStyle = INK; ctx.stroke();
+  }
+  // festival banner hung from two long bunting swags
+  if (h >= 70) {
+    const by2 = y0 + h - 34;
+    bunting(ctx, -10, by2 - 30, W / 2 - 92, by2 - 4, 14, t, 6);
+    bunting(ctx, W / 2 + 92, by2 - 4, W + 10, by2 - 30, 14, t + 2, 6);
+    ctx.save(); ctx.translate(W / 2, by2 + Math.sin(t * 1.4) * 1.5);
+    ctx.beginPath(); ctx.moveTo(-96, -16); ctx.lineTo(96, -16); ctx.lineTo(96, 14); ctx.lineTo(84, 22); ctx.lineTo(72, 14); ctx.lineTo(-72, 14); ctx.lineTo(-84, 22); ctx.lineTo(-96, 14); ctx.closePath(); fs(ctx, '#3f6a8a', 3);
+    ctx.font = dfont(17); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Tap a shop to go in', 0, 0);
+    ctx.restore();
+  }
+}
+// Pigeons pecking about on the pavement.
+export function pigeons(ctx, pts, t) {
+  pts.forEach(([x, y, f], i) => {
+    const peck = Math.max(0, Math.sin(t * 2.2 + i * 2.1)) ** 6, hop = Math.abs(Math.sin(t * 0.9 + i)) > 0.995 ? 3 : 0;
+    ctx.save(); ctx.translate(x, y - hop); ctx.scale(f, 1);
+    ctx.fillStyle = 'rgba(59,42,34,0.15)'; ell(ctx, 0, 3, 13, 3); ctx.fill();
+    ctx.strokeStyle = '#d98b4a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-2, -2); ctx.lineTo(-3, 3); ctx.moveTo(3, -2); ctx.lineTo(3, 3); ctx.stroke();
+    ell(ctx, -2, -9, 13, 8, -0.15); fs(ctx, '#a9a9bd', 2);
+    ell(ctx, -6, -10, 7, 4.5, -0.3); ctx.fillStyle = '#8d8da6'; ctx.fill();
+    const hx = 9, hy = -15 + peck * 9;
+    ell(ctx, hx, hy, 5.5, 5.5); fs(ctx, '#8aa3a0', 2);
+    ctx.fillStyle = '#e0a03a'; ctx.beginPath(); ctx.moveTo(hx + 5, hy - 1); ctx.lineTo(hx + 10, hy + 1); ctx.lineTo(hx + 5, hy + 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = INK; ell(ctx, hx + 1.5, hy - 1.5, 1.4, 1.4); ctx.fill();
+    ctx.restore();
+  });
+}

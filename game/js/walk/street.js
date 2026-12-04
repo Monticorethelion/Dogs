@@ -9,7 +9,9 @@ const NATURE = new Set(['park', 'pond', 'hill', 'beach', 'garden']);
 
 // Vertical layout from the live screen height.
 export function layout(H) {
-  return { horizon: Math.round(H * 0.47), base: Math.round(H * 0.645), ground: Math.round(H * 0.725), curb: Math.round(H * 0.785) };
+  // The street sits a little high so the road band below the kerb can be the leash/control zone.
+  const base = Math.round(H * 0.595), curb = Math.round(H * 0.725);
+  return { horizon: Math.round(H * 0.44), base, ground: Math.round(H * 0.665), curb, lane: Math.round((curb - base) * 0.36), pad: curb + 18 };
 }
 
 export function timeOfDay(now) {
@@ -34,7 +36,7 @@ export function themeAt(street, x) {
   }
   return best ? best.theme : 'houses';
 }
-const groundKind = (th) => (th === 'beach' ? 'boardwalk' : th === 'park' || th === 'hill' || th === 'pond' ? 'path' : 'paving');
+const groundKind = (th) => (th === 'beach' ? 'boardwalk' : th === 'park' ? 'field' : th === 'hill' || th === 'pond' ? 'path' : 'paving');
 
 // ---------- small art helpers ----------
 function tree(ctx, x, by, s, k, night) {
@@ -367,6 +369,19 @@ function pavement(ctx, street, camX, L, night) {
       ctx.strokeStyle = night ? 'rgba(40,40,60,0.35)' : 'rgba(120,95,75,0.25)'; ctx.lineWidth = 2;
       for (let i = 0; i < 4; i++) { const sx = x + i * 40; ctx.beginPath(); ctx.moveTo(sx + 10, L.base); ctx.lineTo(sx, L.curb); ctx.stroke(); }
       ctx.beginPath(); ctx.moveTo(x, (L.base + L.curb) / 2); ctx.lineTo(x + SLOT, (L.base + L.curb) / 2); ctx.stroke();
+    } else if (kind === 'field') {
+      // Clover Park's off-leash field: proper mown grass with stripes, clover and daisies
+      const dh = L.curb - L.base;
+      ctx.fillStyle = night ? '#3f6a50' : '#8fcb7a'; ctx.fillRect(x, L.base, SLOT + 1, dh);
+      ctx.fillStyle = night ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.13)';
+      for (let i = 0; i < 4; i++) { const sx = x + i * 40; ctx.beginPath(); ctx.moveTo(sx + 14, L.base); ctx.lineTo(sx + 34, L.base); ctx.lineTo(sx + 20, L.curb); ctx.lineTo(sx, L.curb); ctx.closePath(); if (i % 2 === 0) ctx.fill(); }
+      ctx.strokeStyle = night ? '#2f5a40' : '#6aae5c'; ctx.lineWidth = 2.2;
+      for (let i = 0; i < 16; i++) { const gx = x + hash01(k * 11 + i) * SLOT, gy = L.base + 10 + hash01(k * 5 + i * 3) * (dh - 14); ctx.beginPath(); ctx.moveTo(gx - 3, gy); ctx.lineTo(gx - 5, gy - 8); ctx.moveTo(gx, gy); ctx.lineTo(gx + 1, gy - 10); ctx.moveTo(gx + 3, gy); ctx.lineTo(gx + 6, gy - 7); ctx.stroke(); }
+      for (let i = 0; i < 6; i++) {
+        const fx = x + hash01(k * 17 + i * 7) * SLOT, fy = L.base + 12 + hash01(k * 13 + i) * (dh - 20), clover = i % 3 === 0;
+        if (clover) { ctx.fillStyle = night ? '#4f8060' : '#5f9e54'; for (let a = 0; a < 3; a++) { ctx.beginPath(); ctx.arc(fx + Math.cos(a * 2.1) * 4, fy + Math.sin(a * 2.1) * 4, 4, 0, 7); ctx.fill(); } }
+        else { ctx.fillStyle = '#fff'; for (let a = 0; a < 5; a++) { ctx.beginPath(); ctx.arc(fx + Math.cos(a * 1.26) * 4, fy + Math.sin(a * 1.26) * 4, 2.8, 0, 7); ctx.fill(); } ctx.fillStyle = PAL.butter; ctx.beginPath(); ctx.arc(fx, fy, 2.4, 0, 7); ctx.fill(); }
+      }
     } else if (kind === 'path') {
       ctx.fillStyle = night ? '#4d7258' : '#a8d197'; ctx.fillRect(x, L.base, SLOT + 1, L.curb - L.base);
       ctx.fillStyle = night ? '#9c8f7e' : '#e6cfa5'; ctx.fillRect(x, L.base + 12, SLOT + 1, L.curb - L.base - 20);
