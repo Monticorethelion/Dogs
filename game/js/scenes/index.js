@@ -8,5 +8,6 @@ import { training } from './training.js';
 import { contest } from './contest.js';
 import { shop } from './shop.js';
 import { foster } from './foster.js';
+import { gallery } from './gallery.js';
 
-export const scenes = { title, intro, home, walk, training, contest, shop, foster };
+export const scenes = { title, intro, home, walk, training, contest, shop, foster, gallery };

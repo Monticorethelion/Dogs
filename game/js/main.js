@@ -6,6 +6,7 @@ import { loadState, saveState, simulateTime, newGame } from './state.js';
 import { ui } from './ui.js';
 import { audio } from './audio.js';
 import { scenes } from './scenes/index.js';
+import './foster-sim.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
