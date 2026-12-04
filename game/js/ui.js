@@ -2,17 +2,26 @@
 // Usage inside a scene's draw(ctx): `ui.button(ctx, { id, x, y, w, h, label, icon, onTap })`.
 // Buttons are registered each frame while drawn; taps hit-test against the latest frame.
 //
-// Exports (stable): PAL, FONT, DISPLAY_FONT, font, displayFont, roundRect, text, wrapText, panel,
+// Exports (stable): PAL, FONT, DISPLAY_FONT, font, displayFont, tpx, roundRect, text, wrapText, panel,
 // icon, ICONS, ui, needBar, shade.
 // ui.button styles: 'primary' | 'secondary' | 'round' | 'ghost'. Optional: color, size, disabled, badge
 // (true or a number: draws a notification dot), sound (sfx name on tap, default 'tap'; false = silent).
 // ui.dialog({ title, body, icon?, buttons: [{label, onTap, style, id}], draw?(ctx,x,y,w,h), w?, h?, dismissable? })
 // ui.toast(msg, { icon, color }): shown low on screen (just above the bottom nav / action row), at most 2
-//   at once, identical messages are merged. Scenes may set ui.toastY (centre y of the newest toast).
+//   at once (the rest queue), identical messages are merged. Scenes may set ui.toastY (centre y of the newest toast).
 // ui.header(ctx, title, { subtitle, x, y, color, wallet: {money, pawPoints} }) -> bottom y. One shared
 //   scene-title style (display font, terracotta, cream outline) + optional wallet at the top right.
 // ui.wallet(ctx, x, y, { money, pawPoints, align: 'left'|'right' }) -> {x, y, w, h}: one pill with coins
 //   then paw points, numbers formatted 1,200. ui.fmt(n) formats a number the same way.
+// ui.button extras: iconColor (tint the icon), center: true (icon + label centred as one group, hero buttons).
+// ui.toast(msg, { icon, color, important }): extra toasts wait in a queue (never dropped); important ones jump it.
+//   Long messages wrap onto two lines.
+// ui.header: long titles shrink, then wrap to two lines; optional { icon } badge before the title.
+// ui.dialog titles wrap to two lines (custom draw() content is shifted down to match).
+// ui.haptic(ms | pattern): short vibration if the player's Vibration setting is on (audio.play calls it on
+//   key moments; button taps give a 6 ms tick). ui.prefs { vibrate, textSize }, ui.setPref(k, v).
+// Text size: font()/text()/wrapText() scale body text (<= 24px) by ui.textScale ('large' = 1.14); headline
+//   sizes stay put. tpx(px) gives the scaled pixel size if you need it for line spacing.
 // PAL.primary is the default primary-button fill (white label passes WCAG AA, 5.4:1).
 import { W, H } from './config.js';
 
@@ -24,7 +33,10 @@ export const PAL = {
 // Nunito and Baloo 2 are bundled in game/fonts (OFL) and loaded by index.html before boot.
 export const FONT = '"Nunito", "Varela Round", "Quicksand", "Trebuchet MS", system-ui, sans-serif';
 export const DISPLAY_FONT = '"Baloo 2", "Nunito", "Trebuchet MS", system-ui, sans-serif';
-export const font = (px, weight = 800) => `${weight} ${px}px ${FONT}`;
+// Text size setting (Settings > Text size): body-sized text (<= 24px) grows fully, headline sizes (>= 34px)
+// stay as designed, so big titles never collide. Applies to font(), so measuring and drawing always agree.
+export const tpx = (px) => textScale === 1 ? px : px * (1 + (textScale - 1) * Math.max(0, Math.min(1, (34 - px) / 10)));
+export const font = (px, weight = 800) => `${weight} ${tpx(px)}px ${FONT}`;
 export const displayFont = (px) => `800 ${px}px ${DISPLAY_FONT}`;
 
 // Lighten (amt > 0) or darken (amt < 0) a #rrggbb colour. Non-hex colours are returned unchanged.
@@ -45,6 +57,12 @@ export function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
+// ---- Player display prefs (persisted on the device, separate from the save) ----
+const PREF_KEY = 'doggame.prefs.v1';
+const prefs = (() => { let p = {}; try { p = JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { } return { vibrate: true, textSize: 'normal', ...p }; })();
+const TEXT_SCALES = { normal: 1, large: 1.14 };
+let textScale = TEXT_SCALES[prefs.textSize] || 1;
+
 export function text(ctx, str, x, y, { size = 22, color = PAL.ink, align = 'center', baseline = 'middle', weight = 800, maxWidth, stroke } = {}) {
   str = String(str ?? '');
   ctx.font = font(size, weight); ctx.textAlign = align; ctx.textBaseline = baseline;
@@ -64,12 +82,22 @@ export function wrapText(ctx, str, x, y, maxWidth, { size = 20, lineH = 1.3, col
     let line = '';
     for (const word of para.split(' ')) {
       const t = line ? line + ' ' + word : word;
-      if (ctx.measureText(t).width > maxWidth && line) { ctx.fillText(line, x, yy); yy += size * lineH; line = word; }
+      if (ctx.measureText(t).width > maxWidth && line) { ctx.fillText(line, x, yy); yy += tpx(size) * lineH; line = word; }
       else line = t;
     }
-    ctx.fillText(line, x, yy); yy += size * lineH;
+    ctx.fillText(line, x, yy); yy += tpx(size) * lineH;
   }
   return yy - y;
+}
+// Split text into lines that fit maxWidth with the current ctx.font (words longer than a line stay whole).
+function splitLines(ctx, str, maxWidth) {
+  const out = [];
+  for (const para of String(str ?? '').split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > maxWidth && line) { out.push(line); line = word; } else line = t; }
+    out.push(line);
+  }
+  return out;
 }
 // Height wrapText would use, without drawing.
 function measureWrap(ctx, str, maxWidth, size = 20, lineH = 1.3, weight = 700) {
@@ -78,7 +106,7 @@ function measureWrap(ctx, str, maxWidth, size = 20, lineH = 1.3, weight = 700) {
     let line = ''; n++;
     for (const word of para.split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > maxWidth && line) { n++; line = word; } else line = t; }
   }
-  return n * size * lineH;
+  return n * tpx(size) * lineH;
 }
 
 export function panel(ctx, x, y, w, h, { fill = PAL.cream, r = 22, border = PAL.cocoa, shadow = true } = {}) {
@@ -303,7 +331,7 @@ export const ui = {
   beginFrame() { this.buttons = this._frame; this._frame = []; },
 
   // Draws and registers a button. style: 'primary' | 'secondary' | 'round' | 'ghost'
-  button(ctx, { id, x, y, w, h, label = '', icon: ic, onTap, style = 'primary', disabled = false, color, size, badge, sound }) {
+  button(ctx, { id, x, y, w, h, label = '', icon: ic, onTap, style = 'primary', disabled = false, color, size, badge, sound, iconColor, center = false }) {
     const b = { id: id || label, x, y, w, h, label, onTap, disabled, sound };
     this._frame.push(b);
     const isDown = !!(this.pressed && this.pressed.id === b.id && !disabled && this.pressedInside);
@@ -338,12 +366,18 @@ export const ui = {
     const shadowC = tc === PAL.white ? 'rgba(70,22,12,0.5)' : null;
     const label_ = (lx, ly, opts) => { if (shadowC) text(ctx, label, lx, ly + 2, { ...opts, color: shadowC }); text(ctx, label, lx, ly, opts); };
     const cy = y + h / 2 + dy;
-    if (ic && label) {
+    if (ic && label && center) { // icon + label centred together as one group (hero buttons)
+      const is = Math.min(40, h * 0.5), ls = size || Math.min(24, h * 0.42);
+      ctx.font = font(ls, 800); const lw = Math.min(ctx.measureText(label).width, w - is - 44);
+      const gx = x + w / 2 - (is + 12 + lw) / 2;
+      icon(ctx, ic, gx + is / 2, cy, is, disabled ? '#b8aca0' : iconColor);
+      label_(gx + is + 12, cy + 1, { size: ls, color: tc, align: 'left', maxWidth: w - is - 44 });
+    } else if (ic && label) {
       const is = Math.min(30, h * 0.55);
-      icon(ctx, ic, x + 12 + is / 2, cy, is, disabled ? '#b8aca0' : undefined);
+      icon(ctx, ic, x + 12 + is / 2, cy, is, disabled ? '#b8aca0' : iconColor);
       label_(x + (12 + is) + (w - 12 - is) / 2, cy + 1, { size: size || Math.min(24, h * 0.42), color: tc, maxWidth: w - is - 28 });
     } else if (ic) {
-      icon(ctx, ic, x + w / 2, cy, Math.min(w, h) * 0.55, disabled ? '#b8aca0' : undefined);
+      icon(ctx, ic, x + w / 2, cy, Math.min(w, h) * 0.55, disabled ? '#b8aca0' : iconColor);
     } else {
       label_(x + w / 2, cy + 1, { size: size || Math.min(26, h * 0.44), color: tc, maxWidth: w - 20 });
     }
@@ -380,6 +414,7 @@ export const ui = {
       if (b && b.id === pressed.id && !b.disabled && b.onTap) {
         const a = this._anim.get(b.id); if (a) a.pop = this.time;
         if (b.sound !== false) this.audio && this.audio.play(b.sound || 'tap');
+        this.haptic(6);
         b.onTap();
       }
       return true;
@@ -392,28 +427,82 @@ export const ui = {
     return false;
   },
 
+  // ---- Player prefs: vibration and text size (persisted on the device) ----
+  get prefs() { return prefs; },
+  setPref(k, v) {
+    prefs[k] = v; try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { }
+    if (k === 'textSize') textScale = TEXT_SCALES[v] || 1;
+  },
+  get textScale() { return textScale; },
+  // Short vibration for tactile moments (ms or a pattern array). Respects the Vibration setting.
+  _lastHaptic: -1,
+  haptic(ms = 12) {
+    if (!prefs.vibrate) return false;
+    if (typeof ms === 'number' && ms < 15 && this.time - this._lastHaptic < 0.06) return false; // no buzz storms
+    this._lastHaptic = this.time;
+    try { if (typeof navigator !== 'undefined' && navigator.vibrate) return navigator.vibrate(ms); } catch { }
+    return false;
+  },
+
   // ---- Toasts: short floating messages ----
+  // At most 2 are on screen; the rest wait in a queue (nothing is dropped). { important: true } jumps
+  // the queue and nudges the oldest visible toast off sooner.
   toastY: null,
-  toast(msg, { icon: ic, color } = {}) {
+  toastQueue: [],
+  toast(msg, { icon: ic, color, important = false } = {}) {
     msg = String(msg ?? '');
-    const dup = this.toasts.find(t => t.msg === msg);
-    if (dup) { dup.t = Math.min(dup.t, 0.4); dup.n = (dup.n || 1) + 1; dup.bump = this.time; return; } // merge repeats
-    this.toasts.push({ msg, ic, color, t: 0 });
-    while (this.toasts.length > 2) this.toasts.shift();
+    const dup = this.toasts.find(t => t.msg === msg && t.t < (t.end || 2.6) - 0.4);
+    if (dup) { dup.t = Math.min(dup.t, 0.4); dup.end = Math.max(dup.end || 0, dup.important ? 3.4 : 2.6); dup.n = (dup.n || 1) + 1; dup.bump = this.time; return; } // merge repeats
+    const q = this.toastQueue.find(t => t.msg === msg);
+    if (q) { q.n = (q.n || 1) + 1; if (important) q.important = true; return; }
+    const t = { msg, ic, color, t: 0, important };
+    if (this.toasts.length < 2 && !this.toastQueue.length) { this.toasts.push(t); return; }
+    if (important) {
+      const i = this.toastQueue.findIndex(x => !x.important);
+      this.toastQueue.splice(i < 0 ? this.toastQueue.length : i, 0, t);
+      const old = this.toasts.find(x => !x.important); if (old) old.end = Math.min(old.end || 2.6, Math.max(old.t + 0.35, 1.1)); // make room soon
+    } else this.toastQueue.push(t);
   },
   fmt(n) { n = Math.round(+n || 0); return (n < 0 ? '-' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); },
 
   // Scene title in the shared style. Returns the y just below the header.
-  header(ctx, title, { subtitle, x = 20, y = 14, color = PAL.terracotta, size = 34, wallet, maxWidth } = {}) {
+  // Long titles shrink to fit (down to ~70%), then wrap onto two lines; the subtitle shrinks to one line.
+  // Optional: icon (name of a ui icon drawn in a small badge before the title).
+  header(ctx, title, { subtitle, x = 20, y = 14, color = PAL.terracotta, size = 34, wallet, maxWidth, icon: hic } = {}) {
+    title = String(title ?? '');
     let ww = 0;
     if (wallet) ww = this.wallet(ctx, W - 14, y + 4, { ...wallet, align: 'right' }).w + 12;
     ctx.save();
-    ctx.font = displayFont(size); ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
-    const mw = maxWidth || (W - x - 14 - ww);
-    ctx.lineWidth = 6; ctx.strokeStyle = PAL.cream; ctx.strokeText(title, x, y, mw);
-    ctx.fillStyle = color; ctx.fillText(title, x, y, mw);
-    let by = y + size * 1.05;
-    if (subtitle) { text(ctx, subtitle, x + 2, by + 2, { size: 16, weight: 800, color: PAL.cocoa, align: 'left', baseline: 'top', maxWidth: mw }); by += 22; }
+    let tx = x;
+    if (hic) { // round badge with the scene icon
+      const r = Math.round(size * 0.62), cx = x + r, cy = y + size * 0.56;
+      ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.arc(cx + 1, cy + 3, r, 0, Math.PI * 2); ctx.fill();
+      const g = ctx.createLinearGradient(0, cy - r, 0, cy + r); g.addColorStop(0, '#fffaf2'); g.addColorStop(1, PAL.butter);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+      icon(ctx, hic, cx, cy, r * 1.25);
+      tx = x + r * 2 + 10;
+    }
+    const mw = Math.max(120, maxWidth || (W - tx - 14 - ww));
+    let fs = size;
+    ctx.font = displayFont(fs);
+    while (fs > size * 0.72 && ctx.measureText(title).width > mw) { fs -= 1; ctx.font = displayFont(fs); }
+    let lines = [title];
+    if (ctx.measureText(title).width > mw) { lines = splitLines(ctx, title, mw); if (lines.length > 2) lines = [lines[0], lines.slice(1).join(' ')]; }
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
+    const lh = fs * 1.0;
+    lines.forEach((l, i) => {
+      const ly = y + (size - fs) * 0.5 * (lines.length === 1 ? 1 : 0) + i * lh;
+      ctx.fillStyle = 'rgba(90,61,49,0.28)'; ctx.fillText(l, tx + 1, ly + 3, mw);          // soft drop shadow
+      ctx.lineWidth = Math.max(5, fs * 0.2); ctx.strokeStyle = PAL.cream; ctx.strokeText(l, tx, ly, mw);
+      ctx.fillStyle = color; ctx.fillText(l, tx, ly, mw);
+    });
+    let by = y + Math.max(size * 1.05, (lines.length - 1) * lh + fs * 1.05);
+    if (subtitle) {
+      let ss = 16; ctx.font = font(ss, 800);
+      while (ss > 13 && ctx.measureText(subtitle).width > mw) { ss -= 0.5; ctx.font = font(ss, 800); }
+      text(ctx, subtitle, tx + 2, by + 2, { size: ss, weight: 800, color: PAL.cocoa, align: 'left', baseline: 'top', maxWidth: mw });
+      by += 6 + tpx(ss) * 1.1;
+    }
     ctx.restore();
     return by + 6;
   },
@@ -445,7 +534,13 @@ export const ui = {
 
   update(dt) {
     this.time += dt;
-    for (const t of this.toasts) t.t += dt; this.toasts = this.toasts.filter(t => t.t < 2.6);
+    // toasts: a waiting queue makes the visible ones move on a little sooner (but still readable)
+    for (const t of this.toasts) {
+      t.t += dt; t.end ??= t.important ? 3.4 : 2.6;
+      if (this.toastQueue.length && !t.important) t.end = Math.min(t.end, Math.max(1.9, t.t + 0.35));
+    }
+    this.toasts = this.toasts.filter(t => t.t < t.end);
+    while (this.toasts.length < 2 && this.toastQueue.length) this.toasts.push(this.toastQueue.shift());
     for (const d of this.dialogStack) d._t = (d._t || 0) + dt;
     if (this._anim.size > 300) for (const [k, a] of this._anim) if (this.time - a.seen > 5) this._anim.delete(k);
   },
@@ -460,12 +555,21 @@ export const ui = {
       ctx.save();
       ctx.fillStyle = `rgba(40,25,18,${0.5 * Math.min(1, age / 0.18)})`; ctx.fillRect(0, 0, W, H);
       const w = d.w || 460;
-      const top = (d.icon ? 36 : 0) + (d.title ? 80 : 30);
+      // titles wrap onto two lines instead of being squashed
+      let tl = [], tfs = 30;
+      if (d.title) {
+        ctx.font = font(tfs); tl = [String(d.title)];
+        if (ctx.measureText(tl[0]).width > w - 48) { tfs = 27; ctx.font = font(tfs); tl = splitLines(ctx, d.title, w - 48); if (tl.length > 2) tl = [tl[0], tl.slice(1).join(' ')]; }
+      }
+      const tlh = tpx(tfs) * 1.12, extraT = Math.max(0, tl.length - 1) * tlh;
+      const top = (d.icon ? 36 : 0) + (d.title ? 80 + extraT : 30);
+      d._top = top;
       let h = d.h || 360;
       if (d.body && !d.draw) { // fit height to the text (never a big empty band); d.h acts as a minimum
         const fit = top + (d.icon ? 6 : 0) + measureWrap(ctx, d.body, w - 60, 21) + 22 + 88;
         h = Math.min(H - 80, d.h ? Math.max(d.h, fit) : Math.max(220, fit));
       } else if (!d.body && !d.draw && !d.h) h = top + 100;
+      else if (d.draw) h = Math.min(H - 40, h + extraT); // custom content is shifted below a wrapped title
       const x = (W - w) / 2, y = Math.max(20, (H - h) / 2);
       d._rect = { x, y, w, h };
       const sc = 0.82 + 0.18 * easeOutBack(k);
@@ -484,14 +588,14 @@ export const ui = {
         icon(ctx, d.icon, W / 2, y + 2 + bob, 40);
         ty += 30;
       }
-      if (d.title) text(ctx, d.title, W / 2, ty, { size: 30, color: PAL.terracotta, maxWidth: w - 40 });
-      if (d.draw) d.draw(ctx, x, y, w, h);
+      tl.forEach((l, i) => text(ctx, l, W / 2, ty + i * tlh, { size: tfs, color: PAL.terracotta, maxWidth: w - 40 }));
+      if (d.draw) d.draw(ctx, x, y + extraT, w, h - extraT);
       if (d.body) wrapText(ctx, d.body, x + 30, y + top + (d.icon ? 6 : 0), w - 60, { size: 21 });
       const bs = d.buttons || [{ label: 'OK' }];
       const bw = Math.min(200, (w - 40 - (bs.length - 1) * 14) / bs.length);
       bs.forEach((bb, i) => {
         const bx = W / 2 - (bs.length * bw + (bs.length - 1) * 14) / 2 + i * (bw + 14);
-        this.button(ctx, { id: 'dlg_' + (bb.id || bb.label), x: bx, y: y + h - 88, w: bw, h: 62, label: bb.label, icon: bb.icon, disabled: bb.disabled, color: bb.color,
+        this.button(ctx, { id: 'dlg_' + (bb.id || bb.label), x: bx, y: y + h - 88, w: bw, h: 62, label: bb.label, icon: bb.icon, center: !!bb.icon, iconColor: bb.iconColor, disabled: bb.disabled, color: bb.color,
           style: bb.style || (i === bs.length - 1 ? 'primary' : 'secondary'),
           onTap: () => { this.closeDialog(); bb.onTap && bb.onTap(); } });
       });
@@ -499,24 +603,40 @@ export const ui = {
     }
     // toasts sit low (above the bottom nav and action row), newest at the bottom; older ones slide up
     const baseY = this.toastY ?? (H - 104 - 132);
-    const n = this.toasts.length;
-    this.toasts.forEach((t, i) => {
-      const target = baseY - (n - 1 - i) * 62;
-      t._y = t._y == null ? target : t._y + (target - t._y) * 0.25;
-      const kin = Math.min(1, t.t / 0.35), a = Math.min(1, t.t * 6, (2.6 - t.t) * 3);
-      ctx.save(); ctx.globalAlpha = Math.max(0, a);
+    // measure first (long messages wrap to two lines), then stack upwards from the newest
+    const pad = t => (t.ic ? 78 : 48);
+    for (const t of this.toasts) {
       const label = t.n > 1 ? `${t.msg}  x${t.n}` : t.msg;
-      ctx.font = font(22); const tw = Math.min(W - 30, ctx.measureText(label).width + (t.ic ? 78 : 48));
+      if (t._label !== label || t._ts !== textScale) {
+        t._label = label; t._ts = textScale;
+        ctx.font = font(22); const one = ctx.measureText(label).width;
+        if (one + pad(t) <= W - 30) { t._lines = [label]; t._w = one + pad(t); t._fs = 22; }
+        else {
+          ctx.font = font(20); t._lines = splitLines(ctx, label, W - 30 - pad(t)).slice(0, 2); t._fs = 20;
+          t._w = Math.min(W - 30, Math.max(...t._lines.map(l => ctx.measureText(l).width)) + pad(t));
+        }
+        t._h = t._lines.length > 1 ? 50 + tpx(20) * 1.2 : 54;
+      }
+    }
+    let acc = 0;
+    for (let i = this.toasts.length - 1; i >= 0; i--) { const t = this.toasts[i]; t._target = baseY - acc - (t._h - 54) / 2; acc += t._h + 8; }
+    this.toasts.forEach(t => {
+      const target = t._target;
+      t._y = t._y == null ? target : t._y + (target - t._y) * 0.25;
+      const kin = Math.min(1, t.t / 0.35), a = Math.min(1, t.t * 6, ((t.end || 2.6) - t.t) * 3);
+      ctx.save(); ctx.globalAlpha = Math.max(0, a);
+      const tw = t._w, th = t._h;
       const yy = t._y + (1 - easeOutBack(kin)) * 26;
       const bump = t.bump ? Math.max(0, 1 - (this.time - t.bump) / 0.25) * 0.06 : 0;
       const sc = 0.9 + 0.1 * easeOutBack(kin) + bump;
       ctx.translate(W / 2, yy); ctx.scale(sc, sc); ctx.translate(-W / 2, -yy);
-      panel(ctx, W / 2 - tw / 2, yy - 26, tw, 54, { fill: t.color || PAL.white, r: 27 });
+      panel(ctx, W / 2 - tw / 2, yy - th / 2 + 1, tw, th, { fill: t.color || PAL.white, r: Math.min(27, th / 2), border: t.important ? PAL.terracotta : PAL.cocoa });
       if (t.ic) {
-        ctx.beginPath(); ctx.arc(W / 2 - tw / 2 + 30, yy + 1, 19, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,217,122,0.55)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(W / 2 - tw / 2 + 30, yy + 1, 19, 0, Math.PI * 2); ctx.fillStyle = t.important ? 'rgba(244,167,185,0.6)' : 'rgba(255,217,122,0.55)'; ctx.fill();
         icon(ctx, t.ic, W / 2 - tw / 2 + 30, yy + 1, 26);
       }
-      text(ctx, label, W / 2 + (t.ic ? 15 : 0), yy + 1, { size: 22, maxWidth: tw - (t.ic ? 78 : 40) });
+      const tx = W / 2 + (t.ic ? 15 : 0), mw = tw - (t.ic ? 78 : 40), n = t._lines.length, lh = tpx(t._fs) * 1.18;
+      t._lines.forEach((l, k) => text(ctx, l, tx, yy + 1 + (k - (n - 1) / 2) * lh, { size: t._fs, maxWidth: mw }));
       ctx.restore();
     });
   },

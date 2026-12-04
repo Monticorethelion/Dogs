@@ -140,10 +140,10 @@ export function createBrush(env) {
   const a = env.active();
   const L = env.L();
   const coat = a.dog.coat || defaultCoat(a.dog.breed);
-  const dark = shadeHex(coat.base, -0.35), light = shadeHex(coat.base, 0.55);
+  const dark = shadeHex(coat.base, -0.35), light = shadeHex(coat.base, 0.55), fluffC = shadeHex(coat.base, 0.62);
   const b = {
     kind: 'brush', progress: 0, cursor: null, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean, t: 0,
-    cells: null, lean: 0, bliss: 0, kick: 0,
+    cells: null, lean: 0, bliss: 0, kick: 0, kickT: 0, shook: false,
     start() {
       a.hold('sit', { tag: 'groom', ignoreFinger: true, expression: 'happy', tailWag: 0.8 });
       env.sfx('pant');
@@ -156,7 +156,7 @@ export function createBrush(env) {
       o.scale *= 0.75 + 0.25 * pop;
       o.x += this.lean * 18;
       return stageDog(env, a, o, {
-        expression: this.done ? 'excited' : this.bliss > 0.2 ? 'blissful' : 'happy', tailWag: this.bliss > 0.1 || this.done ? 1 : 0.7,
+        expression: this.done ? (this.finishT < 0.7 ? 'blissful' : 'excited') : this.bliss > 0.2 ? 'blissful' : 'happy', tailWag: this.bliss > 0.1 || this.done ? 1 : 0.7,
         lookAt: this.cursor && !this.bliss ? this.cursor : this.bliss > 0.2 ? { x: o.x + this.lean * 120, y: o.y - 900 } : { x: o.x, y: o.y + 300 },
       });
     },
@@ -172,17 +172,20 @@ export function createBrush(env) {
       const d = Math.hypot(p.x - prev.x, p.y - prev.y);
       if (d < 1) return;
       const o = this.opts();
-      if (!dogHitTest(a.dog, o, p)) return;
+      const region = dogHitTest(a.dog, o, p);
+      if (!region) return;
+      // the sweet spots (back, chest) set off the happy back-leg kick
+      if ((region === 'back' || region === 'chest' || region === 'body') && this.bliss > 0.45) this.kick = Math.min(1, this.kick + d / 160);
       let gained = 0;
       sweep(this.grid(), prev, p, 40, (c, w) => { const nv = Math.min(1.2, c.v + w * d / 55); if (c.v < 1) gained += Math.min(1, nv) - c.v; c.v = nv; });
       const cells = this.cells;
       this.progress = cells.reduce((s, c) => s + Math.min(1, c.v), 0) / cells.length;
       a.dog.needs.clean = clamp(Math.max(a.dog.needs.clean, this.startClean + (Math.min(100, this.startClean + 30) - this.startClean) * this.progress));
-      this.bliss = Math.min(1, this.bliss + d / 300);
+      this.bliss = Math.min(1, this.bliss + d / 220);
       this.lean += ((p.x > o.x ? 1 : -1) * 0.8 - this.lean) * Math.min(1, d / 200);
-      // tangles and loose fur fly off the brush
-      const n = Math.floor(d / 16 + Math.random() + gained * 6);
-      for (let i = 0; i < n; i++) env.fx.spawn('fur', p.x + R(-16, 16), p.y + R(-8, 8), { vx: R(-160, 160), vy: R(-240, -80), g: 260, drag: 1.2, floor: L.bottom - R(10, 40), life: R(1.4, 2.4), size: R(24, 38), vr: R(-4, 4), color: Math.random() < 0.7 ? coat.base : coat.accent });
+      // soft clouds of loose undercoat drift up off the brush
+      const n = Math.floor(d / 34 + Math.random() * 0.8 + gained * 4);
+      for (let i = 0; i < n; i++) env.fx.spawn('fluff', p.x + R(-16, 16), p.y + R(-8, 8), { vx: R(-70, 70), vy: R(-90, -30), g: -12, drag: 1.4, life: R(1.2, 2), size: R(22, 38), vr: R(-2, 2), color: Math.random() < 0.75 ? fluffC : shadeHex(coat.accent || coat.base, 0.55) });
       if (gained > 0.02 && Math.random() < 0.5) env.fx.spawn('sparkle', p.x + R(-20, 20), p.y + R(-20, 20), { vy: -30, life: 0.7, size: R(16, 26) });
       this.snd -= d / 500; if (this.snd <= 0) { this.snd = 0.25; env.sfx('brush'); }
       if (Math.random() < d / 500) a.squashImpulse(0.05);
@@ -193,18 +196,39 @@ export function createBrush(env) {
     pup() { this.down = false; },
     finish() {
       this.done = true; this.progress = 1;
-      a.dog.bond = clamp(a.dog.bond + 2 * (1 - a.dog.bond / 130)); a.dog.needs.fun = clamp(a.dog.needs.fun + 3);
+      a.dog.bond = clamp(a.dog.bond + 5 * (1 - a.dog.bond / 130)); a.dog.needs.fun = clamp(a.dog.needs.fun + 8);
       a.dog.stats.brushes = (a.dog.stats.brushes || 0) + 1;
+      this.kick = 0; this.down = false;
       const o = this.opts(), bb = dogBounds(a.dog, o);
       env.fx.burst('sparkle', bb.x + bb.w / 2, bb.y + bb.h / 2, 22, { speed: [100, 320], size: 30, jitter: 60 });
       env.fx.hearts(bb.x + bb.w / 2, bb.y + 20, 5, true);
       env.fx.spawn('text', W / 2, bb.y - 10, { text: 'So fluffy!', vy: -40, life: 1.6, size: 38, color: '#c8644a' });
-      env.sfx('sparkle'); env.sfx('bark'); a.squashImpulse(0.4); a.wiggle = 0.6;
+      env.sfx('sparkle'); a.squashImpulse(0.3); // eyes close in bliss for a beat, then the happy shake
       env.save();
     },
     update(dt) {
       this.t += dt;
-      if (this.done) this.finishT += dt;
+      if (this.done) {
+        this.finishT += dt;
+        if (!this.shook && this.finishT > 0.75) { // full-body happy shake with a cloud of fluff
+          this.shook = true; a.wiggle = 0.9; a.hop(60); env.sfx('bark');
+          const bb = dogBounds(a.dog, this.opts());
+          env.fx.burst('fluff', bb.x + bb.w / 2, bb.y + bb.h * 0.5, 14, { speed: [80, 220], size: 34, jitter: bb.w * 0.25, life: 1.6, drag: 1.6, g: -20, color: fluffC });
+          env.fx.burst('sparkle', bb.x + bb.w / 2, bb.y + bb.h * 0.4, 10, { speed: [80, 240], size: 24, jitter: 40 });
+          env.fx.spawn('text', W / 2, bb.y + 30, { text: 'Silky soft!', vy: -40, life: 1.4, size: 30, color: '#e05a7a' });
+        }
+      }
+      // back-leg kick: thump thump while you brush the sweet spot
+      if (this.kick > 0.05 && this.down && !this.done) {
+        this.kickT += dt;
+        if (this.kickT > 0.28) {
+          this.kickT = 0; a.squashImpulse(0.06); env.sfx('pop');
+          const bb = dogBounds(a.dog, this.opts()), fx = bb.x + bb.w * (this.lean > 0 ? 0.2 : 0.8);
+          env.fx.burst('dust', fx, bb.y + bb.h - 4, 2, { speed: [20, 60], angle: -Math.PI / 2, spread: 2, life: 0.5, size: 14 });
+          if (Math.random() < 0.35) env.fx.spawn('text', fx, bb.y + bb.h - 40, { text: '*thump thump*', vy: -40, life: 0.9, size: 18, color: '#8a5a39' });
+        }
+      }
+      if (!this.down || this.done) this.kick = Math.max(0, this.kick - dt * 1.5);
       this.bliss = Math.max(0, this.bliss - dt * (this.down ? 0.25 : 1.2));
       if (!this.down) this.lean *= Math.exp(-3 * dt);
     },
@@ -237,10 +261,12 @@ export function createBrush(env) {
           }
         }
         c.globalAlpha = 1;
+        if (this.done) sheen(c, dogBounds(a.dog, o), this.finishT);
       }, env.pr());
       ctx.restore();
+      if (this.kick > 0.05 && !this.done) drawKickPaw(ctx, dogBounds(a.dog, o), this.lean > 0 ? -1 : 1, t, this.kick, coat.base);
       // twinkles on finished fur
-      if (this.done || this.progress > 0.5) for (let i = 0; i < 3; i++) { const cell = cells[Math.floor((t * 3 + i * 17) % cells.length)]; const k = Math.sin(t * 6 + i * 2); if (cell && cell.v >= 1 && k > 0.6) drawTwinkle(ctx, cell.x, cell.y, 10 * k); }
+      if (this.done || this.progress > 0.5) for (let i = 0; i < (this.done ? 9 : 3); i++) { const cell = cells[Math.floor((t * 3 + i * 17) % cells.length)]; const k = Math.sin(t * 6 + i * 2); if (cell && cell.v >= 1 && k > 0.6) drawTwinkle(ctx, cell.x, cell.y, 10 * k); }
       // the brush
       let cx, cy, idle = false;
       if (this.cursor && (this.down || this.t - (this.upT || 0) < 0.3)) { cx = this.cursor.x; cy = this.cursor.y; }
@@ -251,6 +277,24 @@ export function createBrush(env) {
     draw() {},
   };
   return b;
+}
+// A glossy light band sweeping across a freshly finished coat (paint inside drawCoat).
+function sheen(c, bb, t) {
+  const u = (t % 1.3) / 1.0, x = bb.x - bb.w * 0.3 + (bb.w * 1.6) * u;
+  const g = c.createLinearGradient(x - 110, bb.y, x + 110, bb.y + 80);
+  g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, `rgba(255,255,235,${0.8 * Math.max(0, 1 - Math.max(0, t - 2) * 2)})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.globalAlpha = 1; c.fillStyle = g; c.fillRect(bb.x - 100, bb.y - 20, bb.w + 200, bb.h + 40);
+  c.fillStyle = `rgba(255,250,225,${0.14 * Math.max(0, 1 - t / 2.4)})`; c.fillRect(bb.x - 100, bb.y - 20, bb.w + 200, bb.h + 40);
+}
+// A hind paw thumping the floor beside the sitting dog.
+function drawKickPaw(ctx, bb, side, t, k, col) {
+  const x = bb.x + bb.w / 2 + side * bb.w * 0.47, base = bb.y + bb.h - 10, lift = Math.abs(Math.sin(t * 11)) * 26 * k;
+  ctx.save(); ctx.translate(x, base - lift); ctx.rotate(side * -0.5 * Math.min(1, lift / 26));
+  ctx.fillStyle = col; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.ellipse(0, 0, 20, 13, 0, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); for (const dx of [-7, 0, 7]) { ctx.moveTo(dx, 6); ctx.lineTo(dx, 12); } ctx.stroke();
+  ctx.restore();
+  if (lift < 4) { ctx.save(); ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; for (const a of [-0.6, 0, 0.6]) { ctx.beginPath(); ctx.moveTo(x + Math.sin(a) * 26, base + 6 - Math.cos(a) * 4); ctx.lineTo(x + Math.sin(a) * 36, base + 6 - Math.cos(a) * 10); ctx.stroke(); } ctx.restore(); }
 }
 function drawTwinkle(ctx, x, y, r) {
   ctx.save(); ctx.fillStyle = '#fffbe6'; ctx.beginPath();
@@ -304,16 +348,19 @@ export function createBath(env) {
       let expression = shy ? (this.progress > 0.6 ? 'neutral' : 'sad') : (this.down && this.phase === 'scrub' ? 'blissful' : 'happy');
       if (this.phase === 'rinse') expression = shy ? 'sad' : 'blissful';
       if (this.phase === 'shake' || this.phase === 'out') expression = 'excited';
+      if (this.phase === 'towel') expression = this.down ? 'blissful' : 'happy';
+      if (this.phase === 'sparkle') expression = this.sparkleT < 0.6 ? 'blissful' : 'excited';
       return stageDog(env, a, o, { expression, tailWag: shy && this.progress < 0.6 ? 0.2 : 1,
         lookAt: this.phase === 'rinse' && this.nozzle ? this.nozzle : this.last && this.down ? this.last : { x: o.x, y: o.y + 300 } });
     },
     grid() { if (!this.cells) { const o = this.opts(true); const an = dogAnchors(a.dog, o), fr = Math.abs(an.mouth.y - an.head.y) * 0.95;
       this.cells = coverGrid(a.dog, o, 28, (r, x, y) => y < geo().rimY + 4 && r !== 'chin' && !(y > an.head.y + 4 && y < an.mouth.y + 30 && Math.abs(x - an.head.x) < fr)); if (!this.cells.length) this.cells = [{ x: W / 2, y: geo().rimY - 60, v: 0 }]; } return this.cells; },
-    pdown(p) { this.down = true; this.last = { x: p.x, y: p.y }; this.idleT = 0; if (this.phase === 'rinse') this.nozzle = { x: p.x, y: p.y }; },
+    pdown(p) { this.down = true; this.last = { x: p.x, y: p.y }; this.idleT = 0; if (this.phase === 'rinse') this.nozzle = { x: p.x, y: p.y }; if (this.phase === 'towel') this.towel = { x: p.x, y: p.y }; },
     pmove(p) {
       const prev = this.last; this.last = { x: p.x, y: p.y };
       if (!this.down) return;
       if (this.phase === 'rinse') { this.nozzle = { x: p.x, y: p.y }; this.idleT = 0; return; }
+      if (this.phase === 'towel' && prev) { this.towel = { x: p.x, y: p.y }; this.idleT = 0; this.rub(prev, p); return; }
       if (this.phase !== 'scrub' || !prev) return;
       const d = Math.hypot(p.x - prev.x, p.y - prev.y); if (d < 1) return;
       const o = this.opts();
@@ -338,6 +385,29 @@ export function createBath(env) {
       if (this.progress >= 0.9 && this.phase === 'scrub') { this.phase = 'rinseReady'; env.sfx('sparkle'); env.fx.spawn('text', W / 2, geo().rimY - 330, { text: 'All soapy!', vy: -30, life: 1.4, size: 34, color: '#4a7fd8' }); }
     },
     pup() { this.down = false; },
+    // towel-drying: rubbing over the coat dries it (coverage), with happy wiggles
+    rub(prev, p) {
+      const d = Math.hypot(p.x - prev.x, p.y - prev.y); if (d < 1) return;
+      sweep(this.grid(), prev, p, 52, (c, w) => { c.v = Math.min(1, c.v + w * d / 50); });
+      this.progress = this.cells.reduce((s, c) => s + c.v, 0) / this.cells.length;
+      if (Math.random() < d / 60) env.fx.spawn('drop', p.x + R(-30, 30), p.y + R(-10, 10), { vx: R(-120, 120), vy: R(-160, -40), g: 900, floor: geo().rimY + 40, life: 0.7, size: R(10, 14), color: '#bfe6fa' });
+      if (Math.random() < d / 500) { a.squashImpulse(0.06); a.wiggle = Math.max(a.wiggle, 0.15); }
+      if (Math.random() < d / 900) { const h = dogAnchors(a.dog, this.opts()).head; env.fx.hearts(h.x + R(-40, 40), h.y - 10, 1, true); }
+      this.snd -= d / 450; if (this.snd <= 0) { this.snd = 0.25; env.sfx('brush'); }
+      if (this.progress >= 0.85) this.sparkle();
+    },
+    sparkle() {
+      if (this.phase !== 'towel') return;
+      this.phase = 'sparkle'; this.sparkleT = 0; this.progress = 1; this.towel = null; this.down = false;
+      a.dog.bond = clamp(a.dog.bond + 2 * (1 - a.dog.bond / 130)); a.dog.needs.fun = clamp(a.dog.needs.fun + 3);
+      const o = this.opts(), bb = dogBounds(a.dog, o);
+      env.sfx('sparkle'); env.sfx('success'); a.squashImpulse(0.3);
+      env.fx.burst('sparkle', bb.x + bb.w / 2, bb.y + bb.h * 0.45, 24, { speed: [100, 320], size: 30, jitter: 70 });
+      env.fx.burst('star', bb.x + bb.w / 2, bb.y + bb.h * 0.3, 6, { speed: [60, 180], size: 26, jitter: 40 });
+      env.fx.hearts(bb.x + bb.w / 2, bb.y + 20, 5, true);
+      env.fx.spawn('text', W / 2, bb.y - 10, { text: 'Squeaky clean!', vy: -40, life: 1.6, size: 38, color: '#4a7fd8' });
+      env.save();
+    },
     rinse() {
       if (this.phase !== 'rinseReady') return;
       this.phase = 'rinse'; this.rinseT = 0; this.idleT = 0; env.sfx('splash');
@@ -375,13 +445,30 @@ export function createBath(env) {
           const o = this.opts(), bb = dogBounds(a.dog, o);
           for (let i = 0; i < 4; i++) { const ang = R(0, Math.PI * 2), sp = R(250, 650); env.fx.spawn('drop', W / 2 + R(-bb.w * 0.4, bb.w * 0.4), bb.y + bb.h * R(0.15, 0.7), { vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 150, g: 1100, floor: g.L.bottom - R(0, 30), life: 1.3, size: R(14, 24), color: '#8fd0f2' }); }
         }
-        if (this.shakeT > 1.9) { this.phase = 'out'; this.done = true; }
+        if (this.shakeT > 1.9) { // on to the towel
+          this.phase = 'towel'; this.progress = 0; this.idleT = 0; this.towelT = 0; for (const c of this.grid()) c.v = 0;
+          env.fx.spawn('text', W / 2, g.rimY - 330, { text: 'Towel time!', vy: -30, life: 1.3, size: 32, color: '#c8644a' });
+        }
+      }
+      if (this.phase === 'towel') {
+        this.idleT += dt; this.towelT += dt;
+        if (!this.down && this.idleT > 2.5) { // let go: the towel keeps rubbing gently by itself
+          const o = this.opts(), bb = dogBounds(a.dog, o), k = this.idleT - 2.5;
+          const prev = this.towel || { x: W / 2, y: bb.y + bb.h * 0.4 };
+          const p = { x: W / 2 + Math.sin(k * 3.2) * bb.w * 0.38, y: bb.y + bb.h * (0.25 + 0.25 * (0.5 + 0.5 * Math.sin(k * 0.9))) };
+          this.towel = p; this.rub(prev, p);
+        }
+      }
+      if (this.phase === 'sparkle') {
+        this.sparkleT += dt;
+        if (Math.random() < dt * 10) { const bb = dogBounds(a.dog, this.opts()); env.fx.spawn('sparkle', bb.x + R(0.1, 0.9) * bb.w, bb.y + R(0.1, 0.7) * bb.h, { vy: -20, life: 0.8, size: R(16, 28) }); }
+        if (this.sparkleT > 1.8) { this.phase = 'out'; this.done = true; }
       }
     },
     shakeOff() {
       this.phase = 'shake'; this.shakeT = 0; this.lather = []; this.nozzle = null;
       const n = a.dog;
-      n.needs.clean = 100; n.stats.baths = (n.stats.baths || 0) + 1; n.bond = clamp(n.bond + 2 * (1 - n.bond / 130)); n.needs.fun = clamp(n.needs.fun + (shy ? -2 : 4));
+      n.needs.clean = 100; n.stats.baths = (n.stats.baths || 0) + 1; n.bond = clamp(n.bond + 3 * (1 - n.bond / 130)); n.needs.fun = clamp(n.needs.fun + (shy ? 0 : 4));
       env.sfx('splash'); env.sfx('sparkle');
       const o = this.opts(), bb = dogBounds(a.dog, o);
       env.fx.spawn('text', W / 2, bb.y - 20, { text: 'Shake shake!', vy: -40, life: 1.4, size: 36, color: '#4a7fd8' });
@@ -400,9 +487,10 @@ export function createBath(env) {
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, W, g.rimY + 6 + ty); ctx.clip(); // body below the waterline is hidden
       ctx.translate(o.x, o.y); ctx.rotate(wig * 0.14); ctx.scale(1 + a.sq * 0.4, 1 - a.sq * 0.6); ctx.translate(-o.x, -o.y);
-      const wet = this.phase === 'rinse' || this.phase === 'shake' ? 1 : 0;
+      const wet = this.phase === 'rinse' || this.phase === 'shake' ? 1 : this.phase === 'towel' ? Math.max(0, 1 - this.progress * 1.1) : 0;
       drawCoat(ctx, a.dog, o, c => {
-        if (wet) { c.fillStyle = 'rgba(60,110,160,0.12)'; c.fillRect(0, 0, W, g.L.H); c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 3; for (let i = 0; i < 14; i++) { const x = o.x - 140 + i * 21, y0 = g.rimY - 260 + ((t * 120 + i * 37) % 240); c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y0 + 14); c.stroke(); } }
+        if (this.phase === 'sparkle' || this.phase === 'out') sheen(c, dogBounds(a.dog, o), this.sparkleT || 0);
+        if (wet) { c.globalAlpha = wet; c.fillStyle = 'rgba(60,110,160,0.12)'; c.fillRect(0, 0, W, g.L.H); c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 3; for (let i = 0; i < 14; i++) { const x = o.x - 140 + i * 21, y0 = g.rimY - 260 + ((t * 120 + i * 37) % 240); c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y0 + 14); c.stroke(); } } c.globalAlpha = 1;
         for (const l of this.lather) { // foam layer 1: soft base
           const r = l.r * l.r0 * (1 + 0.05 * Math.sin(t * 3 + l.ph));
           c.fillStyle = '#eef8fd'; c.beginPath(); c.arc(l.x, l.y, r, 0, 7); c.fill();
@@ -430,10 +518,30 @@ export function createBath(env) {
         drawSponge(ctx, sx, sy, this.down ? Math.sin(t * 30) * 0.12 : 0.2, idle ? 0 : 1, t);
       }
       if (this.phase === 'rinse' && this.nozzle) drawShower(ctx, this.nozzle, g, t);
+      if (this.phase === 'towel') {
+        const bb = dogBounds(a.dog, o), tw = this.towel || { x: W / 2 + 150 + Math.sin(t * 2) * 8, y: g.rimY - 60 };
+        drawBathTowel(ctx, tw.x, tw.y, this.down ? Math.sin(t * 18) * 0.12 : -0.2, t);
+        if (!this.towel && this.progress < 0.05) { ctx.save(); ctx.globalAlpha = 0.6 + 0.3 * Math.sin(t * 4); ctx.strokeStyle = PAL.white; ctx.lineWidth = 5; ctx.setLineDash([2, 12]); ctx.beginPath(); ctx.moveTo(tw.x - 40, tw.y); ctx.lineTo(bb.x + bb.w * 0.6, bb.y + bb.h * 0.35); ctx.stroke(); ctx.restore(); }
+      }
     },
     draw() {},
   };
   return bath;
+}
+// A fluffy striped towel bunched in your hand.
+function drawBathTowel(ctx, x, y, rot, t) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.fillStyle = 'rgba(59,42,34,0.18)'; roundRect(ctx, -70, -40, 146, 92, 30); ctx.fill();
+  ctx.fillStyle = '#f4a7b9'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-72, -30); ctx.quadraticCurveTo(-40, -52, 0, -40); ctx.quadraticCurveTo(40, -54, 72, -32);
+  ctx.quadraticCurveTo(84, 6, 70, 38); ctx.quadraticCurveTo(30, 54, 0, 44); ctx.quadraticCurveTo(-36, 56, -70, 40); ctx.quadraticCurveTo(-86, 4, -72, -30); ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = PAL.cream; for (let i = -3; i <= 3; i++) ctx.fillRect(i * 26 - 6, -60, 11, 130);
+  ctx.fillStyle = 'rgba(255,255,255,0.3)'; for (let i = 0; i < 40; i++) { ctx.beginPath(); ctx.arc(((i * 37) % 150) - 75, ((i * 23) % 96) - 48, 2.2, 0, 7); ctx.fill(); }
+  ctx.restore(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.lineWidth = 2; // folds
+  for (const [a, b] of [[-40, -10], [10, 8], [44, -14]]) { ctx.beginPath(); ctx.moveTo(a - 16, b - 10); ctx.quadraticCurveTo(a, b + 6, a + 16, b - 8); ctx.stroke(); }
+  ctx.restore();
 }
 function drawTubBack(ctx, g, t) {
   const { cx, rimY, rx } = g;

@@ -7,13 +7,14 @@ import { W, H, MAX_DOGS_AT_HOME } from '../config.js';
 import { ui, PAL, text, panel, roundRect, icon, wrapText, font } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { audio } from '../audio.js';
-import { activeDog, clamp, useItem, hasItem } from '../state.js';
+import { activeDog, clamp, useItem, hasItem, simHooks } from '../state.js';
+import { TRICKS } from '../data/tricks.js';
 import { ITEMS } from '../data/items.js';
 import { drawDog, dogHitTest, dogBounds } from '../dog/render.js';
 import { DogActor } from '../dog/actor.js';
 import { roomLayout, depthScale, drawRoomBack, drawBed, drawBowl, drawBasket, drawLighting, drawToy, drawLamp } from '../room.js';
 import { createFx } from '../home/fx.js';
-import { homeBrain, poopDelay, releaseLocks, goNap, randomSpot, foodColor } from '../home/brain.js';
+import { homeBrain, poopDelay, releaseLocks, goNap, randomSpot, spotFor, foodColor } from '../home/brain.js';
 import { createPetting } from '../home/petting.js';
 import { drawHud, actionIcon, HUD_H, hitZone } from '../home/hud.js';
 import { createThrow, createTug } from '../home/toys.js';
@@ -22,10 +23,21 @@ import { closeupOpts, drawHand, drawBackdrop } from '../home/closeup.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const THROWABLE = new Set(['ball', 'disc', 'squeaky']);
+const WORLD_MODES = new Set(['room', 'throw', 'tug']); // pointer coords go through the room camera
+
+// Long absences leave a mark: accidents on the floor and a "we missed you" note for the home scene.
+simHooks.push((state, now, dtH) => {
+  if (dtH < 4 || !state.dogs || !state.dogs.length) return;
+  state.home ??= {}; state.home.poops ??= [];
+  const L = roomLayout(H), n = Math.min(3 - state.home.poops.length, Math.floor(dtH / 4));
+  for (let i = 0; i < n; i++) { const p = randomSpot(L, 20, { others: state.home.poops }); state.home.poops.push({ x: clamp(p.x, 40, W - 40), y: p.y, at: now, seed: Math.random() }); }
+  state.home.neglect = { at: now, hours: Math.round(dtH) };
+});
 
 export const home = {
   actors: new Map(), list: [], mode: 'room', ctrl: null, pour: null, treat: null, press: null, finger: null, rings: [],
   L: null, fx: null, locks: { food: null, water: null, bed: null }, cu: null, menu: null,
+  cam: { s: 1, tx: 0, ty: 0 }, trail: null, maxOverlap: 0,
 
   enter(params = {}) {
     const st = game.state;
@@ -36,6 +48,7 @@ export const home = {
     this.actors = new Map(); this.list = [];
     this.locks = { food: null, water: null, bed: null };
     this.mode = 'room'; this.ctrl = null; this.pour = null; this.treat = null; this.press = null; this.finger = null; this.rings = []; this.menu = null; this.cu = null;
+    this.cam = { s: 1, tx: 0, ty: 0 }; this.trail = null; this.maxOverlap = 0; this.fingerScreen = null;
     this.pet = createPetting(this.env());
     this.syncActors(true);
     if (params.mode) this.setMode(params.mode, params.arg);
@@ -74,7 +87,7 @@ export const home = {
       let a = this.actors.get(d.id);
       if (!a) {
         const L = this.L;
-        const sp = initial ? randomSpot(L) : { x: W + 40, y: L.walkY1 - 40 };
+        const sp = initial ? randomSpot(L, 24, { others: [...this.actors.values()].map(o => ({ x: o.x, y: o.y })) }) : { x: W + 40, y: L.walkY1 - 40 };
         a = new DogActor(d, { x: sp.x, y: sp.y, area: this.area(), scaleAt: y => depthScale(this.L, y), brain: homeBrain });
         a.memo.poopIn = poopDelay(a, { now: game.now() }) * (initial ? R(0.5, 1) : 1);
         a.memo.emoteIn = R(2, 6);
@@ -91,7 +104,7 @@ export const home = {
     Object.assign(this.world, {
       now: game.now(), actors: this.list, finger: this.finger && this.mode === 'room' && !this.pet.active ? this.finger : null, fx: this.fx, sfx: n => audio.play(n),
       L: this.L, home: st.home, locks: this.locks, toys: this.ownedToys().filter(id => id !== (this.ctrl && this.ctrl.id)), save: () => game.save(),
-      onPoop: (x, y, a) => self.addPoop(x, y, a),
+      onPoop: (x, y, a) => self.addPoop(x, y, a), selected: this.activeActor(),
     });
     return this.world;
   },
@@ -108,7 +121,13 @@ export const home = {
     st.activeDogId = id; const a = this.actors.get(id);
     if (a && was !== id) {
       audio.play('yip'); a.emote('heart', 1.5);
-      if (!a.isDoing('nap') && !a.isDoing('held') && !a.isDoing('bath')) { a.hop(80); a.look({ x: a.x, y: a.y + 400 }, 1.5); }
+      if (!a.isDoing('nap') && !a.isDoing('held') && !a.isDoing('bath') && !a.isDoing('eat') && !a.isDoing('drink') && this.mode === 'room') {
+        // the chosen dog trots up to the front of the room so you can see it properly
+        const L = this.L, front = a.y > L.walkY0 + (L.walkY1 - L.walkY0) * 0.55;
+        const p = front ? { x: a.x, y: a.y } : spotFor(a, this.makeWorld(), true);
+        a.plan([{ type: 'do', fn: x => x.hop(80) }, { type: 'goto', x: p.x, y: p.y, run: true, stop: 8, expression: 'excited', tailWag: 1, tag: 'come' },
+          { type: 'pose', pose: 'sit', dur: 2.5, expression: 'happy', tailWag: 1, lookAt: { x: p.x, y: p.y + 400 }, tag: 'come', onStart: x => x.squashImpulse(0.2) }]);
+      }
       game.save();
     }
     if (this.mode === 'closeup') this.setMode('closeup');
@@ -166,36 +185,98 @@ export const home = {
     }
   },
 
-  // Personal space: dogs never overlap, never leave the screen and never sit on a poop.
+  // Personal space: dogs never walk through each other, never leave the screen and never sit on a poop.
+  // Each dog has a floor footprint (body width x a shallow depth band). Two dogs whose footprints
+  // overlap would be drawn "through" each other, so: walkers sidestep in depth before they get there,
+  // goto targets are moved off other dogs, and any overlap left is pushed apart (hard cap: never deep).
   steer(dt, area, hidden) {
     const now = game.now(), L = this.L, poops = game.state.home.poops;
-    const free = a => a !== hidden && !a.lift && a.z < 1 && !a.isDoing('held') && !(a.isDoing('nap') && a.pose === 'sleep') && !(this.mode === 'tug' && a.isDoing('tug'));
-    const bs = new Map(this.list.map(a => [a, a.bounds(now)]));
-    for (let i = 0; i < this.list.length; i++) for (let j = i + 1; j < this.list.length; j++) {
-      const p = this.list[i], q = this.list[j];
-      if (p === hidden || q === hidden) continue;
-      const fp = free(p), fq = free(q); if (!fp && !fq) continue;
-      const bp = bs.get(p), bq = bs.get(q);
-      const needX = (bp.w + bq.w) * 0.5, needY = Math.max(50 * (p.scale + q.scale) / 2, (bp.h + bq.h) * 0.4);
+    const PIN = new Set(['held', 'touch', 'eat', 'drink', 'trick', 'tug', 'treat']);
+    const pinned = a => (a.cur && a.cur.type === 'pose' && PIN.has(a.cur.tag)) || a.pose === 'sleep' || a.isDoing('held') || a.isDoing('touch');
+    const free = a => a !== hidden && !a.lift && a.z < 1 && !pinned(a) && !(this.mode === 'tug' && a.isDoing('tug'));
+    const list = this.list.filter(a => a !== hidden);
+    const sel = this.list.length > 1 ? this.activeActor() : null; // nobody walks or parks in front of the selected dog
+    const fp = new Map(list.map(a => { const b = a.bounds(now); return [a, { hw: b.w * 0.42, d: 32 * a.scale, b }]; }));
+    // 1) look ahead: a walker about to pass through another dog steps in front of / behind it
+    for (const m of list) {
+      if (!free(m) || !m.moving || m._px == null) continue;
+      const vx = m.x - m._px, vy = m.y - m._py, len = Math.hypot(vx, vy); if (len < 0.05) continue;
+      for (const o of list) {
+        if (o === m) continue;
+        const a = fp.get(m), b = fp.get(o), needX = a.hw + b.hw, needY = a.d + b.d;
+        const dx = o.x - m.x, dy = o.y - m.y, ahead = (dx * vx + dy * vy) / len;
+        const shield = o === sel && m.y > o.y; // passing in front of the selected dog: go round the back instead
+        if (ahead <= 0 || Math.abs(dx) > needX + 60 || Math.abs(dy) > (shield ? Math.max(needY * 1.2, a.b.h * 0.9) : needY * 1.2)) continue;
+        let sy = shield ? -1 : Math.sign(m.y - o.y) || (m.y > (area.y0 + area.y1) / 2 ? 1 : -1);
+        if (m.y + sy * 12 > area.y1 || m.y + sy * 12 < area.y0) sy = -sy;
+        m.y += sy * 170 * dt;
+      }
+    }
+    // 2) goto targets: never aim at a spot another dog occupies (or is heading to)
+    for (const m of list) {
+      const tk = m.cur; if (!tk || tk.type !== 'goto' || tk.noAvoid) continue;
+      for (const o of list) {
+        if (o === m) continue;
+        const a = fp.get(m), b = fp.get(o), needX = (a.hw + b.hw) * 1.05, needY = Math.max(a.d + b.d, 0.5 * Math.max(a.b.h, b.b.h));
+        const ot = o.cur && o.cur.type === 'goto' ? o.cur : null;
+        for (const q of ot ? [o, ot] : [o]) {
+          const shield = o === sel && tk.y > q.y && Math.abs(tk.x - q.x) < needX && tk.y - q.y < a.b.h * 0.9;
+          if (shield) { const by = q.y - needY; if (by > area.y0) { tk.y = by; continue; } }
+          if (Math.abs(tk.x - q.x) < needX && Math.abs(tk.y - q.y) < needY) {
+            const side = tk.x >= q.x ? 1 : -1;
+            let nx = q.x + side * needX;
+            if (nx < area.x0 || nx > area.x1) nx = q.x - side * needX;
+            if (nx < area.x0 || nx > area.x1) { tk.y = clamp(q.y + (q.y > (area.y0 + area.y1) / 2 ? -1 : 1) * needY, area.y0, area.y1); }
+            else tk.x = nx;
+          }
+        }
+      }
+    }
+    // 3) resolve what is left
+    let worst = 0;
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const p = list[i], q = list[j];
+      const fpp = free(p), fqq = free(q);
+      const a = fp.get(p), b = fp.get(q), needX = a.hw + b.hw, needY = a.d + b.d;
       const dx = q.x - p.x, dy = q.y - p.y;
       const ox = needX - Math.abs(dx), oy = needY - Math.abs(dy);
       if (ox <= 0 || oy <= 0) continue;
-      // resolve along the cheaper axis, sharing the push between movable dogs
-      const sx = Math.sign(dx || (i % 2 ? 1 : -1)), sy = Math.sign(dy || 1);
-      const useY = oy * 2.2 < ox;
-      const amt = Math.min(useY ? oy : ox, 260 * dt) * (p.moving || q.moving ? 1 : 0.7);
-      // the walker yields to a dog that is standing still, and picks a spot beside it instead
-      let wp = fp && fq ? 0.5 : fp ? 1 : 0;
-      if (fp && fq && p.moving !== q.moving) wp = p.moving ? 0.85 : 0.15;
+      worst = Math.max(worst, Math.min(ox / needX, oy / needY));
+      if (!fpp && !fqq) continue;
+      let wp = fpp && fqq ? 0.5 : fpp ? 1 : 0;
+      if (fpp && fqq && p.moving !== q.moving) wp = p.moving ? 0.8 : 0.2; // the walker yields
       const wq = 1 - wp;
-      for (const [mv, st] of [[p, q], [q, p]]) {
-        const tk = mv.cur; if (!mv.moving || !tk || tk.type !== 'goto') continue;
-        if (Math.abs(tk.x - st.x) < needX && Math.abs(tk.y - st.y) < needY) { tk.x = clamp(st.x + (tk.x >= st.x ? 1 : -1) * needX * 1.05, area.x0, area.x1); if (tk.x === area.x0 || tk.x === area.x1) tk.x = clamp(st.x - (tk.x >= st.x ? 1 : -1) * needX * 1.05, area.x0, area.x1); }
-      }
+      const sx = Math.sign(dx || (i % 2 ? 1 : -1)), sy = Math.sign(dy || (p.y < (area.y0 + area.y1) / 2 ? 1 : -1));
+      // depth is the cheap axis (one dog simply ends up in front), unless the floor edge is in the way
+      let useY = oy < ox * 0.8;
+      if (useY && ((wp && (p.y - sy * oy * wp < area.y0 || p.y - sy * oy * wp > area.y1)) || (wq && (q.y + sy * oy * wq > area.y1 || q.y + sy * oy * wq < area.y0)))) useY = false;
+      const over = useY ? oy : ox, allow = 0.15 * (useY ? needY : needX);
+      const amt = Math.max(Math.min(over, 280 * dt), over - allow); // soft push, but never let it get deep
       if (useY) { p.y -= sy * amt * wp; q.y += sy * amt * wq; } else { p.x -= sx * amt * wp; q.x += sx * amt * wq; }
     }
-    for (const a of this.list) {
-      if (a === hidden || !free(a)) continue;
+    // 4) resting dogs that hide each other (one standing just in front of the other) shuffle apart sideways
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const p = list[i], q = list[j];
+      if (p.moving || q.moving) continue;
+      const a = fp.get(p), b = fp.get(q), front = p.y > q.y ? a : b;
+      const needX = (a.hw + b.hw) * 0.9, dx = q.x - p.x, dy = Math.abs(q.y - p.y);
+      const hidesSel = sel && (p === sel || q === sel) && (p === sel ? q.y > p.y : p.y > q.y);
+      if (Math.abs(dx) >= needX || dy >= (hidesSel ? 0.9 : 0.55) * front.b.h) continue;
+      // who moves: an idle dog doing nothing in particular; the selected dog keeps its spot
+      const idle = d => free(d) && (!d.cur || !d.cur.tag) && !(d.memo.shuffleAt > game.time - 2.5);
+      const mv = (idle(q) && q !== sel) ? q : (idle(p) && p !== sel) ? p : idle(q) ? q : idle(p) ? p : null;
+      if (!mv) continue;
+      const other = mv === p ? q : p, side0 = Math.sign(mv.x - other.x) || 1;
+      let side = side0, tx = other.x + side * (needX + 16);
+      if (tx < area.x0 + 10 || tx > area.x1 - 10) { side = -side0; tx = other.x + side * (needX + 16); }
+      if (tx < area.x0 || tx > area.x1) continue;
+      mv.memo.shuffleAt = game.time;
+      mv.plan([{ type: 'goto', x: tx, y: mv.y, stop: 4 }, { type: 'pose', pose: 'sit', dur: R(1.5, 3), lookAt: { x: tx, y: mv.y + 400 } }]);
+    }
+    this.overlapNow = worst;
+    if (this.mode === 'room') this.maxOverlap = Math.max(this.maxOverlap, worst);
+    for (const a of list) {
+      if (!free(a)) continue;
       // keep off poops (they stay visible on the floor)
       for (const pp of poops) {
         const dx = a.x - pp.x, dy = (a.y - pp.y) * 2, d = Math.hypot(dx, dy), need = 46 * a.scale;
@@ -203,11 +284,98 @@ export const home = {
       }
       a.y = clamp(a.y, area.y0, area.y1);
       // whole body on screen
-      const b = bs.get(a), m = 6;
+      const b = fp.get(a).b, m = 6;
       if (b.x < m) a.x += Math.min(m - b.x, 300 * dt + 1);
       else if (b.x + b.w > W - m) a.x -= Math.min(b.x + b.w - (W - m), 300 * dt + 1);
     }
   },
+
+  // ------------------------------------------------------------ camera
+  // A gentle camera: during an interaction with the selected dog (touch, petting, eating, drinking,
+  // treats, tricks) it eases in (up to 1.3x) and frames the dog; the room always fills the view.
+  camGoal() {
+    if (this.mode !== 'room') return null;
+    const a = this.activeActor(); if (!a) return null;
+    const now = game.now();
+    if (this.pour && !this.pour.done) { const b = this.pour.kind === 'water' ? this.L.water : this.L.food; return { x: b.x, y: b.y - 70, s: 1.2 }; }
+    const touching = (this.pet.active && this.pet.actor === a) || a.isDoing('touch') || a.isDoing('held');
+    if (touching && this.fingerScreen) return { anchor: true, s: 1.22 };
+    const eating = a.cur && a.cur.type === 'pose' && (a.cur.tag === 'eat' || a.cur.tag === 'drink');
+    if (eating || (a.isDoing('treat') && !a.moving) || a.isDoing('trick')) {
+      const b = a.bounds(now); return { x: b.x + b.w / 2, y: b.y + b.h * 0.55, s: eating ? 1.3 : 1.2 };
+    }
+    return null;
+  },
+  updateCam(dt) {
+    const c = this.cam, L = this.L, g = this.camGoal(), k = 1 - Math.exp(-dt * 2.6);
+    const s0 = c.s, s1 = s0 + ((g ? g.s : 1) - s0) * k;
+    let tx, ty;
+    if (g && g.anchor) { // zoom about the finger, so the spot under it stays put
+      const S = this.fingerScreen; tx = S.x - (S.x - c.tx) / s0 * s1; ty = S.y - (S.y - c.ty) / s0 * s1;
+    } else {
+      const cy = (HUD_H + L.bottom) / 2;
+      const gx = g ? W / 2 - g.x * s1 : 0, gy = g ? cy - g.y * s1 : 0;
+      tx = c.tx + (gx - c.tx) * k; ty = c.ty + (gy - c.ty) * k;
+    }
+    c.s = s1;
+    c.tx = clamp(tx, W - W * s1, 0); c.ty = clamp(ty, L.bottom - L.bottom * s1, 0);
+    if (Math.abs(c.s - 1) < 0.002 && !g) { c.s = 1; c.tx = 0; c.ty = 0; }
+  },
+  toWorld(p) { const c = this.cam; return { ...p, x: (p.x - c.tx) / c.s, y: (p.y - c.ty) / c.s }; },
+  toScreen(p) { const c = this.cam; return { x: p.x * c.s + c.tx, y: p.y * c.s + c.ty }; },
+
+  // Touching a dog in the room: it stops, turns to face your hand and leans in while your finger is on it.
+  touchHold(d, p) {
+    if (Math.abs(p.x - d.x) > 14 && Math.sign(p.x - d.x) !== d.facing) { d.facing = Math.sign(p.x - d.x); d.squashImpulse(0.15); }
+    const pose = ['sit', 'lie', 'stand'].includes(d.pose) ? d.pose : 'stand';
+    d.hold(pose, { tag: 'touch', ignoreFinger: true, expression: 'happy', tailWag: 1, lookAt: () => this.finger || p });
+    d.speed = 0; d.squashImpulse(0.12);
+    audio.play('pant');
+  },
+
+  // A stroke drawn on the floor or in the air is a trick sign for the selected dog (training/anywhere.js).
+  // A sign it knows: it stops and performs (hearts + a little bond). Unknown/garbled: a puzzled reaction.
+  async castTrick(pts) {
+    const a = this.activeActor(); if (!a) return;
+    if (this._anywhere === undefined) {
+      try { this._anywhere = await import('../training/anywhere.js'); } catch (e) { this._anywhere = null; }
+    }
+    const mod = this._anywhere;
+    if (mod && mod.isSignStroke && !mod.isSignStroke(pts)) return; // just a scribble
+    if (this.mode !== 'room' || this.activeActor() !== a) return;
+    if (a.pose === 'sleep' || a.isDoing('bath') || a.isDoing('held') || a.isDoing('eat') || a.isDoing('drink')) { a.emote(a.pose === 'sleep' ? 'sleep' : '?', 1.2); return; }
+    let r = null, u = null;
+    if (mod && mod.castSign) { try { r = mod.castSign(a.dog, pts); } catch (e) { r = null; } }
+    if (!r) { try { u = mod && mod.unknownReaction ? mod.unknownReaction(a.dog, pts) : null; } catch (e) { u = null; } u = u || { kind: 'tilt', pose: 'stand', line: 'Hmm?', sound: 'whine' }; }
+    const ok = !!(r && r.ok), name = r ? (r.name || TRICKS[r.trickId]?.name) : null;
+    const pose = r ? (ok ? (r.pose || TRICKS[r.trickId]?.pose || 'sit') : (r.pose || 'sit')) : (u.pose || 'stand');
+    const motion = r ? !!r.motion || ['spin', 'roll', 'jump'].includes(pose) : false;
+    const line = r ? (r.line || (ok ? `${name}!` : 'Not quite...')) : u.line;
+    const self = this, look = { x: a.x, y: a.y + 400 };
+    a.plan([
+      { type: 'pose', pose: a.pose === 'lie' ? 'lie' : 'stand', dur: 0.35, expression: 'curious', tailWag: 0.8, tag: 'trick', lookAt: look,
+        onStart: x => { x.emote(ok ? '!' : '?', 0.8); x.squashImpulse(0.12); } },
+      { type: 'pose', pose, dur: motion ? 1.2 : 2, tag: 'trick', expression: ok ? 'excited' : 'curious', tailWag: ok ? 1 : 0.5, lookAt: look,
+        onStart: x => {
+          const h = x.head(game.now());
+          if (ok) {
+            if (pose === 'jump') x.hop(170); else x.squashImpulse(0.25);
+            self.fx.hearts(h.x, h.y - 14, 4, true); self.fx.burst('sparkle', x.x, h.y, 6, { speed: [60, 160], size: 18 });
+            x.dog.bond = clamp(x.dog.bond + 1.5 * (1 - x.dog.bond / 130)); x.dog.needs.fun = clamp(x.dog.needs.fun + 3);
+            audio.play('success'); audio.play('bark');
+          } else {
+            x.emote('?', 2); audio.play(r ? 'whine' : (u.sound || 'whine'));
+            if (!r && u.kind === 'bow') x.hop(60);
+          }
+          self.fx.text(h.x, h.y - 64, ok ? `${name || 'Good dog'}!` : r ? 'Almost!' : '?', ok ? '#c8644a' : '#8a6a5a', ok ? 30 : 26);
+          if (line) ui.toast(line, { icon: ok ? 'star' : undefined });
+          game.save();
+        } },
+      { type: 'pose', pose: motion || !ok ? 'sit' : pose, dur: motion ? 1 : 0.6, expression: ok ? 'happy' : 'neutral', tailWag: ok ? 1 : 0.5, tag: 'trick', lookAt: look },
+      { type: 'pose', pose: 'sit', dur: 1, expression: ok ? 'happy' : 'neutral', tailWag: ok ? 1 : 0.6, lookAt: look },
+    ]);
+  },
+
 
   // ------------------------------------------------------------ actions
   doFeed(itemId) {
@@ -251,6 +419,7 @@ export const home = {
     releaseLocks(this.locks);
     const area = this.area();
     for (const a of this.list) {
+      a._px = a.x; a._py = a.y;
       a.area = area;
       a.memo.poopIn -= dt;
       a.memo.emoteIn -= dt;
@@ -263,9 +432,20 @@ export const home = {
       a.update(dt, world);
     }
     this.steer(dt, area, staged ? act0 : null);
-    // finger follow (hold on the floor)
+    this.updateCam(dt);
+    // came back after a long time away: the dogs let you know
+    if (st.home.neglect && st.dogs.length) {
+      const nm = st.dogs.slice(0, 3).map(d => d.name);
+      ui.toast(`${nm.length > 1 ? nm.slice(0, -1).join(', ') + ' and ' + nm[nm.length - 1] : nm[0]} missed you! They need food, water and cuddles.`, { icon: 'heart' });
+      for (const a of this.list) if (a.pose !== 'sleep') { a.emote(a.dog.needs.hunger < a.dog.needs.thirst ? 'food' : 'water', 3); a.memo.emoteIn = R(4, 8); }
+      audio.play('whine');
+      delete st.home.neglect; game.save();
+    }
     const pr = this.press;
-    if (pr && pr.kind === 'floor' && !pr.following && game.time - pr.t0 > 0.35) {
+    // a finger resting on a dog: it leans into your hand
+    if (pr && pr.kind === 'dog' && this.finger && pr.actor.isDoing('touch')) pr.actor.leanT = clamp((this.finger.x - pr.actor.x) / 260, -1, 1) * 0.11;
+    // finger follow (hold still on the floor)
+    if (pr && pr.kind === 'floor' && !pr.following && (pr.len || 0) < 24 && game.time - pr.t0 > 0.35) {
       const a = this.activeActor();
       if (a && !a.isDoing('bath') && !a.isDoing('held')) {
         pr.following = true;
@@ -280,18 +460,20 @@ export const home = {
     if (this.ctrl && this.ctrl.update) this.ctrl.update(dt);
     if (this.pour) { this.pour.update(dt); if (this.pour.done && this.pour.t > this.pour.dur + 0.1) this.pour = null; }
     if (this.treat) { this.treat.update(dt); if (this.treat.done) this.treat = null; }
-    if (this.mode === 'brush' && this.ctrl && this.ctrl.done && this.ctrl.finishT > 1.6) this.setMode('room');
+    if (this.mode === 'brush' && this.ctrl && this.ctrl.done && this.ctrl.finishT > 2.6) this.setMode('room');
     if (this.mode === 'bath' && this.ctrl && this.ctrl.done) this.setMode('room');
     if (this.mode === 'tug' && this.ctrl && this.ctrl.over) { this.ctrl.overT = (this.ctrl.overT || 0) + dt; if (this.ctrl.overT > 3) this.setMode('room'); }
     if (this.cu) this.cu.t += dt;
     for (const r of this.rings) r.t += dt; this.rings = this.rings.filter(r => r.t < 0.7);
+    if (this.trail && !this.trail.live) this.trail.t += dt;
     // idle close-up: the dog looks at you and breathes; occasionally tilts its head
     if (this.mode === 'closeup' && !this.pet.active && this.pet.view && Math.random() < dt * 0.25) this.pet.view.expression = ['happy', 'curious', 'happy', 'excited'][Math.floor(Math.random() * 4)];
   },
 
   // ------------------------------------------------------------ input
   onDown(p) {
-    const now = game.now(), L = this.L;
+    const now = game.now(), L = this.L, raw = { x: p.x, y: p.y };
+    if (WORLD_MODES.has(this.mode)) { this.fingerScreen = raw; p = this.toWorld(p); }
     this.finger = { x: p.x, y: p.y };
     if (this.menu) { this.menu = null; return; }
     const a = this.activeActor();
@@ -314,14 +496,27 @@ export const home = {
     const sorted = [...this.list].sort((x, y) => y.y - x.y);
     for (const d of sorted) {
       const region = d.hit(p, now);
-      if (region) { this.press = { kind: 'dog', actor: d, p0: { x: p.x, y: p.y }, t0: game.time, region }; return; }
+      if (region) {
+        this.press = { kind: 'dog', actor: d, p0: { x: p.x, y: p.y }, t0: game.time, region };
+        if (this.mode === 'room' && d.pose !== 'sleep' && !['bath', 'held', 'fetch', 'tug', 'eat', 'drink'].some(t => d.isDoing(t))) this.touchHold(d, p);
+        return;
+      }
     }
-    if (p.y > L.floorTop - 10 && p.y < L.bottom) this.press = { kind: 'floor', p0: { x: p.x, y: p.y }, t0: game.time };
-    else this.press = { kind: 'wall', p0: { x: p.x, y: p.y }, t0: game.time };
+    const pts = [{ x: raw.x, y: raw.y, t: game.time }];
+    if (p.y > L.floorTop - 10 && p.y < L.bottom) this.press = { kind: 'floor', p0: { x: p.x, y: p.y }, t0: game.time, pts, len: 0 };
+    else this.press = { kind: 'wall', p0: { x: p.x, y: p.y }, t0: game.time, pts, len: 0 };
   },
   onMove(p) {
     if (!game.pointer.down && !this.press) return;
+    const raw = { x: p.x, y: p.y };
+    if (WORLD_MODES.has(this.mode)) { this.fingerScreen = raw; p = this.toWorld(p); }
     this.finger = { x: p.x, y: p.y };
+    const pr0 = this.press;
+    if (pr0 && (pr0.kind === 'floor' || pr0.kind === 'wall') && pr0.pts && !pr0.following) { // a stroke: maybe a trick sign
+      const l = pr0.pts[pr0.pts.length - 1]; pr0.len += Math.hypot(raw.x - l.x, raw.y - l.y);
+      pr0.pts.push({ x: raw.x, y: raw.y, t: game.time });
+      if (pr0.len > 30 && this.mode === 'room') this.trail = { pts: pr0.pts, t: 0, live: true };
+    }
     const pr = this.press; if (!pr) { if (this.mode === 'brush' && this.ctrl) this.ctrl.pmove(p); return; }
     if (pr.kind === 'cu') { this.pet.move(p); return; }
     if (['toy', 'tug', 'brush', 'bath'].includes(pr.kind) && !this.ctrl) { this.press = null; return; }
@@ -342,8 +537,12 @@ export const home = {
   },
   onUp(p) {
     const pr = this.press; this.press = null;
-    this.finger = null;
+    if (WORLD_MODES.has(this.mode)) p = this.toWorld(p);
+    this.finger = null; this.fingerScreen = null;
+    if (this.trail) this.trail.live = false;
     if (!pr) return;
+    if (pr.kind === 'dog' && !pr.petting && pr.actor.isDoing('touch')) pr.actor.release();
+    if ((pr.kind === 'floor' || pr.kind === 'wall') && !pr.following && pr.len > 60 && this.mode === 'room') { this.castTrick(pr.pts); return; }
     if (pr.kind === 'cu') { this.pet.end(); return; }
     if (['toy', 'tug', 'brush', 'bath'].includes(pr.kind) && !this.ctrl) return;
     if (pr.kind === 'toy') { this.ctrl.up(p); return; }
@@ -362,6 +561,7 @@ export const home = {
     }
     if (pr.kind === 'floor') {
       const a = this.activeActor(); if (!a) return;
+      if (pr.len > 30 && !pr.following) return; // a short scribble: neither a call nor a sign
       if (pr.following) { if (a.isDoing('follow')) a.plan([{ type: 'pose', pose: 'sit', dur: 2.5, expression: 'happy', tailWag: 1, lookAt: { x: p.x, y: p.y } }]); return; }
       if (this.mode !== 'room' && this.mode !== 'throw') return;
       if (a.isDoing('bath') || a.isDoing('held') || a.isDoing('fetch')) return;
@@ -382,6 +582,7 @@ export const home = {
     this.fx.burst('sparkle', q.x, q.y - 14, 6, { speed: [60, 160], size: 18 });
     st.money += 3; this.fx.text(q.x, q.y - 40, '+3', '#b8862b', 26);
     audio.play('pop'); audio.play('coin');
+    if (!st.home.poops.length) ui.toasts = ui.toasts.filter(t => !/accident|missed you/.test(t.msg)); // the "oops" note goes once it's tidy
     if (!this._toldTidy) { this._toldTidy = true; ui.toast('All tidy! +3 coins', { icon: 'coin' }); }
     game.save();
   },
@@ -389,6 +590,8 @@ export const home = {
   // ------------------------------------------------------------ draw
   draw(ctx) {
     const st = game.state, L = this.L || roomLayout(H), now = game.now(), t = game.time;
+    const cam = this.cam;
+    ctx.save(); ctx.translate(cam.tx, cam.ty); ctx.scale(cam.s, cam.s); // room camera (identity unless framing an interaction)
     drawRoomBack(ctx, st.decor, L, { now, t, pixelRatio: game.pixelRatio || 2 });
     const items = [];
     const bedId = st.decor.bed || 'basic';
@@ -400,8 +603,9 @@ export const home = {
     const basketToys = this.ownedToys().filter(id => id !== inUse && !carried.has(id));
     items.push({ y: L.basket.y, d: () => drawBasket(ctx, L.basket.x, L.basket.y, basketToys, t) });
     const f = st.home.food;
-    items.push({ y: L.food.y, d: () => drawBowl(ctx, L.food.x, L.food.y, 'food', clamp((f.amount || 0) / 60, 0, 1), { t, foodColor: foodColor(f.item) }) });
-    items.push({ y: L.water.y, d: () => drawBowl(ctx, L.water.x, L.water.y, 'water', clamp(st.home.water / 100, 0, 1), { t, slosh: this.locks.water ? 1 : 0 }) });
+    const bowl = (b, kind, lvl, o) => { const k = depthScale(L, b.y) * 1.08; ctx.save(); ctx.translate(b.x, b.y); ctx.scale(k, k); drawBowl(ctx, 0, 0, kind, lvl, o); ctx.restore(); };
+    items.push({ y: L.food.y, d: () => bowl(L.food, 'food', clamp((f.amount || 0) / 60, 0, 1), { t, foodColor: foodColor(f.item) }) });
+    items.push({ y: L.water.y, d: () => bowl(L.water, 'water', clamp(st.home.water / 100, 0, 1), { t, slosh: this.locks.water ? 1 : 0 }) });
     for (const q of st.home.poops) items.push({ y: q.y + 4, d: () => drawPoop(ctx, q, t) });
     const act = this.activeActor();
     const staged = ['closeup', 'brush', 'bath'].includes(this.mode);
@@ -420,10 +624,14 @@ export const home = {
       ctx.save(); ctx.globalAlpha = 1 - r.t / 0.7; ctx.strokeStyle = PAL.white; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.ellipse(r.x, r.y, 10 + r.t * 50, (10 + r.t * 50) * 0.4, 0, 0, 7); ctx.stroke(); ctx.restore();
     }
+    if (!staged) this.drawMarker(ctx, now);
     if (!staged) this.fx.draw(ctx);
     for (const a of this.list) if (!(staged && a === act)) a.drawBubble(ctx, now);
-    if (this.pet.active && this.mode === 'room' && this.finger) drawHand(ctx, this.finger.x, this.finger.y, 1.1, -0.35 + Math.sin(t * 9) * 0.08);
+    const touching = this.press && this.press.kind === 'dog' && this.press.actor.isDoing('touch');
+    if ((this.pet.active || touching) && this.mode === 'room' && this.finger) drawHand(ctx, this.finger.x, this.finger.y, 1.1, -0.35 + (this.pet.active ? Math.sin(t * 9) * 0.08 : 0));
     drawLighting(ctx, L, now, t);
+    ctx.restore();
+    if (this.trail && this.mode === 'room') this.drawTrail(ctx, t);
     if (this.mode === 'closeup') { this.drawCloseup(ctx, now, t); this.fx.draw(ctx); if (this.pet.active && this.finger) drawHand(ctx, this.finger.x, this.finger.y, 1.5, -0.35 + Math.sin(t * 9) * 0.08); }
     if ((this.mode === 'brush' || this.mode === 'bath') && this.ctrl && this.ctrl.drawStage) { this.ctrl.drawStage(ctx); this.fx.draw(ctx); }
 
@@ -440,17 +648,41 @@ export const home = {
       const b = a.bounds(now);
       ctx.save(); ctx.globalAlpha = 0.5 + 0.15 * Math.sin(game.time * 3);
       ctx.strokeStyle = PAL.butter; ctx.lineWidth = 4; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -game.time * 20;
-      ctx.beginPath(); ctx.ellipse(a.x, a.y + 2, b.w * 0.42, 14 * a.scale, 0, 0, 7); ctx.stroke(); ctx.restore();
+      ctx.beginPath(); ctx.ellipse(a.x, a.y + 2, b.w * 0.36, 11 * a.scale, 0, 0, 7); ctx.stroke(); ctx.restore();
     }
     a.draw(ctx, now);
-    if (hl && !a.bubble && !(this.pet.active && this.pet.actor === a)) { // a little bobbing marker over the selected dog
-      const h = a.head(now), y = h.y - 26 * a.scale - 8 + Math.sin(game.time * 4) * 4;
-      ctx.save(); ctx.globalAlpha = 0.9; ctx.fillStyle = PAL.butter; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
-      ctx.beginPath(); ctx.moveTo(h.x - 11, y - 10); ctx.lineTo(h.x + 11, y - 10); ctx.lineTo(h.x, y + 3); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
-    }
     if (a.carry && !(this.ctrl && this.ctrl.carrier === a) && !(a.carry === 'rope' && this.mode === 'tug' && this.ctrl && !this.ctrl.over)) {
       const m = a.mouth(now); drawToy(ctx, a.carry, m.x + a.facing * 4, m.y + 4, a.scale, a.facing * 0.2);
     }
+  },
+
+  // A small bobbing marker above the selected dog's head. Drawn on top of the room, but only where it
+  // sits over the selected dog: if a dog in front covers that spot, it's hidden (the ground ring stays).
+  drawMarker(ctx, now) {
+    const a = this.activeActor(); if (!a || this.list.length < 2 || a.bubble || a.pose === 'sleep') return;
+    if (this.pet.active && this.pet.actor === a) return;
+    if (a.isDoing('touch') || a.isDoing('trick')) return;
+    const h = a.head(now), b = a.bounds(now), x = h.x, y = b.y - 10 + Math.sin(game.time * 4) * 3;
+    for (const o of this.list) {
+      if (o === a) continue;
+      const ob = o.bounds(now);
+      if (x > ob.x - 8 && x < ob.x + ob.w + 8 && y > ob.y - 14 && y < ob.y + ob.h) return;
+    }
+    ctx.save(); ctx.fillStyle = PAL.butter; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(x - 7, y - 9); ctx.lineTo(x + 7, y - 9); ctx.lineTo(x, y); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  },
+  // The trick-sign stroke you are drawing: a sparkly ribbon that fades when you lift your finger.
+  drawTrail(ctx, t) {
+    const tr = this.trail, pts = tr.pts; if (pts.length < 2) return;
+    const k = tr.live ? 1 : Math.max(0, 1 - tr.t / 0.6);
+    if (k <= 0) { this.trail = null; return; }
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.globalAlpha = 0.35 * k; ctx.strokeStyle = PAL.terracotta; ctx.lineWidth = 16;
+    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+    ctx.globalAlpha = 0.9 * k; ctx.strokeStyle = PAL.butter; ctx.lineWidth = 6; ctx.stroke();
+    ctx.restore();
+    const e = pts[pts.length - 1];
+    if (tr.live) icon(ctx, 'sparkle', e.x, e.y, 22 + Math.sin(t * 12) * 3, '#fffbe0');
   },
 
   drawCloseup(ctx, now, t) {
@@ -490,7 +722,7 @@ export const home = {
         case 'throw': return c && c.state === 'hand' ? `Flick the ${ITEMS[c.id]?.name || 'toy'} into the room!` : 'Fetch!';
         case 'tug': return c && c.over ? (c.winner === 'you' ? 'You won the tug!' : 'Rematch soon!') : c && c.ready && c.ready() ? (c.started ? (c.m < -0.4 ? 'Nearly! Keep pulling!' : c.m > 0.4 ? 'Hold on tight! Pull!' : 'Pull away from the dog!') : 'Grab the knot and pull. Tug, tug!') : 'Get ready...';
         case 'brush': return !c ? '' : c.done ? 'So fluffy!' : `Brush out the tangles!  ${Math.round(Math.min(1, c.progress / 0.86) * 100)}%`;
-        case 'bath': return !c ? '' : c.phase === 'scrub' ? `Scrub with the sponge! ${Math.round(c.progress * 100)}%` : c.phase === 'rinseReady' ? 'All soapy! Time to rinse.' : c.phase === 'enter' ? 'Into the tub...' : c.phase === 'rinse' ? `Shower off the suds! ${Math.round(c.progress * 100)}%` : 'Shake shake!';
+        case 'bath': return !c ? '' : c.phase === 'scrub' ? `Scrub with the sponge! ${Math.round(c.progress * 100)}%` : c.phase === 'rinseReady' ? 'All soapy! Time to rinse.' : c.phase === 'enter' ? 'Into the tub...' : c.phase === 'rinse' ? `Shower off the suds! ${Math.round(c.progress * 100)}%` : c.phase === 'towel' ? `Rub dry with the towel! ${Math.round(c.progress * 100)}%` : c.phase === 'sparkle' || c.phase === 'out' ? 'Squeaky clean!' : 'Shake shake!';
         case 'closeup': return 'Pet with your finger. Hearts = happy!';
       }
       return '';
@@ -507,7 +739,7 @@ export const home = {
       if (this.mode === 'bath' && this.ctrl && this.ctrl.phase === 'rinseReady') {
         ui.button(ctx, { id: 'rinse', x: W - 300, y: y0 + 18, w: 120, h: h - 36, label: 'Rinse', color: '#8fd0f2', onTap: () => this.ctrl.rinse() });
       }
-      ui.button(ctx, { id: 'done', x: W - 168, y: y0 + 18, w: 140, h: h - 36, label: this.mode === 'bath' && this.ctrl && this.ctrl.phase !== 'out' ? 'Stop' : 'Done', style: 'primary', onTap: () => this.setMode('room') });
+      ui.button(ctx, { id: 'done', x: W - 168, y: y0 + 18, w: 140, h: h - 36, label: this.mode === 'bath' && this.ctrl && !['out', 'sparkle', 'towel'].includes(this.ctrl.phase) ? 'Stop' : 'Done', style: 'primary', onTap: () => this.setMode('room') });
       return;
     }
     const acts = [
@@ -619,7 +851,8 @@ export const home = {
     }
     if (!hits.length) return null;
     const cx = hits.reduce((s, p) => s + p.x, 0) / hits.length, cy = hits.reduce((s, p) => s + p.y, 0) / hits.length;
-    const best = hits.reduce((m, p) => Math.hypot(p.x - cx, p.y - cy) < Math.hypot(m.x - cx, m.y - cy) ? p : m, hits[0]);
+    let best = hits.reduce((m, p) => Math.hypot(p.x - cx, p.y - cy) < Math.hypot(m.x - cx, m.y - cy) ? p : m, hits[0]);
+    if (!closeup && WORLD_MODES.has(this.mode)) best = this.toScreen(best); // pointer coords are screen coords
     return [Math.round(best.x), Math.round(best.y)];
   },
   // Gently rub a region of dog i back and forth for ms milliseconds (falls back to 'back'/'body').

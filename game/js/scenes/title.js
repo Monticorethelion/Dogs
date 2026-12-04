@@ -1,7 +1,7 @@
 // Scene: title. Sunny hillside with parallax layers, a hand-lettered bouncing "DogGame" logo,
 // three playful pups (on Continue: the player's OWN dogs, with name tags and their own voices; tap them:
 // they bark / whimper / huff and hop), bunting, a kite, drifting clouds and birds, hearts and butterflies,
-// Start / Continue, and a Sound button (opens the shared sound settings). Plays the 'title' music loop.
+// Start / Continue, and a gear Settings button (opens the shared settings). Plays the 'title' music loop.
 import { game } from '../game.js';
 import { ui, PAL, text, icon, roundRect, shade, DISPLAY_FONT, font } from '../ui.js';
 import { W, H } from '../config.js';
@@ -21,8 +21,8 @@ const clamp01 = v => Math.max(0, Math.min(1, v));
 
 const SLOTS = [
   { x: 150, facing: 1, pose: 'run', mode: 'run', timer: 3, speed: 120, scale: 1.05, xmin: 70, xmax: 300, layer: 1 },
-  { x: 410, facing: -1, pose: 'sit', mode: 'sit', timer: 99, speed: 0, scale: 1.08, layer: 0 },
-  { x: 270, facing: 1, pose: 'lie', mode: 'lie', timer: 5, speed: 0, scale: 1.0, layer: 0 },
+  { x: 420, facing: -1, pose: 'sit', mode: 'sit', timer: 99, speed: 0, scale: 1.08, layer: 0 },
+  { x: 255, facing: 1, pose: 'lie', mode: 'lie', timer: 5, speed: 0, scale: 1.0, layer: 0 },
 ];
 // On Continue the title shows the player's own dogs (read-only: nothing is changed or saved).
 function ownCast(st) {
@@ -45,8 +45,13 @@ function makeCast(now) {
   ];
 }
 
-function groundY() { return Math.round(H - 335); }
-function logoY() { return Math.round(Math.min(H * 0.17, 150 + (H - 860) * 0.12)); }
+// Layout adapts to the phone height (H 860..1240): taller phones get a higher meadow, bigger pups and
+// more sky between the logo and the hills (kite), instead of one big empty band.
+const tallK = () => Math.max(0, Math.min(1, (H - 860) / 380));
+function groundY() { return Math.round(H - 335 - tallK() * 85); }
+function logoY() { return Math.round(160 + tallK() * 50); }
+const ribbonY = () => logoY() + 112;
+const stageScale = () => 1 + tallK() * 0.26;
 // clouds live in two bands: high (behind the logo) and a lower, bigger band in the middle of the sky
 function cloudAt(x, i) {
   const low = i % 2 === 1, top = logoY() + 230, bot = groundY() - 260;
@@ -94,16 +99,18 @@ export const title = {
     const px = ((game.pointer && game.pointer.x) || W / 2) / W - 0.5; // pointer parallax -0.5..0.5
     drawSky(ctx, tt, px);
     for (const c of clouds) drawCloud(ctx, c.x - px * 14 * c.s, c.y, c.s);
-    drawKite(ctx, tt, px);
+    if (gy - ribbonY() > 330) drawKite(ctx, tt, px);
     for (const b of birds) drawBird(ctx, b, tt);
     drawHills(ctx, tt, px, gy);
+    // garlands hang behind the pups (a big dog's head can poke in front of them)
+    drawBunting(ctx, tt, ribbonY() + 52, clamp01((t - 0.8) / 0.6));
 
     // pups (back layer first, then front)
     const sorted = [...dogs].sort((a, b) => a.layer - b.layer);
     for (const d of sorted) {
       const jump = d.hop >= 0 ? Math.sin(Math.PI * d.hop / 0.55) * 46 : 0;
       const o = {
-        x: d.x - px * 8, y: gy + 14 + d.layer * 22 - jump, scale: d.scale, facing: d.facing, pose: d.hop >= 0 ? 'jump' : d.pose, t: tt + d.x * 0.01,
+        x: d.x - px * 8, y: gy + 14 + d.layer * 22 - jump, scale: d.scale * stageScale(), facing: d.facing, pose: d.hop >= 0 ? 'jump' : d.pose, t: tt + d.x * 0.01,
         expression: d.hop >= 0 ? 'excited' : d.pose === 'lie' ? 'blissful' : 'happy', tailWag: d.pose === 'run' ? 1 : 0.8,
         lookAt: d.mode === 'sit' ? { x: game.pointer.x || W / 2, y: game.pointer.y || gy - 200 } : null, now: game.now(),
       };
@@ -120,24 +127,39 @@ export const title = {
 
     drawLogo(ctx, t, tt);
     // tagline ribbon + bunting garlands filling the sky
-    const ry = logoY() + 112;
-    drawRibbon(ctx, W / 2, ry, 440, clamp01((t - 0.6) / 0.5));
-    drawBunting(ctx, tt, ry + 70, clamp01((t - 0.8) / 0.6));
+    drawRibbon(ctx, W / 2, ribbonY(), 440, clamp01((t - 0.6) / 0.5));
 
     // Start / Continue
     const cont = !!(game.state && game.state.flags && game.state.flags.introDone);
     const bk = clamp01((t - 0.9) / 0.5), bs = easeOutBack(bk);
-    const by = H - 210 + (1 - bs) * 60, breathe = 1 + Math.sin(tt * 2.6) * 0.025;
-    ctx.save(); ctx.globalAlpha = bk; ctx.translate(W / 2, by + 42); ctx.scale(breathe, breathe); ctx.translate(-W / 2, -(by + 42));
-    ui.button(ctx, { id: 'start', x: W / 2 - 150, y: by, w: 300, h: 84, label: cont ? 'Continue' : 'Start', icon: 'paw', size: 34, sound: false,
+    const bw = 316 + tallK() * 24, bh = 86 + tallK() * 6;
+    const by = H - 214 - tallK() * 12 + (1 - bs) * 60, breathe = 1 + Math.sin(tt * 2.6) * 0.025;
+    ctx.save(); ctx.globalAlpha = bk; ctx.translate(W / 2, by + bh / 2); ctx.scale(breathe, breathe); ctx.translate(-W / 2, -(by + bh / 2));
+    // warm glow under the button so it pops off the meadow
+    ctx.save(); ctx.translate(W / 2, by + bh / 2 + 8); ctx.scale(1, 0.42);
+    const gl = ctx.createRadialGradient(0, 0, 10, 0, 0, bw * 0.78);
+    gl.addColorStop(0, 'rgba(255,240,200,0.8)'); gl.addColorStop(1, 'rgba(255,240,200,0)');
+    ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(0, 0, bw * 0.78, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    ui.button(ctx, { id: 'start', x: W / 2 - bw / 2, y: by, w: bw, h: bh, label: cont ? 'Continue' : 'Start', icon: 'paw', iconColor: PAL.cream, center: true, size: 36, sound: false,
       onTap: () => this.start(cont) });
+    // a glint sweeps across the button every few seconds
+    const gk = (tt % 3.6) / 0.7;
+    if (gk < 1 && bk >= 1) {
+      ctx.save(); roundRect(ctx, W / 2 - bw / 2, by, bw, bh, 18); ctx.clip();
+      const gx = W / 2 - bw / 2 - 60 + gk * (bw + 120);
+      ctx.translate(gx, by); ctx.rotate(0.35);
+      const sg = ctx.createLinearGradient(-26, 0, 26, 0); sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(255,255,255,0.42)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sg; ctx.fillRect(-26, -40, 52, bh + 80);
+      ctx.restore();
+    }
     ctx.restore();
     const sub = cont ? continueLine() : 'A new foster pup is on the way!';
-    ctx.globalAlpha = bk; text(ctx, sub, W / 2, by + 122, { size: 19, color: PAL.cocoa, weight: 700, maxWidth: W - 60 }); ctx.globalAlpha = 1;
+    ctx.globalAlpha = bk; text(ctx, sub, W / 2, by + bh + 34, { size: 19, color: PAL.cocoa, weight: 700, maxWidth: W - 60 }); ctx.globalAlpha = 1;
 
-    // sound settings (same dialog as the gear in the bottom bar)
-    ui.button(ctx, { id: 'sound', x: W - 74, y: 18, w: 56, h: 56, style: 'round', icon: audio.muted ? 'soundOff' : 'soundOn', color: PAL.cream,
+    // settings (same dialog as the gear in the bottom bar); a small muted mark when sound is off
+    ui.button(ctx, { id: 'sound', x: W - 72, y: 16, w: 56, h: 56, style: 'round', icon: 'gear', color: PAL.cream,
       onTap: () => { audio.unlock(); openSettings(); } });
+    if (audio.muted) { ctx.beginPath(); ctx.arc(W - 22, 22, 13, 0, Math.PI * 2); ctx.fillStyle = PAL.cream; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke(); icon(ctx, 'soundOff', W - 22, 22, 17); }
 
     // hint pill, readable on the path
     { const hy = H - 38, hw = 250; ctx.save(); ctx.globalAlpha = bk * (0.85 + Math.sin(tt * 2) * 0.15);
@@ -322,7 +344,7 @@ function drawLogo(ctx, t, tt) {
   });
   // little paw stamp and heart accents
   const pk = easeOutBack(clamp01((t - 0.7) / 0.4));
-  ctx.save(); ctx.translate(cx + total / 2 + 4, cy - 82); ctx.rotate(0.35 + Math.sin(tt * 2) * 0.1); ctx.scale(pk, pk);
+  ctx.save(); ctx.translate(cx + total / 2 - 2, cy + 6); ctx.rotate(0.35 + Math.sin(tt * 2) * 0.1); ctx.scale(pk, pk);
   icon(ctx, 'paw', 0, 0, 38, PAL.terracotta); ctx.restore();
   ctx.save(); ctx.translate(cx - total / 2 - 2, cy - 86 + Math.sin(tt * 2.2) * 4); ctx.rotate(-0.3); ctx.scale(pk, pk);
   icon(ctx, 'heart', 0, 0, 30, PAL.rose); ctx.restore();
@@ -363,7 +385,8 @@ function drawBunting(ctx, tt, y0, k) {
   if (k <= 0) return;
   const cols = [PAL.coral, PAL.butter, PAL.sage, PAL.sky, PAL.rose, PAL.lilac];
   ctx.save(); ctx.globalAlpha = k;
-  const swags = [[-20, y0, W * 0.52, y0 + 18, 70], [W * 0.48, y0 + 18, W + 20, y0, 70]];
+  const sg = 46 + tallK() * 34;
+  const swags = [[-20, y0, W * 0.52, y0 + 18, sg], [W * 0.48, y0 + 18, W + 20, y0, sg]];
   swags.forEach(([x1, y1, x2, y2, sag], si) => {
     const sway = Math.sin(tt * 1.1 + si) * 4;
     const pt = u => { const x = x1 + (x2 - x1) * u, y = y1 + (y2 - y1) * u + Math.sin(Math.PI * u) * (sag + sway); return [x, y]; };
@@ -386,7 +409,7 @@ function drawBunting(ctx, tt, y0, k) {
 
 // A bone-shaped kite bobbing on the breeze, string running down to the hills.
 function drawKite(ctx, tt, px) {
-  const kx = W * 0.24 + Math.sin(tt * 0.6) * 26 - px * 10, ky = groundY() - 330 + Math.sin(tt * 0.9) * 16;
+  const kx = W * 0.24 + Math.sin(tt * 0.6) * 26 - px * 10, ky = (ribbonY() + groundY() - 150) / 2 + Math.sin(tt * 0.9) * 16;
   ctx.save();
   ctx.strokeStyle = 'rgba(90,61,49,0.55)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(kx, ky + 30);
   ctx.quadraticCurveTo(kx + 60, groundY() - 140, W * 0.34, groundY() - 40); ctx.stroke();

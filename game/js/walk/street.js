@@ -3,6 +3,7 @@
 import { PAL, roundRect, text } from '../ui.js';
 import { W } from '../config.js';
 import { hash01 } from './town.js';
+import { drawFacade, bunting } from '../shop/street.js';
 
 export const SLOT = 160;
 const NATURE = new Set(['park', 'pond', 'hill', 'beach', 'garden']);
@@ -179,15 +180,12 @@ function landmark(ctx, l, x, by, t, night) {
     return;
   }
   if (th === 'shop') {
-    ctx.fillStyle = '#fff1d6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.fillRect(x - 140, by - 220, 280, 220); ctx.strokeRect(x - 140, by - 220, 280, 220);
-    awning(ctx, x - 140, by - 140, 280, PAL.sage, '#fff');
-    windowBox(ctx, x - 124, by - 96, 130, 80, night, null, 1);
-    ctx.fillStyle = '#d6e85a'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(x - 104 + i * 30, by - 28, 10, 0, 7); ctx.fill(); ctx.stroke(); }
-    door(ctx, x + 32, by, 50, 96, PAL.butter);
-    ctx.save(); ctx.translate(x + 112, by - 170); ctx.fillStyle = '#fff'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 24, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = PAL.cocoa; ctx.beginPath(); ctx.ellipse(0, 5, 8, 7, 0, 0, 7); ctx.fill(); for (const [px, py] of [[-9, -4], [-3.5, -10], [3.5, -10], [9, -4]]) { ctx.beginPath(); ctx.ellipse(px, py, 3.6, 4.5, 0, 0, 7); ctx.fill(); }
-    ctx.restore();
-    signBoard(ctx, x - 20, by - 190, 220, 'Pawprint Supplies', '#fff6ea', 19);
+    // Market Lane: our shopping street (the same shops you visit from the Shop tab)
+    drawFacade(ctx, 'pantry', x - 192, by - 236, 188, 236, t);
+    drawFacade(ctx, 'boutique', x + 6, by - 236, 186, 236, t);
+    bunting(ctx, x - 196, by - 250, x + 196, by - 250, 18, t, 12);
+    ctx.fillStyle = '#4f5a4c'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.fillRect(x - 3, by - 300, 6, 300);
+    signBoard(ctx, x, by - 300, 176, 'Market Lane', '#fff6ea', 21, PAL.terracotta);
     return;
   }
   if (th === 'foster') {
@@ -399,6 +397,19 @@ function pavement(ctx, street, camX, L, night) {
   ctx.fillStyle = 'rgba(59,42,34,0.12)'; ctx.fillRect(0, L.base, W, 6);
 }
 
+// World x of the lamp posts between x0 and x1 (the same ones drawStreetBack draws).
+export function lampXs(street, x0, x1) {
+  const out = [];
+  for (let k = Math.floor((x0 - 230) / 480); k <= Math.ceil((x1 - 230) / 480); k++) {
+    const wx = k * 480 + 230;
+    if (wx < x0 || wx > x1 || NATURE.has(themeAt(street, wx)) || street.landmarks.some(l => Math.abs(l.x - wx) < 170)) continue;
+    out.push(wx);
+  }
+  return out;
+}
+// Where the shopkeeper / baker stands to toss a treat (offset from the landmark x).
+export const DOOR_X = { bakery: 66, shop: -30 };
+
 // Draw everything behind the characters. Returns the layout.
 export function drawStreetBack(ctx, street, camX, t, tod, H, extras) {
   const L = layout(H), night = tod === 'night';
@@ -423,8 +434,7 @@ export function drawStreetBack(ctx, street, camX, t, tod, H, extras) {
   for (const l of street.landmarks) { const x = l.x - camX; if (x > -260 && x < W + 260) landmark(ctx, l, x, L.base, t, night); }
   if (extras) extras(L);
   // lamp posts every ~3 slots (not in nature zones)
-  const lk0 = Math.floor((camX - 100) / 480), lk1 = Math.ceil((camX + W + 100) / 480);
-  for (let k = lk0; k <= lk1; k++) { const wx = k * 480 + 230; if (NATURE.has(themeAt(street, wx)) || street.landmarks.some(l => Math.abs(l.x - wx) < 170)) continue; lampPost(ctx, wx - camX, L.base + 8, night); }
+  for (const wx of lampXs(street, camX - 100, camX + W + 100)) lampPost(ctx, wx - camX, L.base + 8, night);
   pavement(ctx, street, camX, L, night);
   return L;
 }

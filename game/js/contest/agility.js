@@ -235,7 +235,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
   function hud(ctx) {
     panel(ctx, 14, 14, W - 28, 92, { fill: PAL.cream, r: 22 });
     ctx.font = DISPLAY_FONT(26); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(practice ? 'Practice run' : 'Clover Dash', 34, 42);
-    text(ctx, practice ? `${C.classes[cls]} course · no rivals` : C.classes[cls], 34, 76, { size: 17, color: PAL.cocoa, align: 'left' });
+    text(ctx, practice ? `${C.classes[cls]} · practice` : C.classes[cls], 34, 76, { size: 17, color: PAL.cocoa, align: 'left', maxWidth: 236 });
     text(ctx, `${S.time.toFixed(1)}s`, 330, 46, { size: 32, color: PAL.ink });
     text(ctx, 'time', 330, 77, { size: 14, color: PAL.cocoa });
     text(ctx, String(S.faults), W - 66, 46, { size: 32, color: S.faults ? PAL.coral : '#2f7a45' });
@@ -258,7 +258,18 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     const nx = obs.findIndex(o => !o.done);
     text(ctx, nx >= 0 ? `Next: ${nx + 1} ${OB_NAME[obs[nx].type]}` : 'Home stretch!', mx + mw - 16, my + 19, { size: 15, color: PAL.cocoa, align: 'right' });
     const pt = (u) => ({ x: fx + fw * (0.5 - 0.4 * Math.cos(3 * Math.PI * u)), y: fy + fh * (0.86 - 0.72 * u) });
-    const uOf = (wx) => Math.max(0, Math.min(1, (wx - START_X) / (finishX - START_X)));
+    // obstacles sit at even spacing along the route (never bunched on a hairpin); the dog interpolates between them
+    const mid = (o) => o.x + (o.type === 'weave' ? 125 : o.type === 'seesaw' ? 130 : o.type === 'tunnel' ? 88 : 0);
+    // spread obstacles over the three straight legs of the S-route, keeping clear of the hairpins
+    const legN = [0, 1, 2].map(l => Math.floor(obs.length / 3) + (l < obs.length % 3 ? 1 : 0));
+    const slot = [];
+    legN.forEach((k, l) => { for (let j = 0; j < k; j++) slot.push((l + 0.24 + 0.52 * (j + 0.5) / k) / 3); });
+    const knots = [[START_X, 0], ...obs.map((o, i) => [mid(o), slot[i]]), [finishX, 1]];
+    const uOf = (wx) => {
+      if (wx <= knots[0][0]) return 0;
+      for (let k = 1; k < knots.length; k++) if (wx <= knots[k][0]) { const [x0, u0] = knots[k - 1], [x1, u1] = knots[k]; return u0 + (u1 - u0) * (wx - x0) / Math.max(1, x1 - x0); }
+      return 1;
+    };
     // route: dashed ahead, solid behind
     const du = uOf(S.dogX);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -273,11 +284,17 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     ctx.fillStyle = PAL.butter; roundRect(ctx, s1.x - 26, s1.y - 26, 52, 18, 6); ctx.fill(); ctx.stroke();
     text(ctx, 'FINISH', s1.x, s1.y - 17, { size: 11 });
     // obstacles
-    for (const o of obs) {
-      const u = uOf(o.x + (o.type === 'weave' ? 125 : o.type === 'seesaw' ? 130 : o.type === 'tunnel' ? 88 : 0));
-      const p = pt(u), q = pt(Math.min(1, u + 0.01)), ang = Math.atan2(q.y - p.y, q.x - p.x);
+    const badges = obs.map(o => {
+      const u = uOf(mid(o)), p = pt(u), q = pt(Math.min(1, u + 0.01)), ang = Math.atan2(q.y - p.y, q.x - p.x);
+      return { o, p, ang, bx: p.x, by: p.y + 24 };   // number badge always just below its glyph
+    });
+    // nudge any number badges that still touch apart
+    for (let it = 0; it < 6; it++) for (let a = 0; a < badges.length; a++) for (let b = a + 1; b < badges.length; b++) {
+      const A = badges[a], B = badges[b], dx = B.bx - A.bx, dy = B.by - A.by, d = Math.hypot(dx, dy) || 0.01;
+      if (d < 30) { const k = (30 - d) / 2 / d; A.bx -= dx * k; A.by -= dy * k; B.bx += dx * k; B.by += dy * k; }
+    }
+    for (const { o, p, ang, bx, by } of badges) {
       ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); mapGlyph(ctx, o.type); ctx.restore();
-      const off = 22, bx = p.x - Math.sin(ang) * off, by = p.y + Math.cos(ang) * off;
       const cur = nx === o.i;
       ctx.fillStyle = o.done ? (o.faulted ? PAL.coral : '#5fae6e') : cur ? '#fff' : '#fff6ea';
       ctx.strokeStyle = cur ? PAL.terracotta : PAL.cocoa; ctx.lineWidth = cur ? 3.5 : 2;

@@ -42,7 +42,7 @@ export const STREET_NAMES = {
 export const PLACES = {
   home:   { node: 'A', name: 'Home', sub: 'Honeysuckle Cottage', theme: 'home' },
   foster: { node: 'D', name: 'Foster Centre', sub: 'Bramblewick Paws', theme: 'foster' },
-  shop:   { node: 'F', name: 'Pawprint Supplies', sub: 'our shop', theme: 'shop' },
+  shop:   { node: 'F', name: 'Market Lane', sub: 'our shopping street', theme: 'shop' },
   cafe:   { node: 'H', name: 'The Waggle Café', sub: 'dog café', theme: 'cafe' },
   bakery: { node: 'I', name: 'Crumb Lane Bakery', sub: 'bakery street', theme: 'bakery' },
   pond:   { node: 'J', name: 'Puddleby Pond', sub: 'ducks!', theme: 'pond' },
@@ -364,12 +364,8 @@ export function drawTownMap(ctx, o) {
     }
     if (s.hidden) continue;
     const onRoute = o.highlightEdges && o.highlightEdges.has(edgeKey(s.a, s.b));
-    const bob = Math.sin(t * 3 + s.t * 20) * 2.5, r = onRoute ? 12 + Math.sin(t * 6) * 1.5 : 10.5;
-    ctx.fillStyle = PAL.shadow; ctx.beginPath(); ctx.ellipse(p.x, p.y + 3, 8, 3, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = onRoute ? PAL.butter : '#fff'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(p.x, p.y - 12 + bob, r, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(p.x - 3, p.y - 3 + bob); ctx.lineTo(p.x, p.y + 1); ctx.lineTo(p.x + 3, p.y - 3 + bob); ctx.fill();
-    text(ctx, '?', p.x, p.y - 11 + bob, { size: 15, color: PAL.terracotta, weight: 900 });
+    const bob = Math.sin(t * 3 + s.t * 20) * 2.5;
+    drawSpotIcon(ctx, p.x, p.y, onRoute ? 12 + Math.sin(t * 6) * 1.2 : 10, t + s.t * 7, { bob, lit: onRoute });
   }
 
   // compass + title cartouche
@@ -380,6 +376,31 @@ export function drawTownMap(ctx, o) {
   ctx.fillStyle = PAL.cocoa; ctx.beginPath(); ctx.moveTo(0, 13); ctx.lineTo(4, 0); ctx.lineTo(-4, 0); ctx.closePath(); ctx.fill();
   ctx.restore();
   text(ctx, 'N', 30, 645, { size: 11, color: PAL.cocoa });
+}
+
+// Our "sparkle paw" spot marker: a little pin with a golden badge, a paw print and twinkling sparkles.
+// (x, y) = the ground point the pin stands on; r = badge radius. Used on the map, mini-map, HUD and street.
+export function drawSpotIcon(ctx, x, y, r = 11, t = 0, { bob = 0, lit = true, pin = true, alpha = 1 } = {}) {
+  ctx.save(); ctx.globalAlpha *= alpha; ctx.lineJoin = 'round';
+  const cy = pin ? y - r * 1.1 + bob : y;
+  if (pin) {
+    ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.ellipse(x, y + 1, r * 0.7, r * 0.25, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = PAL.terracotta; ctx.beginPath(); ctx.moveTo(x - r * 0.42, cy + r * 0.7); ctx.lineTo(x, y + bob * 0.3); ctx.lineTo(x + r * 0.42, cy + r * 0.7); ctx.closePath(); ctx.fill();
+  }
+  if (lit) { ctx.fillStyle = 'rgba(255,217,122,0.45)'; ctx.beginPath(); ctx.arc(x, cy, r * (1.45 + Math.sin(t * 5) * 0.08), 0, 7); ctx.fill(); }
+  ctx.fillStyle = lit ? PAL.butter : '#fff6ea'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = Math.max(1.5, r * 0.17);
+  ctx.beginPath(); ctx.arc(x, cy, r, 0, 7); ctx.fill(); ctx.stroke();
+  // paw print
+  const k = r / 12; ctx.fillStyle = PAL.terracotta;
+  ctx.beginPath(); ctx.ellipse(x, cy + 2.6 * k, 4.4 * k, 3.7 * k, 0, 0, 7); ctx.fill();
+  for (const [px, py] of [[-5.2, -2], [-2, -5.6], [2, -5.6], [5.2, -2]]) { ctx.beginPath(); ctx.ellipse(x + px * k, cy + py * k, 1.9 * k, 2.4 * k, 0, 0, 7); ctx.fill(); }
+  // twinkles
+  const star = (sx, sy, s) => { ctx.beginPath(); ctx.moveTo(sx, sy - s); ctx.quadraticCurveTo(sx, sy, sx + s, sy); ctx.quadraticCurveTo(sx, sy, sx, sy + s); ctx.quadraticCurveTo(sx, sy, sx - s, sy); ctx.quadraticCurveTo(sx, sy, sx, sy - s); ctx.fill(); };
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = PAL.cocoa;
+  const tw1 = 0.6 + 0.4 * Math.abs(Math.sin(t * 3.1)), tw2 = 0.6 + 0.4 * Math.abs(Math.sin(t * 2.3 + 1.7));
+  ctx.fillStyle = '#fff'; star(x + r * 0.95, cy - r * 0.9, r * 0.5 * tw1);
+  ctx.fillStyle = PAL.butter; star(x - r * 1.05, cy - r * 0.35, r * 0.34 * tw2);
+  ctx.restore();
 }
 
 // Closest node to a map-space point (returns id, dist).

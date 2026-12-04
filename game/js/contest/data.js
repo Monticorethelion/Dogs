@@ -47,25 +47,64 @@ export const PARTICIPATION = { money: 15, paw: 2 };
 export const ENTRIES_PER_DAY = 3;
 export const ENTRY_ENERGY = 12;
 
-// Rival handlers and their dogs (original).
-export const RIVALS = [
-  { dog: 'Waffles', owner: 'Priya', breed: 'pug', skill: 0.55 },
-  { dog: 'Juniper', owner: 'Mateo', breed: 'collie', skill: 0.8 },
-  { dog: 'Pretzel', owner: 'Aunt Lou', breed: 'dachshund', skill: 0.45 },
-  { dog: 'Nova', owner: 'Kenji', breed: 'husky', skill: 0.7 },
-  { dog: 'Clementine', owner: 'Rosie', breed: 'poodle', skill: 0.65 },
-  { dog: 'Bramble', owner: 'Theo', breed: 'beagle', skill: 0.5 },
-  { dog: 'Dumpling', owner: 'Mei', breed: 'shiba', skill: 0.6 },
-  { dog: 'Captain', owner: 'Grandpa Ike', breed: 'lab', skill: 0.75 },
-  { dog: 'Pippin', owner: 'Saoirse', breed: 'corgi', skill: 0.6 },
-  { dog: 'Ziggy', owner: 'Amara', breed: 'mutt', skill: 0.5 },
-  { dog: 'Sorrel', owner: 'Felix', breed: 'collie', skill: 0.85 },
-  { dog: 'Mochi', owner: 'Hana', breed: 'pug', skill: 0.4 },
-  { dog: 'Tinsel', owner: 'Gus', breed: 'poodle', skill: 0.7 },
-  { dog: 'Marmalade', owner: 'Ines', breed: 'mutt', skill: 0.55 },
-  { dog: 'Rocket', owner: 'Bea', breed: 'husky', skill: 0.8 },
-  { dog: 'Fig', owner: 'Oskar', breed: 'beagle', skill: 0.45 },
+// Rival handlers and their dogs (original), one field per class so a dog meets new faces as it climbs.
+// sig: a signature rival with a one-line personality (shown on the start card and on the podium).
+// skill: 0..1 within its class (the class itself sets the bar, see rivalResult).
+export const RIVAL_TIERS = [
+  [ // Beginner: neighbours and first-timers
+    { dog: 'Waffles', owner: 'Priya', breed: 'pug', skill: 0.45, sig: true, line: 'Waffles has never once sat on cue. We are here for the snacks.', beat: 'Waffles did a thing! I am crying!', lost: 'Next time, Waffles. Next time.' },
+    { dog: 'Pretzel', owner: 'Aunt Lou', breed: 'dachshund', skill: 0.4 },
+    { dog: 'Bramble', owner: 'Theo', breed: 'beagle', skill: 0.5 },
+    { dog: 'Mochi', owner: 'Hana', breed: 'pug', skill: 0.35 },
+    { dog: 'Fig', owner: 'Oskar', breed: 'beagle', skill: 0.45 },
+    { dog: 'Biscotti', owner: 'Nell', breed: 'corgi', skill: 0.55 },
+    { dog: 'Tater', owner: 'Ruben', breed: 'mutt', skill: 0.3 },
+    { dog: 'Noodle', owner: 'Ada', breed: 'dachshund', skill: 0.6, sig: true, line: 'Ada brought a clipboard. And a backup clipboard.', beat: 'Exactly as planned. Noted.', lost: 'Unplanned. I will update the clipboard.' },
+  ],
+  [ // Novice
+    { dog: 'Dumpling', owner: 'Mei', breed: 'shiba', skill: 0.55 },
+    { dog: 'Ziggy', owner: 'Amara', breed: 'mutt', skill: 0.5 },
+    { dog: 'Marmalade', owner: 'Ines', breed: 'mutt', skill: 0.55 },
+    { dog: 'Pippin', owner: 'Saoirse', breed: 'corgi', skill: 0.6 },
+    { dog: 'Clover', owner: 'Jun', breed: 'poodle', skill: 0.45 },
+    { dog: 'Sprocket', owner: 'Delia', breed: 'beagle', skill: 0.65 },
+    { dog: 'Hopper', owner: 'Wes', breed: 'lab', skill: 0.5 },
+    { dog: 'Pickles', owner: 'Grandma Bea', breed: 'pug', skill: 0.7, sig: true, line: 'Grandma Bea has knitted Pickles a lucky sweater for every class.', beat: 'It was the sweater, dear. Always the sweater.', lost: 'Lovely run! Would your dog like a sweater?' },
+  ],
+  [ // Open
+    { dog: 'Captain', owner: 'Grandpa Ike', breed: 'lab', skill: 0.6 },
+    { dog: 'Clementine', owner: 'Rosie', breed: 'poodle', skill: 0.55 },
+    { dog: 'Nova', owner: 'Kenji', breed: 'husky', skill: 0.6 },
+    { dog: 'Tinsel', owner: 'Gus', breed: 'poodle', skill: 0.5 },
+    { dog: 'Juno', owner: 'Farah', breed: 'collie', skill: 0.65 },
+    { dog: 'Bisque', owner: 'Lorenzo', breed: 'shiba', skill: 0.45 },
+    { dog: 'Ranger', owner: 'Cole', breed: 'husky', skill: 0.55 },
+    { dog: 'Sorrel', owner: 'Felix', breed: 'collie', skill: 0.75, sig: true, line: 'Felix talks to Sorrel in a whisper. Sorrel always listens.', beat: 'Good girl. Quietly brilliant.', lost: 'You two have something special.' },
+  ],
+  [ // Expert
+    { dog: 'Juniper', owner: 'Mateo', breed: 'collie', skill: 0.65 },
+    { dog: 'Rocket', owner: 'Bea', breed: 'husky', skill: 0.6 },
+    { dog: 'Saffron', owner: 'Yusuf', breed: 'poodle', skill: 0.55 },
+    { dog: 'Gizmo', owner: 'Tilly', breed: 'corgi', skill: 0.5 },
+    { dog: 'Atlas', owner: 'Hendrik', breed: 'lab', skill: 0.6 },
+    { dog: 'Kestrel', owner: 'Maren', breed: 'collie', skill: 0.7 },
+    { dog: 'Pepper', owner: 'Luz', breed: 'beagle', skill: 0.5 },
+    { dog: 'Blitz', owner: 'Coach Dana', breed: 'husky', skill: 0.8, sig: true, line: 'Coach Dana times everything. Even the walk to the start line.', beat: 'Personal best. Write it down!', lost: 'Hmph. Rematch. Same time tomorrow.' },
+  ],
+  [ // Championship: the best in the valley
+    { dog: 'Duchess', owner: 'Lady Pemberton', breed: 'poodle', skill: 0.6 },
+    { dog: 'Thunder', owner: 'Rafa', breed: 'husky', skill: 0.65 },
+    { dog: 'Opal', owner: 'Celeste', breed: 'collie', skill: 0.7 },
+    { dog: 'Banjo', owner: 'Old Tom', breed: 'beagle', skill: 0.55 },
+    { dog: 'Echo', owner: 'Sana', breed: 'shiba', skill: 0.6 },
+    { dog: 'Valiant', owner: 'Mr. Okoro', breed: 'lab', skill: 0.65 },
+    { dog: 'Whisper', owner: 'Ivy', breed: 'collie', skill: 0.55 },
+    { dog: 'Aurora', owner: 'Magnus', breed: 'husky', skill: 0.85, sig: true, line: 'Aurora has won the Crown three years running. Magnus has a speech ready.', beat: 'Four in a row! Thank you, thank you.', lost: 'A new champion! Aurora wants to sniff your dog.' },
+  ],
 ];
+export const RIVALS = RIVAL_TIERS.flat();
+// Podium finishes needed in a class to move up to the next one.
+export const PROMOTE_PODIUMS = 3;
 
 export const PLACE_COLORS = ['#f2c14e', '#cfd6dc', '#d79a5e'];
 export const PLACE_DARK = ['#b8862b', '#8f9aa3', '#9b6234'];

@@ -13,25 +13,57 @@ export const foodColor = id => FOOD_COLORS[id] || '#b07a4a';
 // Is a floor point free of furniture? (keeps dogs from wandering through the bed and bowls)
 export function freeSpot(L, x, y) {
   if (Math.hypot((x - L.bed.x) / 95, (y - L.bed.y) / 48) < 1) return false;
-  if (x > L.food.x - 50 && x < L.water.x + 50 && y < L.food.y + 26) return false;
+  for (const b of [L.food, L.water]) if (Math.hypot((x - b.x) / 70, (y - b.y) / 40) < 1) return false;
   if (Math.hypot((x - L.basket.x) / 60, (y - L.basket.y) / 30) < 1) return false;
   if (L.avoid && Math.hypot((x - L.avoid.x) / L.avoid.rx, (y - L.avoid.y) / L.avoid.ry) < 1) return false;
   return true;
 }
-export function randomSpot(L, tries = 12) {
-  for (let i = 0; i < tries; i++) { const x = R(L.walkX0 + 10, L.walkX1 - 10), y = R(L.walkY0 + 10, L.walkY1); if (freeSpot(L, x, y)) return { x, y }; }
+// front: pick from the front half of the floor (the selected dog likes to stay close to the player).
+// others: [{x,y}] spots to keep clear of (other dogs and where they are heading).
+export function randomSpot(L, tries = 12, { front = false, back = false, others = null } = {}) {
+  const y0 = front ? L.walkY0 + (L.walkY1 - L.walkY0) * 0.5 : L.walkY0 + 10;
+  const y1 = back ? L.walkY0 + (L.walkY1 - L.walkY0) * 0.7 : L.walkY1;
+  let best = null, bestD = -1;
+  for (let i = 0; i < tries; i++) {
+    const x = R(L.walkX0 + 10, L.walkX1 - 10), y = R(y0, y1);
+    if (!freeSpot(L, x, y)) continue;
+    if (!others || !others.length) return { x, y };
+    const d = Math.min(...others.map(o => Math.hypot((o.x - x) / 1.6, o.y - y)));
+    if (d > 110) return { x, y };
+    if (d > bestD) { bestD = d; best = { x, y }; }
+  }
+  if (best) return best;
   return { x: L.front.x, y: L.front.y - 30 };
 }
 
 function stageOfActor(a, world) { return a.stage(world.now); }
+// Floor spots already taken: other dogs and where they are walking to.
+export function occupied(a, world) {
+  const out = [];
+  for (const o of world.actors || []) {
+    if (o === a) continue;
+    out.push({ x: o.x, y: o.y });
+    const c = o.cur; if (c && c.type === 'goto') out.push({ x: c.x, y: c.y });
+    for (const t of o.tasks) if (t.type === 'goto') { out.push({ x: t.x, y: t.y }); break; }
+  }
+  return out;
+}
+// A free floor spot for this dog (the selected dog prefers the front of the room).
+export function spotFor(a, world, front) {
+  const sel = world.selected === a, many = (world.actors || []).length > 1;
+  // the selected dog stays up front; the others potter about further back so they don't block the view
+  return randomSpot(world.L, 14, { front: front ?? sel, back: front == null && !sel && many, others: occupied(a, world) });
+}
+// Neglected dogs droop: slow, low and sorry for themselves.
+export function droopy(a) { const n = a.dog.needs; return Math.min(n.hunger, n.thirst) < 18 || (n.hunger + n.thirst + n.fun + n.clean) / 4 < 30; }
 
 // ---------------------------------------------------------------- care routines
 export function goEat(a, world, { fromPlayer = false } = {}) {
   const { L, home, locks } = world, bowl = L.food;
   if (locks.food && locks.food !== a) return false;
-  const bw = a.bounds(world.now).w, side = a.x < bowl.x ? 1 : -1;
+  const bw = a.bounds(world.now).w, side = bowl.x < 270 ? -1 : 1; // stand on the room side of the bowl, face it
   a.plan([
-    { type: 'goto', x: bowl.x - side * bw * 0.42, y: bowl.y + 4, run: fromPlayer, stop: 4, tag: 'eat', ignoreFinger: true },
+    { type: 'goto', x: bowl.x - side * bw * 0.36, y: bowl.y - 7, run: fromPlayer, stop: 4, tag: 'eat', ignoreFinger: true, noAvoid: true }, // just behind the bowl: snout in, bowl in view
     { type: 'pose', pose: 'eat', face: side, dur: 14, tag: 'eat', ignoreFinger: true, expression: 'happy', tailWag: 0.9, eaten: 0, snd: 0,
       onStart: (a) => { locks.food = a; },
       onTick: (a, dt, t) => {
@@ -63,9 +95,9 @@ export function goEat(a, world, { fromPlayer = false } = {}) {
 export function goDrink(a, world, { fromPlayer = false } = {}) {
   const { L, home, locks } = world, bowl = L.water;
   if (locks.water && locks.water !== a) return false;
-  const bw = a.bounds(world.now).w, side = a.x < bowl.x ? 1 : -1;
+  const bw = a.bounds(world.now).w, side = bowl.x < 270 ? -1 : 1;
   a.plan([
-    { type: 'goto', x: bowl.x - side * bw * 0.42, y: bowl.y + 4, run: fromPlayer, stop: 4, tag: 'drink', ignoreFinger: true },
+    { type: 'goto', x: bowl.x - side * bw * 0.36, y: bowl.y - 7, run: fromPlayer, stop: 4, tag: 'drink', ignoreFinger: true, noAvoid: true },
     { type: 'pose', pose: 'drink', face: side, dur: 12, tag: 'drink', ignoreFinger: true, expression: 'happy', tailWag: 0.8, drunk: 0, snd: 0,
       onStart: (a) => { locks.water = a; },
       onTick: (a, dt, t) => {
@@ -90,7 +122,7 @@ export function goDrink(a, world, { fromPlayer = false } = {}) {
 export function goNap(a, world) {
   const { L, locks } = world;
   const inBed = !locks.bed || locks.bed === a;
-  const spot = inBed ? { x: L.bed.x, y: L.bed.y - 6 } : (world.home && L.rug ? { x: L.rug.x + R(-80, 80), y: L.rug.y + R(-20, 20) } : randomSpot(L));
+  const spot = inBed ? { x: L.bed.x, y: L.bed.y - 6 } : (world.home && L.rug ? { x: L.rug.x + R(-80, 80), y: L.rug.y + R(-20, 20) } : spotFor(a, world, false));
   a.plan([
     { type: 'goto', x: spot.x, y: spot.y, stop: 4, tag: 'nap', expression: 'sleepy', onStart: () => { if (inBed) locks.bed = a; } },
     { type: 'pose', pose: 'lie', dur: 1.2, tag: 'nap', expression: 'sleepy', tailWag: 0.2 },
@@ -110,20 +142,20 @@ export function goNap(a, world) {
 
 export function goPoop(a, world) {
   const { L } = world;
-  const p = randomSpot(L);
+  const p = spotFor(a, world, false);
   a.plan([
     { type: 'goto', x: p.x, y: p.y, stop: 4, tag: 'poop', expression: 'curious' },
     { type: 'pose', pose: 'stand', dur: 0.8, lookAt: { x: p.x + a.facing * 60, y: p.y + 20 }, tag: 'poop' },
     { type: 'pose', pose: 'sit', dur: 1.5, expression: 'neutral', tailWag: 0.1, wiggle: 0.15, tag: 'poop',
       onEnd: (a, t) => { if (t.age < 1.4) return; const bw = a.bounds(world.now).w; world.onPoop(a.x - a.facing * bw * 0.36, a.y + 3, a); } },
     { type: 'do', fn: (a) => { a.hop(110); world.sfx('yip'); } },
-    { type: 'goto', ...randomSpot(L), run: true, expression: 'excited', tailWag: 1 },
+    { type: 'goto', ...spotFor(a, world), run: true, expression: 'excited', tailWag: 1 },
   ]);
 }
 
 export function playTogether(a, b, world) {
   const { L } = world;
-  const p1 = randomSpot(L), p2 = randomSpot(L);
+  const p1 = spotFor(b, world, false), p2 = spotFor(b, world, false);
   const bow = (other) => ({ type: 'pose', pose: 'bow', dur: 0.8, expression: 'excited', tailWag: 1, lookAt: () => other.head(world.now), onStart: (x) => { x.facing = Math.sign(other.x - x.x) || 1; world.sfx('yip'); x.hop(60); } });
   b.plan([
     bow(a), { type: 'goto', ...p1, run: true, expression: 'excited', tailWag: 1, tag: 'play' },
@@ -134,7 +166,7 @@ export function playTogether(a, b, world) {
   ]);
   a.plan([
     { type: 'pose', pose: 'stand', dur: 0.3, lookAt: () => b.head(world.now) },
-    bow(b), { type: 'follow', target: () => ({ x: b.x - b.facing * 30, y: b.y }), run: true, dur: 4.2, stop: 40, expression: 'excited', tailWag: 1, tag: 'play' },
+    bow(b), { type: 'follow', target: () => ({ x: b.x - b.facing * (a.bounds(world.now).w + b.bounds(world.now).w) * 0.48, y: b.y }), run: true, dur: 4.2, stop: 30, expression: 'excited', tailWag: 1, tag: 'play' },
     { type: 'do', fn: (x) => { x.hop(140); world.sfx('bark'); } },
     { type: 'pose', pose: 'sit', dur: 2, expression: 'happy', tailWag: 1, lookAt: () => b.head(world.now), tag: 'play' },
   ]);
@@ -143,7 +175,7 @@ export function playTogether(a, b, world) {
 
 function sniffDog(a, b, world) {
   const bw = b.bounds(world.now).w;
-  const tx = b.x - b.facing * bw * 0.75;
+  const tx = b.x - b.facing * (bw + a.bounds(world.now).w) * 0.47;
   a.plan([
     { type: 'goto', x: tx, y: b.y + 2, stop: 6 },
     { type: 'pose', pose: 'stand', dur: 1.8, expression: 'curious', tailWag: 0.8, lookAt: () => ({ x: b.x - b.facing * bw * 0.4, y: b.y - 20 }), face: Math.sign(b.x - tx) || 1, tag: 'sniff',
@@ -158,7 +190,7 @@ export function homeBrain(a, world) {
   if (a.idleFor < (a.memo.pause ?? 0.8)) return null;
   if (world.stage && world.stage.actor !== a) { // something is happening with another dog: watch it
     const s = world.stage, sa = s.actor;
-    if (Math.random() < 0.6) { const p = randomSpot(L); return [{ type: 'goto', ...p }, { type: 'pose', pose: Math.random() < 0.7 ? 'sit' : 'lie', dur: R(3, 6), lookAt: () => sa.head(world.now), expression: 'curious', tailWag: 0.7 }]; }
+    if (Math.random() < 0.6) { const p = spotFor(a, world, false); return [{ type: 'goto', ...p }, { type: 'pose', pose: Math.random() < 0.7 ? 'sit' : 'lie', dur: R(3, 6), lookAt: () => sa.head(world.now), expression: 'curious', tailWag: 0.7 }]; }
   }
   a.memo.pause = R(0.4, 1.6);
   if (n.energy < 26) { goNap(a, world); return null; }
@@ -167,6 +199,17 @@ export function homeBrain(a, world) {
   if (a.memo.poopIn <= 0 && (home.poops || []).length < 3) { a.memo.poopIn = poopDelay(a, world); goPoop(a, world); return null; }
 
   const pup = stageOfActor(a, world) === 'puppy', P = a.dog.personality || {};
+  const sel = world.selected === a;
+  // the selected dog drifts back to the front of the room, close to the player
+  if (sel && a.y < L.walkY0 + (L.walkY1 - L.walkY0) * 0.45) {
+    const p = spotFor(a, world, true);
+    return [{ type: 'goto', ...p, tag: 'front' }, { type: 'pose', pose: 'sit', dur: R(1.5, 3), lookAt: { x: p.x, y: p.y + 400 }, tailWag: 0.9 }];
+  }
+  if (droopy(a)) { // neglected: mopes about slowly, lies down, whines
+    const p = spotFor(a, world);
+    if (Math.random() < 0.5) return [{ type: 'pose', pose: 'lie', dur: R(4, 7), expression: 'sad', tailWag: 0.05, lookAt: (x) => ({ x: x.x + x.facing * 60, y: x.y + 30 }), onStart: x => { if (Math.random() < 0.5) { world.sfx('whine'); x.emote(x.dog.needs.hunger < x.dog.needs.thirst ? 'food' : 'water', 2.4); } } }];
+    return [{ type: 'goto', ...p, speedMul: 0.5, expression: 'sad', tailWag: 0.05 }, { type: 'pose', pose: 'sit', dur: R(2, 4), expression: 'sad', tailWag: 0.05, lookAt: (x) => ({ x: x.x + x.facing * 60, y: x.y + 40 }) }];
+  }
   const others = world.actors.filter(o => o !== a && !(world.stage && world.stage.actor === o) && !o.isDoing('nap') && !o.isDoing('eat') && !o.isDoing('drink') && !o.isDoing('held'));
   const friend = others.length ? others[Math.floor(Math.random() * others.length)] : null;
   const en = n.energy / 100;
@@ -175,11 +218,11 @@ export function homeBrain(a, world) {
     [friend && n.energy > 45 && friend.dog.needs.energy > 45 ? 1.4 * en * (0.5 + (P.energy ?? 0.5)) : 0, 'play'],
     [friend ? 0.8 : 0, 'sniffdog'],
     [pup ? 0.9 * en : 0.3 * en, 'zoomies'],
-    [0.6, 'window'],
+    [sel ? 0.12 : 0.6, 'window'],
     [world.toys.length ? 0.7 * en : 0, 'toy'],
     [pup ? 0.5 : 0.25, 'spin'],
   ]);
-  const spot = randomSpot(L);
+  const spot = spotFor(a, world);
   switch (choice) {
     case 'wander': return [{ type: 'goto', ...spot }, { type: 'pose', pose: 'stand', dur: R(0.6, 1.8) }];
     case 'sniff': return [{ type: 'goto', ...spot }, { type: 'pose', pose: 'stand', dur: R(1.4, 2.6), expression: 'curious', lookAt: (a) => ({ x: a.x + a.facing * 70, y: a.y + 14 + Math.sin(a.t * 9) * 4 }), tailWag: 0.7,
@@ -189,7 +232,7 @@ export function homeBrain(a, world) {
     case 'play': playTogether(a, friend, world); return null;
     case 'sniffdog': sniffDog(a, friend, world); return null;
     case 'zoomies': {
-      const pts = [randomSpot(L), randomSpot(L), randomSpot(L)];
+      const pts = [spotFor(a, world), spotFor(a, world), spotFor(a, world)];
       return [{ type: 'pose', pose: 'bow', dur: 0.5, expression: 'excited', tailWag: 1, onStart: a => world.sfx('yip') },
         ...pts.map(p => ({ type: 'goto', ...p, run: true, speedMul: 1.2, expression: 'excited', tailWag: 1 })),
         { type: 'pose', pose: 'sit', dur: 1.5, expression: 'happy', tailWag: 1, onStart: () => world.sfx('pant') }];
@@ -204,7 +247,7 @@ export function homeBrain(a, world) {
       const bx = L.basket.x - 46;
       return [{ type: 'goto', x: bx, y: L.basket.y + 8 }, { type: 'pose', pose: 'dig', dur: 0.9, face: 1, onStart: () => world.sfx('pop') },
         { type: 'do', fn: a => { a.carry = toy; a.hop(60); world.sfx(toy === 'squeaky' ? 'squeak' : 'pop'); } },
-        { type: 'goto', ...randomSpot(L), run: true, expression: 'excited', tailWag: 1 },
+        { type: 'goto', ...spotFor(a, world), run: true, expression: 'excited', tailWag: 1 },
         { type: 'pose', pose: 'lie', dur: R(3, 5), expression: 'happy', tailWag: 0.8, onTick: (a, dt, t) => { t.c = (t.c || 0) - dt; if (t.c <= 0) { t.c = 0.9; a.squashImpulse(0.05); if (toy === 'squeaky') world.sfx('squeak'); } } },
         { type: 'do', fn: a => { a.carry = null; const m = a.mouth(now); world.fx.burst('sparkle', m.x, m.y, 3, { speed: [20, 60], size: 14 }); a.dog.needs.fun = clamp(a.dog.needs.fun + 5); } }];
     }
@@ -215,7 +258,7 @@ export function homeBrain(a, world) {
 
 export function poopDelay(a, world) {
   const st = a.stage(world.now);
-  return st === 'puppy' ? R(70, 140) : st === 'young' ? R(110, 220) : R(170, 320);
+  return (st === 'puppy' ? R(70, 140) : st === 'young' ? R(110, 220) : R(170, 320)) * (droopy(a) ? 0.35 : 1); // neglect -> accidents
 }
 
 // Free bowl/bed locks held by actors that were interrupted.

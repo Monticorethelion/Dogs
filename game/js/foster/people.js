@@ -228,8 +228,10 @@ export function drawCoordinator(ctx, x, y, s = 1, t = 0, o = {}) {
 }
 
 // Little home illustration for family cards.
-export function drawHome(ctx, kind, x, y, s = 1) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 2.2;
+// Half-width of a home drawing at scale 1 (for fitting big homes on screen).
+export const HOME_HALF_W = { flat: 13, loft: 13, boat: 20, bungalow: 19, farm: 19, house: 16, cottage: 16 };
+export function drawHome(ctx, kind, x, y, s = 1, o = {}) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = Math.min(2.2, 4.5 / s);
   const wall = { flat: '#d9a383', house: '#f3dfb8', farm: '#d9644a', cottage: '#ffffff', boat: '#5b84c9', bungalow: '#f0c98a', loft: '#a7a3b5' }[kind] || '#f3dfb8';
   const roof = { flat: '#8c5a46', house: '#c8644a', farm: '#7a3b2b', cottage: '#6a8fb5', boat: '#f2c14e', bungalow: '#9c5b3a', loft: '#5a5670' }[kind] || PAL.terracotta;
   if (kind === 'boat') {
@@ -245,7 +247,7 @@ export function drawHome(ctx, kind, x, y, s = 1) {
     ctx.fillStyle = wall; ctx.fillRect(-w / 2, -4, w, 16); ctx.strokeRect(-w / 2, -4, w, 16);
     ctx.fillStyle = roof; ctx.beginPath(); ctx.moveTo(-w / 2 - 4, -3); ctx.lineTo(0, kind === 'bungalow' ? -12 : -17); ctx.lineTo(w / 2 + 4, -3); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = PAL.cocoa; ctx.fillRect(-3, 3, 6, 9);
-    if (kind === 'house' || kind === 'farm') { ctx.fillStyle = PAL.sage; ctx.beginPath(); ctx.arc(w / 2 + 7, 6, 6, 0, 7); ctx.fill(); ctx.stroke(); }
+    if ((kind === 'house' || kind === 'farm') && !o.noBush) { ctx.fillStyle = PAL.sage; ctx.beginPath(); ctx.arc(w / 2 + 7, 6, 6, 0, 7); ctx.fill(); ctx.stroke(); }
   }
   ctx.restore();
 }

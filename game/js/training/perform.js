@@ -21,6 +21,9 @@ export function successChance(dog, trickId) {
   if (e < 20) p *= 0.75; else if (e < 40) p *= 0.9;
   if (b < 25) p *= 0.85;
   if (fun < 15) p *= 0.9;
+  // Reliable means reliable: a 100% trick almost never fails, however tired or bored the dog is.
+  if (m >= 100) return Math.max(0.985, Math.min(0.995, p + 0.02));
+  if (m >= 90) p = Math.max(p, 0.9);
   return clamp01(Math.min(0.98, p));
 }
 
@@ -30,7 +33,7 @@ export function performTrick(dog, trickId, rng = Math.random, { clarity } = {}) 
   if (!t) return { ok: false, pose: 'stand', quality: 0, fail: 'confused' };
   const c = clarity == null ? null : clamp01(clarity);
   let p = successChance(dog, trickId);
-  if (c != null) p = clamp01(Math.min(0.98, p * (0.78 + 0.3 * c)));
+  if (c != null) p = m >= 100 ? Math.min(0.995, p * (0.985 + 0.015 * c)) : clamp01(Math.min(0.98, p * (0.78 + 0.3 * c)));
   if (rng() < p) {
     let q = 0.3 + 0.62 * (m / 100) + (rng() - 0.5) * 0.24 * (1.15 - m / 100);
     if (c != null) q += (c - 0.6) * 0.3;
@@ -43,6 +46,6 @@ export function performTrick(dog, trickId, rng = Math.random, { clarity } = {}) 
     const did = others[Math.floor(rng() * others.length) % others.length];
     return { ok: false, pose: TRICKS[did].pose, quality: 0, fail: 'wrong', did };
   }
-  if (r < 0.78 || m < 10) return { ok: false, pose: 'stand', quality: 0, fail: 'confused' };
+  if (r < 0.78 || m < 10 || m >= 90) return { ok: false, pose: 'stand', quality: 0, fail: 'confused' };
   return { ok: false, pose: 'walk', quality: 0, fail: 'wander' };
 }

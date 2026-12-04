@@ -44,7 +44,7 @@ export function palette(coat, sen) {
   const base = coat.base, acc = coat.accent;
   const L = lum(base);
   const dark = L < 0.28;
-  const grey = '#e4e0db';
+  const grey = '#f7f4ef';
   return {
     base,
     accent: acc,
@@ -52,12 +52,15 @@ export function palette(coat, sen) {
     far: mix(base, '#3b2a22', dark ? 0.3 : 0.3),
     light: mix(base, '#ffffff', dark ? 0.14 : 0.3),
     accShade: mix(acc, '#3b2a22', 0.14),
-    outline: dark ? mix(base, '#000000', 0.55) : OUTLINE,
+    outline: dark ? mix(base, '#000000', 0.55) : L > 0.66 ? '#4d3328' : OUTLINE,
     line: dark ? mix(base, '#ffffff', 0.12) : mix(base, OUTLINE, 0.45), // inner fur lines
     inner: mix('#f2a9a0', base, dark ? 0.55 : 0.25), // inner ear
-    grey: mix(grey, base, dark ? 0.12 : 0.3),
+    grey: mix(grey, base, dark ? 0.06 : 0.1), // senior frosting: near-white so it reads on light coats too
     sen,
     dark,
+    // light coats (cream, white, pale gold) vanish on the tan floor: darker inner rim + slightly bolder outline
+    lightCoat: L > 0.66,
+    rim: mix(base, '#7a5236', L > 0.8 ? 0.42 : 0.34),
     accDark: lum(acc) < L,
   };
 }
@@ -96,10 +99,10 @@ export function proportions(dog, now) {
     hipRy: 27.5 * bm('hip') * bm('hipY') * (1 + 0.06 * pp - 0.07 * lanky),
     legLen: 60 * bm('leg') * (1 - 0.36 * pp + 0.1 * lanky),
     legW: 13.5 * bm('legW') * (1 + 0.14 * pp - 0.1 * lanky),
-    pawRx: 9.5 * bm('paw') * (1 + 0.42 * pp),
-    pawRy: 6.2 * bm('paw') * (1 + 0.36 * pp),
+    pawRx: 9.5 * bm('paw') * (1 + 0.62 * pp),          // puppies: big clumsy paws
+    pawRy: 6.2 * bm('paw') * (1 + 0.5 * pp),
     neckLen: 30 * bm('neck') * (1 - 0.4 * pp),
-    snoutLen: sn[0] * (1 - 0.5 * pp) * (b.snout === 'long' ? bm('head') : 1),
+    snoutLen: sn[0] * (1 - 0.62 * pp) * (b.snout === 'long' ? bm('head') : 1),
     tailLen: tl[0] * (1 - 0.3 * pp),
     tailW: tl[1] * (1 + 0.1 * pp),
     ow: 2.4 / Math.pow(k, 0.62), owBase: 2.4 / Math.pow(k, 0.62),        // outline width in local units (~2.4px for an adult at scale 1)

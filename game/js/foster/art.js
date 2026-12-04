@@ -1,6 +1,6 @@
 // Shared drawing helpers for fostering: dog fitting, photo scenes, polaroids, rings, chips, particles, grew-up card.
 import { PAL, font, text, roundRect, icon, wrapText } from '../ui.js';
-import { drawDog, dogBounds } from '../dog/render.js';
+import { drawDog, dogBounds, dogAnchors } from '../dog/render.js';
 import { stageOf } from '../state.js';
 import { STAGES, MS_PER_DOG_MONTH } from '../config.js';
 import { drawHome, drawPerson } from './people.js';
@@ -22,10 +22,96 @@ export function fitPlace(dog, now, x, y, w, h, o = {}) {
 export function drawDogFit(ctx, dog, x, y, w, h, o = {}) {
   const now = o.now;
   const pl = fitPlace(dog, now, x, y, w, h, o);
-  drawDog(ctx, dog, { x: pl.x, y: pl.y, scale: pl.scale, now, facing: o.facing ?? 1, pose: o.pose || 'sit', t: o.t || 0,
+  drawDogG(ctx, dog, { x: pl.x, y: pl.y, scale: pl.scale, now, facing: o.facing ?? 1, pose: o.pose || 'sit', t: o.t || 0,
     expression: o.expression || 'happy', tailWag: o.tailWag ?? 0.6, view: o.view || 'side', lookAt: o.lookAt || null, dirty: o.dirty || 0,
     key: o.key, blend: o.blend, accessory: o.accessory });
   return pl.scale;
+}
+
+// ---------- special-needs gear: visible on every drawing of the dog ----------
+// drawDogG = drawDog + the dog's gear (glasses, cone, wheel cart, eye patch). Same opts as drawDog.
+const FRONT_POSES = new Set(['stand', 'sit', 'lie', 'sleep', 'beg', 'shake']);
+export function drawDogG(ctx, dog, o) {
+  const cart = dog.need === 'cart';
+  if (cart) drawNeedGear(ctx, dog, o, 'back');
+  drawDog(ctx, dog, o);
+  if (dog.need) drawNeedGear(ctx, dog, o, 'front');
+}
+export function drawNeedGear(ctx, dog, o, layer = 'front') {
+  const need = dog.need;
+  if (!need || !['glasses', 'cone', 'cart', 'patch'].includes(need)) return;
+  const pose = o.pose || 'stand';
+  if (pose === 'sleep' && need !== 'cart' && need !== 'cone') return;
+  const front = o.view === 'front' && FRONT_POSES.has(pose);
+  const a = dogAnchors(dog, o), F = o.facing ?? 1;
+  ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (front) {
+    const R = Math.max(4, (a.mouth.y - a.head.y) / 1.15), hy = a.head.y + 0.6 * R, cx = a.head.x;
+    const lw = Math.max(1.5, R * 0.07);
+    if (need === 'glasses' && layer === 'front') {
+      ctx.strokeStyle = '#3b2a22'; ctx.lineWidth = lw * 1.3; ctx.fillStyle = 'rgba(190,225,255,0.28)';
+      for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(cx + sx * R * 0.55, hy - R * 0.02, R * 0.36, 0, 7); ctx.fill(); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(cx - R * 0.2, hy - R * 0.08); ctx.quadraticCurveTo(cx, hy - R * 0.2, cx + R * 0.2, hy - R * 0.08); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = lw;
+      for (const sx of [-1, 1]) { ctx.beginPath(); ctx.arc(cx + sx * R * 0.55, hy - R * 0.02, R * 0.25, -2.4, -1.7); ctx.stroke(); }
+    } else if (need === 'patch' && layer === 'front') {
+      ctx.fillStyle = '#3b2a22'; ctx.beginPath(); ctx.ellipse(cx + R * 0.55, hy - R * 0.02, R * 0.3, R * 0.26, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#3b2a22'; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(cx - R * 1.0, hy - R * 0.55); ctx.lineTo(cx + R * 1.05, hy + R * 0.3); ctx.stroke();
+    } else if (need === 'cone' && layer === 'front') {
+      ctx.fillStyle = 'rgba(225,240,255,0.32)'; ctx.strokeStyle = 'rgba(90,120,150,0.85)'; ctx.lineWidth = lw * 1.4;
+      ctx.beginPath(); ctx.ellipse(cx, hy + R * 0.25, R * 1.75, R * 1.55, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(cx, hy + R * 0.95, R * 0.75, R * 0.3, 0, 0, 7); ctx.stroke();
+    } else if (need === 'cart') {
+      const b = dogBounds(dog, o), r = Math.max(6, R * 0.62);
+      if (layer === 'back') { ctx.strokeStyle = '#5b6b7a'; ctx.lineWidth = lw * 1.6; ctx.beginPath(); ctx.moveTo(b.x + 2, o.y - r); ctx.lineTo(b.x + b.w - 2, o.y - r); ctx.stroke(); }
+      else for (const wx of [b.x - r * 0.2, b.x + b.w + r * 0.2]) wheel(ctx, wx, o.y - r, r, lw, o.t || 0);
+    }
+    ctx.restore(); return;
+  }
+  // side view
+  const R = Math.max(4, (a.mouth.y - a.head.y) / 1.35);
+  const hc = { x: a.head.x, y: a.head.y + 0.9 * R };
+  const lw = Math.max(1.5, R * 0.08);
+  const eye = { x: hc.x + F * R * 0.42, y: hc.y - R * 0.12 };
+  if (need === 'glasses' && layer === 'front') {
+    ctx.strokeStyle = '#3b2a22'; ctx.lineWidth = lw * 1.3; ctx.fillStyle = 'rgba(190,225,255,0.3)';
+    ctx.beginPath(); ctx.arc(eye.x, eye.y, R * 0.34, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(eye.x - F * R * 0.34, eye.y - R * 0.04); ctx.lineTo(hc.x - F * R * 0.55, hc.y - R * 0.3); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(eye.x, eye.y, R * 0.22, -2.4, -1.7); ctx.stroke();
+  } else if (need === 'patch' && layer === 'front') {
+    ctx.fillStyle = '#3b2a22'; ctx.beginPath(); ctx.ellipse(eye.x, eye.y, R * 0.28, R * 0.24, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#3b2a22'; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(eye.x, eye.y - R * 0.2); ctx.lineTo(hc.x - F * R * 0.7, hc.y - R * 0.75); ctx.stroke();
+  } else if (need === 'cone' && layer === 'front') {
+    // a clear recovery cone: narrow at the neck, opening past the nose
+    const dx = a.mouth.x - hc.x, dy = a.mouth.y - hc.y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+    const n0 = { x: hc.x - ux * R * 0.75, y: hc.y - uy * R * 0.75 }, n1 = { x: hc.x + ux * R * 1.25, y: hc.y + uy * R * 1.25 };
+    const w0 = R * 0.75, w1 = R * 1.6;
+    ctx.fillStyle = 'rgba(225,240,255,0.32)'; ctx.strokeStyle = 'rgba(90,120,150,0.85)'; ctx.lineWidth = lw * 1.3;
+    ctx.beginPath(); ctx.moveTo(n0.x + nx * w0, n0.y + ny * w0); ctx.lineTo(n1.x + nx * w1, n1.y + ny * w1);
+    ctx.lineTo(n1.x - nx * w1, n1.y - ny * w1); ctx.lineTo(n0.x - nx * w0, n0.y - ny * w0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(n1.x, n1.y, R * 0.35, w1, Math.atan2(uy, ux), 0, 7); ctx.stroke();
+  } else if (need === 'cart' && !/^(sleep|lie|belly|roll|playdead)$/.test(pose)) {
+    const r = Math.max(6, R * 0.6), wx = a.tail.x + F * r * 0.1, wy = o.y - r;
+    if (layer === 'back') {
+      // far wheel + harness bar from the shoulders to the axle
+      wheel(ctx, wx + F * r * 0.15, wy - r * 0.08, r * 0.92, lw, o.t || 0, true);
+    } else {
+      ctx.strokeStyle = '#3b2a22'; ctx.lineWidth = lw * 2.4; ctx.beginPath(); ctx.moveTo(a.back.x + F * R * 0.5, a.back.y + R * 0.9); ctx.lineTo(wx, wy); ctx.stroke();
+      ctx.strokeStyle = '#5ec2e8'; ctx.lineWidth = lw * 1.4; ctx.stroke();
+      wheel(ctx, wx, wy, r, lw, o.t || 0);
+    }
+  }
+  ctx.restore();
+}
+function wheel(ctx, x, y, r, lw, t, far = false) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = far ? '#4a4a52' : '#3b3b44'; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill();
+  ctx.fillStyle = far ? '#9aa3ad' : '#cfd6dd'; ctx.beginPath(); ctx.arc(0, 0, r * 0.7, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#3b2a22'; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.stroke();
+  ctx.rotate(t * 2); ctx.strokeStyle = '#7d8790'; ctx.lineWidth = lw * 0.8;
+  for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 4); ctx.beginPath(); ctx.moveTo(-r * 0.68, 0); ctx.lineTo(r * 0.68, 0); ctx.stroke(); }
+  ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(0, 0, r * 0.18, 0, 7); ctx.fill();
+  ctx.restore();
 }
 // Expression that suits a dog's temperament: shy dogs that don't trust you yet look wary, not tongue-out happy.
 export function moodFace(dog, happy = 'happy') {
@@ -75,18 +161,77 @@ export function sceneBg(ctx, scene, x, y, w, h, t = 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.7)'; for (let i = 0; i < 5; i++) ctx.fillRect(x + ((i * 0.23 + t * 0.02) % 1) * w, hz - h * 0.06, w * 0.08, 2);
       ctx.fillStyle = '#f3dba6'; ctx.fillRect(x, hz, w, h); ctx.fillStyle = '#e9c98a'; for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc(x + (i * 0.37 % 1) * w, hz + h * (0.12 + (i * 0.21 % 0.3)), 2, 0, 7); ctx.fill(); }
       break;
-    case 'snow':
-      ctx.fillStyle = g('#cfe0ee', '#f6fbff'); ctx.fillRect(x, y, w, h); ctx.fillStyle = '#ffffff'; ctx.fillRect(x, hz, w, h);
-      ctx.fillStyle = 'rgba(255,255,255,0.9)'; for (let i = 0; i < 16; i++) { ctx.beginPath(); ctx.arc(x + (i * 0.618 % 1) * w, y + ((i * 0.37 + t * 0.05) % 1) * h, 2.5, 0, 7); ctx.fill(); }
-      break;
+    case 'snow': {
+      ctx.fillStyle = g('#b9d3ea', '#eef6ff', y, hz); ctx.fillRect(x, y, w, h);
+      // snowy hills with little pines
+      ctx.fillStyle = '#dfeaf5'; ctx.beginPath(); ctx.moveTo(x, hz - h * 0.05);
+      ctx.quadraticCurveTo(x + w * 0.3, hz - h * 0.22, x + w * 0.62, hz - h * 0.06); ctx.quadraticCurveTo(x + w * 0.85, hz - h * 0.16, x + w, hz - h * 0.04);
+      ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.fill();
+      for (const [px, ph] of [[0.12, 0.2], [0.2, 0.15], [0.82, 0.22], [0.9, 0.16]]) {
+        const tx = x + px * w, ty = hz - h * 0.08, th = h * ph;
+        ctx.fillStyle = '#7d6250'; ctx.fillRect(tx - th * 0.05, ty - th * 0.15, th * 0.1, th * 0.2);
+        for (let k = 0; k < 3; k++) { const yy = ty - th * 0.15 - k * th * 0.28, ww = th * (0.38 - k * 0.09);
+          ctx.fillStyle = '#5f8f72'; ctx.beginPath(); ctx.moveTo(tx - ww, yy); ctx.lineTo(tx, yy - th * 0.42); ctx.lineTo(tx + ww, yy); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(tx - ww * 0.45, yy - th * 0.22); ctx.lineTo(tx, yy - th * 0.42); ctx.lineTo(tx + ww * 0.45, yy - th * 0.22); ctx.closePath(); ctx.fill(); }
+      }
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(x, hz + h * 0.02); ctx.quadraticCurveTo(x + w * 0.5, hz - h * 0.04, x + w, hz + h * 0.03); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.fill();
+      ctx.fillStyle = 'rgba(150,180,210,0.25)'; for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.ellipse(x + (i * 0.29 % 1) * w, hz + h * (0.12 + (i * 0.13 % 0.25)), w * 0.08, h * 0.012, 0, 0, 7); ctx.fill(); }
+      // a little snowman
+      const sx = x + w * 0.84, sy = hz + h * 0.1, sr = Math.min(w, h) * 0.06;
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(90,61,49,0.45)'; ctx.lineWidth = 1.5;
+      for (const [oy, r] of [[0, 1], [-1.5, 0.7]]) { ctx.beginPath(); ctx.arc(sx, sy + oy * sr, r * sr, 0, 7); ctx.fill(); ctx.stroke(); }
+      ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.moveTo(sx, sy - 1.5 * sr); ctx.lineTo(sx + sr * 0.6, sy - 1.45 * sr); ctx.lineTo(sx, sy - 1.38 * sr); ctx.fill();
+      ctx.fillStyle = '#d84a3a'; ctx.fillRect(sx - sr * 0.7, sy - sr * 1.0, sr * 1.4, sr * 0.22);
+      ctx.fillStyle = 'rgba(255,255,255,0.95)'; for (let i = 0; i < 22; i++) { ctx.beginPath(); ctx.arc(x + (i * 0.618 % 1) * w, y + ((i * 0.37 + t * 0.06) % 1) * h, 1.5 + (i % 3), 0, 7); ctx.fill(); }
+      break; }
     case 'sofa': {
-      ctx.fillStyle = g('#f6d9b8', '#f0c9a0'); ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = 'rgba(255,255,255,0.25)'; for (let i = 0; i < 8; i++) ctx.fillRect(x + i * w / 8, y, w / 16, h * 0.6);
-      ctx.fillStyle = '#b8835a'; ctx.fillRect(x, y + h * 0.8, w, h * 0.2);
-      ctx.fillStyle = '#7fa7c9'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2;
-      roundRect(ctx, x + w * 0.05, y + h * 0.32, w * 0.9, h * 0.32, 14); ctx.fill(); ctx.stroke();
-      roundRect(ctx, x + w * 0.02, y + h * 0.55, w * 0.96, h * 0.25, 12); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = PAL.butter; roundRect(ctx, x + w * 0.1, y + h * 0.42, w * 0.18, h * 0.16, 8); ctx.fill(); ctx.stroke();
+      // cosy living room: striped wallpaper, a framed picture, a floor lamp, a soft sofa with a throw and a pillow, a round rug
+      ctx.fillStyle = g('#f8e2c4', '#f1cfa6'); ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)'; for (let i = 0; i < 10; i++) ctx.fillRect(x + i * w / 10, y, w / 20, h * 0.75);
+      const fy = y + h * 0.8, u = Math.min(w, h * 1.3);
+      ctx.fillStyle = '#c99a6b'; ctx.fillRect(x, fy - 5, w, 6);
+      ctx.fillStyle = '#d6a878'; ctx.fillRect(x, fy, w, h);
+      ctx.strokeStyle = 'rgba(90,61,49,0.13)'; ctx.lineWidth = 1.5; for (let yy = fy + 10; yy < y + h; yy += 12) { ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke(); }
+      ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = Math.max(1.5, u * 0.008); ctx.lineJoin = 'round';
+      // framed picture
+      const fw = w * 0.2, fh = h * 0.17, fx = x + w * 0.66, fyy = y + h * 0.08;
+      ctx.fillStyle = '#b07a4a'; roundRect(ctx, fx, fyy, fw, fh, 4); ctx.fill(); ctx.stroke();
+      ctx.save(); ctx.beginPath(); ctx.rect(fx + fw * 0.12, fyy + fh * 0.14, fw * 0.76, fh * 0.72); ctx.clip();
+      ctx.fillStyle = '#bfe3f7'; ctx.fillRect(fx, fyy, fw, fh); ctx.fillStyle = '#9fd08a'; ctx.beginPath(); ctx.arc(fx + fw * 0.4, fyy + fh * 1.05, fw * 0.5, 0, 7); ctx.fill();
+      ctx.fillStyle = PAL.butter; ctx.beginPath(); ctx.arc(fx + fw * 0.72, fyy + fh * 0.35, fh * 0.12, 0, 7); ctx.fill(); ctx.restore();
+      // floor lamp
+      const lx = x + w * 0.1;
+      ctx.strokeStyle = '#7a5a3a'; ctx.lineWidth = Math.max(2, u * 0.012); ctx.beginPath(); ctx.moveTo(lx, fy); ctx.lineTo(lx, y + h * 0.2); ctx.stroke();
+      ctx.lineWidth = Math.max(1.5, u * 0.008); ctx.strokeStyle = PAL.cocoa;
+      ctx.fillStyle = '#ffe6a8'; ctx.beginPath(); ctx.moveTo(lx - w * 0.06, y + h * 0.22); ctx.lineTo(lx + w * 0.06, y + h * 0.22); ctx.lineTo(lx + w * 0.04, y + h * 0.1); ctx.lineTo(lx - w * 0.04, y + h * 0.1); ctx.closePath(); ctx.fill(); ctx.stroke();
+      const lg = ctx.createRadialGradient(lx, y + h * 0.24, 2, lx, y + h * 0.24, w * 0.22); lg.addColorStop(0, 'rgba(255,230,160,0.45)'); lg.addColorStop(1, 'rgba(255,230,160,0)');
+      ctx.fillStyle = lg; ctx.fillRect(x, y, w, h);
+      // sofa
+      const sx0 = x + w * 0.06, sx1 = x + w * 0.94, sw = sx1 - sx0, sb = fy - h * 0.03;
+      const body = '#7fb0a8', dark = '#679a92', light = '#9cc7bf';
+      ctx.fillStyle = '#7a5a3a'; for (const lx2 of [sx0 + sw * 0.06, sx1 - sw * 0.06]) roundRect(ctx, lx2 - 4, sb - 2, 8, h * 0.045, 2), ctx.fill();
+      ctx.fillStyle = body; roundRect(ctx, sx0 + sw * 0.06, y + h * 0.36, sw * 0.88, h * 0.3, h * 0.06); ctx.fill(); ctx.stroke(); // back
+      ctx.fillStyle = light; for (let i = 0; i < 2; i++) { roundRect(ctx, sx0 + sw * (0.12 + i * 0.39), y + h * 0.4, sw * 0.37, h * 0.22, h * 0.05); ctx.fill(); ctx.stroke(); }
+      ctx.strokeStyle = 'rgba(90,61,49,0.25)'; for (let i = 0; i < 2; i++) for (const k of [0.33, 0.66]) { ctx.beginPath(); ctx.arc(sx0 + sw * (0.12 + i * 0.39 + 0.37 * k), y + h * 0.51, 1.8, 0, 7); ctx.stroke(); }
+      ctx.strokeStyle = PAL.cocoa;
+      ctx.fillStyle = dark; roundRect(ctx, sx0 + sw * 0.05, y + h * 0.6, sw * 0.9, sb - (y + h * 0.6), h * 0.04); ctx.fill(); ctx.stroke(); // seat front
+      ctx.fillStyle = body; for (let i = 0; i < 2; i++) { roundRect(ctx, sx0 + sw * (0.1 + i * 0.4), y + h * 0.58, sw * 0.4, h * 0.08, h * 0.03); ctx.fill(); ctx.stroke(); }
+      for (const ax of [sx0, sx1 - sw * 0.11]) { ctx.fillStyle = body; roundRect(ctx, ax, y + h * 0.47, sw * 0.11, sb - (y + h * 0.47), sw * 0.05); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(ctx, ax + sw * 0.02, y + h * 0.49, sw * 0.07, h * 0.04, 6); ctx.fill(); }
+      // knitted throw over the right arm
+      ctx.fillStyle = '#f2c14e'; ctx.beginPath(); ctx.moveTo(sx1 - sw * 0.13, y + h * 0.46); ctx.quadraticCurveTo(sx1 - sw * 0.02, y + h * 0.43, sx1 + sw * 0.01, y + h * 0.5);
+      ctx.lineTo(sx1 - sw * 0.01, y + h * 0.72); ctx.lineTo(sx1 - sw * 0.12, y + h * 0.7); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(160,110,30,0.45)'; for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(sx1 - sw * (0.125 - k * 0.03), y + h * 0.47); ctx.lineTo(sx1 - sw * (0.12 - k * 0.03), y + h * 0.71); ctx.stroke(); }
+      ctx.strokeStyle = PAL.cocoa;
+      // pillow with a heart
+      ctx.save(); ctx.translate(sx0 + sw * 0.2, y + h * 0.5); ctx.rotate(-0.2);
+      const pw2 = sw * 0.15;
+      ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.moveTo(-pw2 / 2, -pw2 / 2); ctx.quadraticCurveTo(0, -pw2 * 0.38, pw2 / 2, -pw2 / 2); ctx.quadraticCurveTo(pw2 * 0.38, 0, pw2 / 2, pw2 / 2);
+      ctx.quadraticCurveTo(0, pw2 * 0.38, -pw2 / 2, pw2 / 2); ctx.quadraticCurveTo(-pw2 * 0.38, 0, -pw2 / 2, -pw2 / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+      icon(ctx, 'heart', 0, 0, pw2 * 0.45, '#fff5f0'); ctx.restore();
+      // round rug
+      ctx.fillStyle = '#e98f7a'; ctx.beginPath(); ctx.ellipse(x + w / 2, fy + h * 0.1, w * 0.4, h * 0.06, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#f6c36a'; ctx.beginPath(); ctx.ellipse(x + w / 2, fy + h * 0.1, w * 0.3, h * 0.042, 0, 0, 7); ctx.fill();
       break; }
     case 'kennel': { // the rescue's cosy meeting room: paw wallpaper, skirting, a plaid blanket on the floor
       ctx.fillStyle = g('#fbe3c6', '#f5d2aa', y, y + h * 0.7); ctx.fillRect(x, y, w, h);
@@ -153,9 +298,13 @@ const OUTDOOR = new Set(['garden', 'park', 'field', 'beach', 'canal', 'snow']);
 export const DOG_PER_PERSON = 0.6; // dog scale relative to person scale (adult retriever ~ hip height)
 export function dogPhoto(ctx, dog, at, scene, pose, x, y, w, h, t = 0, o = {}) {
   sceneBg(ctx, scene, x, y, w, h, t);
-  const fam = o.fam;
+  const fam = o.framing === 'family' || !o.framing ? o.fam : null;
+  const exp = o.expression || (pose === 'sleep' ? 'sleepy' : stageOf(dog, at).id === 'senior' ? 'blissful' : 'happy');
   if (!fam) {
-    drawDogFit(ctx, dog, x + w * 0.06, y + h * 0.08, w * 0.88, h * 0.86, { now: at, pose, t, expression: o.expression || 'happy', tailWag: 0.9, facing: o.facing ?? 1, key: o.key, blend: false });
+    if (o.framing === 'close') { // close-up portrait: the dog fills the frame, face to the camera when the pose allows
+      const fv = FRONT_POSES.has(pose) && pose !== 'sleep';
+      drawDogFit(ctx, dog, x - w * 0.02, y + h * 0.06, w * 1.04, h * 1.0, { now: at, pose, t, expression: exp, tailWag: 0.9, view: fv ? 'front' : 'side', facing: o.facing ?? -1, key: o.key, blend: false, fill: 1.0, footPad: -h * 0.04 });
+    } else drawDogFit(ctx, dog, x + w * 0.06, y + h * 0.08, w * 0.88, h * 0.86, { now: at, pose, t, expression: exp, tailWag: 0.9, facing: o.facing ?? 1, key: o.key, blend: false });
     return;
   }
   const ps = Math.min(h * 0.8 / 165, w / 260);
@@ -166,7 +315,7 @@ export function dogPhoto(ctx, dog, at, scene, pose, x, y, w, h, t = 0, o = {}) {
   const k = ps * DOG_PER_PERSON;
   const b = dogBounds(dog, { x: 0, y: 0, scale: k, now: at, pose, facing: 1, t: 0, blend: false });
   const dx = x + w * (ms.length > 1 ? 0.34 : 0.4) - (b.x + b.w / 2);
-  drawDog(ctx, dog, { x: Math.max(x + 6 - b.x, dx), y: feet, scale: k, now: at, pose, t, expression: o.expression || 'happy', tailWag: 0.9, facing: 1, key: o.key, blend: false });
+  drawDogG(ctx, dog, { x: Math.max(x + 6 - b.x, dx), y: feet, scale: k, now: at, pose, t, expression: exp, tailWag: 0.9, facing: 1, key: o.key, blend: false });
 }
 
 // Progress ring with centered label.
@@ -220,38 +369,81 @@ export function envelope(ctx, x, y, w, h, open = false, color = '#fff4e0') {
 export function beforeTime(dog, card) {
   const fromSt = STAGES.find(s => s.id === card.from) || STAGES[0];
   const toSt = STAGES.find(s => s.id === card.to) || STAGES[1];
+  // "then" = when you first met (if that was during the earlier stage), else early in that stage
+  const start = dog.birthAt + (fromSt.fromMonths + (fromSt.fromMonths === 0 ? 1.2 : 1.5)) * MS_PER_DOG_MONTH;
+  const end = dog.birthAt + (toSt.fromMonths - 1) * MS_PER_DOG_MONTH;
+  if (dog.arrivedAt && dog.arrivedAt < end) return Math.max(start, dog.arrivedAt);
   const m = Math.max(fromSt.fromMonths + 1.5, Math.min(toSt.fromMonths - 2, fromSt.fromMonths + (toSt.fromMonths - fromSt.fromMonths) * 0.3));
   return dog.birthAt + m * MS_PER_DOG_MONTH;
 }
-export function drawGrewUp(ctx, dog, card, x, y, w, h, t, now) {
+// The growth moment: the dog sits by a door frame; it starts at its old size, a pencil mark records its height,
+// then it grows (the renderer ages it smoothly) up to today's size and a second mark goes on the frame.
+// el = seconds since the card appeared (drives the animation). Same pose + facing at both ages, one shared scale.
+export function drawGrewUp(ctx, dog, card, x, y, w, h, t, now, el = 99) {
   const before = beforeTime(dog, card);
   const toSt = STAGES.find(s => s.id === card.to) || stageOf(dog, now);
   const fromSt = STAGES.find(s => s.id === card.from) || STAGES[0];
-  // sunburst
-  ctx.save(); ctx.translate(x + w / 2, y + h * 0.5);
-  ctx.rotate(t * 0.2);
-  for (let i = 0; i < 16; i++) { ctx.fillStyle = i % 2 ? 'rgba(255,217,122,0.35)' : 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, w * 0.6, i * Math.PI / 8, (i + 1) * Math.PI / 8); ctx.fill(); }
-  ctx.restore();
-  // two polaroids side by side; both dogs drawn at ONE scale (fitted to the grown-up) so the size change is the payoff
-  const bw = w * 0.46, bh = Math.min(h * 0.86, bw * 1.12), by = y + (h - bh) / 2 - h * 0.04;
-  const pad = bw * 0.07, iw = bw - pad * 2, ih = bh - pad - Math.max(26, bh * 0.18);
-  const facing = 1, key = 'grew_' + dog.id;
-  const bA = dogBounds(dog, { x: 0, y: 0, scale: 1, now, pose: 'sit', facing, t: 0, blend: false });
-  const sc = Math.min((iw - 16) / bA.w, (ih * 0.8) / bA.h);
-  const snap = (c, at, px, py, pw, ph, exp, k2) => {
-    const b = dogBounds(dog, { x: 0, y: 0, scale: sc, now: at, pose: 'sit', facing, t: 0, blend: false });
-    drawDog(c, dog, { x: px + pw / 2 - (b.x + b.w / 2), y: py + ph - 8, scale: sc, now: at, pose: 'sit', t, expression: exp, tailWag: 0.8, facing, key: key + k2, blend: false });
+  const ez = u => 1 - Math.pow(1 - Math.max(0, Math.min(1, u)), 3);
+  const grow = ez((el - 0.9) / 1.8), done = el > 2.8;
+  ctx.save(); ctx.beginPath(); roundRect(ctx, x, y, w, h, 18); ctx.clip();
+  // room: soft wallpaper + floorboards
+  const fy = y + h * 0.86;
+  const gw = ctx.createLinearGradient(0, y, 0, fy); gw.addColorStop(0, '#fff1dc'); gw.addColorStop(1, '#fbdcb8');
+  ctx.fillStyle = gw; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = 'rgba(239,138,106,0.10)'; for (let i = 0; i < 12; i++) ctx.fillRect(x + i * w / 12, y, w / 24, fy - y);
+  ctx.fillStyle = '#d6a878'; ctx.fillRect(x, fy, w, h); ctx.fillStyle = '#c3925f'; ctx.fillRect(x, fy - 4, w, 6);
+  // door frame with a growth chart
+  const dx0 = x + w * 0.1, dw = w * 0.13, dtop = y + 14;
+  ctx.fillStyle = '#e8c49a'; ctx.fillRect(dx0 + dw, dtop + 10, w * 0.12, fy - dtop - 10); // the open doorway (hall beyond)
+  ctx.fillStyle = 'rgba(90,61,49,0.12)'; ctx.fillRect(dx0 + dw, dtop + 10, w * 0.12, fy - dtop - 10);
+  ctx.fillStyle = '#f7ead6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
+  ctx.fillRect(dx0, dtop, dw, fy - dtop); ctx.strokeRect(dx0, dtop, dw, fy - dtop);
+  ctx.fillRect(dx0, dtop, dw + w * 0.16, 14); ctx.strokeRect(dx0, dtop, dw + w * 0.16, 14);
+  // ruler ticks
+  ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.lineWidth = 1.5;
+  for (let yy = fy - 12, k = 0; yy > dtop + 20; yy -= 12, k++) { ctx.beginPath(); ctx.moveTo(dx0 + dw - (k % 4 ? 8 : 16), yy); ctx.lineTo(dx0 + dw, yy); ctx.stroke(); }
+  // the dog: one scale for both ages (fitted to today's size), same sit pose, facing the frame
+  const facing = -1, key = 'grew_' + dog.id;
+  const bNow = dogBounds(dog, { x: 0, y: 0, scale: 1, now, pose: 'sit', facing, t: 0, blend: false });
+  const sc = Math.min((w * 0.5) / bNow.w, (fy - y - 46) / bNow.h);
+  const at = before + (now - before) * grow;
+  const cx = x + w * 0.62;
+  const place = when => { const b = dogBounds(dog, { x: 0, y: 0, scale: sc, now: when, pose: 'sit', facing, t: 0, blend: false }); return { x: cx - (b.x + b.w / 2), top: fy + b.y, b }; };
+  const pB = place(before), pN = place(now), pA = place(at);
+  // pencil marks (old one from the start, new one once grown)
+  const mark = (my, label, col, a) => {
+    ctx.save(); ctx.globalAlpha = a;
+    ctx.strokeStyle = col; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(dx0 + 4, my); ctx.lineTo(dx0 + dw + 8, my); ctx.stroke();
+    ctx.setLineDash([5, 5]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(dx0 + dw + 8, my); ctx.lineTo(pB.x + pB.b.x - 4, my); ctx.stroke(); ctx.setLineDash([]);
+    ctx.restore();
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(dx0 + dw + 12, my - 11); ctx.rotate(-0.04);
+    text(ctx, label, 0, 0, { size: 14, color: col, align: 'left', stroke: { color: '#fff6ea', width: 4 } }); ctx.restore();
   };
-  polaroid(ctx, x + w * 0.25, by + bh / 2, bw, bh, -0.05, (c, px, py, pw, ph) => {
-    sceneBg(c, 'kennel', px, py, pw, ph, t); snap(c, before, px, py, pw, ph, 'happy', 'a');
-  }, fromSt.label, { captionSize: 17 });
-  polaroid(ctx, x + w * 0.75, by + bh / 2, bw, bh, 0.04, (c, px, py, pw, ph) => {
-    sceneBg(c, 'kennel', px, py, pw, ph, t); snap(c, now, px, py, pw, ph, 'excited', 'b');
-  }, toSt.label, { captionSize: 17 });
-  // arrow
-  ctx.save(); ctx.translate(x + w / 2, by + bh / 2 + 10 + Math.sin(t * 4) * 3);
-  ctx.fillStyle = PAL.coral; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(-16, -8); ctx.lineTo(4, -8); ctx.lineTo(4, -17); ctx.lineTo(20, 0); ctx.lineTo(4, 17); ctx.lineTo(4, 8); ctx.lineTo(-16, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+  mark(pB.top, `${fromSt.label}`, '#8a6a4a', Math.min(1, el * 3));
+  if (grow > 0.98) mark(pN.top, `${toSt.label}!`, PAL.coral, Math.min(1, (el - 2.7) * 3));
+  // growth arrow between the marks
+  if (done && pB.top - pN.top > 16) {
+    const ax = dx0 - 12, a = Math.min(1, (el - 2.8) * 3);
+    ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = PAL.coral; ctx.fillStyle = PAL.coral; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(ax, pB.top); ctx.lineTo(ax, pN.top + 8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ax - 7, pN.top + 10); ctx.lineTo(ax, pN.top); ctx.lineTo(ax + 7, pN.top + 10); ctx.fill(); ctx.restore();
+  }
+  // ghost of the old size while growing
+  if (grow > 0 && grow < 1) { ctx.save(); ctx.globalAlpha = 0.25 * (1 - grow); drawDog(ctx, dog, { x: pB.x, y: fy, scale: sc, now: before, pose: 'sit', t, expression: 'happy', tailWag: 0.5, facing, key: key + 'g', blend: false, shadow: false }); ctx.restore(); }
+  const squash = grow > 0 && grow < 1 ? 1 + Math.sin(grow * Math.PI * 6) * 0.03 : 1;
+  ctx.save(); ctx.translate(pA.x, fy); ctx.scale(1 / squash, squash); ctx.translate(-pA.x, -fy);
+  drawDogG(ctx, dog, { x: pA.x, y: fy, scale: sc, now: at, pose: 'sit', t, expression: done ? 'excited' : grow > 0 ? 'curious' : 'happy', tailWag: done ? 1 : 0.6, facing, key, blend: false, lookAt: done ? null : { x: dx0, y: pA.top } });
   ctx.restore();
-  return { fromSt, toSt };
+  if (grow > 0 && grow < 1 && Math.floor(el * 8) % 2 === 0) { // little growth sparkles
+    for (let i = 0; i < 3; i++) icon(ctx, 'sparkle', cx + Math.sin(el * 9 + i * 2) * pN.b.w * 0.5, pA.top + 10 + i * 30, 16, PAL.butter);
+  }
+  // the old photo, pinned in the corner for comparison
+  const ph = Math.min(120, h * 0.34), pw = ph * 0.86;
+  polaroid(ctx, x + w - pw / 2 - 12, y + ph / 2 + 14, pw, ph, 0.08, (c, px, py, pw2, ph2) => {
+    sceneBg(c, 'kennel', px, py, pw2, ph2, t);
+    drawDogFit(c, dog, px + 4, py + 6, pw2 - 8, ph2 - 8, { now: before, pose: 'sit', t, facing, expression: 'happy', key: key + 'p', blend: false, fill: 0.9 });
+  }, 'then', { captionSize: 12, pin: PAL.sky, tape: false });
+  ctx.restore();
+  ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, x, y, w, h, 18); ctx.stroke();
+  return { fromSt, toSt, grow, ratio: pN.b.h / Math.max(1, pB.b.h) };
 }

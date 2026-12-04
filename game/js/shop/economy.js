@@ -11,6 +11,7 @@ export function ensureShopState(state) {
   state.shop.earned ??= 0;
   state.shop.dealBought ??= '';   // dayKey of the last daily deal bought (one per day)
   state.shop.seen ??= {};         // itemId -> true once inspected (for the "new" sparkle)
+  state.shop.swapped ??= 0;       // rare items traded at Mags' cart
 }
 
 export function dayKey(now) {
@@ -48,6 +49,55 @@ export function priceOf(state, id, now) {
 export function isDealToday(state, id, now) { const d = dailyDeal(now); return d.id === id && state.shop?.dealBought !== d.day; }
 // Accessories, decor and reusable gear: one is enough (buying more is allowed only for consumables).
 export function isOneOff(id) { const it = ITEMS[id]; return it.kind === 'accessory' || it.kind === 'decor' || !!it.reusable; }
+
+// Buying several of a consumable at once: the deal (if any) applies to the first, then 10% off the lot.
+export const BULK_OFF = 10;
+export function batchPrice(state, id, n, now) {
+  const p0 = priceOf(state, id, now), sum = p0 + (n - 1) * ITEMS[id].price;
+  return n > 1 ? Math.round(sum * (100 - BULK_OFF) / 100) : sum;
+}
+export function buyBatch(state, id, n, now) {
+  const c = canBuy(state, id, now);
+  if (!c.ok) return c;
+  if (isOneOff(id)) n = 1;
+  const total = batchPrice(state, id, n, now);
+  if ((state.money || 0) < total) return { ok: false, reason: 'money', price: total };
+  if (isDealToday(state, id, now)) state.shop.dealBought = dayKey(now);
+  state.money -= total;
+  state.inventory[id] = (state.inventory[id] || 0) + n;
+  state.shop.bought += n; state.shop.spent += total;
+  return { ok: true, reason: null, price: total, n };
+}
+
+// ---------- Mags' swaps: rare items traded for walk finds, rotating daily (seeded by the date) ----------
+export const RARE_IDS = Object.keys(ITEMS).filter(id => ITEMS[id].rare && ITEMS[id].swap);
+// Today's offers: [featured, second]. Same for everyone all day; never the same pair two days running.
+export function swapOffers(now, n = 2) {
+  const key = dayKey(now), h = hash('swap:' + key), L = RARE_IDS.length;
+  const day = Math.floor(new Date(key + 'T12:00:00').getTime() / 86400000);
+  const a = (day * 3 + (h % 2)) % L;            // walks through every rare item over the days
+  const out = [RARE_IDS[a]];
+  for (let k = 1; out.length < Math.min(n, L); k++) { const b = (a + 4 + (h >>> 4) % 3 + k - 1) % L; if (!out.includes(RARE_IDS[b])) out.push(RARE_IDS[b]); }
+  return out;
+}
+export function swapNeeds(state, id) {
+  const sw = ITEMS[id]?.swap || {};
+  return Object.entries(sw).map(([fid, need]) => ({ id: fid, need, have: state.inventory[fid] || 0 }));
+}
+export function canSwap(state, id, now) {
+  if (!ITEMS[id]?.rare) return { ok: false, reason: 'na' };
+  if (!swapOffers(now).includes(id)) return { ok: false, reason: 'gone' };
+  if (ownedCount(state, id) > 0) return { ok: false, reason: 'owned' };
+  const short = swapNeeds(state, id).filter(r => r.have < r.need);
+  if (short.length) return { ok: false, reason: 'finds', short };
+  return { ok: true, reason: null };
+}
+export function swap(state, id, now) {
+  const c = canSwap(state, id, now); if (!c.ok) return c;
+  for (const r of swapNeeds(state, id)) { state.inventory[r.id] -= r.need; if (state.inventory[r.id] <= 0) delete state.inventory[r.id]; }
+  state.inventory[id] = 1; state.shop.swapped = (state.shop.swapped || 0) + 1;
+  return c;
+}
 
 // Returns { ok, reason: 'locked'|'owned'|'money'|null, price }
 export function canBuy(state, id, now) {

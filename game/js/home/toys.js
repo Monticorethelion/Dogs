@@ -3,6 +3,7 @@ import { W } from '../config.js';
 import { clamp } from '../state.js';
 import { drawToy } from '../room.js';
 import { PAL, font } from '../ui.js';
+import { drawGrip } from './closeup.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const TOY_PHYS = {
@@ -48,7 +49,7 @@ export function createThrow(env, id) {
       }
       const k = Math.min(1, 1700 / sp); vx *= k; vy *= k;
       this.vx = vx * 0.75; this.vy = vy * 0.5; this.vz = Math.min(620, Math.hypot(vx, vy) * 0.36) * (ph.float ? 0.55 : 1);
-      this.state = 'air'; this.rotV = vx * 0.02;
+      this.state = 'air'; this.rotV = vx * 0.02; this.groundT = 0; this.reChased = false;
       env.sfx('whistle');
       this.startChase();
     },
@@ -60,10 +61,12 @@ export function createThrow(env, id) {
         const keen = a === act ? 1 : (a.dog.needs.energy / 100) * (0.3 + (a.dog.personality?.energy ?? 0.5)) * 0.8;
         if (a.dog.needs.energy < 10 && a !== act) continue;
         if (Math.random() > keen) { a.plan([{ type: 'pose', pose: 'sit', dur: 1.5, lookAt: () => ({ x: this.x, y: this.y - this.z }), expression: 'curious' }]); continue; }
-        const delay = a === act ? 0.12 : R(0.2, 0.6);
+        const delay = a === act ? 0.12 : R(0.35, 0.7);
+        // the selected dog gets first go: the others trail behind and hang back while it's chasing
+        const mine = a === act, hangBack = () => !mine && act && act.isDoing('fetch') && (this.groundT || 0) < 2.5;
         a.plan([
           { type: 'pose', pose: 'stand', dur: delay, expression: 'excited', tailWag: 1, lookAt: () => ({ x: this.x, y: this.y - this.z }), tag: 'fetch', onStart: x => x.squashImpulse(0.2) },
-          { type: 'follow', target: () => (this.state === 'air' || this.state === 'ground' ? { x: this.x - Math.sign(this.x - x0(a)) * 10, y: this.y } : null), run: true, stop: 12, dur: 12, expression: 'excited', tailWag: 1, tag: 'fetch', ignoreFinger: true,
+          { type: 'follow', target: () => (this.state === 'air' || this.state === 'ground' ? { x: this.x - Math.sign(this.x - x0(a)) * 10, y: this.y } : null), run: true, stop: () => hangBack() ? 110 : 12, speedMul: mine ? 1.05 : 0.85, dur: 12, expression: 'excited', tailWag: 1, tag: 'fetch', ignoreFinger: true,
             lookAt: () => ({ x: this.x, y: this.y - this.z }),
             onTick: undefined, until: (x) => this.tryCatch(x) },
         ]);
@@ -72,11 +75,14 @@ export function createThrow(env, id) {
     },
     tryCatch(a) {
       if (this.state !== 'air' && this.state !== 'ground') return true;
+      const act = env.active();
+      if (a !== act && act && act.isDoing('fetch') && (this.groundT || 0) < 2.5) return false; // the selected dog has priority
       const m = a.mouth(env.now());
       const d = Math.hypot(m.x - this.x, (a.y - this.y) * 1.5);
       if (d < 46 * a.scale + 10 && this.z < (ph.float ? 110 : 40)) {
         const aerial = this.z > 30;
         this.state = 'carried'; this.carrier = a; a.carry = this.id;
+        if (a !== act) { env.fx.spawn('text', m.x, m.y - 70, { text: `${a.dog.name} got it first!`, vy: -40, life: 1.6, size: 24, color: '#c8644a' }); }
         env.sfx(ph.squeak ? 'squeak' : 'pop'); if (aerial) { a.hop(170); env.fx.spawn('text', m.x, m.y - 40, { text: 'Nice catch!', vy: -50, life: 1.3, size: 24, color: '#4a7fd8' }); }
         for (const o of env.actors()) if (o !== a && o.isDoing('fetch')) o.plan([{ type: 'pose', pose: 'bow', dur: 0.6, expression: 'excited', tailWag: 1, lookAt: () => a.head(env.now()) }, { type: 'pose', pose: 'sit', dur: 1.2, lookAt: () => a.head(env.now()) }]);
         const h = hand();
@@ -96,8 +102,8 @@ export function createThrow(env, id) {
       this.fetches++;
       const sat = a.memo.fetchSat || 0, dim = 1 / (1 + sat);
       a.memo.fetchSat = sat + 0.35;
-      a.dog.needs.fun = clamp(a.dog.needs.fun + 14 * dim);
-      a.dog.bond = clamp(a.dog.bond + 1.6 * dim * (1 - a.dog.bond / 130));
+      a.dog.needs.fun = clamp(a.dog.needs.fun + 18 * dim);
+      a.dog.bond = clamp(a.dog.bond + 3 * dim * (1 - a.dog.bond / 130));
       a.dog.needs.energy = clamp(a.dog.needs.energy - 3);
       const hd = a.head(env.now());
       env.fx.hearts(hd.x, hd.y - 10, 3, true);
@@ -125,7 +131,8 @@ export function createThrow(env, id) {
         if (this.vz < -120) { this.vz = -this.vz * ph.bounce; this.bounced(true); }
         else { this.vz = 0; this.state = 'ground'; }
       }
-      if (this.state === 'ground') { const f = Math.exp(-ph.fric * dt); this.vx *= f; this.vy *= f; this.rotV = (this.rotV || 0) * f; }
+      if (this.state === 'ground' && this.groundT > 2.5 && !this.reChased && !this.chasers().length) { this.reChased = true; this.startChase(); } // nobody went: try again
+      if (this.state === 'ground') { this.groundT = (this.groundT || 0) + dt; const f = Math.exp(-ph.fric * dt); this.vx *= f; this.vy *= f; this.rotV = (this.rotV || 0) * f; }
     },
     bounced(floor) {
       if (env.time() - this.lastBounce < 0.08) return; this.lastBounce = env.time();
@@ -305,13 +312,5 @@ export function createTug(env) {
   return tug;
 }
 function roundRectP(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
-// your hand gripping the knot
-function drawFist(ctx, x, y, s = 1) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.ellipse(-4, 10, 26, 22, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = '#ffd9c2'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.ellipse(-8, 4, 24, 20, -0.2, 0, 7); ctx.fill(); ctx.stroke();
-  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(8, -10 + i * 8, 8, 5.5, 0.2, 0, 7); ctx.fill(); ctx.stroke(); }
-  ctx.beginPath(); ctx.moveTo(-22, 16); ctx.quadraticCurveTo(-36, 36, -30, 52); ctx.lineTo(-6, 50); ctx.quadraticCurveTo(-8, 30, 0, 20); ctx.fill(); ctx.stroke(); // wrist
-  ctx.restore();
-}
+// your hand gripping the knot: same skin, outline and palm shape as the petting hand (closeup.js drawHand)
+function drawFist(ctx, x, y, s = 1) { drawGrip(ctx, x, y, s); }

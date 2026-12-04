@@ -159,12 +159,14 @@ function step(c, out, t, o) {
   blip(c, out, t, 140, 70, 0.06, v * 0.6);
 }
 
-function pop(c, out, t, o) { blip(c, out, t, 900 * (o.pitch || 1), 220, 0.06, 0.22 * (o.vol ?? 1)); }
+function pop(c, out, t, o) { blip(c, out, t, 900 * (o.pitch || 1), 220, 0.075, 0.3 * (o.vol ?? 1)); }
 
+// UI tap: a soft wooden "tok" + bright pluck. (+6 dB and a little longer than before so it reads on phone speakers.)
 function tap(c, out, t, o) {
-  const v = 0.13 * (o.vol ?? 1), f = 880 * (o.pitch || 1);
-  blip(c, out, t, f, f * 1.5, 0.05, v, 'sine');
-  blip(c, out, t, f * 2, f * 2.4, 0.025, v * 0.25, 'triangle');
+  const v = 0.26 * (o.vol ?? 1), f = 880 * (o.pitch || 1);
+  blip(c, out, t, f, f * 1.5, 0.075, v, 'sine');
+  blip(c, out, t, f * 2, f * 2.4, 0.04, v * 0.25, 'triangle');
+  blip(c, out, t, f * 0.5, f * 0.42, 0.05, v * 0.35, 'sine'); // body so small speakers still hear it
 }
 
 
@@ -188,8 +190,8 @@ function bubble(c, out, t, o) {
 
 function open(c, out, t, o) { const v = 0.12 * (o.vol ?? 1); blip(c, out, t, 420, 880, 0.09, v, 'triangle'); bell(c, out, t + 0.06, 1320, v * 0.6, 0.25); }
 function close(c, out, t, o) { blip(c, out, t, 760, 380, 0.08, 0.1 * (o.vol ?? 1), 'triangle'); }
-function toggle(c, out, t, o) { blip(c, out, t, 660, 990, 0.04, 0.12 * (o.vol ?? 1), 'square'); }
-function tick(c, out, t, o) { blip(c, out, t, 1800, 1500, 0.02, 0.08 * (o.vol ?? 1), 'triangle'); }
+function toggle(c, out, t, o) { blip(c, out, t, 660, 990, 0.055, 0.2 * (o.vol ?? 1), 'triangle'); blip(c, out, t + 0.045, 990, 1320, 0.05, 0.12 * (o.vol ?? 1), 'sine'); }
+function tick(c, out, t, o) { blip(c, out, t, 1800, 1500, 0.03, 0.16 * (o.vol ?? 1), 'triangle'); }
 function camera(c, out, t, o) {
   const v = 0.25 * (o.vol ?? 1);
   noiseBurst(c, out, t, 0.03, v, 'highpass', 2500, 1, 0.001);

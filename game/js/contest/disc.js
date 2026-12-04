@@ -16,6 +16,8 @@ const M = 16;                 // pixels per metre
 const LOFT = 1.8;             // vertical exaggeration: higher, floatier arcs with the same range and hang time
 const THROWS = 3;
 const X0 = 90;                // handler position (world)
+const S_MIN = -0.35;          // softest lob (strength), so even a puppy has catchable throws
+const CATCH_BASE = 5;         // every clean catch is worth this many metres on top of its distance
 
 export function createDisc({ dog, cls, onFinish, practice = false }) {
   const C = CONTESTS.disc;
@@ -30,7 +32,11 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     wind: 0, camX: 0, aim: null, msg: null, msgT: 0, zoom: 1.7,
     disc: null, dg: null, fx: new Particles(), excite: 0, tapHintT: 0,
     zone: null, ring: null, gust: null,
+    reachM: 15, powerMax: 1, preview: null, result: null, hurry: false,
   };
+  const reactTime = () => 0.35 - 0.15 * Math.min(1, ab.focus) + 0.3 * (1 - skill / 100);
+  const AIM_ANG = 32;          // the "typical" throw angle the reach band is measured with
+  const HOME_X = X0 + 82;      // where the dog waits / drops the disc
 
   const gy = () => Math.round(H * 0.72);
   const VW = () => W / S.zoom;  // visible world width
@@ -43,9 +49,44 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     S.zone = cls >= 1 ? { x0: X0 + (20 + rng() * 18) * M, w: (7 - cls) * M } : null;
     S.ring = cls >= 2 ? { x: X0 + (14 + rng() * 16) * M, y: gy() - (210 + rng() * 110), r: 32 - cls * 2, hit: false } : null;
     S.gust = cls >= 3 ? { at: 0.5 + rng() * 0.8, dur: 0.9, push: (rng() < 0.5 ? -1 : 1) * (2.2 + rng() * 1.5), t: -1 } : null;
-    S.dg = { x: X0 + 92, vx: 0, jumpT: -1, jumpY: 0, facing: -1, mode: 'wait', holding: false, react: 0, leaps: 0 };
+    S.dg = { x: HOME_X, vx: 0, jumpT: -1, jumpY: 0, facing: -1, mode: 'wait', holding: false, react: 0, leaps: 0 };
+    S.result = null; S.hurry = false; S.preview = null; S.msg = null;
+    computeReach();
     S.phase = 'ready'; S.t = 0;
   }
+  // Simulate a throw (current wind, no gusts) and the dog's sprint to it: where it lands, and can the dog get there?
+  function simThrow(strength, angDeg) {
+    const ang = angDeg * Math.PI / 180, sp = 140 + 230 * strength;
+    const dc = { x: X0 + 18, y: gy() - 95, vx: sp * Math.cos(ang), vy: -sp * Math.sin(ang) * LOFT, spin: 0, sim: true };
+    const mh = S.mouthH || 40, dt = 1 / 60;
+    let land = null, tt = 0;
+    for (let i = 0; i < 900; i++) { stepDisc(dc, dt); tt += dt; if (dc.vy > 0 && dc.y > gy() - mh) { land = { x: dc.x, t: tt }; break; } }
+    if (!land) land = { x: dc.x, t: 15 };
+    // dog: same chase rules as the live update
+    let x = HOME_X, vx = 0; const target = land.x - 8;
+    for (let k = 0, t = 0; t < land.t; k++, t += dt) {
+      if (t < reactTime()) continue;
+      const diff = target - x, want = Math.sign(diff) * Math.min(dogSpeed, Math.abs(diff) * 4);
+      vx += (want - vx) * Math.min(1, dt * 5); x += vx * dt;
+    }
+    return { x: land.x, m: Math.max(0, (land.x - X0) / M), ok: Math.abs(x - target) < 26 + reach * 0.4 };
+  }
+  // The dog's reach for this throw (shown as a band on the field), and the swipe power scale so that
+  // a normal swipe lands near it and a full-length swipe overshoots it by about a third.
+  function computeReach() {
+    try { const d = S.dg, o = { x: d.x, y: gy(), scale: dogScale(), facing: 1, now: game.now(), pose: 'stand', t: 0, blend: false }; S.mouthH = gy() - mouthAt(o).y; } catch { S.mouthH = 40; }
+    let best = 3, bestS = S_MIN + 0.2, far = 0, sims = [];
+    for (let st = S_MIN; st <= 1.0001; st += 0.025) {
+      const r = simThrow(st, AIM_ANG); sims.push([st, r.m, r.ok]); far = Math.max(far, r.m);
+      if (r.ok && r.m > best) { best = r.m; bestS = st; }
+    }
+    S.reachM = Math.round(best); S._sims = sims;
+    const want = Math.min(far, best * 1.35);
+    const hit = sims.find(([, m]) => m >= want);
+    S.powerMax = Math.max(Math.min(1, bestS + 0.1), hit ? hit[0] : 1);
+  }
+  const strengthOf = (len) => S_MIN + (S.powerMax - S_MIN) * Math.min(1, len / 300);
+  const angleOf = (dx, dy) => Math.max(8, Math.min(65, Math.atan2(-dy, dx) * 180 / Math.PI));
   resetThrow(); S.phase = 'intro';
 
   function dogOpts(extra = {}) {
@@ -57,13 +98,17 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     const d = S.dg;
     if (d.jumpY > 2) return 'jump';
     if (S.phase === 'flight' && (d.mode === 'run' || Math.abs(d.vx) > 50)) return 'run';
+    if ((S.phase === 'fetch' || S.phase === 'return') && Math.abs(d.vx) > 40) return 'run';
     return 'stand';
   }
   function mouth() {
-    const d = S.dg, o = { x: d.x, y: gy() - d.jumpY, scale: dogScale(), facing: d.facing, now: game.now(), pose: curPose(), t: game.time, blend: false };
+    const d = S.dg;
+    return mouthAt({ x: d.x, y: gy() - d.jumpY, scale: dogScale(), facing: d.facing, now: game.now(), pose: curPose(), t: game.time, blend: false });
+  }
+  function mouthAt(o) {
     try { if (dogAnchors) { const m = dogAnchors(dog, o).mouth; if (m && isFinite(m.x) && isFinite(m.y)) return m; } } catch { }
     const b = dogBounds(dog, o);
-    return { x: d.x + d.facing * b.w * 0.42, y: b.y + b.h * 0.3 };
+    return { x: o.x + o.facing * b.w * 0.42, y: b.y + b.h * 0.3 };
   }
 
   // Predict where the disc reaches catch height (from current state).
@@ -86,20 +131,20 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   function launch(dx, dy) {
     const len = Math.hypot(dx, dy);
     if (len < 40 || dx < 4 || dy > -4) { flash('Swipe up and to the right!', PAL.coral); audio.play('fail'); return; }
-    const strength = Math.min(1, Math.max(0.15, len / 320));
-    const ang = Math.max(8, Math.min(65, Math.atan2(-dy, dx) * 180 / Math.PI)) * Math.PI / 180;
+    const strength = strengthOf(len);
+    const ang = angleOf(dx, dy) * Math.PI / 180;
     const sp = 140 + 230 * strength;
     S.disc = { x: X0 + 18, y: gy() - 95, vx: sp * Math.cos(ang), vy: -sp * Math.sin(ang) * LOFT, spin: 0, landed: false, skid: 0, trail: [] };
     S.phase = 'flight'; S.t = 0; S.peak = 0;
-    S.dg.react = 0.35 - 0.15 * Math.min(1, ab.focus) + 0.3 * (1 - skill / 100); S.dg.mode = 'react';
+    S.dg.react = reactTime(); S.dg.mode = 'react'; S.preview = null;
     S.handT = 0;
     audio.play('whistle'); audio.play('bark');
   }
 
   function flash(m, color = PAL.terracotta) { S.msg = { m, color }; S.msgT = 0; }
   // Zoom so the whole throw arc fills the space between the HUD and the ground.
-  function fitZoom(dt, height, span) {
-    const want = Math.max(1.15, Math.min(1.95, (gy() - 150) / (height + 50), W / span));
+  function fitZoom(dt, height, span, minZ = 1.15) {
+    const want = Math.max(minZ, Math.min(1.95, (gy() - 150) / (height + 50), W / span));
     S.zoom += (want - S.zoom) * Math.min(1, dt * 2.5);
   }
 
@@ -114,24 +159,48 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     const d = S.dg, dist = Math.max(0, (S.disc.x - X0) / M);
     const inZone = S.zone && d.x >= S.zone.x0 && d.x <= S.zone.x0 + S.zone.w;
     const ringed = S.ring && S.ring.hit;
-    const pts = Math.round((dist * mult * (inZone ? 1.4 : 1) + (ringed ? 10 : 0)) * 10) / 10;
+    // risk pays: a catch near the edge of the dog's reach is worth up to ~x1.5
+    const edge = dist / Math.max(4, S.reachM), risk = edge > 0.7 ? Math.round((1 + (Math.min(1.15, edge) - 0.7) * 1.2) * 100) / 100 : 1;
+    const pts = Math.round(((CATCH_BASE + dist) * mult * risk * (inZone ? 1.4 : 1) + (ringed ? 10 : 0)) * 10) / 10;
     d.holding = true; S.disc.caught = true;
-    S.scores.push({ dist, pts, kind, zone: inZone, ring: ringed }); S.total += pts;
+    S.scores.push({ dist, pts, kind, zone: inZone, ring: ringed, risk }); S.total += pts;
+    const extras = [`(${CATCH_BASE} + ${dist.toFixed(1)} m) x${mult}`];
+    if (risk > 1) extras.push(`edge of reach x${risk.toFixed(2)}`);
+    if (inZone) extras.push('zone x1.4'); if (ringed) extras.push('ring +10');
+    S.result = { title: `${kind} +${pts.toFixed(1)}`, sub: extras.join(' · '), color: '#2f7a45' };
+    if (risk >= 1.2) setTimeout(() => S.fx.text(d.x, gy() - 160, 'Edge of reach!', '#c4762b', 24), 150);
     if (inZone) setTimeout(() => S.fx.text(d.x, gy() - 200, 'Bonus zone x1.4!', '#c4762b', 26), 250);
     if (ringed) setTimeout(() => S.fx.text(d.x, gy() - 240, 'Ring bonus +10', '#7a62a8', 26), 450);
     S.phase = 'caught'; S.t = 0; S.excite = 1;
     const mo = mouth();
-    S.fx.burst(mo.x, mo.y, 'star', 14); S.fx.text(mo.x, mo.y - 60, kind, PAL.terracotta, 32);
-    S.fx.text(mo.x, mo.y - 20, `+${pts.toFixed(1)}`, '#2f7a45', 28);
+    S.fx.burst(mo.x, mo.y, 'star', 14);   // the full catch name lives on the result card under the HUD
+    S.fx.text(Math.min(mo.x, S.camX + VW() - 50), mo.y - 40, `+${pts.toFixed(1)}`, '#2f7a45', 24);
     audio.play('success'); setTimeout(() => audio.play('coin'), 220);
   }
 
   function miss() {
-    S.scores.push({ dist: (S.disc.x - X0) / M, pts: 0, kind: 'Missed' });
+    const dist = (S.disc.x - X0) / M;
+    S.scores.push({ dist, pts: 0, kind: 'Missed' });
     S.phase = 'missed'; S.t = 0; S.disc.landed = true;
     S.fx.dust(S.disc.x, gy(), 8);
-    S.fx.text(S.disc.x, gy() - 120, 'So close!', PAL.coral, 30);
+    const tooFar = dist > S.reachM + 1.5, wasThere = Math.abs(S.dg.x - S.disc.x) < 70;
+    S.fx.text(Math.min(S.disc.x, S.camX + VW() - 60), gy() - 110, tooFar ? 'Too far!' : 'So close!', PAL.coral, 22);
+    S.result = tooFar ? { title: `${dist.toFixed(0)} m: too far for ${dog.name}`, sub: `Throw inside the green band (~${S.reachM} m). Practice grows it!`, color: PAL.coral }
+      : wasThere ? { title: 'Dropped it!', sub: 'Tap to leap just as the disc comes down to the dog', color: PAL.coral }
+      : { title: 'Just out of reach', sub: 'Wind and gusts move the disc. Aim a little shorter', color: PAL.coral };
     audio.play('fail');
+  }
+  // After each throw the dog brings the disc back to the handler.
+  function runTo(target, dt, speed) {
+    const d = S.dg, diff = target - d.x, want = Math.sign(diff) * Math.min(speed, Math.abs(diff) * 5);
+    d.vx += (want - d.vx) * Math.min(1, dt * 6); d.x += d.vx * dt;
+    if (Math.abs(d.vx) > 40) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 8) S.fx.dust(d.x - d.facing * 20, gy(), 1); }
+    return Math.abs(diff) < 8;
+  }
+  function nextThrow() {
+    S.throwN++;
+    if (S.throwN >= THROWS) { S.phase = 'done'; S.t = 0; }
+    else resetThrow();
   }
 
   const ev = {
@@ -178,19 +247,33 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         const focus = Math.max(dc.x, d.x);
         const want = Math.max(0, focus - VW() * 0.6);
         S.camX += (want - S.camX) * Math.min(1, dt * 4);
+      }
+      if (S.phase === 'caught' || S.phase === 'missed' || S.phase === 'fetch' || S.phase === 'return' || S.phase === 'deliver') {
+        fitZoom(dt, 200, Math.max(300, d.x - X0 + 160));
+        const want = Math.max(0, d.x - VW() * 0.55);
+        S.camX += (want - S.camX) * Math.min(1, dt * 3);
+      }
+      if (S.phase === 'flight') {
+        // (handled above)
       } else if (S.phase === 'ready' || S.phase === 'intro') {
-        fitZoom(dt, 150, 300);
+        const far = Math.max(S.reachM * M, S.preview ? S.preview.x - X0 : 0);
+        fitZoom(dt, 150, Math.max(300, far + 150), 0.95);
+        S.camX += (0 - S.camX) * Math.min(1, dt * 4);
         if (S.phase === 'intro' && S.t > 1.6) { S.phase = 'ready'; S.t = 0; }
-        if (S.auto && S.phase === 'ready' && S.t > 0.4 && !S.disc) launch(250, -145);
+        if (S.auto && S.phase === 'ready' && S.t > 0.4 && !S.disc) launch(175, -105);
       } else if (S.phase === 'caught' || S.phase === 'missed') {
         if (S.phase === 'missed' && S.disc) { S.disc.vx *= (1 - 4 * dt); S.disc.x += S.disc.vx * dt * 0.4; }
-        if (S.phase === 'missed') { d.vx *= (1 - 5 * dt); d.x += d.vx * dt; }
-        else { d.vx *= (1 - 6 * dt); d.x += d.vx * dt; }
-        if (S.t > 2.2) {
-          S.throwN++;
-          if (S.throwN >= THROWS) { S.phase = 'done'; S.t = 0; }
-          else resetThrow();
+        d.vx *= (1 - 6 * dt); d.x += d.vx * dt;
+        if (S.t > (S.phase === 'caught' ? 0.9 : 1.1)) { S.phase = S.phase === 'caught' ? 'return' : 'fetch'; S.t = 0; audio.play('step'); }
+      } else if (S.phase === 'fetch') {   // trot to the dropped disc and pick it up
+        if (runTo(S.disc.x - 10, dt, Math.max(240, dogSpeed) * (S.hurry ? 1.8 : 1)) || S.t > 4) { d.holding = true; S.disc.caught = true; S.phase = 'return'; S.t = 0; audio.play('pop'); }
+      } else if (S.phase === 'return') {  // proud trot back with the disc
+        if (runTo(HOME_X, dt, Math.max(250, dogSpeed * 0.95) * (S.hurry ? 1.8 : 1)) || S.t > 6) {
+          d.vx = 0; d.facing = -1; d.holding = false; S.phase = 'deliver'; S.t = 0;
+          S.fx.burst(X0 - 4, gy() - 70, 'star', 8, PAL.rose); audio.play('yip');
         }
+      } else if (S.phase === 'deliver') {
+        if (S.t > 0.9) nextThrow();
       } else if (S.phase === 'done') {
         if (S.t > 1.0 && !S.finished) {
           S.finished = true;
@@ -243,6 +326,22 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
           text(ctx, `${m}m`, x, gY + 46, { size: 18, color: 'rgba(59,42,34,0.6)' });
         }
       }
+      // the dog's reach: a soft green band on the grass from the dog to how far it can sprint in time
+      if (S.phase !== 'done') {
+        const rx0 = HOME_X - 40 - cam, rx1 = X0 + S.reachM * M - cam, live = S.phase === 'ready' || S.phase === 'intro';
+        const a = live ? 0.5 + 0.1 * Math.sin(t * 3) : 0.22;
+        const bg = ctx.createLinearGradient(rx0, 0, rx1, 0); bg.addColorStop(0, `rgba(200,250,170,${a * 0.35})`); bg.addColorStop(1, `rgba(170,245,140,${a})`);
+        ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(rx0 - 14, gY - 34); ctx.lineTo(rx1 - 14, gY - 34); ctx.lineTo(rx1 + 14, gY + 30); ctx.lineTo(rx0 + 14, gY + 30); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = live ? '#2f7a45' : 'rgba(47,122,69,0.45)'; ctx.lineWidth = 4; ctx.setLineDash([10, 7]);
+        ctx.beginPath(); ctx.moveTo(rx1 - 14, gY - 34); ctx.lineTo(rx1 + 14, gY + 30); ctx.stroke(); ctx.setLineDash([]);
+        if (live) {
+          // reach flag at the edge
+          ctx.fillStyle = PAL.cocoa; ctx.fillRect(rx1 - 16, gY - 92, 3, 58);
+          ctx.fillStyle = '#5fae6e'; ctx.beginPath(); ctx.moveTo(rx1 - 13, gY - 92); ctx.lineTo(rx1 + 22, gY - 82); ctx.lineTo(rx1 - 13, gY - 72); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.5; ctx.stroke();
+          text(ctx, `${dog.name}'s reach`, rx1 - 14, gY - 104, { size: 13, color: '#2f7a45', stroke: { color: '#fff', width: 4 } });
+        }
+      }
       // bonus zone: a glowing band on the grass
       if (S.zone) {
         const zx = S.zone.x0 - cam, pulse = 0.5 + 0.5 * Math.sin(t * 4);
@@ -251,14 +350,24 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         ctx.strokeStyle = '#e0a63c'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.stroke(); ctx.setLineDash([]);
         text(ctx, 'BONUS x1.4', zx + S.zone.w / 2, gY + 12, { size: 13, color: '#9b6a1c' });
       }
+      // aim preview: where this swipe will come down, and whether the dog can get there
+      if (S.aim && S.preview) {
+        const pv = S.preview, px = pv.x - cam, ok = pv.ok, c = ok ? '#2f7a45' : PAL.coral;
+        ctx.save(); ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(px, gY, 26 + Math.sin(t * 8) * 2, 9, 0, 0, 7); ctx.stroke();
+        ctx.fillStyle = ok ? 'rgba(95,174,110,0.3)' : 'rgba(239,138,106,0.3)'; ctx.fill();
+        ctx.restore();
+        text(ctx, `${pv.m.toFixed(0)} m`, px, gY - 26, { size: 18, color: c, stroke: { color: '#fff', width: 5 } });
+      }
       // windsock
-      windsock(ctx, X0 + 24 * M - cam * 1, gY - 40, S.wind, t);
+      windsock(ctx, X0 + 34 * M - cam * 1, gY - 40, S.wind, t);
 
       // handler
       const throwing = S.phase === 'flight' && S.t < 0.35;
       const aimAng = S.aim ? Math.atan2(S.aim.y1 - S.aim.y0, S.aim.x1 - S.aim.x0) : 0;
-      const armA = S.aim ? (-Math.PI / 2 - 0.6 - Math.min(1, S.aim.len / 320) * 0.9) : throwing ? -Math.PI / 2 + 1.6 * Math.min(1, S.t / 0.2) - 0.6 : 0.25;
-      drawPerson(ctx, X0 - cam - 10, gY + 4, { s: 0.95, look: { skin: '#f1c9a5', hair: '#7a4a2b', shirt: PAL.coral }, arm: armA, arm2: 0.3, t, mouth: S.phase === 'caught' ? 'open' : 'smile' });
+      const armA = S.phase === 'deliver' ? -0.6 + Math.sin(t * 10) * 0.25 : S.aim ? (-Math.PI / 2 - 0.6 - Math.min(1, S.aim.len / 300) * 0.9) : throwing ? -Math.PI / 2 + 1.6 * Math.min(1, S.t / 0.2) - 0.6 : 0.25;
+      drawPerson(ctx, X0 - cam - 10, gY + 4, { s: 0.95, look: { skin: '#f1c9a5', hair: '#7a4a2b', shirt: PAL.coral }, arm: armA, arm2: 0.3, t, mouth: S.phase === 'caught' || S.phase === 'deliver' ? 'open' : 'smile' });
+      if (S.phase === 'deliver') drawDisc(ctx, X0 - cam + 16, gY - 2, 13, 0.1, 0);
       if (S.phase === 'ready' || S.phase === 'intro' || S.aim) drawDisc(ctx, X0 - cam + 14 + (S.aim ? -14 : 0), gY - 82 - (S.aim ? 20 : 0), 15, 0.4, t);
 
       // dog
@@ -269,12 +378,15 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         expression = 'excited'; look = { x: S.disc.x - cam, y: S.disc.y };
       }
       if (S.phase === 'caught') { pose = d.jumpY > 2 ? 'jump' : 'stand'; expression = 'blissful'; }
+      if (S.phase === 'fetch' || S.phase === 'return') { pose = curPose(); expression = S.phase === 'return' && S.scores[S.scores.length - 1]?.pts ? 'blissful' : 'happy'; }
+      if (S.phase === 'deliver') { pose = 'sit'; expression = 'excited'; look = { x: X0 - cam - 10, y: gY - 110 }; }
       if (S.phase === 'missed') { pose = S.t < 0.6 ? 'stand' : 'sit'; expression = 'sad'; look = S.disc ? { x: S.disc.x - cam, y: gY } : null; }
       drawDog(ctx, dog, dogOpts({ pose, expression, tailWag: S.phase === 'missed' ? 0.1 : 1, lookAt: look }));
+      if (S.phase === 'fetch' && S.disc && !S.disc.caught) drawDisc(ctx, S.disc.x - cam, gY - 4, 14, 0.1, 0);
       if (d.holding) { const mo = mouth(); drawDisc(ctx, mo.x - cam + d.facing * 4, mo.y + 2, 14, 0.9, 0); }
 
       // floating target ring (drawn as back half / front half around the disc)
-      if (S.ring) ring(ctx, S.ring.x - cam, S.ring.y, S.ring.r, t, S.ring.hit, 'back');
+      if (S.ring) ring(ctx, S.ring.x - cam, S.ring.y, S.ring.r, t, S.ring.hit, 'back', gY - 30 - S.ring.y);
       // disc in flight
       if (S.disc && !S.disc.caught) {
         const dc = S.disc;
@@ -289,7 +401,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
 
       // aim guide
       if (S.aim) {
-        const p = Math.min(1, S.aim.len / 320);
+        const p = Math.min(1, S.aim.len / 300);
         const hx = X0 - cam + 10, hy = gY - 100;
         const ang = Math.atan2(S.aim.y1 - S.aim.y0, S.aim.x1 - S.aim.x0);
         ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
@@ -305,6 +417,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         const pg = ctx.createLinearGradient(30, 0, 230, 0); pg.addColorStop(0, PAL.sage); pg.addColorStop(0.6, PAL.butter); pg.addColorStop(1, PAL.coral);
         ctx.fillStyle = pg; roundRect(ctx, 33, gY + 73, Math.max(20, 194 * p), 20, 10); ctx.fill();
         text(ctx, ok ? `Power ${Math.round(p * 100)}%` : 'Aim up-right', 130, gY + 84, { size: 16 });
+        if (ok && S.preview) text(ctx, S.preview.ok ? `${dog.name} can get it!` : 'Too far!', 244, gY + 84, { size: 16, align: 'left', color: S.preview.ok ? '#2f7a45' : PAL.coral, stroke: { color: '#fff', width: 4 } });
         void aimAng;
       }
       ctx.restore();
@@ -318,26 +431,38 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
 
       // HUD
       hud(ctx);
-      if (S.phase === 'ready' && !S.aim) hint(ctx, 'Swipe up & right to fling the disc!', t);
+      if (S.phase === 'ready' && !S.aim) hint(ctx, S.throwN === 0 ? `Swipe up & right. ${dog.name} can reach ~${S.reachM} m` : `${dog.name} can reach ~${S.reachM} m. Longer = more points!`, t);
+      if (S.phase === 'return' || S.phase === 'fetch') hint(ctx, S.hurry ? `${dog.name} is hurrying back!` : `${dog.name} brings the disc back · tap to hurry`, t);
       if (S.phase === 'flight' && S.tapHintT > 0 && S.dg.leaps === 0) {
         const a = 0.6 + 0.4 * Math.sin(t * 14);
         ctx.save(); ctx.globalAlpha = a;
-        text(ctx, 'TAP to leap!', W / 2, H - 240, { size: 40, color: PAL.coral, stroke: { color: '#fff', width: 8 } });
+        text(ctx, 'TAP to leap!', W / 2, Math.min(H * 0.3, gy() - 380), { size: 40, color: PAL.coral, stroke: { color: '#fff', width: 8 } });
         ctx.restore();
       }
       if (S.phase === 'intro') banner(ctx, `Throw 1 of ${THROWS}`, 'Ready, set, fling!');
       if (S.phase === 'done') banner(ctx, `${S.total.toFixed(1)} points!`, 'Off to the judges...');
       if (S.phase === 'ready' && S.throwN > 0 && S.t < 1.1) banner(ctx, `Throw ${S.throwN + 1} of ${THROWS}`, windLabel());
-      if (S.msg && S.msgT < 1.6) text(ctx, S.msg.m, W / 2, H * 0.3, { size: 26, color: S.msg.color, stroke: { color: '#fff', width: 6 } });
+      // one message slot under the HUD: the catch result stays up until the next throw
+      if (S.result && S.phase !== 'done') resultCard(ctx, S.result);
+      else if (S.msg && S.msgT < 1.6) {
+        const k = Math.min(1, S.msgT * 6);
+        ctx.save(); ctx.translate(W / 2, 140); ctx.scale(0.8 + 0.2 * k, 0.8 + 0.2 * k);
+        panel(ctx, -150, -22, 300, 44, { fill: '#fff', r: 22, shadow: false, border: S.msg.color });
+        text(ctx, S.msg.m, 0, 1, { size: 21, color: S.msg.color, maxWidth: 280 });
+        ctx.restore();
+      }
     },
 
     onDown(p) {
       if (S.phase === 'ready') S.aim = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, len: 0 };
       else if (S.phase === 'flight') leap();
+      else if (S.phase === 'fetch' || S.phase === 'return') S.hurry = true;
     },
     onMove(p) {
       if (!S.aim) return;
       S.aim.x1 = p.x; S.aim.y1 = p.y; S.aim.len = Math.hypot(p.x - S.aim.x0, p.y - S.aim.y0);
+      const dx = p.x - S.aim.x0, dy = p.y - S.aim.y0;
+      S.preview = S.aim.len >= 40 && dx >= 4 && dy <= -4 ? simThrow(strengthOf(S.aim.len), angleOf(dx, dy)) : null;
     },
     onUp(p) {
       if (!S.aim) return;
@@ -377,6 +502,12 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         text(ctx, s.pts ? `${s.kind.replace('!', '')} · ${s.pts.toFixed(1)}` : 'no points', x + cw / 2, y + 68, { size: 12, color: PAL.cocoa, weight: 700, maxWidth: cw - 10 });
       } else text(ctx, cur ? 'Your turn' : '-', x + cw / 2, y + 50, { size: 18, color: cur ? PAL.terracotta : 'rgba(90,61,49,0.4)' });
     }
+  }
+  function resultCard(ctx, r) {
+    const y = 118;
+    panel(ctx, 30, y, W - 60, 62, { fill: 'rgba(255,250,240,0.96)', r: 20, border: r.color });
+    ctx.font = DISPLAY_FONT(24); ctx.fillStyle = r.color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(r.title, W / 2, y + 22, W - 90);
+    text(ctx, r.sub, W / 2, y + 47, { size: 14, color: PAL.cocoa, maxWidth: W - 90 });
   }
   function hint(ctx, str, t) {
     const y = H - 70 + Math.sin(t * 3) * 3;
@@ -437,10 +568,13 @@ function skyLife(ctx, gY, t, cam, wind) {
   ctx.restore();
 }
 
-function ring(ctx, x, y, r, t, hit, half) {
+function ring(ctx, x, y, r, t, hit, half, pole = 0) {
   ctx.save(); ctx.translate(x, y);
   const a0 = half === 'back' ? Math.PI : 0, a1 = half === 'back' ? Math.PI * 2 : Math.PI;
-  if (half === 'back') { ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, r); ctx.lineTo(0, 400); ctx.stroke(); }
+  if (half === 'back' && pole > r) { // pole planted in the grass (never through the HUD cards)
+    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, r); ctx.lineTo(0, pole); ctx.stroke();
+    ctx.fillStyle = PAL.cocoa; ctx.beginPath(); ctx.ellipse(0, pole, 7, 3, 0, 0, 7); ctx.fill();
+  }
   ctx.lineWidth = 9; ctx.strokeStyle = PAL.cocoa; ctx.beginPath(); ctx.ellipse(0, 0, r * 0.45, r, 0, a0 - Math.PI / 2, a1 - Math.PI / 2); ctx.stroke();
   ctx.lineWidth = 5; ctx.strokeStyle = hit ? '#9cf0a8' : (Math.sin(t * 6) > 0 ? '#c7b6e8' : '#f4a7b9'); ctx.stroke();
   if (half === 'front' && !hit) { ctx.globalAlpha = 0.9; text(ctx, '+10', r * 0.45 + 22, -r * 0.7, { size: 14, color: '#7a62a8', stroke: { color: '#fff', width: 4 } }); }

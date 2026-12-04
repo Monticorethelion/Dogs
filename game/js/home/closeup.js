@@ -84,3 +84,18 @@ export function drawHand(ctx, x, y, s = 1, rot = -0.35, press = 0) {
   ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.ellipse(-2, 0, 2.5, 3.5, 0, 0, 7); ctx.fill();
   ctx.restore();
 }
+
+// The same hand as drawHand, closed around something (rope knot, toy). (x, y) = centre of the grip.
+export function drawGrip(ctx, x, y, s = 1, rot = -0.2) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s);
+  ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.ellipse(4, 26, 26, 30, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffd9c2'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; ctx.lineJoin = 'round';
+  // wrist + palm (same curves as the petting hand)
+  ctx.beginPath(); ctx.moveTo(-14, 6); ctx.quadraticCurveTo(-20, 44, 2, 56); ctx.quadraticCurveTo(24, 58, 26, 30); ctx.quadraticCurveTo(28, 10, 16, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // four curled fingers wrapped over the front
+  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(-10 + i * 8.5, 2 + Math.abs(i - 1.5) * 1.5, 6, 9, 0.15, 0, 7); ctx.fill(); ctx.stroke(); }
+  // thumb tucked across
+  ctx.beginPath(); ctx.ellipse(-12, 18, 7, 12, -1.1, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.ellipse(-12, -2, 2.5, 3.5, 0, 0, 7); ctx.fill();
+  ctx.restore();
+}

@@ -8,11 +8,11 @@ import { W, H, MAX_DOGS_AT_HOME, MS_PER_DOG_MONTH } from '../config.js';
 import { ageLabel, stageOf, moodOf } from '../state.js';
 import { BREEDS } from '../data/breeds.js';
 import { FAMILY_BY_ID, HOMES, kidsOf } from '../data/families.js';
-import { RESCUE } from '../data/names.js';
+import { RESCUE, NEED_INFO } from '../data/names.js';
 import { drawDog, dogHitTest, dogAnchors, dogBounds } from '../dog/render.js';
 import { audio } from '../audio.js';
-import { drawFamily, drawHome, drawPet, drawCoordinator, drawPerson } from '../foster/people.js';
-import { sceneBg, polaroid, dogPhoto, ring, chip, tick, letterPaper, envelope, Particles, CONFETTI, drawDogFit, fitScale, fitPlace, moodFace, DOG_PER_PERSON } from '../foster/art.js';
+import { drawFamily, drawHome, drawPet, drawCoordinator, drawPerson, HOME_HALF_W } from '../foster/people.js';
+import { sceneBg, polaroid, dogPhoto, ring, chip, tick, letterPaper, envelope, Particles, CONFETTI, drawDogFit, fitScale, fitPlace, moodFace, DOG_PER_PERSON, drawDogG, drawGrewUp } from '../foster/art.js';
 import { ensureFoster, ensureDog, readiness, matchFor, rewardsFor, sendToFamily, adoptSelf, acceptOffer, dogFromSeed, starLevel, TITLES, UNLOCKS,
   unreadCount, findDog, findAlum, hasRoom, pickApplicants, pruneMail, DAY, HOUR } from '../foster/logic.js';
 
@@ -86,6 +86,7 @@ export const foster = {
       this.setView('hub', { tab: S.view === 'adopt' ? 'dogs' : 'alumni' }); return true;
     }
     if (S.view === 'apply') { this.setView('dog'); return true; }
+    if (S.view === 'arrive') { this.setView('dog'); return true; }
     if (S.view !== 'hub') { this.setView('hub'); return true; }
     return false;
   },
@@ -94,6 +95,7 @@ export const foster = {
   onDown(p) {
     S.drag = { x: p.x, y: p.y, y0: p.y, moved: 0 };
     if (S.view === 'farewell' && S.fw) this.fwDown(p);
+    if (S.view === 'arrive') this.arriveDown(p);
     if (S.view === 'adopt' && S.ad) this.adDown(p);
   },
   onMove(p) {
@@ -125,10 +127,8 @@ export const foster = {
   doAccept(o) {
     const dog = acceptOffer(st(), o.id, game.now());
     if (!dog) { ui.toast('Your home is full right now', { icon: 'house' }); return; }
-    game.save(); sfx('bark');
-    ui.toast(`${dog.name} has arrived!`, { icon: 'heart' });
-    S.fx.burst(W / 2, H / 2, 16, 'heart');
-    this.setView('dog', { dogId: dog.id });
+    game.save(); sfx('pop');
+    this.setView('arrive', { dogId: dog.id, arr: { barked: false, hearts: false } });
   },
   confirmSend(dog, fam, m) {
     const r = rewardsFor(m.pct, st().fosterStars);
@@ -179,20 +179,13 @@ export const foster = {
     else if (v === 'farewell') this.drawFarewell(ctx);
     else if (v === 'adopt') this.drawAdopt(ctx);
     else if (v === 'letter') this.drawLetter(ctx);
+    else if (v === 'arrive') this.drawArrive(ctx);
     S.fx.draw(ctx);
   },
 
   drawHeader(ctx) {
     const s = st(), lv = starLevel(s.fosterStars);
-    text(ctx, 'Foster Centre', 24, 40, { size: 32, align: 'left', color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
-    text(ctx, RESCUE.name, 26, 72, { size: 15, align: 'left', color: PAL.cocoa });
-    // currencies
-    let x = W - 20;
-    for (const [ic, val] of [['coin', s.money], ['paw', s.pawPoints]]) {
-      ctx.font = font(18); const w = ctx.measureText(String(val)).width + 50;
-      x -= w; panel(ctx, x, 22, w, 36, { fill: PAL.white, r: 18, shadow: false });
-      icon(ctx, ic, x + 18, 40, 22); text(ctx, String(val), x + 34, 41, { size: 18, align: 'left' }); x -= 8;
-    }
+    ui.header(ctx, 'Foster Centre', { subtitle: RESCUE.name, wallet: { money: s.money, pawPoints: s.pawPoints } });
     // reputation card
     const y = 92;
     panel(ctx, 18, y, W - 36, 74, { fill: PAL.cream, r: 20 });
@@ -202,7 +195,8 @@ export const foster = {
     text(ctx, lv.title, 96, y + 24, { size: 21, align: 'left' });
     bar(ctx, 96, y + 42, W - 260, 14, lv.progress, PAL.coral);
     text(ctx, lv.next != null ? `${lv.next - s.fosterStars} ★ to ${lv.nextTitle}` : 'Highest honour!', 96, y + 66, { size: 12, align: 'left', color: PAL.cocoa, weight: 700 });
-    text(ctx, `${s.foster.homed} homed · ${s.foster.adopted} adopted`, W - 34, y + 24, { size: 13, align: 'right', color: PAL.cocoa, weight: 700 });
+    const nAdopted = s.dogs.filter(d => d.status === 'adopted').length, nHomed = s.alumni.length;
+    text(ctx, `${nHomed} homed · ${nAdopted} adopted`, W - 34, y + 24, { size: 13, align: 'right', color: PAL.cocoa, weight: 700 });
     ui.button(ctx, { id: 'f_titles', x: W - 140, y: y + 36, w: 108, h: 30, label: 'Titles', size: 15, style: 'secondary', color: PAL.butter, onTap: () => this.showTitles() });
   },
 
@@ -318,7 +312,8 @@ export const foster = {
       text(ctx, o.name, x, y + 26, { size: 24, align: 'left' });
       text(ctx, `${breedName(d)} · ${o.sex === 'girl' ? 'girl' : 'boy'} · ${ageLabel(d, now)}`, x, y + 52, { size: 14, align: 'left', color: PAL.cocoa, maxWidth: rw });
       let tx = x;
-      for (const tg of o.tags.slice(0, 3)) tx += chip(ctx, tg, tx, y + 66, { color: { Puppy: PAL.butter, Shy: PAL.lilac, Senior: '#e6d3c0', Cuddler: PAL.rose, Bouncy: PAL.sky, 'Special needs': '#bfe0d6' }[tg] || PAL.mint, size: 13, h: 24 }) + 6;
+      const tags = o.need && NEED_INFO[o.need] ? o.tags.map(tg => tg === 'Special needs' ? NEED_INFO[o.need].label : tg) : o.tags;
+      for (const tg of tags.slice(0, 3)) tx += chip(ctx, tg, tx, y + 66, { color: { Puppy: PAL.butter, Shy: PAL.lilac, Senior: '#e6d3c0', Cuddler: PAL.rose, Bouncy: PAL.sky, 'Special needs': '#bfe0d6' }[tg] || (o.need && tg === NEED_INFO[o.need]?.label ? '#bfe0d6' : PAL.mint), size: 13, h: 24 }) + 6;
       const by = y + ch - 54;
       ctx.save(); ctx.beginPath(); ctx.rect(x, y + 96, rw, by - y - 100); ctx.clip();
       wrapText(ctx, o.backstory, x, y + 98, rw - 6, { size: 14, lineH: 1.3, color: PAL.ink });
@@ -374,10 +369,11 @@ export const foster = {
       const fam = FAMILY_BY_ID[a.family];
       const last = a.letters[a.letters.length - 1];
       const ang = ((i * 37) % 7 - 3) * 0.015;
+      const shot = last || { scene: 'garden', pose: 'sit', at: a.homedAt };
       polaroid(ctx, cx, y + 110, cw - 20, 210, ang, (c, x, yy, w, h) => {
-        sceneBg(c, 'garden', x, yy, w, h, S.t);
-        if (fam) drawHome(c, fam.home, x + w * 0.16, yy + h * 0.56, h * 0.17 / 29);
-        drawDogFit(c, a.dog, x + 6, yy + 12, w - 12, h - 16, { now, t: S.t + i, pose: 'sit', expression: 'happy', tailWag: 0.8, key: 'al' + a.dog.id, fill: 0.92 });
+        sceneBg(c, shot.scene || 'garden', x, yy, w, h, S.t);
+        if (fam && (shot.scene === 'garden' || !last)) drawHome(c, fam.home, x + w * 0.16, yy + h * 0.56, h * 0.17 / 29);
+        drawDogFit(c, a.dog, x + 6, yy + 12, w - 12, h - 16, { now: shot.at, t: S.t + i, pose: shot.pose || 'sit', facing: i % 2 ? -1 : 1, expression: shot.pose === 'sleep' ? 'sleepy' : 'happy', tailWag: 0.8, key: 'al' + a.dog.id, fill: 0.92, blend: false });
       }, a.dog.name, { pin: [PAL.coral, PAL.sky, PAL.sage, PAL.butter][i % 4] });
       panel(ctx, cx - cw / 2 + 10, y + 222, cw - 20, 70, { fill: PAL.cream, r: 14, shadow: false });
       text(ctx, `with ${fam ? fam.name : 'a family'}`, cx, y + 240, { size: 14, maxWidth: cw - 30 });
@@ -390,6 +386,113 @@ export const foster = {
     });
   },
 
+  // ---------- a new foster arrives: the carrier wobbles, the door opens, a nose peeks out, sniff sniff, the tail starts wagging ----------
+  arrTimes(d) {
+    const k = d.personality?.shy > 0.6 ? 1.6 : 1;
+    return { open: 0.9, peek: 0.9 + 0.4, sniff: 1.3 + 1.3 * k, out: 2.6 * k + 0.3, wag: 3.7 * k + 0.3, sit: 4.6 * k + 0.3, card: 5.0 * k + 0.4 };
+  },
+  arriveDown(p) {
+    const d = st().dogs.find(x => x.id === S.dogId); if (!d) return;
+    const T = this.arrTimes(d);
+    if (S.viewT < T.sit) { S.viewT = T.sit; sfx('tap'); return; }
+    if (S.arr.opts && dogHitTest(d, S.arr.opts, p)) { S.arr.petT = S.t; S.fx.burst(p.x, p.y - 10, 3, 'heart', { size: 22 }); sfx('heart', { vol: 0.5 }); }
+  },
+  drawArrive(ctx) {
+    const s = st(), now = game.now(), d = s.dogs.find(x => x.id === S.dogId);
+    if (!d) return this.setView('hub');
+    const A = S.arr, t = S.viewT, T = this.arrTimes(d), shy = d.personality?.shy > 0.6;
+    const fy = Math.round(H * 0.52);
+    sceneBg(ctx, 'sofa', 0, 0, W, fy / 0.8, S.t);
+    ctx.fillStyle = '#d6a878'; ctx.fillRect(0, fy / 0.8 - 1, W, H);
+    ctx.strokeStyle = 'rgba(90,61,49,0.13)'; ctx.lineWidth = 2; for (let yy = fy / 0.8 + 14; yy < H; yy += 30) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W, yy); ctx.stroke(); }
+    const gy = Math.min(H - 330, fy + 230);
+    // a new bed and a full bowl waiting on the floor
+    ctx.fillStyle = 'rgba(59,42,34,0.15)'; ctx.beginPath(); ctx.ellipse(W - 70, gy - 112, 52, 12, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#9fc5e8'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(W - 116, gy - 132); ctx.lineTo(W - 24, gy - 132); ctx.lineTo(W - 34, gy - 110); ctx.lineTo(W - 106, gy - 110); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#b5824f'; ctx.beginPath(); ctx.ellipse(W - 70, gy - 132, 44, 8, 0, 0, 7); ctx.fill(); ctx.stroke();
+    for (let i = 0; i < 6; i++) { ctx.fillStyle = '#8a5a34'; ctx.beginPath(); ctx.arc(W - 96 + i * 10, gy - 135 + (i % 2) * 3, 4, 0, 7); ctx.fill(); }
+    // dog geometry (facing right, out of a carrier on the left)
+    const k = Math.min(2.6, fitScale(d, now, W * 0.42, H * 0.24, 'stand'));
+    const b = dogBounds(d, { x: 0, y: 0, scale: k, now, pose: 'stand', facing: 1, t: 0, blend: false });
+    const cw = b.w * 1.12 + 20, chh = b.h * 1.08 + 16, cx0 = 14, cx1 = cx0 + cw;
+    const xIn = cx1 - 14 - (b.x + b.w), xPeek = cx1 + b.w * 0.3 - (b.x + b.w), xOut = W * 0.68 - (b.x + b.w / 2);
+    const u = (a, z) => clamp01((t - a) / (z - a));
+    let x = xIn, pose = 'stand', exp = 'curious', wag = 0, look = null;
+    if (t >= T.peek) x = lerp(xIn, xPeek, ease(u(T.peek, T.peek + 0.7)));
+    if (t >= T.peek && t < T.out) look = { x: cx1 + 60 + Math.sin(S.t * 3) * 40, y: gy + 20 + Math.sin(S.t * 5) * 10 };
+    if (t >= T.out) { x = lerp(xPeek, xOut, ease(u(T.out, T.wag))); pose = t < T.wag - 0.05 ? 'walk' : 'stand'; look = { x: W, y: gy - 40 }; }
+    if (t >= T.wag) { wag = u(T.wag, T.sit); exp = shy ? 'curious' : 'happy'; look = { x: x + 140 + Math.sin(S.t * 2) * 30, y: gy + 30 }; }
+    if (t >= T.sit) { pose = 'sit'; wag = shy ? 0.55 : 1; exp = S.t - (A.petT || -9) < 0.5 ? 'blissful' : shy ? 'happy' : 'excited'; look = A.ptr || null; }
+    if (t >= T.wag && !A.hearts) { A.hearts = true; S.fx.burst(x + b.x + b.w * 0.15, gy - b.h * 0.6, 4, 'heart', { size: 20, speed: 120 }); }
+    if (t >= T.sit && !A.barked) { A.barked = true; sfx('bark', { size: 0.5, variant: shy ? 'yip' : 'arf' }); S.fx.burst(x, gy - b.h, 12, 'heart', { size: 24 }); }
+    // carrier shadow + interior
+    const wob = t < T.open ? Math.sin(t * 22) * 0.035 * (1 - t / T.open) : 0;
+    ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.ellipse(cx0 + cw / 2, gy + 4, cw * 0.58, 12, 0, 0, 7); ctx.fill();
+    ctx.save(); ctx.translate(cx0 + cw / 2, gy); ctx.rotate(wob); ctx.translate(-(cx0 + cw / 2), -gy);
+    ctx.fillStyle = '#3d2c24'; roundRect(ctx, cx0 + 8, gy - chh + 8, cw - 8, chh - 10, 18); ctx.fill();
+    ctx.restore();
+    // the dog (its body stays hidden inside the carrier wall)
+    A.opts = { x, y: gy, scale: k, now, pose, t: S.t, expression: exp, tailWag: wag, facing: 1, lookAt: look, key: 'arrive' };
+    const open = ease(u(T.open, T.peek));
+    const door = () => {
+      ctx.save(); ctx.translate(cx0 + cw / 2, gy); ctx.rotate(wob); ctx.translate(-(cx0 + cw / 2), -gy);
+      const dh = chh - 16, dw = 70 * open, dx = cx1, lift = 26 * open;
+      ctx.lineJoin = 'round'; ctx.fillStyle = 'rgba(200,210,220,0.35)'; ctx.strokeStyle = '#5b6b7a'; ctx.lineWidth = 4;
+      if (open < 0.05) { for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.moveTo(dx - 3, gy - chh + 14 + i * (dh - 8) / 4); ctx.lineTo(dx + 5, gy - chh + 14 + i * (dh - 8) / 4); ctx.stroke(); } }
+      else { // swung back against the carrier's far side
+        ctx.beginPath(); ctx.moveTo(dx, gy - chh + 8); ctx.lineTo(dx - dw, gy - chh + 8 - lift); ctx.lineTo(dx - dw, gy - 8 - lift); ctx.lineTo(dx, gy - 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+        for (let i = 1; i < 4; i++) { const f = i / 4; ctx.beginPath(); ctx.moveTo(dx - dw * f, gy - chh + 8 - lift * f); ctx.lineTo(dx - dw * f, gy - 8 - lift * f); ctx.stroke(); } }
+      ctx.restore();
+    };
+    const dogFront = t >= T.wag; // once out, the dog is in front of the carrier
+    if (t >= T.peek && !dogFront) drawDogG(ctx, d, A.opts);
+    // carrier wall (drawn over the dog) with vents and a handle
+    ctx.save(); ctx.translate(cx0 + cw / 2, gy); ctx.rotate(wob); ctx.translate(-(cx0 + cw / 2), -gy);
+    ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3.5;
+    ctx.fillStyle = '#8fc0d8'; roundRect(ctx, cx0, gy - chh, cw, chh, 22); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; roundRect(ctx, cx0 + 10, gy - chh + 8, cw - 30, chh * 0.22, 12); ctx.fill();
+    ctx.fillStyle = '#6aa3bf'; roundRect(ctx, cx0, gy - chh * 0.45, cw, chh * 0.1, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2f4f5f'; for (let i = 0; i < 4; i++) { roundRect(ctx, cx0 + 24 + i * (cw - 60) / 3, gy - chh * 0.75, 12, chh * 0.2, 6); ctx.fill(); }
+    ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(cx0 + cw * 0.3, gy - chh); ctx.quadraticCurveTo(cx0 + cw * 0.5, gy - chh - 40, cx0 + cw * 0.7, gy - chh); ctx.stroke();
+    ctx.lineWidth = 3.5; ctx.fillStyle = '#ffffff'; roundRect(ctx, cx0 + 20, gy - chh * 0.3, 92, 28, 8); ctx.fill(); ctx.stroke();
+    text(ctx, d.name.toUpperCase(), cx0 + 66, gy - chh * 0.3 + 15, { size: 14, color: PAL.terracotta, maxWidth: 84 });
+    ctx.restore();
+    door();
+    if (t >= T.peek && dogFront) drawDogG(ctx, d, A.opts);
+    if (t < T.open && Math.floor(t * 6) % 3 === 0 && !A['r' + Math.floor(t * 2)]) { A['r' + Math.floor(t * 2)] = true; sfx('tap', { vol: 0.4 }); }
+    // sniff sniff
+    if (t >= T.peek + 0.5 && t < T.wag + 0.6) {
+      const a = Math.min(1, (t - T.peek - 0.5) * 3, (T.wag + 0.6 - t) * 3), an = dogAnchors(d, A.opts);
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(an.mouth.x + 34, an.mouth.y - 34 - (t * 14 % 14)); ctx.rotate(-0.12);
+      text(ctx, 'sniff sniff', 0, 0, { size: 20, color: PAL.cocoa, stroke: { color: PAL.white, width: 5 } }); ctx.restore();
+    }
+    if (t >= T.wag && t < T.sit + 0.5) {
+      const an = dogAnchors(d, A.opts), a = Math.min(1, (t - T.wag) * 3);
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(an.tail.x - 34, an.tail.y - 40); ctx.rotate(-0.2 + Math.sin(S.t * 14) * 0.08);
+      text(ctx, 'wag wag!', 0, 0, { size: 19, color: PAL.coral, stroke: { color: PAL.white, width: 5 } }); ctx.restore();
+    }
+    // header
+    const cap = t < T.open ? 'Someone is in the carrier...' : t < T.peek + 0.6 ? 'A little nose appears...' : t < T.out ? 'Sniff, sniff. New smells!' : t < T.wag ? `${d.name} steps out` : t < T.sit ? `Look, ${d.name}'s tail is wagging!` : `Welcome home, ${d.name}!`;
+    panel(ctx, 24, 24, W - 48, 76, { fill: 'rgba(255,250,240,0.94)', r: 26 });
+    text(ctx, cap, W / 2, 62, { size: 26, color: PAL.terracotta, maxWidth: W - 90 });
+    // readiness card slides up once the dog has settled
+    const cu = ease(u(T.sit, T.card + 0.4));
+    if (cu > 0) {
+      const ch = 276, cy = H - ch - 16 + (1 - cu) * (ch + 40);
+      panel(ctx, 18, cy, W - 36, ch, { fill: PAL.cream, r: 24 });
+      text(ctx, d.name, 40, cy + 34, { size: 28, align: 'left' });
+      text(ctx, `${breedName(d)} · ${d.sex === 'girl' ? 'girl' : 'boy'} · ${ageLabel(d, now)} · ${stageOf(d, now).label}`, 40, cy + 64, { size: 15, align: 'left', color: PAL.cocoa, maxWidth: W - 80 });
+      if (d.need && NEED_INFO[d.need]) chip(ctx, NEED_INFO[d.need].label, W - 38, cy + 18, { align: 'right', color: '#bfe0d6', size: 13, h: 26 });
+      const r = readiness(d, now);
+      text(ctx, `Forever-home readiness ${r.count}/${r.total}`, 40, cy + 96, { size: 17, align: 'left', color: PAL.terracotta });
+      r.checks.forEach((c, i) => { const xx = 40 + i * ((W - 80) / 5); tick(ctx, xx + 14, cy + 130, c.ok, 13, c.p); text(ctx, c.label, xx + 14, cy + 156, { size: 11, color: PAL.cocoa, weight: 700, maxWidth: (W - 80) / 5 - 4 }); });
+      if (cu >= 1) {
+        ui.button(ctx, { id: 'arrive_home', x: 32, y: cy + ch - 92, w: W * 0.52, h: 70, icon: 'heart', label: `Say hello at home`, size: 18, onTap: () => { s.activeDogId = d.id; game.go('home'); } });
+        ui.button(ctx, { id: 'arrive_list', x: W * 0.52 + 44, y: cy + ch - 92, w: W - (W * 0.52 + 76), h: 70, label: 'Readiness', size: 17, style: 'secondary', onTap: () => this.setView('dog', { dogId: d.id }) });
+      }
+    } else if (t > 1) text(ctx, 'Tap to skip ahead', W / 2, H - 40, { size: 15, color: PAL.cocoa });
+  },
+
   // ---------- dog detail + readiness checklist ----------
   drawDogView(ctx) {
     const s = st(), now = game.now();
@@ -400,14 +503,16 @@ export const foster = {
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, ph); ctx.clip();
     sceneBg(ctx, d.status === 'adopted' ? 'sofa' : 'garden', 0, 0, W, ph, S.t);
     const sc = fitScale(d, now, 300, ph - 60, 'sit');
-    drawDog(ctx, d, { x: W / 2 + 40, y: ph - 14, scale: Math.min(sc, 2), now, pose: 'sit', t: S.t, expression: moodFace(d), tailWag: (d.personality?.shy > 0.6 && d.bond < 45 ? 0.15 : 0.4) + d.bond / 150, facing: -1 });
+    drawDogG(ctx, d, { x: W / 2 + 40, y: ph - 14, scale: Math.min(sc, 2), now, pose: 'sit', t: S.t, expression: moodFace(d), tailWag: (d.personality?.shy > 0.6 && d.bond < 45 ? 0.15 : 0.4) + d.bond / 150, facing: -1 });
     ctx.restore();
     ctx.fillStyle = PAL.cocoa; ctx.fillRect(0, ph - 2, W, 3);
     backBtn(ctx, () => this.setView('hub'));
+    ui.toastY = ph - 40; // toasts sit on the photo, never over Mari's tip
     let y = ph + 16;
     panel(ctx, 18, y, W - 36, 120, { fill: PAL.cream, r: 22 });
     text(ctx, d.name, 38, y + 30, { size: 30, align: 'left' });
     chip(ctx, d.status === 'adopted' ? 'Family' : 'Foster', W - 38, y + 16, { align: 'right', color: d.status === 'adopted' ? PAL.rose : PAL.mint, size: 14, ic: d.status === 'adopted' ? 'heart' : 'house' });
+    if (d.need && NEED_INFO[d.need]) chip(ctx, NEED_INFO[d.need].note, W - 20, 26, { align: 'right', color: '#e3f3ee', size: 13, h: 26, ic: 'heart' });
     text(ctx, `${breedName(d)} · ${d.sex === 'girl' ? 'girl' : 'boy'} · ${ageLabel(d, now)} · ${stageOf(d, now).label}`, 38, y + 60, { size: 15, align: 'left', color: PAL.cocoa, maxWidth: W - 80 });
     ctx.save(); ctx.beginPath(); ctx.rect(30, y + 74, W - 60, 42); ctx.clip();
     wrapText(ctx, d.backstory || 'A good dog with a big heart.', 38, y + 76, W - 76, { size: 14, color: PAL.ink, lineH: 1.3 });
@@ -616,7 +721,8 @@ export const foster = {
     }
     text(ctx, fw.full ? `${fam.name} ${fam.members.length > 1 ? 'are' : 'is'} waiting at the gate` : `${fam.name} ${fam.members.length > 1 ? 'are' : 'is'} on the way`, W / 2, my + 36, { size: 15, color: PAL.cocoa, maxWidth: 320 });
     const bob = fw.full ? Math.sin(S.t * 4) * 3 : 0;
-    ui.button(ctx, { id: 'farewell_wave', x: W / 2 - 150, y: H - 92 - bob, w: 300, h: 70, icon: 'heart', label: 'Wave goodbye', style: fw.full ? 'primary' : 'secondary', color: fw.full ? PAL.coral : undefined,
+    const canWave = fw.love >= 0.2; // at least one full heart of cuddling first
+    ui.button(ctx, { id: 'farewell_wave', x: W / 2 - 150, y: H - 92 - bob, w: 300, h: 70, icon: 'heart', label: canWave ? 'Wave goodbye' : `Cuddle ${dog.name} first`, disabled: !canWave, style: fw.full ? 'primary' : 'secondary', color: fw.full ? PAL.coral : undefined,
       onTap: () => { fw.phase = 'walk'; fw.phaseT = 0; fw.tl = 0; fw.petting = false; S.hearted = false; sfx('bark', { size: 0.5, variant: 'arf' }); ui.resetButtons(); } });
   },
 
@@ -645,12 +751,12 @@ export const foster = {
     // lawn + path to the door
     ctx.fillStyle = '#a7d38f'; ctx.fillRect(0, gy - 54, W, H);
     ctx.fillStyle = '#93c47c'; for (let i = 0; i < 40; i++) { const x = (i * 97) % W, y = gy - 40 + ((i * 53) % (H - gy)); ctx.fillRect(x, y, 3, 8); }
-    const hs = 8.5, hx = W * 0.74, hbase = gy - 34, hy = hbase - 12 * hs;
+    const half = (HOME_HALF_W[fam.home] || 16) + 4, hs = Math.min(8.5, (W * 0.5) / (2 * half)), hx = W - 16 - half * hs, hbase = gy - 34, hy = hbase - 12 * hs;
     const door = fam.home === 'boat' ? { x: hx - 2 * hs, y: hy - 11 * hs, w: 5 * hs, h: 8 * hs } : { x: hx - 3 * hs, y: hy + 3 * hs, w: 6 * hs, h: 9 * hs };
     const doorC = { x: door.x + door.w / 2, y: door.y + door.h };
     ctx.fillStyle = '#ecd6b0';
     ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(200, H); ctx.quadraticCurveTo(W * 0.5, gy + 60, doorC.x + door.w * 0.6, doorC.y + 2); ctx.lineTo(doorC.x - door.w * 0.6, doorC.y + 2); ctx.quadraticCurveTo(W * 0.3, gy + 40, 0, H - 140); ctx.closePath(); ctx.fill();
-    drawHome(ctx, fam.home, hx, hy, hs);
+    drawHome(ctx, fam.home, hx, hy, hs, { noBush: true });
     // the door: opens when the dog arrives, closes once everyone is inside
     const allIn = fw.closedAt != null;
     const open = allIn ? clamp01(1 - (t - fw.closedAt) / 0.4) : clamp01((t - 2.2) / 0.4);
@@ -673,7 +779,7 @@ export const foster = {
       ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(hx - 120, bY); ctx.quadraticCurveTo(hx, bY + 40, hx + 130, bY); ctx.stroke();
       for (let i = 0; i < 8; i++) { const u = (i + 0.5) / 8, bx = hx - 120 + u * 250, by = bY + Math.sin(u * Math.PI) * 20;
         ctx.fillStyle = [PAL.coral, PAL.butter, PAL.sky, PAL.sage][i % 4]; ctx.beginPath(); ctx.moveTo(bx - 11, by); ctx.lineTo(bx + 11, by); ctx.lineTo(bx, by + 22 + Math.sin(S.t * 3 + i) * 2); ctx.closePath(); ctx.fill(); ctx.stroke(); }
-      text(ctx, `Welcome home, ${dog.name}!`, hx - 10, bY - 30, { size: 20, color: PAL.terracotta, stroke: { color: PAL.white, width: 6 }, maxWidth: 300 });
+      text(ctx, `Welcome home, ${dog.name}!`, Math.min(hx - 10, W - 160), bY - 30, { size: 20, color: PAL.terracotta, stroke: { color: PAL.white, width: 6 }, maxWidth: 300 });
     }
     // people + dog, drawn back-to-front by feet position
     const ms = fam.members, n = ms.length;
@@ -858,20 +964,30 @@ export const foster = {
       const hop = p === 'arms' && u < 0.35 ? Math.sin(u / 0.35 * Math.PI) * 50 : 0;
       const collarOn = ad.collarT != null && S.t - ad.collarT > 0.5;
       ctx.save(); ctx.translate(base.x, base.y); ctx.rotate(ad.lean * 0.1); ctx.translate(-base.x, -base.y);
-      ad.opts = { x: base.x + ad.lean * 14, y: base.y - hop, scale: base.scale, now, view: 'front', pose: 'sit', t, expression: licking ? 'excited' : pet ? 'blissful' : 'happy', tailWag: 1, lookAt: ptr, key: 'adopt', accessory: collarOn ? 'collar_red' : (dog.accessory || null) };
+      // the collar is drawn here (on the neck, below the chin), so the renderer's own neck item is switched off
+      ad.opts = { x: base.x + ad.lean * 14, y: base.y - hop, scale: base.scale, now, view: 'front', pose: 'sit', t, expression: licking ? 'excited' : pet ? 'blissful' : 'happy', tailWag: 1, lookAt: ptr, key: 'adopt', accessory: null };
       drawDog(ctx, dog, ad.opts);
-      ctx.restore();
       const an = dogAnchors(dog, ad.opts);
       const bb = dogBounds(dog, ad.opts);
-      ad.neck = { x: an.mouth.x, y: an.mouth.y + bb.h * 0.13 };
-      // your arms, wrapped round the dog
-      const armY = base.y - bb.h * 0.18 - hop * 0.5;
+      const R = (an.mouth.y - an.head.y) / 1.15, chin = an.head.y + 0.6 * R + R * 1.12;
+      ad.neck = { x: an.head.x, y: chin + R * 0.42, rx: R * 0.62 };
+      if (collarOn) this.drawCollar(ctx, ad.neck.x, ad.neck.y, ad.neck.rx, t);
+      ctx.restore();
+      // your arms come up from the bottom of the screen and wrap round the dog's sides
+      const cx = base.x + ad.lean * 14, sideY = base.y - hop - bb.h * 0.3;
       for (const sx of [-1, 1]) {
-        ctx.save(); ctx.lineCap = 'round';
-        const x0 = W / 2 + sx * (W / 2 + 30), y0 = H - 40, x1 = W / 2 - sx * 40, y1 = armY;
-        ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 68; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(W / 2 + sx * 170, armY + 40, x1, y1); ctx.stroke();
-        ctx.strokeStyle = sx < 0 ? '#86b8de' : '#7aaed6'; ctx.lineWidth = 62; ctx.stroke();
-        ctx.fillStyle = '#f3c9a6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.ellipse(x1 - sx * 2, y1, 30, 26, sx * 0.4, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        const x0 = cx + sx * W * 0.46, y0 = H + 50, hx = cx + sx * bb.w * 0.4, hy = sideY;
+        const c1x = cx + sx * (bb.w * 0.72 + 30), c1y = base.y - 10;
+        ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 70; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(c1x, c1y, hx + sx * 26, hy + 18); ctx.stroke();
+        ctx.strokeStyle = sx < 0 ? '#86b8de' : '#7aaed6'; ctx.lineWidth = 63; ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 14; ctx.beginPath(); ctx.moveTo(x0 - sx * 18, y0); ctx.quadraticCurveTo(c1x - sx * 18, c1y, hx + sx * 10, hy + 10); ctx.stroke();
+        // cuff + hand resting on the dog's side, fingers curling over the fur
+        ctx.fillStyle = '#5f8fbf'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3.5;
+        ctx.save(); ctx.translate(hx + sx * 26, hy + 18); ctx.rotate(sx * -0.5); roundRect(ctx, -34, -10, 68, 22, 10); ctx.fill(); ctx.stroke(); ctx.restore();
+        ctx.fillStyle = '#f3c9a6';
+        ctx.beginPath(); ctx.ellipse(hx + sx * 6, hy, 30, 34, sx * 0.35, 0, 7); ctx.fill(); ctx.stroke();
+        for (let f = 0; f < 4; f++) { ctx.save(); ctx.translate(hx - sx * (12 + f * 3), hy - 22 + f * 14); ctx.rotate(sx * (1.4 + f * 0.08)); roundRect(ctx, -7, -20, 14, 30, 7); ctx.fill(); ctx.stroke(); ctx.restore(); }
         ctx.restore();
       }
       if (licking) { const a = clamp01((0.7 - (S.t - ad.lickT)) * 3); ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2 + 130, 230); ctx.rotate(-0.15); text(ctx, 'lick!', 0, 0, { size: 34, color: PAL.coral, stroke: { color: PAL.white, width: 7 } }); ctx.restore(); }
@@ -879,13 +995,8 @@ export const foster = {
       if (!collarOn) {
         const home = { x: W / 2, y: 196 };
         let cx = home.x, cy = home.y + Math.sin(t * 3) * 6, cs = 1;
-        if (ad.collarT != null) { const v = ease((S.t - ad.collarT) / 0.5); cx = lerp(home.x, ad.neck.x, v); cy = lerp(home.y, ad.neck.y, v); cs = lerp(1, base.scale * 0.42, v); }
-        ctx.save(); ctx.translate(cx, cy); ctx.scale(cs, cs);
-        ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 20; ctx.beginPath(); ctx.ellipse(0, 0, 58, 20, 0, 0, 7); ctx.stroke();
-        ctx.strokeStyle = '#d84a3a'; ctx.lineWidth = 14; ctx.stroke();
-        ctx.fillStyle = '#f2c14e'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 30, 14, 0, 7); ctx.fill(); ctx.stroke();
-        icon(ctx, 'paw', 0, 30, 14, PAL.cocoa);
-        ctx.restore();
+        if (ad.collarT != null) { const v = ease((S.t - ad.collarT) / 0.5); cx = lerp(home.x, ad.neck.x, v); cy = lerp(home.y, ad.neck.y, v); cs = lerp(1, ad.neck.rx / 58, v); }
+        this.drawCollar(ctx, cx, cy, 58 * cs, t, true);
         ad.collarBox = { x: home.x - 90, y: home.y - 50, w: 180, h: 110 };
         if (ad.collarT == null && p === 'arms' && u > 0.6) {
           const b = 1 + Math.sin(t * 5) * 0.05;
@@ -916,15 +1027,45 @@ export const foster = {
       wrapText(ctx, `${dog.name} the ${breedName(dog).toLowerCase()} has found a forever home with ${st().playerName || 'you'}. Signed with love by everyone at ${RESCUE.name}.`, W / 2, cy + 74, W - 140, { size: 17, align: 'center', lineH: 1.35 });
       const stampA = clamp01((u - 0.9) * 4);
       if (stampA > 0) {
-        ctx.save(); ctx.globalAlpha = stampA; ctx.translate(W - 110, cy + chh - 70); ctx.rotate(-0.25); ctx.scale(2 - stampA, 2 - stampA);
-        ctx.strokeStyle = PAL.coral; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 42, 0, 7); ctx.stroke();
-        icon(ctx, 'paw', 0, -4, 40, PAL.coral); text(ctx, 'ADOPTED', 0, 26, { size: 12, color: PAL.coral });
+        const sx = W - 128, sy = cy + chh - 92;
+        ctx.save(); ctx.globalAlpha = stampA * 0.9; ctx.translate(sx, sy); ctx.rotate(-0.22); ctx.scale(2 - stampA, 2 - stampA);
+        ctx.strokeStyle = PAL.coral; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, 54, 0, 7); ctx.stroke();
+        ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 46, 0, 7); ctx.stroke();
+        icon(ctx, 'paw', 0, -22, 30, PAL.coral);
+        ctx.fillStyle = '#fffaf0'; ctx.fillRect(-64, -2, 128, 28); ctx.strokeStyle = PAL.coral; ctx.lineWidth = 3; ctx.strokeRect(-64, -2, 128, 28);
+        text(ctx, 'ADOPTED', 0, 13, { size: 19, color: PAL.coral });
+        text(ctx, '★ ★ ★', 0, 37, { size: 11, color: PAL.coral });
         ctx.restore();
-        if (!S.stamped) { S.stamped = true; sfx('pop'); S.fx.burst(W - 110, cy + chh - 70, 12, 'heart', { size: 20 }); }
+        if (!S.stamped) { S.stamped = true; sfx('pop'); S.fx.burst(sx, sy, 12, 'heart', { size: 20 }); }
       }
-      text(ctx, `+${res.rewards.pawPoints} paw points · wearing the Red Collar`, 66, cy + chh - 44, { size: 14, align: 'left', color: PAL.cocoa, maxWidth: W - 250 });
+      // signatures
+      const sgy = cy + chh - 92;
+      ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.lineWidth = 1.5;
+      [['Mari', 'Foster coordinator'], [st().playerName || 'You', 'Forever family']].forEach(([nm, who], i) => {
+        const yy = sgy - 22 + i * 46;
+        ctx.save(); ctx.translate(66, yy); ctx.rotate(-0.04); ctx.font = 'italic 700 22px Georgia, serif'; ctx.fillStyle = '#3f5f8f'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(nm, 4, 0); ctx.restore();
+        ctx.beginPath(); ctx.moveTo(62, yy + 6); ctx.lineTo(W - 240, yy + 6); ctx.stroke();
+        text(ctx, who, 64, yy + 16, { size: 11, align: 'left', color: PAL.cocoa, weight: 700 });
+      });
+      text(ctx, `+${res.rewards.pawPoints} paw points · wearing the Red Collar`, W / 2, cy + chh - 26, { size: 14, color: PAL.cocoa, maxWidth: W - 120 });
       if (u > 1.0) ui.button(ctx, { id: 'adopt_ok', x: W / 2 - 140, y: H - 96, w: 280, h: 72, icon: 'heart', label: 'Hooray!', onTap: () => { st().activeDogId = dog.id; game.go('home'); } });
     }
+  },
+
+  // The red collar: a band round the neck (front half shows) with a gold paw tag. rx = half width.
+  drawCollar(ctx, x, y, rx, t, whole = false) {
+    const ry = rx * 0.3, lw = Math.max(5, rx * 0.24);
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.beginPath(); if (whole) ctx.ellipse(x, y, rx, ry, 0, 0, 7); else ctx.ellipse(x, y - ry, rx, ry, 0, 0.08, Math.PI - 0.08);
+    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = lw + 5; ctx.stroke();
+    ctx.strokeStyle = '#d84a3a'; ctx.lineWidth = lw; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = lw * 0.25; ctx.beginPath();
+    if (whole) ctx.ellipse(x, y - lw * 0.15, rx * 0.96, ry * 0.9, 0, 0.3, Math.PI - 0.3); else ctx.ellipse(x, y - ry - lw * 0.15, rx * 0.96, ry, 0, 0.35, Math.PI - 0.35); ctx.stroke();
+    const tx = x, ty = whole ? y + ry + lw * 0.9 : y + lw * 0.9, tr = Math.max(6, rx * 0.24), sw = Math.sin(t * 3) * 0.15;
+    ctx.save(); ctx.translate(tx, ty - tr * 0.6); ctx.rotate(sw); ctx.translate(0, tr * 0.6);
+    ctx.fillStyle = '#f2c14e'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = Math.max(2, tr * 0.2); ctx.beginPath(); ctx.arc(0, 0, tr, 0, 7); ctx.fill(); ctx.stroke();
+    icon(ctx, 'paw', 0, 0, tr * 1.05, PAL.cocoa); ctx.restore();
+    ctx.restore();
   },
 
   // ---------- letter / mail reader ----------
@@ -950,31 +1091,36 @@ export const foster = {
       const pw = W - 120, phh = Math.min(400, pw * 0.92);
       const at = m.photo ? m.photo.at : now;
       polaroid(ctx, W / 2, y + phh / 2 + 6, pw, phh, -0.03, (c, x, yy, w, h) => {
-        if (m.photo) dogPhoto(c, dog, at, m.photo.scene, m.photo.pose, x, yy, w, h, S.t, { fam, members: m.photo.members || [0], key: 'letter' + m.id });
-        else { sceneBg(c, m.kind === 'growth' ? 'park' : 'garden', x, yy, w, h, S.t); drawDogFit(c, dog, x + 14, yy + 14, w - 28, h - 20, { now: at, t: S.t, expression: moodFace(dog), tailWag: 0.9, key: 'letter' + m.id }); }
-      }, m.photo ? `${dog.name}, ${stageOf(dog, at).label.toLowerCase()} · ${ageLabel(dog, at)}` : dog.name, { pin: PAL.coral, captionSize: 15 });
+        if (m.photo) dogPhoto(c, dog, at, m.photo.scene, m.photo.pose, x, yy, w, h, S.t, { fam, framing: m.photo.framing, members: m.photo.members || [0], key: 'letter' + m.id });
+        else if (m.kind === 'growth' && m.to) drawGrewUp(c, dog, { from: m.from, to: m.to, at: m.at }, x, yy, w, h, S.t, Math.min(now, m.at + 2 * DAY), S.viewT);
+        else { sceneBg(c, 'garden', x, yy, w, h, S.t); drawDogFit(c, dog, x + 14, yy + 14, w - 28, h - 20, { now: at, t: S.t, expression: moodFace(dog), tailWag: 0.9, key: 'letter' + m.id }); }
+      }, m.photo ? `${dog.name}, ${stageOf(dog, at).label.toLowerCase()} · ${ageLabel(dog, at)}` : m.kind === 'growth' && m.to ? `${dog.name} grew up!` : dog.name, { pin: PAL.coral, captionSize: 15 });
       y += phh + 24;
       if (alum && m.photo) { text(ctx, `Day ${Math.max(1, Math.round((at - alum.homedAt) / DAY))} in ${dog.sex === 'girl' ? 'her' : 'his'} new home`, W / 2, y, { size: 14, color: PAL.cocoa }); y += 20; }
       // growth album: every photo so far, all at the same scale, so you can watch the dog grow up
       const past = alum ? (alum.letters || []).filter(l => l.at <= at) : [];
       const shots = past.length > 5 ? [past[0], ...past.slice(-4)] : past;
       if (shots.length >= 2) {
+        // one shared scale (fitted to the grown-up dog in every pose) so the puppy visibly grows across the album
         const n = shots.length, bw = Math.min(84, (W - 120 - (n - 1) * 8) / n), bh = bw * 1.05;
         const adultAt = Math.max(at, dog.birthAt + 20 * MS_PER_DOG_MONTH);
-        const k = Math.min(fitScale(dog, adultAt, bw - 8, bh - 10, 'sit'), fitScale(dog, at, bw - 8, bh - 10, 'sit'));
+        const k = Math.min(...shots.map(l => Math.min(fitScale(dog, adultAt, bw - 8, bh - 10, l.pose || 'sit'), fitScale(dog, l.at, bw - 8, bh - 10, l.pose || 'sit'))));
         const x0 = W / 2 - (n * bw + (n - 1) * 8) / 2;
         text(ctx, `${dog.name}'s album`, W / 2, y + 6, { size: 14, color: PAL.terracotta });
         shots.forEach((l, i) => {
           const bx = x0 + i * (bw + 8), byy = y + 18, cur = l.at === at;
-          ctx.fillStyle = cur ? PAL.butter : '#fff'; roundRect(ctx, bx - 3, byy - 3, bw + 6, bh + 22, 8); ctx.fill(); ctx.strokeStyle = 'rgba(90,61,49,0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
+          ctx.fillStyle = cur ? PAL.butter : '#fff'; roundRect(ctx, bx - 3, byy - 3, bw + 6, bh + 34, 8); ctx.fill(); ctx.strokeStyle = 'rgba(90,61,49,0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
           ctx.save(); ctx.beginPath(); ctx.rect(bx, byy, bw, bh); ctx.clip();
-          sceneBg(ctx, 'garden', bx, byy, bw, bh, S.t);
-          const b = dogBounds(dog, { x: 0, y: 0, scale: k, now: l.at, pose: 'sit', facing: 1, t: 0, blend: false });
-          drawDog(ctx, dog, { x: bx + bw / 2 - (b.x + b.w / 2), y: byy + bh - 4, scale: k, now: l.at, pose: 'sit', t: S.t, expression: 'happy', tailWag: 0.6, key: 'alb' + i, blend: false });
+          const pose = l.pose || 'sit', fc = i % 2 ? -1 : 1;
+          sceneBg(ctx, l.scene || 'garden', bx, byy, bw, bh, S.t);
+          const b = dogBounds(dog, { x: 0, y: 0, scale: k, now: l.at, pose, facing: fc, t: 0, blend: false });
+          drawDogG(ctx, dog, { x: bx + bw / 2 - (b.x + b.w / 2), y: byy + bh - 4, scale: k, now: l.at, pose, t: S.t, facing: fc, expression: pose === 'sleep' ? 'sleepy' : 'happy', tailWag: 0.6, key: 'alb' + i, blend: false });
           ctx.restore();
+          const am = Math.floor((l.at - dog.birthAt) / MS_PER_DOG_MONTH);
           text(ctx, `Day ${Math.max(1, Math.round((l.at - alum.homedAt) / DAY))}`, bx + bw / 2, byy + bh + 9, { size: 11, color: PAL.cocoa });
+          text(ctx, am < 24 ? `${am} mo` : `${Math.floor(am / 12)} yrs`, bx + bw / 2, byy + bh + 22, { size: 11, color: PAL.terracotta });
         });
-        y += bh + 50;
+        y += bh + 62;
       }
     }
     const bh = wrapText(ctx, m.body, 52, y + 4, W - 104, { size: 18, lineH: 1.45, color: PAL.ink, weight: 700 });

@@ -1,5 +1,7 @@
-// Audio: every sound is synthesized with WebAudio (original, no samples). See js/audio/sfx.js and
-// js/audio/music.js for the synths.
+// Audio: every sound is synthesized with WebAudio (original, no recordings). See js/audio/sfx.js,
+// js/audio/voice.js (dog voices, layered with generated breath / throat-catch noise) and js/audio/music.js.
+// Mix: dog sounds go through their own bus (DOG_GAIN, about -4 dB) so they sit under the music and UI.
+// Haptics: key moments (rewards, errors, arrivals) also call ui.haptic(), even when muted.
 //
 // API (stable):
 //   audio.unlock()                 call from a user gesture (main.js does it on pointerdown)
@@ -30,6 +32,13 @@ import { MusicPlayer, resolveTrack } from './audio/music.js';
 import { game } from './game.js';
 import { growthOf } from './state.js';
 import { BREEDS } from './data/breeds.js';
+import { ui } from './ui.js';
+
+const DOG_GAIN = 0.63; // -4 dB: dogs sit just under the music bed
+// Vibration patterns (ms) for key moments, keyed by sfx name.
+const HAPTIC = { success: [18, 40, 28], win: [18, 40, 28], levelup: [20, 50, 20, 50, 40], unlock: 24, coin: 10, buy: 10,
+  fail: [40, 60, 40], lose: [40, 60, 40], buzz: 30, wrong: 30, error: 30, doorbell: [15, 70, 25], arrive: [15, 70, 25], mail: 14, letter: 14,
+  cheer: 30, camera: 16, photo: 16 };
 
 const DOG_SFX = new Set(['bark', 'woof', 'yip', 'whine', 'whimper', 'happy', 'growl', 'growlPlay', 'playgrowl', 'tug', 'howl', 'yawn',
   'sniff', 'huff', 'snort', 'sneeze', 'achoo', 'pant', 'snore']);
@@ -82,6 +91,7 @@ export const audio = {
         comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
         this.master.connect(comp).connect(c.destination);
         this.sfxBus = c.createGain(); this.sfxBus.connect(this.master);
+        this.dogBus = c.createGain(); this.dogBus.gain.value = DOG_GAIN; this.dogBus.connect(this.sfxBus);
         try { // reverb send: every SFX gets a little room around it
           const verb = c.createConvolver(); verb.buffer = makeImpulse(c);
           const send = c.createGain(); send.gain.value = 0.2;
@@ -111,6 +121,7 @@ export const audio = {
   },
 
   play(name, opts = {}) {
+    if (HAPTIC[name] && opts.haptic !== false) { try { ui.haptic(HAPTIC[name]); } catch { } }
     if (prefs.muted || !this.ctx || this.ctx.state === 'closed') return;
     const fn = SFX[name]; if (!fn) return;
     const c = this.ctx, now = c.currentTime;
@@ -121,8 +132,9 @@ export const audio = {
       try { const st = game.state, d = st && st.dogs && (st.dogs.find(x => x.id === st.activeDogId) || st.dogs[0]); if (d) opts = { ...this.voiceFor(d), ...opts }; } catch { }
     }
     try {
-      let out = this.sfxBus;
-      if (opts.pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, opts.pan)); p.connect(this.sfxBus); out = p; }
+      const bus = DOG_SFX.has(name) ? this.dogBus : this.sfxBus;
+      let out = bus;
+      if (opts.pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, opts.pan)); p.connect(bus); out = p; }
       fn(c, out, now + 0.005 + (opts.delay || 0), opts);
     } catch (e) { console.warn('sfx failed', name, e); }
   },

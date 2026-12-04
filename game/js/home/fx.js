@@ -1,6 +1,6 @@
 // Lightweight particle system for the home scene (and anyone else who wants it).
 // fx.spawn(kind, x, y, opts) ; fx.burst(kind, x, y, n, opts) ; fx.update(dt) ; fx.draw(ctx)
-// kinds: heart, sparkle, bubble, crumb, fur, drop, note, zzz, poof, kibble, text, star, angry, dust
+// kinds: fluff, heart, sparkle, bubble, crumb, fur, drop, note, zzz, poof, kibble, text, star, angry, dust
 import { PAL, icon, font } from '../ui.js';
 
 export function createFx() {
@@ -86,6 +86,13 @@ export function createFx() {
           case 'poof': {
             const s = p.size * (0.4 + k * 1.1); ctx.fillStyle = p.color || 'rgba(255,255,255,0.85)';
             ctx.beginPath(); ctx.arc(0, 0, s * 0.5, 0, 7); ctx.arc(s * 0.35, -s * 0.15, s * 0.35, 0, 7); ctx.arc(-s * 0.35, -s * 0.1, s * 0.35, 0, 7); ctx.fill(); break; }
+          case 'fluff': { // a soft little cloud of brushed-out undercoat
+            const s = p.size * (0.5 + Math.min(1, p.age * 3) * 0.5 + k * 0.4);
+            ctx.translate(Math.sin(p.age * 3 + p.wob) * 6, 0); ctx.rotate(p.rot * 0.2); ctx.globalAlpha *= 0.85;
+            ctx.fillStyle = p.color || '#f3dcc0';
+            ctx.beginPath(); ctx.arc(0, 0, s * 0.32, 0, 7); ctx.arc(s * 0.26, s * 0.06, s * 0.24, 0, 7); ctx.arc(-s * 0.26, s * 0.08, s * 0.22, 0, 7); ctx.arc(s * 0.05, -s * 0.2, s * 0.22, 0, 7); ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.arc(-s * 0.08, -s * 0.12, s * 0.12, 0, 7); ctx.fill();
+            break; }
           case 'dust':
             ctx.fillStyle = p.color || 'rgba(200,170,140,0.6)'; ctx.beginPath(); ctx.arc(0, 0, p.size * (0.3 + k * 0.5), 0, 7); ctx.fill(); break;
           case 'angry': {

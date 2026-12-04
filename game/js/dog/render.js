@@ -38,7 +38,8 @@ import { neckSide, neckFront, sweaterSide, sweaterFront, sleeveFront, headItem }
 const {
   SX, SY, HX, HY, FLIP, HDX, HDY, HANG, YAW, HFLIP, FNX, FNY, FFX, FFY, BNX, BNY, BFX, BFY,
   TANG, TAMP, LIFT, ROT, ROTY, HAUNCH, EYES, MOUTH, TONGUE, EAR, EARSWING, FRONTOVER, BREATH, DIG, ZZZ, STIFF, SQY,
-  PEEK, CHEW, LAP, TAILGROUND, BEND, EARLAG, TAILLAG, RIG_N, poseRig, bodyAngle, bodyPt, frontRoot, hindRoot, neckBase,
+  PEEK, CHEW, LAP, TAILGROUND, BEND, EARLAG, TAILLAG, EARB, RIG_N, poseRig, bodyAngle, bodyPt, frontRoot, hindRoot, neckBase,
+  moodLayer, moodTimeScale, MOOD,
 } = R_;
 export { POSES } from './pose.js';
 export const EXPRESSIONS = ['happy', 'neutral', 'sad', 'excited', 'sleepy', 'curious', 'blissful'];
@@ -61,9 +62,12 @@ const EXP = {
   blissful: { ear: -0.15, mouth: 0.55, tongue: 0.7, blush: 0.65, wag: 0.55, tilt: 0.05, tail: 0.1 },
 };
 
-let gBody = null, gFront = null;
+let gBody = null, gFront = null, gLight = null;
 function grads(ctx) {
   if (gBody) return;
+  gLight = ctx.createLinearGradient(0, -1, 0, 1);
+  gLight.addColorStop(0, 'rgba(110,75,50,0.1)'); gLight.addColorStop(0.3, 'rgba(110,75,50,0)');
+  gLight.addColorStop(0.55, 'rgba(110,75,50,0.05)'); gLight.addColorStop(1, 'rgba(110,75,50,0.32)');
   gBody = ctx.createLinearGradient(0, -1, 0, 1);
   gBody.addColorStop(0, 'rgba(255,255,255,0.26)'); gBody.addColorStop(0.38, 'rgba(255,255,255,0)');
   gBody.addColorStop(0.6, 'rgba(60,35,25,0)'); gBody.addColorStop(1, 'rgba(60,35,25,0.2)');
@@ -125,12 +129,13 @@ function setupState(dog, o, P, r, t) {
   ST.tilt = ex.tilt + (exp === 'curious' ? Math.sin(t * 1.3) * 0.05 : 0);
   ST.lookX = Math.sin(t * 0.47 + seed * 9) * 0.25; ST.lookY = 0.05;
   ST.earLag = r[EARLAG]; ST.tailLag = r[TAILLAG]; ST.earStretch = 1; ST.earFlap = 0; ST.tear = 0;
-  // body language layered on the pose
+  // body language layered on the pose: mood drives posture, tail, ears and weight (see pose.js moodLayer)
   const upright = pose === 'stand' || pose === 'sit' || pose === 'walk' || pose === 'run';
-  if (exp === 'sad' && upright) {
-    r[HDY] += P.headR * 0.22; r[HDX] -= P.headR * 0.08; r[HANG] += 0.2; r[BEND] -= 1.5; r[TANG] += 0.25;
-    ST.tear = 0.6 + 0.4 * Math.sin(t * 1.7);
-  } else if (exp === 'sad') ST.tear = 0.6;
+  if (o.view !== 'front') moodLayer(r, P, t, exp, pose);
+  else { MOOD.earAsym = exp === 'curious' ? 0.9 : 0; MOOD.earPin = exp === 'sad' ? 1 : exp === 'sleepy' ? 0.4 : 0; MOOD.wagHz = exp === 'excited' ? 1.35 : exp === 'curious' ? 0.6 : exp === 'sleepy' ? 0.5 : 1; MOOD.tuck = 0; }
+  ST.earAsym = MOOD.earAsym; ST.earPin = MOOD.earPin; ST.wagHz = MOOD.wagHz; ST.tuck = MOOD.tuck;
+  ST.earLag += MOOD.earPin * 0.55; // pinned back
+  if (exp === 'sad') ST.tear = upright ? 0.6 + 0.4 * Math.sin(t * 1.7) : 0.6;
   if (exp === 'sleepy') {
     // slow heavy nods and an occasional big yawn
     const nod = Math.max(0, Math.sin(t * 0.9 + seed * 5));
@@ -145,13 +150,9 @@ function setupState(dog, o, P, r, t) {
   // seniors: lower head carriage, a softly sagging back, lower tail
   if (P.sen > 0 && (upright || pose === 'eat' || pose === 'drink' || pose === 'beg')) {
     const sn = P.sen;
-    if (pose !== 'eat' && pose !== 'drink') { r[HDY] += P.headR * 0.28 * sn; r[HDX] += P.headR * 0.04 * sn; r[HANG] += 0.16 * sn; }
-    if (pose !== 'sit' && pose !== 'beg') r[BEND] -= P.chestRy * 0.26 * sn;
-    r[TANG] += 0.3 * sn;
-  }
-  if (exp === 'excited' && (pose === 'stand' || pose === 'sit')) {
-    const b = Math.abs(Math.sin(t * 8)) * 2.2;
-    r[SY] -= b; r[HY] -= b * 0.6; r[HDY] -= b * 1.2;
+    if (pose !== 'eat' && pose !== 'drink') { r[HDY] += P.headR * 0.42 * sn; r[HDX] += P.headR * 0.02 * sn; r[HANG] += 0.22 * sn; }
+    if (pose !== 'sit' && pose !== 'beg') { r[BEND] -= P.chestRy * 0.34 * sn; r[HY] += P.legLen * 0.05 * sn; } // sagging back, lower rump
+    r[TANG] += 0.4 * sn;
   }
 }
 
@@ -295,7 +296,8 @@ function tubePath(ctx, x0, y0, c1x, c1y, c2x, c2y, x1, y1, w0, w1, n, u0, u1, wa
     }
   }
   const wAt = (u, i, side) => {
-    let w = lerp(w0, w1, u) + bulge * Math.sin(Math.PI * u) * w0;
+    // soft taper: full near the root, thinning faster toward the tip; a slightly pinched root blends into the rump
+    let w = lerp(w0, w1, Math.pow(u, 0.75)) * (u < 0.12 ? 0.86 + 0.14 * (u / 0.12) : 1) + bulge * Math.sin(Math.PI * u) * w0;
     if (wave) w *= 1 + wave * Math.sin(i * 2.4 + side);
     return Math.max(0.3, w);
   };
@@ -311,6 +313,12 @@ function tubePath(ctx, x0, y0, c1x, c1y, c2x, c2y, x1, y1, w0, w1, n, u0, u1, wa
       const x = TB[i * 2] - ty * w, y = TB[i * 2 + 1] + tx * w;
       if (pass === 0 && j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
+    if (pass === 1 && u0 === 0) { // round root cap (no hard cut edge where the tail meets the body)
+      let tx = TB[2] - TB[0], ty = TB[3] - TB[1];
+      const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      const w = wAt(0, 0, 0);
+      ctx.quadraticCurveTo(TB[0] - tx * w * 1.5, TB[1] - ty * w * 1.5, TB[0] - ty * w, TB[1] + tx * w);
+    }
     if (pass === 0) { // round tip
       const i = n; let tx = TB[i * 2] - TB[i * 2 - 2], ty = TB[i * 2 + 1] - TB[i * 2 - 1];
       const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
@@ -323,13 +331,16 @@ function tubePath(ctx, x0, y0, c1x, c1y, c2x, c2y, x1, y1, w0, w1, n, u0, u1, wa
 const ARC_CURL = { cx: 0, cy: 0, r0: 0, r1: 0, a0: 0, a1: 0 };
 
 // Tail in its own frame: origin = root, +x = carriage direction, +y = toward the dog's back.
-function tail(ctx, P, wagA, far) {
+function tail(ctx, P, wagA, far, droop = false) {
   ARC = null;
-  const pal = P.pal, ow = P.ow, L = P.tailLen, W = P.tailW / 2, kind = P.tail, T = P.T;
+  const pal = P.pal, ow = P.ow, L = P.tailLen, W = P.tailW / 2, T = P.T;
+  // a sad / sleepy dog lets a curled or sickle tail uncurl and hang
+  const kind = droop && (P.tail === 'curl' || (P.tail === 'plume' && T.tailUp)) ? 'droop' : P.tail;
   const lag = -wagA * L * 0.35;
   let c1x, c1y, c2x, c2y, x1, y1, w1 = 0.3, bulge = 0, wave = 0, n = 10;
   switch (kind) {
-    case 'otter': c1x = L * 0.35; c1y = 0; c2x = L * 0.7; c2y = lag * 0.5; x1 = L; y1 = L * 0.08 + lag; w1 = 0.28; break;
+    case 'otter': c1x = L * 0.38; c1y = -L * 0.08; c2x = L * 0.72; c2y = -L * 0.04 + lag * 0.5; x1 = L * 0.97; y1 = L * 0.18 + lag; w1 = 0.2; break;
+    case 'droop': c1x = L * 0.35; c1y = -L * 0.05; c2x = L * 0.7; c2y = L * 0.05 + lag * 0.4; x1 = L * 0.88; y1 = L * 0.3 + lag * 0.6; w1 = 0.25; bulge = T.tailUp ? 0.5 : 0; wave = T.tailUp ? 0.08 : 0; n = 12; break;
     case 'thin': c1x = L * 0.4; c1y = L * 0.02; c2x = L * 0.75; c2y = L * 0.12 + lag * 0.6; x1 = L * 0.92; y1 = L * 0.42 + lag; w1 = 0.15; break;
     case 'pom': c1x = L * 0.35; c1y = 0; c2x = L * 0.7; c2y = L * 0.05 + lag * 0.4; x1 = L; y1 = L * 0.12 + lag * 0.6; w1 = 0.7; break;
     case 'curl': { // a round spiral curl lying over the back
@@ -342,7 +353,7 @@ function tail(ctx, P, wagA, far) {
         c1x = c1y = c2x = c2y = x1 = y1 = 0; }
       else { c1x = L * 0.45; c1y = -L * 0.02; c2x = L * 0.8; c2y = lag * 0.4; x1 = L * 0.95; y1 = L * 0.28 + lag * 0.6; }
       w1 = 0.3; bulge = T.tailUp ? 0.6 : 0.7; wave = 0.1; n = 14; break;
-    default: c1x = L * 0.3; c1y = 0; c2x = L * 0.6; c2y = 0; x1 = L; y1 = 0;
+    default: c1x = L * 0.3; c1y = -L * 0.05; c2x = L * 0.6; c2y = 0; x1 = L; y1 = L * 0.15;
   }
   const col = far ? pal.far : (P.pattern === 'mask' && !pal.accDark && kind === 'curl' ? pal.base : pal.base);
   ctx.lineJoin = 'round';
@@ -413,7 +424,7 @@ function bodyPath(ctx, P, r, L, crx, cry, hrx, hry, ccw, nbx, nby, hbx, hby) {
   else ell(ctx, -L, 0, hrx, hry, -br, ccw);
   if (P.T.fluffBum && !fluff) fluffEll(ctx, -L - hrx * 0.1, -hry * 0.05, hrx * 0.95, hry * 0.9, -br, 9, 0.05, ccw, 2.2, 4.0);
   // connector: back line + belly (belly tuck; puppies get a round tummy)
-  const tuck = lerp(0.55, 0.98, P.pp) * Math.min(cry, hry);
+  const tuck = lerp(0.55, 1.12, P.pp) * Math.min(cry, hry); // puppies: round pot belly
   const sag = fur === 'long' ? 0.18 * cry : 0;
   const by0 = cry * 0.86, by1 = hry * 0.82, ty0 = -cry * 0.97, ty1 = -hry * 0.92;
   const dip = (P.pp > 0.4 ? -2 : 2) - bend * 1.33, bdip = -bend * 1.1;
@@ -439,9 +450,42 @@ function bodyPath(ctx, P, r, L, crx, cry, hrx, hry, ccw, nbx, nby, hbx, hby) {
     } else ctx.bezierCurveTo(-L * 0.7, tuck + (by1 - tuck) * 0.4 + bdip, -L * 0.3, tuck + (by0 - tuck) * 0.4 + bdip, 0, by0);
   }
   ctx.closePath();
-  // neck
-  capsule(ctx, nbx, nby, Math.min(cry * 0.8, P.headR * 0.7), hbx, hby, P.headR * 0.52, ccw);
+  // neck: a crest that rises from the withers into the back of the skull, and a throat line from the
+  // chest up under the jaw, so the head grows out of the body instead of sitting on it
+  neckShape(ctx, P, crx, cry, hbx, hby, ccw);
 }
+const NK = { bx: 0, by: 0, hx: 0, hy: 0, tx: 0, ty: 0, cx: 0, cy: 0, nx: 0, ny: 0, dx: 0, dy: 0 };
+function neckGeom(P, crx, cry, hbx, hby) {
+  const R = P.headR;
+  const wx = -crx * 0.05, wy = -cry * 0.93;            // withers (top of the shoulders)
+  const fx = crx * 0.9, fy = cry * 0.02;               // front of the chest
+  let dx = hbx - crx * 0.3, dy = hby + cry * 0.4;      // neck direction (base -> head)
+  const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+  const nx = dy, ny = -dx;                             // dorsal side normal
+  NK.dx = dx; NK.dy = dy; NK.nx = nx; NK.ny = ny;
+  NK.bx = wx; NK.by = wy; NK.cx = fx; NK.cy = fy;
+  NK.hx = hbx - dx * R * 0.45 + nx * R * 0.5; NK.hy = hby - dy * R * 0.45 + ny * R * 0.5;   // nape (back of skull)
+  NK.tx = hbx - dx * R * 0.05 - nx * R * 0.62; NK.ty = hby - dy * R * 0.05 - ny * R * 0.62; // under the jaw
+  return NK;
+}
+function neckShape(ctx, P, crx, cry, hbx, hby, ccw) {
+  const k = neckGeom(P, crx, cry, hbx, hby);
+  // crest control: rises steeply off the withers, then flattens into the nape (a gently arched neck)
+  const qx = lerp(k.bx, k.hx, 0.28), qy = lerp(k.by, k.hy, 0.78);
+  // throat control: slightly concave
+  const tx = lerp(k.cx, k.tx, 0.55) - k.nx * P.headR * 0.12, ty = lerp(k.cy, k.ty, 0.55) - k.ny * P.headR * 0.12;
+  if (!ccw) {
+    ctx.moveTo(k.bx, k.by); ctx.quadraticCurveTo(qx, qy, k.hx, k.hy);
+    ctx.lineTo(k.tx, k.ty); ctx.quadraticCurveTo(tx, ty, k.cx, k.cy);
+    ctx.lineTo(0, 0);
+  } else {
+    ctx.moveTo(0, 0); ctx.lineTo(k.cx, k.cy);
+    ctx.quadraticCurveTo(tx, ty, k.tx, k.ty); ctx.lineTo(k.hx, k.hy);
+    ctx.quadraticCurveTo(qx, qy, k.bx, k.by);
+  }
+  ctx.closePath();
+}
+
 
 function drawBody(ctx, P, r, o, ow) {
   const pal = P.pal;
@@ -493,6 +537,14 @@ function drawBody(ctx, P, r, o, ow) {
   ctx.beginPath();
   if (r[HAUNCH] < 0.5) ctx.arc(-L + hrx * 0.05, hry * 0.12, hry * 0.7, -1.25, 0.9);
   ctx.moveTo(crx * 0.2, cry * 0.85); ctx.quadraticCurveTo(crx * 0.05, cry * 0.45, crx * 0.25, cry * 0.15);
+  { // scruff + throat fur lines: the neck reads as a furry column joining head and shoulders
+    const k = NK, R = P.headR;
+    const sx = lerp(k.bx, k.hx, 0.45) - k.nx * R * 0.14, sy = lerp(k.by, k.hy, 0.45) - k.ny * R * 0.14;
+    ctx.moveTo(k.bx + crx * 0.18, k.by + cry * 0.22); ctx.quadraticCurveTo(sx, sy, k.hx - k.nx * R * 0.2 + k.dx * R * 0.1, k.hy - k.ny * R * 0.2 + k.dy * R * 0.1);
+    const ux = lerp(k.cx, k.tx, 0.45) + k.nx * R * 0.12, uy = lerp(k.cy, k.ty, 0.45) + k.ny * R * 0.12;
+    ctx.moveTo(ux - k.dx * 3, uy - k.dy * 3); ctx.lineTo(ux + k.nx * 4, uy + k.ny * 4);
+    ctx.moveTo(ux + k.dx * 5, uy + k.dy * 5); ctx.lineTo(ux + k.dx * 5 + k.nx * 4, uy + k.dy * 5 + k.ny * 4);
+  }
   if (P.fur === 'curly') { // little curls all over
     for (let i = 0; i < 9; i++) { const u = fract(i * 0.618 + 0.1), v = fract(i * 0.414 + 0.3);
       const x = lerp(crx * 0.6, -L - hrx * 0.5, u), y = lerp(-cry * 0.7, cry * 0.6, v);
@@ -526,34 +578,63 @@ function drawBody(ctx, P, r, o, ow) {
   ctx.translate(r[SX], r[SY]); ctx.rotate(a); ctx.translate(-L / 2, 0);
   ctx.scale(L / 2 + crx * 1.2, Math.max(cry, hry) * 1.05);
   ctx.fillStyle = gBody; ctx.fillRect(-2.5, -1.6, 5, 3.2);
+  if (pal.lightCoat) { ctx.fillStyle = gLight; ctx.fillRect(-2.5, -1.6, 5, 3.2); } // light coats: deeper underside so they hold up on a pale floor
   ctx.restore();
   ctx.restore(); // clip
 }
 
+// Folded hind leg (sit / lie): thigh angled forward from the hip to the knee, shin tucked back under the
+// rump to the hock, and the long hind foot lying forward along the floor to the paw.
 function drawHaunch(ctx, P, r, dirty) {
   const pal = P.pal, ow = P.ow;
   const a = bodyAngle(r);
-  const hx = r[HX] + P.hipRx * 0.15, hy = r[HY] + P.hipRy * 0.08;
-  const rot = clamp(a, -1.2, 0.3) * 0.35;
-  // hind foot lying forward on the ground
+  const hx = r[HX] - P.hipRx * 0.05, hy = r[HY] - P.hipRy * 0.2;  // hip joint (high on the rump)
   const px = r[BNX], py = r[BNY];
   const sm = socksMode(P);
   let pc = sm ? pal.accent : pal.base;
   if (dirty > 0.3) pc = mix(pc, '#7a5a3c', Math.min(0.6, dirty * 0.6));
+  const low = sm === 2 ? pal.accent : pal.base;
+  const lw = P.legW;
+  const floorY = -P.pawRy * 0.9;
+  // knee forward and low, hock (heel) on the floor under the back of the rump
+  const kx = hx + P.hipRx * 1.15, ky = Math.min(floorY - lw * 0.7, hy + P.hipRy * 0.8);
+  const ckx = Math.min(kx, px - P.pawRx * 0.6);
+  const hkx = hx - P.hipRx * 0.2, hky = floorY - lw * 0.15;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const fx = Math.min(px - P.pawRx * 1.6, hx + P.hipRx * 0.2);
-  ctx.beginPath(); capsule(ctx, fx, py + 0.5, P.pawRy * 0.95, px, py, P.pawRy * 1.0);
-  ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke(); ctx.fillStyle = sm === 2 ? pal.accent : pal.base; ctx.fill();
+  // shin (knee -> hock), mostly under the thigh
+  ctx.strokeStyle = pal.outline; ctx.lineWidth = lw * 0.95 + ow * 2; strokeSeg(ctx, ckx, ky, hkx, hky);
+  // hind foot along the floor (hock -> paw)
+  ctx.lineWidth = lw * 0.78 + ow * 2; strokeSeg(ctx, hkx, hky, px - P.pawRx * 0.2, py);
+  ctx.strokeStyle = pal.base; ctx.lineWidth = lw * 0.95; strokeSeg(ctx, ckx, ky, hkx, hky);
+  ctx.strokeStyle = low; ctx.lineWidth = lw * 0.78; strokeSeg(ctx, hkx, hky, px - P.pawRx * 0.2, py);
   paw(ctx, P, px, py, 0, pc, pal.outline, false, true);
-  ctx.beginPath(); ell(ctx, hx, hy, P.hipRx * 0.9, P.hipRy * 0.78, rot);
+  // heel bump
+  ctx.beginPath(); ell(ctx, hkx - lw * 0.1, hky - lw * 0.05, lw * 0.5, lw * 0.45);
+  ctx.fillStyle = low; ctx.fill();
+  // thigh: a long soft oval from the hip to the knee, fuller at the top
+  const dx = ckx - hx, dy = ky - hy, d = Math.hypot(dx, dy) || 1, ang = Math.atan2(dy, dx);
+  const mx = hx + dx * 0.42, my = hy + dy * 0.42;
+  const trx = d * 0.5 + P.hipRx * 0.38, try_ = Math.min(P.hipRy * 0.78, trx * 0.8);
+  ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
+  ctx.beginPath();
+  // egg shape: round haunch at the back, tapering toward the knee
+  ctx.moveTo(-trx, 0);
+  ctx.bezierCurveTo(-trx, -try_ * 1.35, trx * 0.55, -try_ * 0.95, trx, -try_ * 0.1);
+  ctx.bezierCurveTo(trx * 1.05, try_ * 0.45, trx * 0.4, try_ * 0.95, -trx * 0.2, try_ * 1.0);
+  ctx.bezierCurveTo(-trx * 0.75, try_ * 1.0, -trx, try_ * 0.6, -trx, 0);
+  ctx.closePath();
   ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke();
   ctx.fillStyle = pal.base; ctx.fill();
   ctx.save(); ctx.clip();
-  ctx.translate(hx, hy); ctx.scale(P.hipRx, P.hipRy);
-  ctx.fillStyle = gBody; ctx.fillRect(-1.2, -1.2, 2.4, 2.4);
+  ctx.scale(trx, try_ * 1.2); ctx.fillStyle = gBody; ctx.fillRect(-1.4, -1.4, 2.8, 2.8);
   ctx.restore();
+  // fur crease along the top of the thigh + knee tuft
   ctx.strokeStyle = pal.line; ctx.globalAlpha = 0.5; ctx.lineWidth = ow * 0.9;
-  ctx.beginPath(); ctx.ellipse(hx, hy, P.hipRx * 0.6, P.hipRy * 0.5, rot, -2.6, -0.9); ctx.stroke(); ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.moveTo(-trx * 0.55, -try_ * 0.55); ctx.quadraticCurveTo(trx * 0.1, -try_ * 0.75, trx * 0.65, -try_ * 0.25);
+  ctx.moveTo(trx * 0.72, try_ * 0.35); ctx.lineTo(trx * 0.55, try_ * 0.62);
+  ctx.stroke(); ctx.globalAlpha = 1;
+  ctx.restore();
+  void a;
 }
 
 function neckPoint(r, P, u, out) {
@@ -662,6 +743,7 @@ function drawSide(ctx, dog, o, P, r, t, K, F, scx) {
   const dirty = o.dirty || 0;
   const look = applyLook(o, r, K, F * Math.sign(scx || 1), 'side');
   secondary(dog, o, P, K, F * scx, o.x + r[HDX] * K * F * scx, o.y + (r[HDY] - r[LIFT]) * K, o.x + r[HX] * K * F * scx, o.y + (r[HY] - r[LIFT]) * K);
+  if (r[EARB]) { ST.earStretch *= 1 + r[EARB] * 0.12; ST.earLag -= r[EARB] * 0.18; ST.earFlap += Math.max(0, r[EARB]) * 0.2; }
   const stiff = r[STIFF] > 0.5;
   const fr = frontRoot(r, P, A1), hr = hindRoot(r, P, A2);
   const frx = fr.x, fry = fr.y, hrx = hr.x, hry = hr.y;
@@ -673,30 +755,38 @@ function drawSide(ctx, dog, o, P, r, t, K, F, scx) {
   }
   // tail
   const a = bodyAngle(r), fs = r[FLIP] < 0 ? -1 : 1;
-  const wagHz = 6 + 12 * ST.wag;
+  const wagHz = (6 + 12 * ST.wag) * ST.wagHz;
   const ex = EXP[ST.exp];
   const wagA = Math.sin(t * wagHz) * (0.08 + 0.5 * ST.wag) * r[TAMP];
-  let tAng = tailCarriage(P) - r[TANG] - ex.tail * 0.8;
+  const droop = ST.tuck > 0 || ST.exp === 'sleepy' || ST.exp === 'sad';
+  let tAng = (droop && (P.tail === 'curl' || P.T.tailUp) ? Math.PI + 0.35 : tailCarriage(P)) - r[TANG] - ex.tail * 0.8;
+  if (ST.tuck) tAng = Math.PI * 0.6; // clamped down against the back of the thighs
   const tr = bodyPt(r, r[HX], r[HY], -P.hipRx * 0.85, -P.hipRy * 0.35, A3);
   let worldA = a + fs * tAng;
   if (r[TAILGROUND] > 0) {
     const ground = Math.PI - 0.12 + (P.tail === 'curl' ? 0.9 : 0);
     worldA = lerp(worldA, ground, clamp(r[TAILGROUND], 0, 1) * (P.tail === 'stub' ? 0 : 1));
   }
-  const tailFront = (P.tail === 'curl' || (P.tail === 'plume' && P.T.tailUp)) && r[TAILGROUND] < 0.5;
+  const tailFront = (P.tail === 'curl' || (P.tail === 'plume' && P.T.tailUp)) && r[TAILGROUND] < 0.5 && !droop;
   const tLag = r[TAILGROUND] > 0.5 ? 0 : ST.tailLag;
   const drawT = () => {
-    ctx.save(); ctx.translate(tr.x, tr.y); ctx.rotate(worldA + (wagA + tLag) * fs); ctx.scale(1, fs);
-    tail(ctx, P, wagA - tLag * 0.8, false); ctx.restore();
+    ctx.save(); ctx.translate(tr.x, tr.y); ctx.rotate(worldA + (wagA + tLag) * fs); ctx.scale(1, ST.tuck ? -fs : fs); // tucked: curls forward under the belly
+    tail(ctx, P, wagA - tLag * 0.8, false, droop); ctx.restore();
   };
-  if (!tailFront) drawT();
+  drawT(); // tails over the back are drawn twice: here (root hidden by the body) and again in front, minus the root
   // near legs behind the body
-  if (r[FRONTOVER] < 0.5) leg(ctx, P, frx, fry, r[FNX], r[FNY], true, false, stiff, dirty);
-  if (r[HAUNCH] < 0.5) leg(ctx, P, hrx, hry, r[BNX], r[BNY], false, false, stiff, dirty);
+  const onBack = r[FLIP] < -0.5; // belly up: the near legs stick up in front of the belly
+  const frontOver = r[FRONTOVER] >= 0.5 || onBack, hindOver = onBack && r[HAUNCH] < 0.5;
+  if (!frontOver) leg(ctx, P, frx, fry, r[FNX], r[FNY], true, false, stiff, dirty);
+  if (r[HAUNCH] < 0.5 && !hindOver) leg(ctx, P, hrx, hry, r[BNX], r[BNY], false, false, stiff, dirty);
   drawBody(ctx, P, r, o, ow);
   if (r[HAUNCH] >= 0.5) drawHaunch(ctx, P, r, dirty);
-  if (r[FRONTOVER] >= 0.5) leg(ctx, P, frx, fry, r[FNX], r[FNY], true, false, stiff, dirty);
-  if (tailFront) drawT();
+  if (hindOver) leg(ctx, P, hrx, hry, r[BNX], r[BNY], false, false, stiff, dirty);
+  if (frontOver) leg(ctx, P, frx, fry, r[FNX], r[FNY], true, false, stiff, dirty);
+  if (tailFront) {
+    ctx.save(); ctx.beginPath(); ctx.rect(tr.x - 400, tr.y - 400, 800, 800); ctx.arc(tr.x, tr.y, P.tailW * 0.95, 0, TAU); ctx.clip('evenodd');
+    drawT(); ctx.restore();
+  }
   if (P.T.ruff || P.fur === 'long') drawRuff(ctx, P, r);
   const item = CUR_ITEM;
   if (item) drawAccessory(ctx, P, r, item);
@@ -713,25 +803,25 @@ function drawSide(ctx, dog, o, P, r, t, K, F, scx) {
 }
 
 // ---------- front view ----------
-const FV = { neckY: 0, neckW: 0, headX: 0, headY: 0, chestY: 0, chestW: 0, chestH: 0, tumY: 0, earY: 0, bodyRx: 0, bodyRy: 0 };
+const FV = { neckY: 0, neckW: 0, headX: 0, headY: 0, chestY: 0, chestW: 0, chestH: 0, tumY: 0, earY: 0, bodyRx: 0, bodyRy: 0, hop: 0, tap: 0, lean: 0 };
 const FRONT_POSES = { stand: 1, sit: 1, lie: 1, sleep: 1, beg: 1, shake: 1, belly: 1, roll: 1 };
 const frontMem = new Map();
 const FRONT_HEAD = 1.1;
 const isBelly = (pose) => pose === 'belly' || pose === 'roll';
 
-function frontLayout(P, pose, t, exp) {
+function frontLayout(P, pose, t, exp, F = 1) {
   const cw = P.chestRy * 0.92 * (P.build === 'stocky' ? 1.15 : P.build === 'slim' ? 0.9 : 1);
   const ch = P.chestRy * 1.12;
   const br = Math.sin(t * (pose === 'sleep' ? 1.1 : 2.2));
   FV.chestW = cw; FV.chestH = ch * (1 + br * 0.015);
   FV.headX = 0;
-  if (isBelly(pose)) { // on its back, seen from above: torso centre in chestY, head at the top
-    FV.bodyRx = cw * 1.12; FV.bodyRy = ch * 1.22;
-    FV.chestY = -FV.bodyRy * 0.92 + br * 0.6;
-    FV.headY = FV.chestY - FV.bodyRy * 0.86 - P.headR * 0.72;
-    FV.neckY = FV.headY + P.headR * 0.98;
-    FV.neckW = Math.min(cw * 0.8, P.headR * 0.75);
-    FV.tumY = FV.chestY + FV.bodyRy * 0.2;
+  if (isBelly(pose)) { // flat on its back, spine across the screen, seen from above: head on the floor at one end
+    FV.bodyRx = Math.max(P.bodyLen * 0.5 + P.chestRx * 0.8, P.headR * 1.55); FV.bodyRy = cw * 1.08;
+    FV.chestY = -FV.bodyRy - P.pawRy * 0.2 + br * 0.6;
+    FV.headX = F * (FV.bodyRx + P.headR * 0.72);
+    FV.headY = -P.headR * (P.ear === 'flop' || P.ear === 'long' || P.ear === 'fluffy' ? 1.4 * P.earLen : 1.0); // hanging ears splay below the head
+    FV.neckY = FV.headY; FV.neckW = Math.min(cw * 0.8, P.headR * 0.75);
+    FV.tumY = FV.chestY;
     return;
   }
   if (pose === 'stand') FV.chestY = -(P.legLen * 1.02 + ch * 0.5);
@@ -744,11 +834,30 @@ function frontLayout(P, pose, t, exp) {
   FV.headY = FV.neckY - P.headR * (pose === 'sleep' ? 0.15 : pose === 'lie' ? 0.3 : pose === 'stand' ? 0.86 : 0.8) + br * 0.5;
   if (pose === 'sleep') FV.headY = -P.headR * 0.95 - P.pawRy;
   else { // mood and age in the head carriage
-    if (exp === 'sad') FV.headY += P.headR * 0.16; else if (exp === 'sleepy') FV.headY += P.headR * 0.08;
-    FV.headY += P.sen * P.headR * 0.12;
+    FV.headY += P.sen * P.headR * 0.2;
   }
   FV.tumY = pose === 'stand' ? FV.chestY + ch * 0.55 : -P.hipRy * 0.85;
+  // whole-body mood in the front view: posture, bounce, lean
+  FV.hop = 0; FV.tap = 0; FV.lean = 0;
+  if (pose === 'sleep' || lieLike(pose)) { if (exp === 'sad') FV.headY += P.headR * 0.12; return; }
+  const L = Math.max(P.legLen, 36), R = P.headR;
+  if (exp === 'sad') { // slumped: chest sinks, head hangs low between the shoulders
+    FV.chestY += L * 0.06; FV.headY += R * 0.48; FV.neckY += L * 0.06;
+  } else if (exp === 'sleepy') {
+    FV.chestY += L * 0.05; FV.headY += R * 0.3; FV.neckY += L * 0.05; FV.lean = Math.sin(t * 0.7) * 0.06;
+  } else if (exp === 'excited') { // bouncing on the spot, forepaws tapping, now and then a little hop
+    const b = Math.abs(Math.sin(t * 6.5));
+    FV.chestY -= b * L * 0.06; FV.headY -= b * L * 0.1; FV.neckY -= b * L * 0.06;
+    FV.tap = Math.sin(t * 6.5);
+    const c = fract(t / 2.9 + 0.3);
+    if (c < 0.14) FV.hop = Math.sin(c / 0.14 * Math.PI) * L * 0.4;
+  } else if (exp === 'curious') { // leans in and cocks the head
+    FV.headX = F * R * 0.14; FV.headY -= R * 0.04; FV.lean = F * 0.07;
+  } else if (exp === 'happy') {
+    FV.headX = Math.sin(t * 2.2) * R * 0.05; FV.lean = Math.sin(t * 2.2) * 0.03;
+  }
 }
+const lieLike = (pose) => pose === 'lie';
 
 function frontLimb(ctx, P, x0, y0, x1, y1, w, col, low) {
   const pal = P.pal, ow = P.ow;
@@ -761,7 +870,7 @@ function frontLimb(ctx, P, x0, y0, x1, y1, w, col, low) {
 function drawFront(ctx, dog, o, P, t, K, F, sx) {
   const pal = P.pal, ow = P.ow;
   const pose = FRONT_POSES[o.pose] ? o.pose : 'sit';
-  frontLayout(P, pose, t, ST.exp);
+  frontLayout(P, pose, t, ST.exp, F);
   if (o.blend !== false) { // ease layout changes between front poses
     const key = o.key ?? dog.id ?? 'dog', now = performance.now() / 1000;
     let m = frontMem.get(key);
@@ -781,6 +890,8 @@ function drawFront(ctx, dog, o, P, t, K, F, sx) {
     ctx.beginPath(); ctx.ellipse(0, 0, (sw + 10) * K * sx, (7 + 5 * K), 0, 0, TAU); ctx.fill();
   }
   ctx.scale(K * sx, K);
+  if (FV.hop) ctx.translate(0, -FV.hop);
+  if (FV.lean) { ctx.translate(0, FV.chestY); ctx.rotate(FV.lean); ctx.translate(0, -FV.chestY); }
   FRIG[HDY] = FV.headY;
   const tilt = applyLook(o, FRIG, K, 1, 'front');
   secondary(dog, o, P, K, 1, o.x + FV.headX * K * sx, o.y + FV.headY * K, o.x, o.y + FV.chestY * K);
@@ -792,12 +903,12 @@ function drawFront(ctx, dog, o, P, t, K, F, sx) {
   const pcol = (c) => (dirty > 0.3 ? mix(c, '#7a5a3c', Math.min(0.6, dirty * 0.6)) : c);
   const pawCol = pcol(sm ? pal.accent : pal.base), farPaw = pcol(sm ? mix(pal.accent, pal.far, 0.35) : pal.far);
   // tail behind (wagging over one side; curled tails show over the back)
-  const wagHz = 6 + 12 * ST.wag;
+  const wagHz = (6 + 12 * ST.wag) * ST.wagHz;
   const wagA = Math.sin(t * wagHz) * (0.15 + 0.6 * ST.wag) * (pose === 'sleep' ? 0.1 : 1);
   {
     const side = F;
     const up = P.tail === 'curl' || (P.tail === 'plume' && P.T.tailUp);
-    const sad = ST.exp === 'sad' ? 0.5 : 0;
+    const sad = ST.exp === 'sad' ? 0.9 : ST.exp === 'sleepy' ? 0.35 : ST.exp === 'excited' ? -0.25 : 0; // tucked low / held high
     let tx = side * cw * 0.55, ty = lie ? -P.hipRy * 0.9 : stand ? FV.chestY + ch * 0.1 : -P.hipRy * 0.7, rel;
     if (up && !lie) { tx = side * cw * 0.45; ty = FV.chestY - ch * 0.1; rel = 0.35 + sad + wagA * 0.35; }
     else rel = clamp((lie ? 1.2 : 0.8) + sad + wagA, 0.25, lie ? 1.45 : 1.3); // never sweeps below the floor
@@ -842,7 +953,7 @@ function drawFront(ctx, dog, o, P, t, K, F, sx) {
   if (fluff) fluffEll(ctx, 0, FV.chestY, cw, ch, 0, 14, fluff, false, fur === 'curly' ? 0 : 0.3, fur === 'curly' ? TAU : 2.8);
   else ell(ctx, 0, FV.chestY, cw, ch);
   if (!stand && !lie) ell(ctx, 0, FV.tumY, cw * 0.9, P.hipRy * 0.85);
-  capsule(ctx, 0, FV.chestY - ch * 0.4, FV.neckW, 0, FV.headY, P.headR * 0.55);
+  capsule(ctx, 0, FV.chestY - ch * 0.4, FV.neckW, FV.headX, FV.headY, P.headR * 0.55);
   ctx.lineJoin = 'round';
   ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke();
   ctx.fillStyle = pal.base; ctx.fill();
@@ -881,7 +992,7 @@ function drawFront(ctx, dog, o, P, t, K, F, sx) {
     }
     const raised = (pose === 'beg') || (pose === 'shake' && s === -F);
     if (raised) continue;
-    const by = -P.pawRy * 0.72;
+    const by = -P.pawRy * 0.72 - (FV.tap ? Math.max(0, FV.tap * s) * P.legLen * 0.14 : 0); // excited: forepaws tap
     frontLimb(ctx, P, lx, legTop, lx * 1.04, by, P.legW * (stand ? 1.15 : 1.05), pal.base, sm === 2 ? pal.accent : null);
     if (sweater) sleeveFront(ctx, item, lx, legTop, lx * 1.04, by, P.legW * 1.15, ow);
     paw(ctx, P, lx * 1.04 - P.pawRx * 0.3, by, 0, pawCol, pal.outline, false, true, 1.14);
@@ -913,90 +1024,99 @@ function drawFront(ctx, dog, o, P, t, K, F, sx) {
   ctx.restore();
 }
 
-// Front view, lying on its back for belly rubs: soft belly to the camera, paws flopped up, blissful face.
+// Front view, lying on its back for belly rubs: the dog lies across the floor, spine horizontal, seen from
+// above-front. Belly to the camera, all four paws flopped up in the air, head upside down at one end with
+// the ears splayed on the floor, tail sweeping the floor at the other end.
 function drawFrontBelly(ctx, o, P, t, F, pose, tilt) {
-  const pal = P.pal, ow = P.ow, cw = FV.chestW;
+  const pal = P.pal, ow = P.ow;
   const bx = FV.bodyRx, by = FV.bodyRy, cy = FV.chestY;
   const roll = pose === 'roll';
-  const sway = roll ? Math.sin(t * 3.1) * 0.2 : Math.sin(t * 1.2) * 0.035;
+  const rock = roll ? Math.sin(t * 3.1) : Math.sin(t * 1.3) * 0.25; // roll: wriggles side to side on its back
   const kick = Math.sin(t * (roll ? 7 : 4.2));
   const sm = socksMode(P), dirty = o.dirty || 0;
   const pcol = (c) => (dirty > 0.3 ? mix(c, '#7a5a3c', Math.min(0.6, dirty * 0.6)) : c);
-  const pawCol = pcol(sm ? pal.accent : pal.base);
-  const lowCol = sm === 2 ? pal.accent : null;
-  ST.earFlap = Math.max(ST.earFlap, 0.45 + 0.1 * Math.sin(t * 2)); // ears splay out on the floor
+  const pawCol = pcol(sm ? pal.accent : pal.base), farPaw = pcol(sm ? mix(pal.accent, pal.far, 0.35) : pal.far);
+  const lowCol = sm === 2 ? pal.accent : null, farLow = sm === 2 ? mix(pal.accent, pal.far, 0.35) : null;
+  const L = P.legLen, lw = P.legW;
+  ST.earFlap = Math.max(ST.earFlap, 0.5 + 0.1 * Math.sin(t * 2)); // ears splay out on the floor
   ctx.save();
-  ctx.translate(0, cy); ctx.rotate(sway); ctx.translate(0, -cy);
-  // tail sweeping along the floor at one side
+  // rocking on the spine: the body tips a little toward the near / far side
+  ctx.translate(0, cy); ctx.rotate(rock * 0.07); ctx.translate(rock * by * 0.12, -cy);
+  const hx = -F * bx, fx = F * bx; // hip end / chest end
+  // tail sweeping the floor out of the hip end
   {
-    const wagA = Math.sin(t * (6 + 12 * ST.wag)) * (0.2 + 0.5 * ST.wag);
-    ctx.save(); ctx.translate(F * bx * 0.3, cy + by * 0.8);
-    const ta = -0.55 + wagA * 0.45;
-    ctx.rotate(F > 0 ? ta : Math.PI - ta);
-    if (F < 0) ctx.scale(1, -1);
-    tail(ctx, P, wagA * 0.5, false); ctx.restore();
+    const wagA = Math.sin(t * (6 + 12 * ST.wag) * ST.wagHz) * (0.25 + 0.5 * ST.wag);
+    ctx.save(); ctx.translate(hx + F * bx * 0.08, cy + by * 0.35);
+    const ta = 0.2 + wagA * 0.45; // along the floor, fanning
+    ctx.rotate(F > 0 ? Math.PI + ta : -ta);
+    if (F > 0) ctx.scale(1, -1);
+    tail(ctx, P, wagA * 0.4, false, true); ctx.restore();
   }
-  // hind legs: chunky thighs low at the sides, feet up in the air
-  for (const s of SIDES) {
-    const tx = s * bx * 0.74, ty = cy + by * 0.5;
-    const fx = s * (bx * 1.12 + P.pawRx * 0.9), fy = cy - by * 0.12 - P.legLen * 0.12 + s * kick * 2.5;
-    frontLimb(ctx, P, tx, ty, fx, fy, P.legW * 1.0, pal.base, lowCol);
-    paw(ctx, P, fx - s * P.pawRx * 0.1, fy - P.pawRy * 0.3, Math.PI + s * 0.35, pawCol, pal.outline, true, false, 1.08);
-    ctx.beginPath(); ell(ctx, tx, ty, P.hipRy * 0.66, P.hipRy * 0.8, s * 0.5);
-    ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke(); ctx.fillStyle = pal.base; ctx.fill();
+  // far-side legs (attached along the top edge of the torso), behind the body: paws up in the air
+  const legUp = (rx, ry, kx, ky, px, py, w, col, low, pc, pads, sc) => {
+    frontLimb(ctx, P, rx, ry, kx, ky, w * 1.08, col, null);
+    frontLimb(ctx, P, kx, ky, px, py, w * 0.92, col, low);
+    paw(ctx, P, px - P.pawRx * 0.28, py, Math.PI + (px > kx ? -0.5 : 0.5), pc, pal.outline, pads, !pads, sc);
+  };
+  {
+    const r1 = fx * 0.62, r2 = hx * 0.6, top = cy - by * 0.55;
+    // far foreleg: elbow up, wrist flopped toward the head
+    legUp(r1, top, r1 + F * L * 0.08, top - L * 0.5, r1 + F * L * 0.3, top - L * 0.68 - kick * 2, lw, pal.far, farLow, farPaw, true, 0.95);
+    // far hind leg: knee up and out, foot dangling
+    legUp(r2, top, r2 - F * L * 0.12, top - L * 0.55, r2 + F * L * 0.12, top - L * 0.8 + kick * 3, lw * 1.1, pal.far, farLow, farPaw, true, 0.95);
   }
-  // torso
+  // neck to the head on the floor
+  ctx.beginPath(); capsule(ctx, fx * 0.7, cy, by * 0.7, FV.headX, FV.headY, P.headR * 0.55);
+  ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke(); ctx.fillStyle = pal.base; ctx.fill();
+  // torso (seen from above: a long soft oval, chest end a little fuller)
   ctx.beginPath();
   const fur = P.fur, fluff = fur === 'curly' ? 0.05 : fur === 'long' ? 0.06 : fur === 'plush' ? 0.035 : 0;
-  if (fluff) fluffEll(ctx, 0, cy, bx, by, 0, 16, fluff); else ell(ctx, 0, cy, bx, by);
+  if (fluff) fluffEll(ctx, 0, cy, bx, by, 0, 18, fluff); else ell(ctx, 0, cy, bx, by);
+  ell(ctx, fx * 0.45, cy - by * 0.02, bx * 0.55, by * 1.06);
   ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke(); ctx.fillStyle = pal.base; ctx.fill();
   ctx.save(); ctx.clip();
-  // pale, soft belly with a pink tummy
+  // pale, soft belly with a pink tummy, running along the body
   const lightAcc = !pal.accDark && P.pattern !== 'solid' && P.pattern !== 'socks';
   const belly = lightAcc ? pal.accent : mix(pal.base, '#fff3ea', pal.dark ? 0.35 : 0.5);
-  ctx.fillStyle = belly; ctx.beginPath(); ell(ctx, 0, cy + by * 0.08, bx * 0.66, by * 0.84); ctx.fill();
-  ctx.fillStyle = 'rgba(244,160,165,0.45)'; ctx.beginPath(); ell(ctx, 0, cy + by * 0.3, bx * 0.42, by * 0.42); ctx.fill();
+  ctx.fillStyle = belly; ctx.beginPath(); ell(ctx, fx * 0.05, cy + by * 0.12, bx * 0.86, by * 0.62); ctx.fill();
+  ctx.fillStyle = 'rgba(244,160,165,0.45)'; ctx.beginPath(); ell(ctx, hx * 0.3, cy + by * 0.16, bx * 0.4, by * 0.38); ctx.fill();
   ctx.fillStyle = 'rgba(228,143,154,0.7)'; ctx.beginPath();
-  for (let i = 0; i < 4; i++) for (const s of SIDES) { const x = s * bx * (0.3 - i * 0.02), y = cy - by * 0.3 + i * by * 0.22; ctx.moveTo(x + 1.3, y); ctx.arc(x, y, 1.3, 0, TAU); }
+  for (let i = 0; i < 4; i++) for (const s of SIDES) { const x = F * bx * (0.42 - i * 0.24), y = cy + by * 0.12 + s * by * 0.22; ctx.moveTo(x + 1.3, y); ctx.arc(x, y, 1.3, 0, TAU); }
   ctx.fill();
-  // soft fur tufts across the chest
+  // fur tufts on the chest and rib lines
   ctx.strokeStyle = pal.line; ctx.globalAlpha = 0.45; ctx.lineWidth = ow * 0.8; ctx.beginPath();
-  for (let i = -2; i <= 2; i++) { const x = i * bx * 0.16, y = cy - by * 0.62 + Math.abs(i) * 2; ctx.moveTo(x - 2, y); ctx.lineTo(x, y + 4); ctx.lineTo(x + 2, y); }
-  ctx.stroke(); ctx.globalAlpha = 1;
-  ctx.strokeStyle = pal.line; ctx.globalAlpha = 0.5; ctx.lineWidth = ow * 0.9; ctx.beginPath();
-  for (const s of SIDES) { ctx.moveTo(s * bx * 0.72, cy - by * 0.2); ctx.quadraticCurveTo(s * bx * 0.62, cy + by * 0.1, s * bx * 0.7, cy + by * 0.35); }
+  for (let i = -2; i <= 2; i++) { const x = fx * 0.62 + F * Math.abs(i) * 2, y = cy + i * by * 0.17; ctx.moveTo(x, y - 2); ctx.lineTo(x + F * 4, y); ctx.lineTo(x, y + 2); }
+  for (const s of SIDES) { ctx.moveTo(fx * 0.15, cy + s * by * 0.72); ctx.quadraticCurveTo(0, cy + s * by * 0.55, hx * 0.2, cy + s * by * 0.72); }
   ctx.stroke(); ctx.globalAlpha = 1;
   if (dirty > 0.05) {
     ctx.fillStyle = 'rgba(112,80,52,' + (0.3 + 0.4 * dirty).toFixed(2) + ')'; ctx.beginPath();
     for (let i = 0; i < 2 + dirty * 6; i++) { const u = fract(ST.seed * 3.1 + i * 0.618), v = fract(ST.seed * 1.7 + i * 0.41); ell(ctx, (u - 0.5) * bx * 1.6, cy + (v - 0.5) * by * 1.5, 4 + 5 * dirty, 3 + 3 * dirty, u * 3); }
     ctx.fill();
   }
-  if (CUR_ITEM && CUR_ITEM.style === 'sweater') sweaterFront(ctx, P, CUR_ITEM, bx, by * 0.62, cy - by * 0.5, ow);
-  ctx.translate(0, cy); ctx.scale(bx * 1.3, by * 1.3); ctx.fillStyle = gFront; ctx.fillRect(-2, -2, 4, 4);
+  if (CUR_ITEM && CUR_ITEM.style === 'sweater') sweaterFront(ctx, P, CUR_ITEM, bx * 0.55, by * 0.9, cy, ow);
+  ctx.translate(0, cy); ctx.scale(bx * 1.2, by * 1.4); ctx.fillStyle = gFront; ctx.fillRect(-2, -2, 4, 4);
   ctx.restore();
-  // front legs: elbows out, wrists folded, paws dangling
-  for (const s of SIDES) {
-    // elbows out at chest height, forearms up beside the head, wrists flopped
-    const reach = Math.max(bx * 1.05, P.headR * 1.25);
-    const sx0 = s * bx * 0.62, sy0 = cy - by * 0.45;
-    const ex = s * (bx * 1.02), ey = cy - by * 0.62 + s * kick * 1.5;
-    const wx = s * reach, wy = cy - by * 1.05 + (roll ? -s * kick * 3 : 0);
-    frontLimb(ctx, P, sx0, sy0, ex, ey, P.legW * 1.05, pal.base, null);
-    frontLimb(ctx, P, ex, ey, wx, wy, P.legW * 0.95, pal.base, lowCol);
-    paw(ctx, P, wx - P.pawRx * 0.28, wy - P.pawRy * 0.2, s * 0.6, pawCol, pal.outline, false, true, 1.05);
+  // near-side legs, in front: a chunky thigh at the hip end and a foreleg at the chest end, paws up
+  {
+    const r1 = fx * 0.55, r2 = hx * 0.55, low = cy + by * 0.35;
+    legUp(r2, low, r2 - F * L * 0.22, cy - by * 0.75, r2 - F * L * 0.02, cy - by - L * 0.42 - kick * 3, lw * 1.15, pal.base, lowCol, pawCol, true, 1.05);
+    ctx.beginPath(); ell(ctx, r2 - F * L * 0.05, cy + by * 0.05, P.hipRy * 0.62, P.hipRy * 0.78, F * 0.5);
+    ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke(); ctx.fillStyle = pal.base; ctx.fill();
+    ctx.strokeStyle = pal.line; ctx.globalAlpha = 0.5; ctx.lineWidth = ow * 0.9; ctx.beginPath();
+    ctx.ellipse(r2 - F * L * 0.05, cy + by * 0.05, P.hipRy * 0.4, P.hipRy * 0.5, F * 0.5, -2.2, -0.9); ctx.stroke(); ctx.globalAlpha = 1;
+    legUp(r1, low - by * 0.2, r1 + F * L * 0.12, cy - by * 0.8, r1 + F * L * 0.42, cy - by - L * 0.28 + kick * 2, lw * 1.05, pal.base, lowCol, pawCol, true, 1.05);
   }
   ctx.restore();
-  // head at the top, cheek on the floor
+  // head lolling on the floor at the chest end: crown toward the outside, ears splayed
   ctx.save();
-  ctx.translate(FV.headX + Math.sin(sway) * by * 0.8, FV.headY);
-  ctx.rotate(tilt + F * 0.24 + sway * 0.6 + ST.tilt);
-  ctx.scale(FRONT_HEAD, FRONT_HEAD);
+  ctx.translate(FV.headX + rock * by * 0.1, FV.headY);
+  ctx.rotate(F * 1.12 + tilt * 0.4 + ST.tilt * 0.5 + rock * 0.1); // lolling sideways: crown out, cheek on the floor
   drawHead(ctx, P, ST);
   if (CUR_ITEM && CUR_ITEM.slot === 'head') headItem(ctx, P, CUR_ITEM, ST);
   ctx.restore();
   if (CUR_ITEM && CUR_ITEM.slot !== 'head' && CUR_ITEM.style !== 'sweater') {
-    ctx.save(); ctx.translate(Math.sin(sway) * by * 0.6, 0);
-    neckFront(ctx, P, CUR_ITEM, FV.neckY, FV.neckW, ow); ctx.restore();
+    ctx.save(); ctx.translate(fx * 0.95 + F * P.headR * 0.1, cy - by * 0.1); ctx.rotate(F * Math.PI / 2);
+    neckFront(ctx, P, CUR_ITEM, 0, FV.neckW, ow); ctx.restore();
   }
 }
 const ZRIG = new Float32Array(RIG_N);
@@ -1016,7 +1136,7 @@ function prep(dog, o) {
   const sc = o.scale ?? 1;
   const K = sc * P.k * WORLD;
   const F = o.facing === -1 ? -1 : 1;
-  P.ow = P.owBase * Math.pow(Math.max(0.2, sc), -0.4); // outlines grow gently, not linearly, when zoomed in
+  P.ow = P.owBase * Math.pow(Math.max(0.2, sc), -0.4) * (P.pal.lightCoat ? 1.15 : 1); // outlines grow gently, not linearly, when zoomed in
   return { P, t, K, F };
 }
 
@@ -1043,7 +1163,8 @@ export function drawDog(ctx, dog, o) {
     ctx.restore();
     return;
   }
-  const r = rigFor(dog, o, P, view === 'front' ? 'stand' : pose, t);
+  const rp = view === 'front' ? 'stand' : pose;
+  const r = rigFor(dog, o, P, rp, t * moodTimeScale(o.expression, rp));
   setupState(dog, o, P, r, t);
   if (view === 'front') {
     ST.mouth = (pose === 'sleep') ? 0 : ST.mouth;
@@ -1076,8 +1197,14 @@ export function dogBounds(dog, o) {
   const { P, t, K, F } = prep(dog, o);
   if (!sideView(o)) {
     const pose = FRONT_POSES[o.pose] ? o.pose : 'sit';
-    frontLayout(P, pose, t, o.expression);
+    frontLayout(P, pose, t, o.expression, F);
     const it = itemOf(dog, o);
+    if (isBelly(pose)) {
+      const bx = FV.bodyRx, x0 = -bx - P.tailLen * 0.95 - 6, x1 = FV.headX * F + P.headR * 1.6 + 6;
+      const top = Math.min(FV.chestY - FV.bodyRy - P.legLen * 0.85 - P.pawRy * 2.2, FV.headY - P.headR * 1.5) * K;
+      const ax = F > 0 ? o.x + x0 * K : o.x - x1 * K;
+      return { x: ax, y: o.y + top, w: (x1 - x0) * K, h: -top + 4 * K };
+    }
     const body = isBelly(pose) ? FV.bodyRx * 2.1 + P.pawRx * 2 + P.legW : pose === 'lie' || pose === 'sleep' ? FV.chestW * 3.2 : FV.chestW * 1.9 + P.headR * 0.6;
     const w = Math.max(body, P.headR * (P.ear === 'prick' || P.ear === 'tipped' ? 2.4 : 3.0)) * K;
     const top = (FV.headY - P.headR * (2.0 + (it && it.style === 'hat' ? 0.9 : 0))) * K;
@@ -1101,9 +1228,9 @@ export function dogAnchors(dog, o) {
   const { P, t, K, F } = prep(dog, o);
   if (!sideView(o)) {
     const pose = FRONT_POSES[o.pose] ? o.pose : 'sit';
-    frontLayout(P, pose, t, o.expression);
+    frontLayout(P, pose, t, o.expression, F);
     const hy = o.y + FV.headY * K;
-    if (isBelly(pose)) return { head: { x: o.x, y: hy - P.headR * K * 0.6 }, mouth: { x: o.x, y: hy + P.headR * K * 0.55 }, tail: { x: o.x + F * FV.bodyRx * K, y: o.y }, back: { x: o.x, y: o.y + FV.tumY * K }, belly: { x: o.x, y: o.y + FV.tumY * K } };
+    if (isBelly(pose)) { const hx = o.x + FV.headX * K; return { head: { x: hx + F * P.headR * K * 0.5, y: hy }, mouth: { x: hx, y: hy - P.headR * K * 0.5 }, tail: { x: o.x - F * FV.bodyRx * K, y: o.y }, back: { x: o.x, y: o.y + FV.tumY * K }, belly: { x: o.x, y: o.y + FV.tumY * K } }; }
     return { head: { x: o.x, y: hy - P.headR * K * 0.6 }, mouth: { x: o.x, y: hy + P.headR * K * 0.55 }, tail: { x: o.x + F * FV.chestW * K, y: o.y - P.hipRy * K }, back: { x: o.x, y: o.y + (FV.chestY - FV.chestH) * K } };
   }
   const r = queryRig(dog, o, P, t);
@@ -1126,7 +1253,7 @@ export function dogHitTest(dog, o, p) {
   const tol = 8 / K; // finger tolerance (local units)
   if (!sideView(o)) {
     const pose = FRONT_POSES[o.pose] ? o.pose : 'sit';
-    frontLayout(P, pose, t, o.expression);
+    frontLayout(P, pose, t, o.expression, F);
     const x = (p.x - o.x) / K, y = (p.y - o.y) / K;
     const R = P.headR * FRONT_HEAD;
     const hx = x - FV.headX, hy = y - FV.headY;

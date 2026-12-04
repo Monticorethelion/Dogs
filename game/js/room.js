@@ -68,8 +68,9 @@ export function roomLayout(H) {
     clock: floorTop - 70 - winH * 0.72 > floorTop - 205 ? { x: 470, y: floorTop - 118 } : { x: 96, y: floorTop - 70 - winH * 0.72 },
     shelf: { x: 40, y: floorTop - 92, w: 130 },
     bed: { x: 104, y: floorTop + 74, w: 156 },
-    food: { x: 330, y: floorTop + 62 },
-    water: { x: 400, y: floorTop + 66 },
+    // bowls sit in the front corners so eating and drinking happen big and close to the player
+    food: { x: 84, y: bottom - 26 },
+    water: { x: W - 84, y: bottom - 26 },
     basket: { x: 492, y: floorTop + 46 },
     rug: { x: W / 2 + 20, y: floorTop + (bottom - floorTop) * 0.6, rx: 175, ry: 62 },
     front: { x: W / 2, y: bottom - 40 },                    // where dogs come when called

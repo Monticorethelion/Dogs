@@ -93,7 +93,23 @@ export const BACKSTORIES = {
     'Is slowly going grey and a bit deaf. Sleeps soundly and loves gentle strokes.',
     'Was born with a short front leg. Runs with a funny skip and zero worries.',
     'Has diabetes and is totally used to injections. Very good, very brave.',
+    'Just had an operation on {his} paw and wears a cone for a few weeks. Bumps into doorframes, cheerfully.',
+    'Has weak back legs, so {he} zooms about in a little wheeled cart. Nothing slows {him} down.',
   ],
+};
+// What each special-needs story means on screen (aligned with BACKSTORIES.special):
+// glasses = poor sight, cart = wheeled cart, cone = recovery cone, tripod/skip = gait chip, deaf = hand signals, meds/diet = care chip.
+export const SPECIAL_NEEDS = ['deaf', 'tripod', 'glasses', 'cart', 'meds', 'patch', 'diet', 'deaf', 'skip', 'meds', 'cone', 'cart'];
+export const NEED_INFO = {
+  deaf: { label: 'Hand signals', note: 'Deaf: learns by hand signals' },
+  tripod: { label: '3-legged hop', note: 'Three legs, hops at full speed' },
+  skip: { label: 'Skippy gait', note: 'Short front leg: runs with a skip' },
+  glasses: { label: 'Low vision', note: 'Poor sight: follows voice + scent' },
+  cart: { label: 'Wheel cart', note: 'Weak back legs: zooms in a cart' },
+  cone: { label: 'Recovery cone', note: 'Healing paw: cone for a few weeks' },
+  meds: { label: 'Daily meds', note: 'Takes medicine in cheese' },
+  patch: { label: 'One eye', note: 'One eye: a permanent wink' },
+  diet: { label: 'Special diet', note: 'Sensitive tummy: special food' },
 };
 
 export function pick(arr, rnd = Math.random) { return arr[Math.floor(rnd() * arr.length) % arr.length]; }

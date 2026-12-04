@@ -151,3 +151,101 @@ export function drawSeatedOwner(ctx, x, by, t, { pet = 0 } = {}) {
   ctx.restore(); ctx.restore();
   return { x: x - 10 + 14 - Math.sin(a) * 68, y: sy - 18 - 70 + Math.cos(a) * 68 };
 }
+
+// Mo, who runs Crumb Lane Bakery (leans out of the door to toss biscuits to passing dogs).
+export const BAKER = { id: 'mo', name: 'Mo', skin: '#c98e68', hair: '#fff6ea', style: 'cap', coat: '#fff6ea', apron: '#e9b26a', pants: '#6a4f3a' };
+
+// Little street critters with faces and full bodies. (x, y) = ground point; facing 1 = right.
+// o: { facing, run (0..1 gallop), look (-1..1 head turn up), t }
+export function drawCritter(ctx, kind, x, y, t, { facing = -1, run = 0, s = 1, perch = false } = {}) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s * facing, s); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.4;
+  const gal = run ? Math.sin(t * 22) : 0;
+  if (!perch) { ctx.fillStyle = 'rgba(59,42,34,0.16)'; ctx.beginPath(); ctx.ellipse(0, 1, kind === 'bird' ? 12 : 30, 5, 0, 0, 7); ctx.fill(); }
+  if (kind === 'squirrel') {
+    const lift = run ? Math.abs(gal) * 8 : 0;
+    ctx.translate(0, -lift);
+    // big bushy tail curling up behind
+    const sw = Math.sin(t * (run ? 14 : 5)) * 0.12;
+    ctx.save(); ctx.translate(-14, -12); ctx.rotate(sw + (run ? 0.5 : 0));
+    ctx.fillStyle = '#b5652f'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-30, -6, -34, -44, -12, -54); ctx.bezierCurveTo(6, -62, 14, -44, 2, -38); ctx.bezierCurveTo(-8, -34, -8, -18, 6, -8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,230,200,0.6)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-6, -8); ctx.bezierCurveTo(-24, -14, -24, -40, -10, -48); ctx.stroke();
+    ctx.restore(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.4;
+    // back leg + body
+    ctx.fillStyle = '#a85a2a'; ctx.beginPath(); ctx.ellipse(-8 + gal * 4, -6, 9, 7, 0.3, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#c0703a'; ctx.beginPath(); ctx.ellipse(0, -16, 16, 12, run ? -0.15 : -0.5, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f3dcc0'; ctx.beginPath(); ctx.ellipse(8, -14, 6, 8, -0.4, 0, 7); ctx.fill();
+    // front paws (holding an acorn when sitting)
+    ctx.fillStyle = '#a85a2a'; ctx.beginPath(); ctx.ellipse(12 - gal * 4, run ? -3 : -16, 4, 5, 0, 0, 7); ctx.fill(); ctx.stroke();
+    if (!run) { ctx.fillStyle = '#9a6a3f'; ctx.beginPath(); ctx.ellipse(16, -19, 4, 5, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#6e4a2a'; ctx.beginPath(); ctx.ellipse(16, -23, 4.5, 2.4, 0, 0, 7); ctx.fill(); }
+    // head
+    const hy = run ? -24 : -32, hx = run ? 16 : 10;
+    ctx.fillStyle = '#c0703a'; ctx.beginPath(); ctx.ellipse(hx, hy, 10, 9, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(hx - 6, hy - 6); ctx.lineTo(hx - 5, hy - 15); ctx.lineTo(hx, hy - 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f3dcc0'; ctx.beginPath(); ctx.ellipse(hx + 5, hy + 3, 5, 4, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(hx + 3, hy - 2, 2.4, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(hx + 10, hy + 1, 1.8, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hx + 3.8, hy - 2.8, 0.9, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(239,138,106,0.5)'; ctx.beginPath(); ctx.arc(hx + 2, hy + 4, 2.4, 0, 7); ctx.fill();
+  } else if (kind === 'cat') {
+    const lift = run ? Math.abs(gal) * 5 : 0;
+    ctx.translate(0, -lift);
+    const fur = '#6f7378', dark = '#565a5f';
+    // tail
+    const sw = Math.sin(t * (run ? 10 : 2.4));
+    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(-22, -22); ctx.quadraticCurveTo(-40, run ? -26 : -30 + sw * 4, run ? -52 : -34 + sw * 8, run ? -30 : -52); ctx.stroke();
+    ctx.strokeStyle = fur; ctx.lineWidth = 5.5; ctx.stroke();
+    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.4;
+    if (run) {
+      // stretched gallop: legs reaching
+      ctx.fillStyle = dark; for (const [lx, ph] of [[-16, 0], [14, 1.6]]) { const a = Math.sin(t * 22 + ph) * 0.6; ctx.save(); ctx.translate(lx, -14); ctx.rotate(a); roundRect(ctx, -3.5, 0, 7, 16, 3.5); ctx.fill(); ctx.stroke(); ctx.restore(); }
+      ctx.fillStyle = fur; ctx.beginPath(); ctx.ellipse(0, -20, 25, 10, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = fur; for (const [lx, ph] of [[-12, 0.8], [18, 2.4]]) { const a = Math.sin(t * 22 + ph) * 0.6; ctx.save(); ctx.translate(lx, -14); ctx.rotate(a); roundRect(ctx, -3.5, 0, 7, 16, 3.5); ctx.fill(); ctx.stroke(); ctx.restore(); }
+    } else {
+      // sitting loaf-upright
+      ctx.fillStyle = fur; ctx.beginPath(); ctx.moveTo(-22, 0); ctx.quadraticCurveTo(-28, -30, -6, -40); ctx.quadraticCurveTo(14, -42, 16, -22); ctx.lineTo(16, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e9e4dc'; ctx.beginPath(); ctx.ellipse(8, -18, 7, 12, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = fur; for (const px of [4, 13]) { ctx.beginPath(); ctx.ellipse(px, -3, 5, 4, 0, 0, 7); ctx.fill(); ctx.stroke(); }
+      ctx.strokeStyle = dark; ctx.lineWidth = 2; for (const yy of [-30, -22]) { ctx.beginPath(); ctx.moveTo(-18, yy); ctx.quadraticCurveTo(-12, yy - 3, -8, yy + 2); ctx.stroke(); }
+      ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.4;
+    }
+    // head
+    const hx = run ? 26 : 8, hy = run ? -28 : -50;
+    ctx.fillStyle = fur; ctx.beginPath(); ctx.moveTo(hx - 12, hy - 6); ctx.lineTo(hx - 10, hy - 22); ctx.lineTo(hx - 2, hy - 12); ctx.lineTo(hx + 6, hy - 13); ctx.lineTo(hx + 12, hy - 22); ctx.lineTo(hx + 13, hy - 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(hx, hy, 14, 12, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f4a7b9'; ctx.beginPath(); ctx.moveTo(hx - 9, hy - 10); ctx.lineTo(hx - 9, hy - 17); ctx.lineTo(hx - 5, hy - 12); ctx.fill(); ctx.beginPath(); ctx.moveTo(hx + 9, hy - 10); ctx.lineTo(hx + 10, hy - 17); ctx.lineTo(hx + 6, hy - 12); ctx.fill();
+    // eyes: half-lidded and unimpressed when sitting, wide when running
+    const blink = (t % 3.4) < 0.12;
+    ctx.fillStyle = '#d6e85a'; ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.4;
+    for (const ex of [hx - 5, hx + 6]) {
+      if (blink) { ctx.beginPath(); ctx.moveTo(ex - 3, hy - 1); ctx.lineTo(ex + 3, hy - 1); ctx.stroke(); continue; }
+      ctx.beginPath(); ctx.ellipse(ex, hy - 1, 3.4, run ? 3.4 : 2.4, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.ellipse(ex + 0.6, hy - 1, 1, run ? 2.8 : 2, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#d6e85a';
+    }
+    ctx.fillStyle = '#f4a7b9'; ctx.beginPath(); ctx.moveTo(hx - 1.5, hy + 4); ctx.lineTo(hx + 2.5, hy + 4); ctx.lineTo(hx + 0.5, hy + 6.5); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = PAL.ink; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(hx + 0.5, hy + 6.5); ctx.quadraticCurveTo(hx - 2, hy + 9, hx - 4, hy + 7); ctx.moveTo(hx + 0.5, hy + 6.5); ctx.quadraticCurveTo(hx + 3, hy + 9, hx + 5, hy + 7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(59,42,34,0.55)'; ctx.lineWidth = 1; for (const sd of [-1, 1]) for (const dy of [-1, 2]) { ctx.beginPath(); ctx.moveTo(hx + sd * 7, hy + 5); ctx.lineTo(hx + sd * 19, hy + 3 + dy * 1.5); ctx.stroke(); }
+  } else if (kind === 'bird') {
+    // a round little sparrow; hops when idle, flaps when flying
+    const fly = run, hop = fly ? 0 : Math.max(0, Math.sin(t * 9)) * 6;
+    ctx.translate(0, -hop);
+    if (!fly) { ctx.strokeStyle = '#c07a3a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-2, -4); ctx.lineTo(-3, 0); ctx.moveTo(3, -4); ctx.lineTo(3, 0); ctx.stroke(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.2; }
+    ctx.fillStyle = '#9a6a3f'; ctx.beginPath(); ctx.moveTo(-10, -12); ctx.lineTo(-20, -16); ctx.lineTo(-18, -8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#b98a5f'; ctx.beginPath(); ctx.ellipse(0, -12, 11, 9, -0.15, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f3dcc0'; ctx.beginPath(); ctx.ellipse(3, -9, 6, 5, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#8a5a35'; ctx.save(); ctx.translate(-3, -13); ctx.rotate(fly ? Math.sin(t * 30) * 0.9 - 0.6 : 0.2); ctx.beginPath(); ctx.ellipse(-3, 0, 8, 4.5, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#b98a5f'; ctx.beginPath(); ctx.arc(8, -19, 6.5, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f2a33a'; ctx.beginPath(); ctx.moveTo(13, -20); ctx.lineTo(19, -18); ctx.lineTo(13, -16); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(10, -20, 1.6, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+}
+
+// A short garden wall (cat perch). (x, by) = centre bottom.
+export function drawWall(ctx, x, by, w = 150, h = 58) {
+  ctx.save(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; ctx.fillStyle = '#d99a7a';
+  ctx.fillRect(x - w / 2, by - h, w, h); ctx.strokeRect(x - w / 2, by - h, w, h);
+  ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.lineWidth = 1.6;
+  for (let r = 0; r < 4; r++) { const yy = by - h + 8 + r * 13; ctx.beginPath(); ctx.moveTo(x - w / 2, yy); ctx.lineTo(x + w / 2, yy); ctx.stroke(); for (let k = (r % 2) * 14; k < w; k += 28) { ctx.beginPath(); ctx.moveTo(x - w / 2 + k, yy); ctx.lineTo(x - w / 2 + k, yy + 13); ctx.stroke(); } }
+  ctx.fillStyle = '#c7b6a6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; roundRect(ctx, x - w / 2 - 6, by - h - 10, w + 12, 12, 4); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}

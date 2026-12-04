@@ -36,16 +36,16 @@ export const SHOPS = {
     },
   },
   home: {
-    name: 'Nest & Nook', sub: 'Walls · Floors · Rugs · Beds', keeper: 'olive', keeperName: 'Olive',
+    name: 'Burrow & Bloom', sub: 'Walls · Floors · Rugs · Beds', keeper: 'hazel', keeperName: 'Hazel',
     wall: '#a9cbe0', trim: '#3b5f86', awning: ['#4a7fd8', '#fff6ea'], sign: '#2f5487', interior: '#e3eef3', interior2: '#cfe0ea',
-    tabs: [['wallpaper', 'Walls'], ['floor', 'Floors'], ['rug', 'Rugs'], ['bed', 'Beds']],
+    tabs: [['all', 'All'], ['wallpaper', 'Walls'], ['floor', 'Floors'], ['rug', 'Rugs'], ['bed', 'Beds']],
     display: ['bed_cushion', 'rug_paw'],
     shelf: ['wallpaper_mint', 'wallpaper_stars', 'floor_checker', 'rug_round_red', 'bed_tent', 'wallpaper_rose'],
     lines: {
-      hello: ['Hoo! Make your home a nest.', 'Welcome, welcome. Mind the samples.', 'A cosy home makes a calm pup.'],
-      buy: ['Hoo-ray! It’ll look wonderful.', 'Shall I wrap it? Ah, you’ll carry it.', 'A fine choice for napping.'],
-      poor: ['Hoo... not quite enough coins yet.', 'Come back after a contest win!'],
-      locked: ['Hoo, that’s a special order. Earn paw points first.'],
+      hello: ['Hello, petal! Come and make your burrow bloom.', 'Mind the paint pots, they’re still wet.', 'A cosy home makes a calm pup.'],
+      buy: ['Oh, that’ll brighten the whole burrow!', 'Shall I wrap it? Ah, you’ll carry it.', 'A fine choice for napping.'],
+      poor: ['Oh dear, not quite enough coins yet.', 'Come back after a contest win, petal!'],
+      locked: ['That’s a special order. Earn paw points first.'],
       owned: ['That’s already yours. Place it in your home!'],
     },
   },
@@ -55,6 +55,9 @@ export const SHOPS = {
       hello: ['Shiny things? Odd things? I buy ’em all!', 'Caw! What did your pup dig up today?', 'Walk finds paid in full. Spares at half price.'],
       buy: ['Ooh, lovely! Pleasure doing business.', 'Caw! Into the collection it goes.', 'Shiny shiny! Here’s your coin.'],
       none: ['Nothing to swap? Take your pup on a walk, they find all sorts!'],
+      swap: ['Caw! A fair trade. It suits your pup!', 'Deal! Treasure for treasure.', 'Into your bag it goes. Nobody else has one!'],
+      short: ['Bring me the finds and it’s yours, love.', 'A few finds short. Your pup’s nose will sort it!'],
+      rare: ['Today’s treasure! You won’t find it in any shop.', 'Swap me your walk finds for something special.'],
       inuse: ['That one’s being used, love. I won’t take the last one.'],
     },
   },
@@ -138,26 +141,37 @@ export function drawKeeper(ctx, who, x, y, s, t, mood = 'idle') {
     cheeks(ctx, -24, 24, hy + 8, 5);
     // pearls
     for (let i = -4; i <= 4; i++) { ell(ctx, i * 6, -44 + Math.abs(i) * -0.8 + i * i * 0.3, 3.4, 3.4); fs(ctx, '#fff', 1.2); }
-  } else if (who === 'olive') {
-    // body
-    ell(ctx, 0, -18, 52, 46 + breathe); fs(ctx, '#9c7150');
-    ctx.beginPath(); ctx.moveTo(-34, -48); ctx.quadraticCurveTo(-46, 0, -28, 4); ctx.lineTo(28, 4); ctx.quadraticCurveTo(46, 0, 34, -48); ctx.quadraticCurveTo(0, -30, -34, -48); fs(ctx, '#9cc5a1');
-    ctx.fillStyle = '#7aa57f'; for (let y = -36; y < 0; y += 10) { ell(ctx, 0, y, 2.5, 2.5); ctx.fill(); }
-    ctx.strokeStyle = 'rgba(90,61,49,0.3)'; ctx.lineWidth = 2; for (const yy of [-30, -18, -6]) { ctx.beginPath(); ctx.moveTo(-14, yy); ctx.quadraticCurveTo(-8, yy + 5, -2, yy); ctx.stroke(); ctx.beginPath(); ctx.moveTo(14, yy); ctx.quadraticCurveTo(8, yy + 5, 2, yy); ctx.stroke(); }
-    // wings
-    ctx.save(); ctx.translate(46, -30); ctx.rotate(0.2 - (mood === 'wave' || mood === 'happy' ? 1.3 + wave * 2 : 0)); ell(ctx, 0, 14, 12, 28); fs(ctx, '#82593c'); ctx.restore();
-    ell(ctx, -46, -16, 12, 28, 0.2); fs(ctx, '#82593c');
+  } else if (who === 'hazel') {
+    // Hazel the rabbit: gardener's cardigan, flower brooch, one floppy ear
+    const hy = -78 + breathe;
+    // body in a sage cardigan over a cream shirt
+    ctx.beginPath(); ctx.moveTo(-44, 0); ctx.quadraticCurveTo(-44, -44, -16, -48); ctx.lineTo(16, -48); ctx.quadraticCurveTo(44, -44, 44, 0); ctx.closePath(); fs(ctx, '#7fae8a');
+    ctx.beginPath(); ctx.moveTo(-14, -48); ctx.lineTo(0, -10); ctx.lineTo(14, -48); ctx.closePath(); fs(ctx, '#fff6ea', 2);
+    ctx.strokeStyle = 'rgba(59,42,34,0.25)'; ctx.lineWidth = 2; for (let k = -36; k <= 36; k += 9) { ctx.beginPath(); ctx.moveTo(k, -38 + Math.abs(k) * 0.2); ctx.lineTo(k, -2); ctx.stroke(); }
+    ctx.fillStyle = '#f2c14e'; for (const yy of [-30, -18, -6]) { ell(ctx, 10, yy, 2.6, 2.6); ctx.fill(); }
+    // flower brooch
+    ctx.save(); ctx.translate(-24, -32); for (let k = 0; k < 5; k++) { ell(ctx, Math.cos(k * 1.26) * 5, Math.sin(k * 1.26) * 5, 4, 4); fs(ctx, PAL.rose, 1.5); } ell(ctx, 0, 0, 3, 3); fs(ctx, PAL.butter, 1.5); ctx.restore();
+    // waving paw with a tiny trowel
+    ctx.save(); ctx.translate(40, -22); ctx.rotate(0.4 - (mood === 'wave' || mood === 'happy' ? 2 + wave * 2 : 0));
+    ell(ctx, 0, -12, 9, 16); fs(ctx, '#7fae8a'); ell(ctx, 0, -28, 7, 6); fs(ctx, '#efe4d6', 2);
+    ctx.restore();
+    ell(ctx, -38, -12, 9, 14, 0.4); fs(ctx, '#7fae8a');
+    // ears (left upright, right flopped)
+    ctx.save(); ctx.translate(-14, hy - 26); ctx.rotate(-0.15 + Math.sin(t * 1.7) * 0.04);
+    ell(ctx, 0, -30, 11, 32); fs(ctx, '#efe4d6'); ell(ctx, 0, -28, 5.5, 24); ctx.fillStyle = PAL.rose; ctx.fill(); ctx.restore();
+    ctx.save(); ctx.translate(16, hy - 24); ctx.rotate(1.1 + Math.sin(t * 1.3 + 1) * 0.06);
+    ell(ctx, 0, -26, 10, 28); fs(ctx, '#efe4d6'); ell(ctx, 0, -24, 5, 20); ctx.fillStyle = PAL.rose; ctx.fill(); ctx.restore();
     // head
-    const hy = -82 + breathe;
-    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * 22, hy - 30); ctx.lineTo(sx * 38, hy - 52); ctx.lineTo(sx * 38, hy - 22); ctx.closePath(); fs(ctx, '#82593c'); }
-    ell(ctx, 0, hy, 46, 38); fs(ctx, '#9c7150');
-    for (const sx of [-1, 1]) { ell(ctx, sx * 19, hy, 19, 19); ctx.fillStyle = '#f3e3c8'; ctx.fill(); }
-    if (blink(t, 2.1) && mood !== 'happy') { ctx.strokeStyle = INK; ctx.lineWidth = 3; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * 19 - 9, hy); ctx.lineTo(sx * 19 + 9, hy); ctx.stroke(); } }
-    else if (mood === 'happy') eyes(ctx, -19, 19, hy, 8, t, mood);
-    else for (const sx of [-1, 1]) { ell(ctx, sx * 19, hy, 10, 10); ctx.fillStyle = '#f2a93b'; ctx.fill(); ell(ctx, sx * 19, hy, 6, 6); ctx.fillStyle = INK; ctx.fill(); ctx.fillStyle = '#fff'; ell(ctx, sx * 19 - 2.5, hy - 2.5, 2, 2); ctx.fill(); }
-    ctx.strokeStyle = INK; ctx.lineWidth = 2.5; for (const sx of [-1, 1]) { ell(ctx, sx * 19, hy, 16, 16); ctx.stroke(); } ctx.beginPath(); ctx.moveTo(-3, hy - 2); ctx.lineTo(3, hy - 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-6, hy + 10); ctx.lineTo(6, hy + 10); ctx.lineTo(0, hy + 22); ctx.closePath(); fs(ctx, '#f2a93b', 2);
-    if (mood === 'sad') { ctx.beginPath(); ctx.moveTo(-34, hy - 22); ctx.lineTo(-8, hy - 18); ctx.moveTo(34, hy - 22); ctx.lineTo(8, hy - 18); ctx.stroke(); }
+    ell(ctx, 0, hy, 36, 31); fs(ctx, '#efe4d6');
+    ell(ctx, 0, hy + 12, 15, 11); ctx.fillStyle = '#fffaf2'; ctx.fill();
+    eyes(ctx, -13, 13, hy - 4, 5, t, mood, 2.1);
+    ctx.beginPath(); ctx.moveTo(-4, hy + 5); ctx.lineTo(4, hy + 5); ctx.lineTo(0, hy + 9); ctx.closePath(); ctx.fillStyle = PAL.coral; ctx.fill();
+    roundRect(ctx, -4, hy + 13, 8, 7, 1.5); fs(ctx, '#fff', 1.5); ctx.beginPath(); ctx.moveTo(0, hy + 13); ctx.lineTo(0, hy + 20); ctx.lineWidth = 1; ctx.stroke();
+    mouth(ctx, 0, hy + 12, 5, mood === 'happy' ? 'idle' : mood);
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.3; for (const sx of [-1, 1]) for (const k of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * 12, hy + 9 + k * 2); ctx.lineTo(sx * 34, hy + 6 + k * 5); ctx.stroke(); }
+    cheeks(ctx, -22, 22, hy + 7, 5);
+    // little round spectacles pushed up on the head
+    ctx.strokeStyle = '#8a5230'; ctx.lineWidth = 2; for (const sx of [-1, 1]) { ell(ctx, sx * 9, hy - 24, 6, 5); ctx.stroke(); } ctx.beginPath(); ctx.moveTo(-3, hy - 24); ctx.lineTo(3, hy - 24); ctx.stroke();
   } else if (who === 'mags') {
     // tail
     ctx.beginPath(); ctx.moveTo(26, -10); ctx.lineTo(80, -2 + Math.sin(t * 2) * 4); ctx.lineTo(78, 10 + Math.sin(t * 2) * 4); ctx.lineTo(24, 4); ctx.closePath(); fs(ctx, '#2d3a5a');
@@ -235,7 +249,7 @@ function signBoard(ctx, name, x, y, w, h, color) {
 }
 
 // A shopfront facade. Returns door rect for the transition.
-export function drawFacade(ctx, id, x, y, w, h, t, { pressed = false, keeperMood = 'idle' } = {}) {
+export function drawFacade(ctx, id, x, y, w, h, t, { pressed = false, keeperMood = 'idle', isLocked = () => false } = {}) {
   const s = SHOPS[id];
   ctx.save();
   if (pressed) { ctx.translate(x + w / 2, y + h); ctx.scale(0.97, 0.97); ctx.translate(-(x + w / 2), -(y + h)); }
@@ -273,7 +287,7 @@ export function drawFacade(ctx, id, x, y, w, h, t, { pressed = false, keeperMood
   // shelves inside the window
   ctx.fillStyle = 'rgba(138,82,48,0.35)'; ctx.fillRect(wx, wy + 24, ww, 4);
   // back shelves with goods
-  for (let k = 0; k < 2; k++) { const sy = wy + 50 + k * 56; if (sy > wy + wh - 150) break; ctx.fillStyle = 'rgba(138,82,48,0.55)'; ctx.fillRect(wx + 4, sy, ww - 8, 5); (s.shelf || []).slice(k * 3, k * 3 + 3).forEach((it, i) => drawItemArt(ctx, it, wx + 20 + i * (ww - 40) / 2, sy - 16, 30, { t, bob: false })); }
+  for (let k = 0; k < 2; k++) { const sy = wy + 50 + k * 56; if (sy > wy + wh - 150) break; ctx.fillStyle = 'rgba(138,82,48,0.55)'; ctx.fillRect(wx + 4, sy, ww - 8, 5); (s.shelf || []).slice(k * 3, k * 3 + 3).forEach((it, i) => drawItemArt(ctx, it, wx + 20 + i * (ww - 40) / 2, sy - 16, 30, { t, bob: false, locked: isLocked(it) })); }
   drawKeeper(ctx, s.keeper, wx + ww / 2, wy + wh - 26, Math.min(0.78, wh / 230), t, keeperMood);
   // counter
   ctx.fillStyle = shade(s.trim, 0.25); ctx.fillRect(wx, wy + wh - 28, ww, 28); ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(wx, wy + wh - 28, ww, 4);
@@ -346,7 +360,7 @@ export function drawDealBoard(ctx, x, y, w, h, t, deal, itemName, { pressed = fa
   ctx.font = dfont(18); ctx.fillStyle = '#ffe9a8'; ctx.fillText("Today's Deal", x + w / 2 - 12, y + 28, w - 50);
   drawItemArt(ctx, deal.id, x + w / 2, y + h * 0.42, Math.min(70, h * 0.33), { t });
   ctx.font = font(14, 800); ctx.fillStyle = '#fff'; ctx.fillText(itemName, x + w / 2, y + h * 0.62, w - 24);
-  if (bought) { ctx.font = dfont(18); ctx.fillStyle = PAL.mint; ctx.fillText('Sold out! Back tomorrow', x + w / 2, y + h * 0.71, w - 20); }
+  if (bought) { ctx.font = dfont(19); ctx.fillStyle = PAL.mint; ctx.fillText('Sold out!', x + w / 2, y + h * 0.69, w - 24); ctx.font = font(14, 800); ctx.fillStyle = '#e8e2d4'; ctx.fillText('Back tomorrow', x + w / 2, y + h * 0.69 + 20, w - 24); }
   else {
     ctx.font = font(15, 800); ctx.fillStyle = '#c8c2b5'; const was = String(deal.was); ctx.fillText(was, x + w / 2 - 30, y + h * 0.71);
     const ww = ctx.measureText(was).width; ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x + w / 2 - 30 - ww / 2 - 2, y + h * 0.71); ctx.lineTo(x + w / 2 - 30 + ww / 2 + 2, y + h * 0.71); ctx.stroke();

@@ -42,9 +42,9 @@ export class FX {
     }
     this.p = this.p.filter(p => p.t < p.life);
   }
-  draw(ctx) {
+  draw(ctx, { overlay = false } = {}) { // overlay: only confetti/sparkles (drawn above a celebration card)
     for (const p of this.p) {
-      if (p.delay > 0) continue;
+      if (p.delay > 0 || (overlay && p.kind !== 'confetti' && p.kind !== 'sparkle')) continue;
       const u = p.t / p.life; const a = Math.min(1, (1 - u) * 2.2, p.t * 12);
       ctx.save(); ctx.globalAlpha = a;
       switch (p.kind) {

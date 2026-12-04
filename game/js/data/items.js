@@ -12,6 +12,8 @@
 // Decor: slot 'wallpaper' | 'floor' | 'rug' | 'bed', decor = the id stored in state.decor[slot].
 //   starter: true = owned by everyone from the start (the default home look).
 // Found (walk finds): sell = coins Mags pays at the Swap & Sell cart.
+// Rare (rare: true): never sold in a shop. Mags swaps one for walk finds (swap: { findId: count }),
+//   a different one each day (see shop/economy.js swapOffers). price = what it is worth (Mags pays half).
 export const ITEMS = {
   // ---------- Bramble's Pantry: food ----------
   kibble:       { name: 'Crunchy Kibble', kind: 'food', price: 20, fill: 35, desc: 'Everyday dry food.', art: 'bag', c1: '#e7a34a', c2: '#fff3da' },
@@ -66,7 +68,7 @@ export const ITEMS = {
   hat_straw:    { name: 'Sun Hat', kind: 'accessory', price: 160, color: '#e9c77b', color2: '#ef8a6a', slot: 'head', style: 'hat', hat: 'straw', pattern: 'solid', unlock: 120, desc: 'Woven straw with a ribbon. Shade for sunny strolls.' },
   hat_crown:    { name: 'Little Crown', kind: 'accessory', price: 400, color: '#f2c14e', color2: '#e05d5d', slot: 'head', style: 'hat', hat: 'crown', pattern: 'solid', unlock: 400, desc: 'For true champions. Velvet-lined.' },
 
-  // ---------- Nest & Nook: home decor (decor = id in state.decor[slot]) ----------
+  // ---------- Burrow & Bloom: home decor (decor = id in state.decor[slot]) ----------
   wallpaper_cream:  { name: 'Cream Dots', kind: 'decor', slot: 'wallpaper', decor: 'cream', price: 0, starter: true, desc: 'Warm cream with tiny toffee dots. Homely.' },
   wallpaper_mint:   { name: 'Mint Stripes', kind: 'decor', slot: 'wallpaper', decor: 'mint', price: 120, desc: 'Cool green stripes sprinkled with little leaves.' },
   wallpaper_sky:    { name: 'Cloud Nine', kind: 'decor', slot: 'wallpaper', decor: 'sky', price: 120, desc: 'Puffy clouds on pale blue. Like a clear morning, indoors.' },
@@ -109,12 +111,24 @@ export const ITEMS = {
   sea_glass:    { name: 'Sea Glass', kind: 'found', price: 18, sell: 18, desc: 'Frosted green, tumbled by waves.', art: 'seaglass' },
   lost_key:     { name: 'Brass Key', kind: 'found', price: 25, sell: 25, desc: 'It must open something...', art: 'key' },
   fossil:       { name: 'Tiny Fossil', kind: 'found', price: 40, sell: 40, desc: 'A spiral shell, millions of years old.', art: 'fossil' },
+
+  // ---------- rare swaps: only from Mags' cart, traded for walk finds ----------
+  rare_shell_collar: { name: 'Seashell Charm Collar', kind: 'accessory', rare: true, price: 240, color: '#6fc3cf', color2: '#f8d3dc', slot: 'neck', style: 'collar', pattern: 'dots', charm: 'shell', swap: { shell: 2, sea_glass: 1 }, desc: 'Aqua leather with a real seashell charm. Made from beach finds.' },
+  rare_jay_hat:     { name: 'Jay Feather Hat', kind: 'accessory', rare: true, price: 280, color: '#d9b25f', color2: '#2f6fb8', slot: 'head', style: 'hat', hat: 'straw', pattern: 'solid', charm: 'feather', swap: { feather: 3, button: 1 }, desc: 'A sun hat with a striped jay feather tucked in the band.' },
+  rare_moon_bandana:{ name: 'Moonbeam Bandana', kind: 'accessory', rare: true, price: 260, color: '#2b3270', color2: '#e8e2ff', slot: 'neck', style: 'bandana', pattern: 'stars', charm: 'moon', swap: { marble: 2, bottle_cap: 2 }, desc: 'Midnight blue, scattered with tiny silver stars.' },
+  rare_acorn_beanie:{ name: 'Acorn Cap Beanie', kind: 'accessory', rare: true, price: 220, color: '#8a5a35', color2: '#e4b77a', slot: 'head', style: 'hat', hat: 'beanie', pattern: 'stripes', charm: 'acorn', swap: { acorn: 3, pinecone: 2 }, desc: 'Knitted like a little acorn cap. Squirrels are furious.' },
+  rare_seaglass_knit:{ name: 'Sea Glass Knit', kind: 'accessory', rare: true, price: 320, color: '#8fd0b4', color2: '#eafaf3', slot: 'neck', style: 'sweater', pattern: 'stripes', charm: 'seaglass', swap: { sea_glass: 2, shell: 1, pretty_rock: 1 }, desc: 'Soft green waves knitted by Mags’ sister by the sea.' },
+  rare_key_bow:     { name: 'Brass Key Bow', kind: 'accessory', rare: true, price: 300, color: '#b5483a', color2: '#f2c14e', slot: 'head', style: 'bow', pattern: 'dots', charm: 'key', swap: { lost_key: 1, button: 2 }, desc: 'Velvet bow with a tiny brass key. What does it open? A heart.' },
+  rare_fossil_crown:{ name: 'Fossil Tiara', kind: 'accessory', rare: true, price: 420, color: '#d8ccb4', color2: '#8fd0b4', slot: 'head', style: 'hat', hat: 'crown', pattern: 'solid', charm: 'fossil', swap: { fossil: 1, old_coin: 1, sea_glass: 1 }, desc: 'A tiara of ancient spiral shells. Older than the dinosaurs’ grannies.' },
+  rare_driftwood:   { name: 'Driftwood Stick', kind: 'toy', rare: true, price: 160, reusable: true, art: 'driftwood', swap: { pinecone: 2, pretty_rock: 1 }, desc: 'The perfect stick. Smooth, salty, and exactly the right size.' },
+  rare_pine_plush:  { name: 'Pinecone Plushie', kind: 'toy', rare: true, price: 200, reusable: true, art: 'pineplush', swap: { pinecone: 3, acorn: 2 }, desc: 'A squishy pinecone friend with a happy face. Squeaks!' },
+  rare_galaxy_ball: { name: 'Galaxy Marble Ball', kind: 'toy', rare: true, price: 240, reusable: true, art: 'galaxyball', swap: { marble: 3, old_coin: 1 }, desc: 'A swirly ball that shimmers like the night sky.' },
 };
 export function itemsOfKind(kind) { return Object.entries(ITEMS).filter(([, v]) => v.kind === kind).map(([id, v]) => ({ id, ...v })); }
 
-// Which shop sells an item: 'pantry' | 'boutique' | 'home' | null (not sold, e.g. found items, water).
+// Which shop sells an item: 'pantry' | 'boutique' | 'home' | null (not sold, e.g. found items, water, rare swaps).
 export function shopOf(id) {
-  const it = ITEMS[id]; if (!it) return null;
+  const it = ITEMS[id]; if (!it || it.rare) return null;
   if (it.kind === 'accessory') return 'boutique';
   if (it.kind === 'decor') return 'home';
   if (['food', 'treat', 'grooming', 'toy'].includes(it.kind)) return 'pantry';

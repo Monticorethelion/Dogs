@@ -158,7 +158,7 @@ export function drawHead(ctx, P, st) {
     ctx.globalAlpha = 0.85 * pal.sen; ctx.fillStyle = pal.grey;
     ctx.beginPath(); capsule(ctx, S.bx, S.by, rs * 1.1, S.tx, S.ty, rt * 1.0);
     ell(ctx, lerp(S.bx, S.tx, 0.55), S.ty + rs * 0.55, rs * 0.8, rs * 0.6);
-    for (const E of EYES2) if (E.vis > 0) { ell(ctx, E.x, E.y, E.rx * 1.7, er * 1.7); ell(ctx, E.x - E.rx * 0.1, E.y - er * 1.8, E.rx * 0.8, er * 0.45, -0.2); }
+    for (const E of EYES2) if (E.vis > 0) { ell(ctx, E.x, E.y, E.rx * 1.75, er * 1.75); ell(ctx, E.x - E.rx * 0.1, E.y - er * 1.85, E.rx * 1.05, er * 0.6, -0.2); }
     ctx.fill(); ctx.globalAlpha = 1;
   }
   // soft volume shading
@@ -417,7 +417,9 @@ function drawMouth(ctx, P, st, R, rs, rt, sy, cy) {
 // Ears. e = attach point {x,y,vis,s}; s = -1 near/left ear, +1 far/right ear.
 function drawEar(ctx, P, st, e, back) {
   const pal = P.pal, ow = P.ow, R = P.earS, kind = P.ear;
-  const perk = st.earPerk, s = e.s;
+  const s = e.s;
+  // curious: one ear cocked up, the other relaxed; sad: both pinned flat
+  const perk = clamp(st.earPerk + (st.earAsym || 0) * (s < 0 ? 0.9 : -0.5) - (st.earPin || 0) * 0.4, -1, 1);
   const sw = Math.sin(st.t * 9 + (s > 0 ? 1 : 0)) * 0.22 * st.earSwing;
   let len, wid, ang, hang = false;
   switch (kind) {
@@ -435,7 +437,7 @@ function drawEar(ctx, P, st, e, back) {
   const lagA = (st.earLag || 0) * syaw - s * (st.earFlap || 0) * (1 - 0.6 * syaw);
   if (hang) { ang = Math.PI / 2 - s * (0.12 + 0.38 * Math.max(0, perk) - 0.12 * Math.min(0, perk)) + sw + lagA * (kind === 'long' ? 0.8 : 1); if (st.hflip < 0) ang = -ang + 0.5 * s; } // upside-down: ears fall the other way
   else if (kind === 'button') ang = Math.PI / 2 - s * (1.4 - 0.25 * perk) + sw * 0.5 + lagA * 0.6;
-  else ang = -Math.PI / 2 + s * (0.32 + 0.55 * Math.max(0, -perk) - 0.12 * Math.max(0, perk) + 0.06 * (1 - perk)) + sw * 0.6 - lagA * 0.22;
+  else ang = -Math.PI / 2 + s * (0.32 + 0.55 * Math.max(0, -perk) - 0.12 * Math.max(0, perk) + 0.06 * (1 - perk)) + sw * 0.6 - lagA * 0.22 - (st.earPin || 0) * 1.15 * syaw + (s > 0 ? 0.55 : -0.1) * (st.earAsym || 0);
   if (hang) len *= st.earStretch || 1;
   const fill = P.T.darkEars ? (back ? mix(pal.accent, '#000000', 0.2) : pal.accent) : back ? pal.far : hang ? mix(pal.base, pal.shade, 0.45) : pal.base;
   ctx.save();

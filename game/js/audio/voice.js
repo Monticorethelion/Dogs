@@ -1,8 +1,11 @@
-// Dog vocal synthesis (original, pure WebAudio). A source-filter model of a dog's voice:
+// Dog vocal synthesis (original, pure WebAudio; no recordings: no CC0 dog recording could be verified).
+// A source-filter model of a dog's voice, layered with generated "sampled" noise to avoid an electronic feel:
 //   glottal pulse source (band-limited PeriodicWave with a natural spectral tilt, jittered pitch
 //   contour, optional sub-harmonic for rough big-dog voices) + pitch-synchronous breath noise
 //   -> moving formant bank (the mouth opening and closing) -> amplitude envelope,
-//   framed by a noisy breath onset and an exhaled tail.
+//   framed by a noisy breath onset and an exhaled tail. Extra organic layers (generated once per context
+//   into buffers): turbulent pink breath, random jitter/shimmer wobble on pitch and loudness, throat-catch
+//   impulses at bark onsets, a wet mouth release, and a nasal anti-formant notch.
 // Identity: voiceOf({ size, voice }) gives a stable pitch / timbre per dog (voice = dog id seed),
 // so every dog keeps "its" voice; each call still varies slightly so repeats never sound copied.
 
@@ -47,6 +50,52 @@ function noiseBuffer(c) {
   return b;
 }
 function noise(c, t, dur) { const s = c.createBufferSource(); s.buffer = noiseBuffer(c); s.loop = true; s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05); return s; }
+
+// Sampled-noise layers (generated once per context, then played like recordings):
+//  - breath: pink-ish turbulent noise with a ragged, fluttering envelope (real airflow is never steady)
+//  - wobble: smooth band-limited random signal (~3..40 Hz) used for pitch jitter and amplitude shimmer
+//  - catch: a few short throat "catch" impulses (glottal onset clicks + a puff), each a little different
+const layerCache = new WeakMap();
+function layers(c) {
+  let L = layerCache.get(c); if (L) return L;
+  const sr = c.sampleRate;
+  const mk = (secs, fill) => { const b = c.createBuffer(1, Math.floor(sr * secs), sr); fill(b.getChannelData(0), sr); return b; };
+  const breathB = mk(2.5, (d) => {
+    let b0 = 0, b1 = 0, b2 = 0, env = 1, tgt = 1;
+    for (let i = 0; i < d.length; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + w * 0.099; b1 = 0.963 * b1 + w * 0.2965; b2 = 0.57 * b2 + w * 1.0527; // pink-ish
+      if (i % 220 === 0) tgt = 0.55 + Math.random() * 0.9;                                          // turbulence flutter
+      env += (tgt - env) * 0.004;
+      d[i] = (b0 + b1 + b2 + w * 0.18) * 0.22 * env;
+    }
+  });
+  const wobbleB = mk(4, (d, r) => { // sum of slow random-phase sines + smoothed noise, normalised to about +-1
+    const parts = Array.from({ length: 6 }, () => ({ f: 3 + Math.random() * 30, p: Math.random() * 6.28, a: Math.random() }));
+    let lp = 0;
+    for (let i = 0; i < d.length; i++) {
+      const tt = i / r; let v = 0; for (const q of parts) v += Math.sin(6.283 * q.f * tt + q.p) * q.a;
+      lp += ((Math.random() * 2 - 1) - lp) * 0.02;
+      d[i] = v / 3 * 0.7 + lp * 1.2;
+    }
+  });
+  const catches = Array.from({ length: 4 }, () => mk(0.05, (d, r) => {
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let k = 0; k < n; k++) { // glottal clicks: tiny decaying pulses a few ms apart
+      const at = Math.floor(r * (0.001 + k * (0.004 + Math.random() * 0.004))), a = (k ? 0.55 : 1) * (0.7 + Math.random() * 0.3);
+      for (let i = 0; i < r * 0.006 && at + i < d.length; i++) d[at + i] += a * Math.exp(-i / (r * 0.0011)) * (i % 2 ? -1 : 1) * (0.6 + Math.random() * 0.4);
+    }
+    for (let i = 0; i < d.length; i++) d[i] += (Math.random() * 2 - 1) * 0.35 * Math.exp(-i / (r * 0.012)); // puff of air
+  }));
+  L = { breathB, wobbleB, catches };
+  layerCache.set(c, L);
+  return L;
+}
+function play(c, buf, t, dur, { loop = false, rate = 1, offset } = {}) {
+  const s = c.createBufferSource(); s.buffer = buf; s.loop = loop; s.playbackRate.value = rate;
+  s.start(t, offset ?? (loop ? Math.random() * Math.max(0, buf.duration - 0.2) : 0)); if (dur != null) s.stop(t + dur + 0.05);
+  return s;
+}
 function gain(c, v = 1) { const g = c.createGain(); g.gain.value = v; return g; }
 function filt(c, type, f, q = 1) { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; }
 
@@ -102,15 +151,21 @@ export function vocal(c, out, t, p) {
   for (let i = 0; i < n; i++) fc[i] *= f0;
 
   // source
+  const L = layers(c);
   const src = gain(c, 1);
   const o = c.createOscillator(); o.setPeriodicWave(glottalWave(c, p.tilt ?? 1.5));
   o.frequency.setValueCurveAtTime(fc, t, dur); o.start(t); o.stop(t + dur + 0.05);
   o.connect(src);
+  // organic instability: random pitch jitter and amplitude shimmer from a sampled wobble signal
+  const jit = p.jitter ?? 0.05, wob = play(c, L.wobbleB, t, dur, { loop: true, rate: rnd(0.8, 1.3) });
+  wob.connect(gain(c, f0 * (0.012 + jit * 0.12))).connect(o.frequency);
+  wob.connect(gain(c, 0.16 + jit * 0.6)).connect(src.gain);
   if (p.vib) { const l = c.createOscillator(); l.frequency.value = p.vib.rate; const lg = gain(c, p.vib.depth * f0); l.connect(lg).connect(o.frequency); l.start(t); l.stop(t + dur + 0.05); }
   const rough = p.rough ?? 0.2;
   if (rough > 0.05) { // sub-harmonic: period doubling = gravelly, chesty voice
     const sub = c.createOscillator(); sub.setPeriodicWave(glottalWave(c, (p.tilt ?? 1.5) + 0.3));
     const sc = fc.map(f => f * 0.5); sub.frequency.setValueCurveAtTime(sc, t, dur); sub.start(t); sub.stop(t + dur + 0.05);
+    wob.connect(gain(c, f0 * 0.02)).connect(sub.frequency);
     sub.connect(gain(c, rough * 0.55)).connect(src);
   }
   // pitch-synchronous breath noise (noise gated by a pulse at f0)
@@ -126,7 +181,10 @@ export function vocal(c, out, t, p) {
   // formant bank: F1 tracks mouth opening ("w-AH-f"), F2/F3 shift a little with it
   const fk = p.formK ?? 1, open = p.open ?? 1;
   const F = [[640 * fk, 5, 1.0, 0.5], [1450 * fk, 7, 0.55, 0.25], [2700 * fk, 9, 0.22, 0.1], [3900 * fk, 10, 0.08, 0.05]];
-  const vg = gain(c, 0); const lp = filt(c, 'lowpass', 5200 * Math.min(1.3, fk), 0.6); vg.connect(lp).connect(out);
+  const vg = gain(c, 0); const lp = filt(c, 'lowpass', 5200 * Math.min(1.3, fk), 0.6);
+  // nasal anti-formant: a notch around 1 kHz takes the buzzy "synth" edge off the middle of the voice
+  const notch = filt(c, 'peaking', 1050 * fk * rnd(0.94, 1.06), 2.2); notch.gain.value = -5 - 9 * (p.nasal ?? 0.3);
+  vg.connect(notch).connect(lp).connect(out);
   const mouth = p.mouth || seg([[0, 0.45], [0.25, 1], [0.6, 0.85], [1, 0.4]]);
   F.forEach(([f, q, a, sw]) => {
     const bp = filt(c, 'bandpass', f, q);
@@ -142,6 +200,18 @@ export function vocal(c, out, t, p) {
   if (p.sustain) { g.setValueAtTime(v * 0.9, t + dur * 0.7); g.linearRampToValueAtTime(0.0001, t + dur); }
   else { g.setTargetAtTime(v * 0.75, t + att, dur * 0.25); g.setTargetAtTime(0.0001, t + dur * 0.62, dur * 0.12); }
 
+  // throat catch: a sampled glottal click + air puff, shaped by the same mouth (so it sounds like the voice)
+  if (p.onset || p.catch) {
+    const cb = play(c, L.catches[Math.floor(Math.random() * L.catches.length)], t - 0.004, null, { rate: rnd(0.85, 1.2) * clamp(Math.sqrt(f0 / 300), 0.7, 1.4) });
+    const cg = gain(c, v * (p.catch ?? 0.9) * 2.2); cb.connect(cg);
+    F.slice(0, 3).forEach(([f, q, a]) => cg.connect(filt(c, 'bandpass', f * 0.9, q * 0.6)).connect(gain(c, a)).connect(out));
+    cg.connect(filt(c, 'highpass', 2500, 0.7)).connect(gain(c, 0.12)).connect(out); // a little dry snap
+  }
+  // wet mouth / jaw release at the end of short, open sounds (barks)
+  if (p.onset && dur < 0.45 && Math.random() < 0.75) {
+    const sm = play(c, L.catches[Math.floor(Math.random() * L.catches.length)], t + dur * rnd(0.8, 0.95), null, { rate: rnd(1.6, 2.4) });
+    sm.connect(filt(c, 'bandpass', rnd(1800, 3200) * fk, 1.4)).connect(gain(c, v * 0.35)).connect(out);
+  }
   // breath onset (the "h" before a bark) and exhaled tail
   if (p.onset) breath(c, out, t - p.onset * 0.6, p.onset, v * 0.35, 1800 * fk, 'up');
   if (p.tail) breath(c, out, t + dur * 0.75, p.tail, v * 0.22 * (0.6 + br), 1300 * fk, 'down');
@@ -149,7 +219,8 @@ export function vocal(c, out, t, p) {
 
 // Filtered breath noise burst. dir: 'up' (inhale-ish brighten) | 'down' (exhale darken)
 export function breath(c, out, t, dur, v, f, dir = 'down', q = 0.9) {
-  const n = noise(c, t, dur); const bp = filt(c, 'bandpass', f, q); const g = gain(c, 0);
+  const n = play(c, layers(c).breathB, t, dur, { loop: true, rate: rnd(0.85, 1.15) }); v *= 1.6; // pink buffer is quieter than white
+  const bp = filt(c, 'bandpass', f, q); const g = gain(c, 0);
   bp.frequency.setValueAtTime(dir === 'up' ? f * 0.7 : f * 1.2, t); bp.frequency.exponentialRampToValueAtTime(dir === 'up' ? f * 1.3 : f * 0.6, t + dur);
   g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + dur * 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   n.connect(bp).connect(g).connect(out);

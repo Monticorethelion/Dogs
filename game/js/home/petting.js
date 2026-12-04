@@ -107,8 +107,8 @@ export function createPetting(env) {
         if (region === 'tail' && shy) continue;
         const sat = a.memo.sat, dim = 1 / (1 + sat * 1.5);
         const regionMul = region === 'belly' && this.rolled ? 1.8 : region === 'chin' || region === 'ears' ? 1.25 : region === 'tail' ? 0.4 : 1;
-        a.dog.bond = clamp(a.dog.bond + 0.55 * dim * regionMul * (1 - a.dog.bond / 130));
-        a.dog.needs.fun = clamp(a.dog.needs.fun + 1.1 * dim * regionMul);
+        a.dog.bond = clamp(a.dog.bond + 1.0 * dim * regionMul * (1 - a.dog.bond / 130));
+        a.dog.needs.fun = clamp(a.dog.needs.fun + 1.8 * dim * regionMul);
         a.memo.sat = sat + 0.05;
         const nh = dim > 0.45 ? (regionMul > 1.5 ? 3 : 2) : (Math.random() < dim * 2 ? 1 : 0);
         if (nh) env.fx.hearts(p.x, p.y - 16, nh, this.closeup || regionMul > 1.5);

@@ -4,7 +4,7 @@ import { MS_PER_DOG_MONTH } from '../config.js';
 import { BREEDS, defaultCoat } from '../data/breeds.js';
 import { PAL, roundRect, text, font } from '../ui.js';
 import {
-  CONTESTS, CONTEST_TYPES, RIVALS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION,
+  CONTESTS, CONTEST_TYPES, RIVAL_TIERS, PROMOTE_PODIUMS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION,
   PLACE_COLORS, PLACE_DARK,
 } from './data.js';
 
@@ -28,10 +28,28 @@ export function ensureContestState(state, now) {
   state.trophies ??= [];
   const key = dayKey(now);
   if (c.day !== key) { c.day = key; c.entriesToday = 0; }
-  c.entriesToday ??= 0;
+  c.entriesToday ??= 0;           // legacy shared counter (kept for old saves, no longer limits entry)
+  if (!c.dogEntries || typeof c.dogEntries !== 'object') c.dogEntries = {};
+  if (!c.progress || typeof c.progress !== 'object') c.progress = {};
   return c;
 }
-export function entriesLeft(state, now) { return Math.max(0, ENTRIES_PER_DAY - ensureContestState(state, now).entriesToday); }
+// Daily entries are per dog: each dog gets ENTRIES_PER_DAY contest entries a day.
+function dogEntry(state, dog, now) {
+  const c = ensureContestState(state, now), key = dayKey(now), id = dog ? dog.id : '_';
+  let e = c.dogEntries[id];
+  if (!e || typeof e !== 'object' || e.day !== key || !isFinite(e.n)) e = c.dogEntries[id] = { day: key, n: 0 };
+  return e;
+}
+export function entriesLeft(state, now, dog) { return dog ? Math.max(0, ENTRIES_PER_DAY - dogEntry(state, dog, now).n) : ENTRIES_PER_DAY; }
+export function entriesUsed(state, now, dog) { return dog ? dogEntry(state, dog, now).n : 0; }
+export function useEntry(state, dog, now) { const e = dogEntry(state, dog, now); e.n++; ensureContestState(state, now).entriesToday++; return e.n; }
+// Promotion progress: podium finishes in the dog's current class.
+export function classProgress(state, dog, type) {
+  const c = state.contest; c.progress ??= {};
+  const p = c.progress[dog.id] ??= {};
+  return Math.max(0, Math.min(PROMOTE_PODIUMS, p[type] || 0));
+}
+export { PROMOTE_PODIUMS };
 
 export function isPuppy(dog, now) { return stageOf(dog, now).id === 'puppy'; }
 export function dogClass(state, dog, type) {
@@ -116,9 +134,16 @@ export function rivalDog(r, now, i = 0) {
 export function makeField(type, cls, now, extraSeed = '') {
   const rng = makeRng(`${dayKey(now)}|${type}|${cls}|${extraSeed}`);
   const n = 4 + (cls >= 2 ? 1 : 0) + (cls >= 4 ? 1 : 0);
-  const pool = RIVALS.slice();
+  const tier = RIVAL_TIERS[Math.max(0, Math.min(RIVAL_TIERS.length - 1, cls))];
+  // one signature rival per field (they take turns), the rest drawn from the class's regulars
+  const sigs = tier.filter(r => r.sig), regs = tier.filter(r => !r.sig);
+  const pool = regs.slice();
   const field = [];
-  for (let i = 0; i < n; i++) {
+  if (sigs.length) {
+    const r = sigs[Math.floor(rng() * sigs.length)];
+    field.push({ ...r, dogObj: rivalDog(r, now, 0), result: rivalResult(type, cls, r.skill, rng) });
+  }
+  for (let i = field.length; i < n && pool.length; i++) {
     const r = pool.splice(Math.floor(rng() * pool.length), 1)[0];
     const res = rivalResult(type, cls, r.skill, rng);
     field.push({ ...r, dogObj: rivalDog(r, now, i), result: res });
@@ -150,8 +175,9 @@ export function rivalResult(type, cls, skill, rng) {
   return { time: tm, faults, score: -(tm + 5 * faults), label: agilityLabel(tm, faults), tb: Math.floor(rng() * 9), tbLabel: 'more perfect cues' };
 }
 export function agilityLabel(time, faults) { return faults ? `${(time + 5 * faults).toFixed(1)}s (${faults}F)` : `${time.toFixed(1)}s clear`; }
-export function obedienceTrickCount(cls) { return [3, 4, 5, 5, 6][cls]; }
-export function obedienceMax(cls) { return obedienceTrickCount(cls) * 10; }
+export function obedienceTrickCount(cls) { return [5, 6, 7, 8, 9][Math.max(0, Math.min(4, cls))]; }
+export const FREESTYLE_MAX = 15;   // bonus points available in the free-performance finale
+export function obedienceMax(cls) { return obedienceTrickCount(cls) * 10 + FREESTYLE_MAX; }
 export function agilityObstacleCount(cls) { return [5, 6, 7, 8, 9][cls]; }
 export function agilityLength(cls) { return 420 + agilityObstacleCount(cls) * 330; }
 
@@ -161,7 +187,7 @@ export function settleContest(state, dog, type, cls, result, field, now) {
   const c = ensureContestState(state, now);
   const entrants = [
     { you: true, dog: dog.name, owner: 'You', dogObj: dog, result },
-    ...field.map(f => ({ you: false, dog: f.dog, owner: f.owner, dogObj: f.dogObj, result: f.result })),
+    ...field.map(f => ({ you: false, dog: f.dog, owner: f.owner, dogObj: f.dogObj, result: f.result, sig: !!f.sig })),
   ].sort((a, b) => (b.result.score - a.result.score) || ((b.result.tb ?? 0) - (a.result.tb ?? 0)) || (a.you ? -1 : b.you ? 1 : 0));
   // Tie-breaks: when two neighbours show the same score, say why the higher one placed first.
   for (let i = 0; i + 1 < entrants.length; i++) {
@@ -186,16 +212,22 @@ export function settleContest(state, dog, type, cls, result, field, now) {
   const cur = dc[type] ?? 0;
   const streakKey = dog.id + ':' + type;
   let promoted = false, demoted = false, warning = false, heldBack = false;
+  const prog = (c.progress[dog.id] ??= {});
+  let progress = classProgress(state, dog, type), progressGained = false;
   if (place <= 3) {
     c.badStreak[streakKey] = 0;
     if (isPuppy(dog, now) && cls < cur) heldBack = true;
     else if (cls === cur && cur < 4) {
       if (isPuppy(dog, now) && cur >= 1) heldBack = true;
-      else { dc[type] = cur + 1; promoted = true; }
+      else {
+        progress = Math.min(PROMOTE_PODIUMS, progress + 1); progressGained = true;
+        if (progress >= PROMOTE_PODIUMS) { dc[type] = cur + 1; promoted = true; progress = 0; }
+        prog[type] = progress;
+      }
     }
   } else if (place >= n - 1 && cls === cur && cur > 0) {
     c.badStreak[streakKey] = (c.badStreak[streakKey] || 0) + 1;
-    if (c.badStreak[streakKey] >= 2) { dc[type] = cur - 1; demoted = true; c.badStreak[streakKey] = 0; }
+    if (c.badStreak[streakKey] >= 2) { dc[type] = cur - 1; demoted = true; c.badStreak[streakKey] = 0; prog[type] = progress = 0; }
     else warning = true;
   } else c.badStreak[streakKey] = 0;
   syncTopClasses(state);
@@ -207,7 +239,10 @@ export function settleContest(state, dog, type, cls, result, field, now) {
   }
   c.history.push({ type, cls, place, of: n, dogId: dog.id, at: now });
   if (c.history.length > 40) c.history.splice(0, c.history.length - 40);
-  return { entrants, place, n, money, paw, promoted, demoted, warning, heldBack, trophy, newClass: dc[type], cls, type };
+  const rival = field.find(f => f.sig) || null;
+  const rivalPlace = rival ? entrants.findIndex(e => e.sig) + 1 : 0;
+  return { entrants, place, n, money, paw, promoted, demoted, warning, heldBack, trophy, newClass: dc[type], cls, type,
+    progress, progressGained, need: PROMOTE_PODIUMS, rival, rivalPlace };
 }
 
 export function ordinal(n) { return n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th'); }

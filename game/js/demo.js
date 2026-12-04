@@ -3,7 +3,7 @@
 // 'neglect': same dogs but hungry/thirsty/dirty.
 // 'ready'  : basic, but Maple (shiba foster) is ready for a forever home with 3 families waiting.
 //            scene=foster&... see the hub; game.go('foster',{view:'apply'}) shows applicants.
-// 'alumni' : 2 dogs at home, 3 foster offers waiting, 4 alumni in forever homes with letters + photos.
+// 'alumni' : 2 dogs at home, 3 foster offers (one special-needs dog in glasses), 6 alumni (incl. senior Duke and Pip in a wheel cart) with letters + photos.
 // 'growup' : Biscuit just turned into a young dog: a "Grew up!" card pops up on home/foster.
 import { makeDog } from './state.js';
 import { MS_PER_DOG_MONTH } from './config.js';
@@ -15,6 +15,7 @@ function addAlumni(state, now, list) {
     const homedAt = now - a.days * DAY;
     const dog = makeDog({ ...a.seed, bond: 80 }, homedAt);
     dog.tricks = a.tricks; dog.status = 'homed'; dog.arrivedAt = homedAt - 6 * DAY;
+    if (a.need) dog.need = a.need;
     state.alumni.push({ dog, family: a.fam, homedAt, match: a.match, letters: [], letterIdx: 0, nextLetterAt: homedAt + LETTER_DAYS[0] * DAY });
   }
   state.foster.homed = state.alumni.length;
@@ -74,17 +75,23 @@ export function applyDemo(state, name, now) {
     addAlumni(state, now, [
       { seed: { name: 'Maple', breed: 'shiba', sex: 'girl', ageMonths: 8, personality: { energy: 0.5, cuddly: 0.3, smart: 0.8, shy: 0.6 } }, fam: 'lindqvist', days: 12, match: 88, tricks: { sit: 100, down: 60 } },
       ...PAST,
+      // a golden oldie and a wheel-cart zoomer, so the wall shows every kind of dog
+      { seed: { name: 'Duke', breed: 'mutt', sex: 'boy', ageMonths: 104, personality: { energy: 0.15, cuddly: 0.9, smart: 0.6, shy: 0.2 } }, fam: 'osei', days: 30, match: 97, tricks: { sit: 100, shake: 90 } },
+      { seed: { name: 'Pip', breed: 'dachshund', sex: 'girl', ageMonths: 20, personality: { energy: 0.8, cuddly: 0.8, smart: 0.6, shy: 0.2 } }, fam: 'jensen', days: 18, match: 90, tricks: { sit: 100 }, need: 'cart' },
     ]);
     state.mail = [];
     deliverLetters(state, now);
     state.mail.sort((x, y) => y.at - x.at);
     state.mail.forEach((m, i) => { m.read = i > 2; if (i > 3) m.giftClaimed = true; });
     addOffers(state, now, [['puppy', 5], ['senior', 2], ['special', 1]]);
+    // make the special-needs offer one you can see: poor eyesight -> little round glasses
+    const sp = state.foster.offers.find(o => o.kind === 'special');
+    if (sp) { sp.need = 'glasses'; sp.backstory = `Has poor eyesight and follows your voice and scent. Loves a familiar routine.`; }
     f.nextArrivalAt = now + 14 * HOUR;
   }
 
   if (name === 'growup') {
     const b = state.dogs[0];
-    b.birthAt = now - 6.05 * MS_PER_DOG_MONTH; b.lastStageSeen = 'puppy'; b.arrivedAt = now - 4 * DAY;
+    b.birthAt = now - 6.05 * MS_PER_DOG_MONTH; b.lastStageSeen = 'puppy'; b.arrivedAt = now - 4.6 * MS_PER_DOG_MONTH;
   }
 }

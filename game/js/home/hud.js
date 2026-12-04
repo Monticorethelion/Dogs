@@ -60,25 +60,67 @@ export function drawHud(ctx, scene) {
   text(ctx, tag, tx + tw / 2 + (adopted ? 5 : 0), 35, { size: 15, color: PAL.ink });
   const sex = dog.sex === 'girl' ? '♀' : '♂';
   text(ctx, `${sex} ${ageLabel(dog, now)} · ${stageOf(dog, now).label}`, nameX, 62, { size: 18, align: 'left', color: PAL.cocoa, weight: 800 });
-  // need bars, 3 x 2
+  // need bars, 3 x 2. Bars ease toward their value; gains pulse the bar and float a "+N Bond" tick.
   const n = dog.needs;
   const bars = [
-    [n.hunger, 'bone', '#e8b25a', 'Food'], [n.thirst, 'drop', '#6cb7e6', 'Water'], [n.clean, 'sparkle', '#8fd0f2', 'Clean'],
-    [n.energy, 'bolt', '#ffd34d', 'Energy'], [n.fun, 'ball', '#a6cf5a', 'Fun'], [dog.bond, 'heart', '#f27a96', 'Bond'],
+    ['hunger', n.hunger, 'bone', '#e8b25a', 'Food'], ['thirst', n.thirst, 'drop', '#6cb7e6', 'Water'], ['clean', n.clean, 'sparkle', '#8fd0f2', 'Clean'],
+    ['energy', n.energy, 'bolt', '#ffd34d', 'Energy'], ['fun', n.fun, 'ball', '#a6cf5a', 'Fun'], ['bond', dog.bond, 'heart', '#f27a96', 'Bond'],
   ];
+  const hf = rewardState(scene, dog, bars, t);
   const cw = (W - 48) / 3;
-  bars.forEach(([v, ic, c, label], i) => {
-    const x = 22 + (i % 3) * cw, y = 82 + Math.floor(i / 3) * 30;
-    needBar(ctx, x, y, cw - 14, v, ic, c);
+  bars.forEach(([key, v, ic, c, label], i) => {
+    const x = 22 + (i % 3) * cw, y = 82 + Math.floor(i / 3) * 30, bw = cw - 14;
+    const pu = hf.pulse[key] || 0;
+    if (pu > 0.01) { // warm glow + a little swell when the bar grows
+      ctx.save(); ctx.globalAlpha = pu * 0.75; ctx.fillStyle = PAL.butter;
+      roundRect(ctx, x + 26, y - 2, bw - 20, 28, 14); ctx.fill(); ctx.restore();
+    }
+    ctx.save();
+    const sc = 1 + pu * 0.07, cx = x + bw / 2, cy = y + 12;
+    ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
+    needBar(ctx, x, y, bw, hf.disp[key], ic, c);
     text(ctx, label, x + 40, y + 12.5, { size: 11, align: 'left', color: 'rgba(59,42,34,0.75)', weight: 900 });
+    ctx.restore();
   });
-  // coins chip
-  const coins = String(st.money);
-  ctx.font = font(18, 900); const cwid = ctx.measureText(coins).width + 46;
-  panel(ctx, 12, HUD_H + 2, cwid, 34, { fill: 'rgba(255,246,234,0.92)', r: 17, shadow: false });
-  icon(ctx, 'coin', 30, HUD_H + 19, 20);
-  text(ctx, coins, 44, HUD_H + 20, { size: 18, align: 'left', color: PAL.ink });
+  for (const tk of hf.ticks) { // floating "+N Label" ticks rising off the bar
+    const i = bars.findIndex(b => b[0] === tk.key); if (i < 0) continue;
+    const x = 22 + (i % 3) * cw + cw - 40, y = 82 + Math.floor(i / 3) * 30 + 4 - Math.min(1, tk.t * 2) * 18;
+    const k = Math.min(1, tk.t * 8, (1.3 - tk.t) * 3), pop = 1 + Math.max(0, 0.3 - tk.t) * 1.2;
+    ctx.save(); ctx.globalAlpha = Math.max(0, k); ctx.translate(x, y); ctx.scale(pop, pop);
+    ctx.font = font(17, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 5; ctx.strokeStyle = '#fff'; ctx.strokeText(tk.txt, 0, 0);
+    ctx.fillStyle = tk.color; ctx.fillText(tk.txt, 0, 0); ctx.restore();
+  }
+  // wallet: coins then paw points (shared style)
+  ui.wallet(ctx, 12, HUD_H + 2, { money: st.money, pawPoints: st.pawPoints ?? 0, h: 36 });
 }
+
+// Track gains per stat: displayed values ease up, gains collect into ticks and bar pulses.
+function rewardState(scene, dog, bars, t) {
+  const hf = scene.hudFx ??= { id: null };
+  if (hf.id !== dog.id) {
+    Object.assign(hf, { id: dog.id, t, last: {}, disp: {}, acc: {}, accT: {}, lastTick: {}, pulse: {}, ticks: [] });
+    for (const [k, v] of bars) { hf.last[k] = v; hf.disp[k] = v; hf.acc[k] = 0; hf.lastTick[k] = -9; }
+  }
+  const dt = Math.max(0, Math.min(0.1, t - hf.t)); hf.t = t;
+  for (const [k, v, , c, label] of bars) {
+    const d = v - hf.last[k]; hf.last[k] = v;
+    if (d > 0.0005) { hf.acc[k] += d; hf.accT[k] = t; }
+    hf.disp[k] += (v - hf.disp[k]) * Math.min(1, dt * (v > hf.disp[k] ? 3 : 8));
+    const acc = hf.acc[k];
+    if ((acc >= 1 && t - hf.lastTick[k] > 0.5) || (acc >= 0.25 && t - hf.accT[k] > 0.6)) {
+      const prev = hf.ticks.find(tk => tk.key === k && tk.t < 1); // keep adding to a fresh tick instead of stacking
+      if (prev) { prev.n += acc; prev.t = Math.min(prev.t, 0.15); prev.txt = `+${Math.max(1, Math.round(prev.n))} ${label}`; }
+      else hf.ticks.push({ key: k, t: 0, n: acc, txt: `+${Math.max(1, Math.round(acc))} ${label}`, color: shadeDark(c) });
+      hf.pulse[k] = 1; hf.acc[k] = 0; hf.lastTick[k] = t;
+    }
+    hf.pulse[k] = Math.max(0, (hf.pulse[k] || 0) - dt * 1.6);
+  }
+  for (const tk of hf.ticks) tk.t += dt;
+  hf.ticks = hf.ticks.filter(tk => tk.t < 1.3);
+  return hf;
+}
+const shadeDark = c => ({ '#e8b25a': '#b07a1e', '#6cb7e6': '#2f7fb8', '#8fd0f2': '#2f8fc0', '#ffd34d': '#b8900a', '#a6cf5a': '#5d9426', '#f27a96': '#d2456a' }[c] || PAL.terracotta);
 
 // ---- action icons (drawn on top of ui.button) ----
 export function actionIcon(ctx, name, x, y, s = 1, t = 0) {

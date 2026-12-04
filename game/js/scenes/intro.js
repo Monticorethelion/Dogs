@@ -416,9 +416,9 @@ export const intro = {
     }
     ctx.restore();
     // arrows + choose
-    ui.button(ctx, { id: 'cand_prev', x: 24, y: H - 96, w: 70, h: 70, icon: 'back', style: 'secondary', onTap: () => this.select((S.sel + 2) % 3) });
-    ui.button(ctx, { id: 'cand_next', x: W - 94, y: H - 96, w: 70, h: 70, label: '›', size: 44, style: 'secondary', onTap: () => this.select((S.sel + 1) % 3) });
-    ui.button(ctx, { id: 'cand_choose', x: 108, y: H - 98, w: W - 216, h: 74, icon: 'heart', label: `Foster ${d.name}`, onTap: () => { S.fx.burst(W / 2, py + ph / 2, 14, 'heart'); sfx('success'); this.next(); } });
+    ui.button(ctx, { id: 'cand_prev', x: 20, y: H - 96, w: 84, h: 70, label: 'Prev', size: 18, style: 'secondary', onTap: () => this.select((S.sel + 2) % 3) });
+    ui.button(ctx, { id: 'cand_next', x: W - 104, y: H - 96, w: 84, h: 70, label: 'Next', size: 18, style: 'secondary', onTap: () => this.select((S.sel + 1) % 3) });
+    ui.button(ctx, { id: 'cand_choose', x: 114, y: H - 98, w: W - 228, h: 74, icon: 'heart', label: `Foster ${d.name}`, onTap: () => { S.fx.burst(W / 2, py + ph / 2, 14, 'heart'); sfx('success'); this.next(); } });
   },
 
   drawDogName(ctx) {
@@ -433,14 +433,21 @@ export const intro = {
       ctx.restore();
       return this.drawNameEntry(ctx, `A new name for your foster`, 'dogName', S.nameSugg);
     }
-    text(ctx, 'A name for your foster', W / 2, 108, { size: 32, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
-    const py = 140, ph = Math.min(380, H * 0.34);
-    ctx.save(); ctx.beginPath(); roundRect(ctx, 40, py, W - 80, ph, 24); ctx.clip();
-    sceneBg(ctx, 'sofa', 40, py, W - 80, ph, t);
-    const sc = fitScale(d, now, W - 180, ph - 40, 'sit');
-    drawDog(ctx, d, { x: W / 2, y: py + ph - 18, scale: Math.min(sc, 1.8), now, pose: 'sit', t, expression: 'happy', tailWag: 0.9, view: 'front', lookAt: { x: W / 2, y: py + ph + 80 } });
+    // a calm, opaque backdrop (the reception room behind is busy)
+    const bgG = ctx.createLinearGradient(0, 0, 0, H); bgG.addColorStop(0, '#fde9cf'); bgG.addColorStop(1, '#f6d3ad');
+    ctx.fillStyle = bgG; ctx.fillRect(0, 0, W, H);
+    for (let yy = 30; yy < H; yy += 58) for (let xx = (Math.floor(yy / 58) % 2) * 29 + 16; xx < W; xx += 58) icon(ctx, 'paw', xx, yy, 16, 'rgba(200,100,74,0.10)');
+    text(ctx, 'A name for your foster', W / 2, 92, { size: 32, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
+    const below = 368, tipH = 118;
+    const room = H - 124 - below;
+    const showTip = room - tipH >= 320;
+    const py = 124, ph = Math.max(280, Math.min(560, showTip ? room - tipH - 12 : room));
+    ctx.save(); ctx.beginPath(); roundRect(ctx, 30, py, W - 60, ph, 24); ctx.clip();
+    sceneBg(ctx, 'sofa', 30, py, W - 60, ph, t);
+    const sc = fitScale(d, now, W - 200, ph * 0.6, 'sit', { view: 'front' });
+    drawDog(ctx, d, { x: W / 2, y: py + ph - 18, scale: Math.min(sc, 3), now, pose: 'sit', t, expression: 'happy', tailWag: 0.9, view: 'front', lookAt: { x: W / 2, y: py + ph + 80 } });
     ctx.restore();
-    ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, 40, py, W - 80, ph, 24); ctx.stroke();
+    ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, 30, py, W - 60, ph, 24); ctx.stroke();
     // name tag
     const ny = py + ph + 26;
     ctx.save(); ctx.translate(W / 2, ny + 42); ctx.rotate(Math.sin(t * 2) * 0.03);
@@ -462,5 +469,15 @@ export const intro = {
     ui.button(ctx, { id: 'dname_type', x: 30 + 2 * (bw + 10), y: y + 60, w: bw, h: 50, label: 'Type...', size: 19, style: 'secondary', color: PAL.peach, onTap: () => { S.typing = true; S.dogName = ''; } });
     ui.button(ctx, { id: 'dname_ok', x: W / 2 - 140, y: Math.min(y + 136, H - 100), w: 280, h: 72, icon: 'heart', label: `Hello, ${S.dogName}!`, disabled: !S.dogName.trim(),
       onTap: () => { S.fx.burst(W / 2, py + ph / 2, 16, 'heart'); S.fx.burst(W / 2, py + ph / 2, 30, 'confetti', { colors: CONFETTI, speed: 380 }); sfx('success'); this.confirmName(); } });
+    // Mari's tip fills the space at the bottom on taller phones
+    if (showTip) {
+      const ty = H - tipH - 18;
+      panel(ctx, 22, ty, W - 44, tipH, { fill: '#eaf5ec', r: 22 });
+      ctx.save(); ctx.beginPath(); roundRect(ctx, 26, ty + 4, 112, tipH - 8, 18); ctx.clip();
+      drawCoordinator(ctx, 82, ty + tipH + 40, 0.46, t, { talking: Math.sin(t * 0.7) > 0.3 });
+      ctx.restore();
+      text(ctx, 'Tip from Mari', 150, ty + 28, { size: 17, align: 'left', color: '#3f8f5f' });
+      wrapText(ctx, `Say "${S.dogName || d.name}" softly with a treat. Dogs learn their new name in a day or two!`, 150, ty + 46, W - 196, { size: 15, lineH: 1.3 });
+    }
   },
 };

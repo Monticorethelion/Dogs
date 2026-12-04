@@ -5,7 +5,7 @@ import { STAGES, MAX_DOGS_AT_HOME, MS_PER_DOG_MONTH } from '../config.js';
 import { BREEDS } from '../data/breeds.js';
 import { TRICKS } from '../data/tricks.js';
 import { FAMILIES, FAMILY_BY_ID, kidsOf } from '../data/families.js';
-import { DOG_NAMES, BACKSTORIES, RESCUE, pick, fillText, pronouns } from '../data/names.js';
+import { DOG_NAMES, BACKSTORIES, RESCUE, SPECIAL_NEEDS, pick, fillText, pronouns } from '../data/names.js';
 
 export const HOUR = 3600e3, DAY = 24 * HOUR;
 export const READY = { bond: 60, days: 3, minAgeMonths: 4, care: 55, trickMastery: 50 };
@@ -29,6 +29,18 @@ export function dogsAtHome(state) { return state.dogs.length; }
 export function hasRoom(state) { return state.dogs.length < MAX_DOGS_AT_HOME; }
 
 export function addMail(state, m) {
+  // merge: one unread "needs a foster" notice lists every new arrival; one growth notice per dog
+  if (m.kind === 'offer') {
+    const o = state.mail.find(x => x.kind === 'offer' && !x.read && m.at - x.at < 2 * DAY);
+    if (o) {
+      o.names = [...(o.names || [o.title.replace(/ needs a foster$/, '')]), m.title.replace(/ needs a foster$/, '')];
+      o.title = o.names.length === 2 ? `${o.names[0]} & ${o.names[1]} need a foster` : `${o.names.length} dogs need a foster`;
+      o.body += '\n\n' + m.body; o.at = m.at; o.offerId = m.offerId;
+      state.mail.sort((a, b) => b.at - a.at);
+      return o;
+    }
+  }
+  if (m.kind === 'growth') state.mail = state.mail.filter(x => !(x.kind === 'growth' && x.dogId === m.dogId && !x.read));
   const mail = { id: uid('m'), at: m.at, read: false, kind: 'notice', from: RESCUE.coordinatorFull, ...m };
   state.mail.unshift(mail);
   if (state.mail.length > 80) state.mail.length = 80;
@@ -63,7 +75,7 @@ export function readiness(dog, now) {
       hint: 'Every dog needs a few days to settle. Just keep caring.', icon: 'house' },
     { id: 'trick', label: 'Knows a trick', detail: tr.length ? tr.map(trickName).join(', ') : `Best trick ${Math.round(best)}%`, ok: tr.length >= 1, p: best / READY.trickMastery,
       hint: 'Practise a trick (like Sit) in Tricks until it is known.', icon: 'star' },
-    { id: 'age', label: 'Old enough', detail: `${Math.floor(m)} month${Math.floor(m) === 1 ? '' : 's'} old`, ok: m >= READY.minAgeMonths, p: m / READY.minAgeMonths,
+    { id: 'age', label: 'Old enough', detail: `${m >= 24 ? Math.floor(m / 12) + ' years' : Math.floor(m) + ' month' + (Math.floor(m) === 1 ? '' : 's')} old`, ok: m >= READY.minAgeMonths, p: m / READY.minAgeMonths,
       hint: `Puppies stay with you until about ${READY.minAgeMonths} months old.`, icon: 'paw' },
   ];
   for (const c of checks) c.p = clamp(c.p, 0, 1);
@@ -220,14 +232,16 @@ export function makeOffer(state, now, rnd = Math.random, forceKind, extraTaken) 
     energy: clamp(kind === 'puppy' ? r01(rnd, 0.6, 1) : kind === 'senior' ? r01(rnd, 0.05, 0.35) : r01(rnd, 0.25, 0.9), 0, 1),
     cuddly: r01(rnd, 0.3, 1), smart: r01(rnd, 0.2, 1), shy: shy ? r01(rnd, 0.7, 0.95) : r01(rnd, 0.05, 0.45),
   };
-  const story = pick(BACKSTORIES[shy && kind !== 'special' ? 'shy' : kind === 'special' ? 'special' : kind], rnd);
+  let story, need = null;
+  if (kind === 'special') { const i = Math.floor(rnd() * BACKSTORIES.special.length) % BACKSTORIES.special.length; story = BACKSTORIES.special[i]; need = SPECIAL_NEEDS[i] || null; }
+  else story = pick(BACKSTORIES[shy ? 'shy' : kind], rnd);
   const tags = [];
   if (kind === 'puppy') tags.push('Puppy'); if (kind === 'senior') tags.push('Senior'); if (kind === 'special') tags.push('Special needs');
   if (shy) tags.push('Shy');
   if (personality.energy > 0.8) tags.push('Bouncy');
   if (personality.cuddly > 0.8) tags.push('Cuddler');
   const seed = { id: uid('o'), name, breed, sex, coat: coats[Math.floor(rnd() * coats.length)], personality, ageMonths, kind, tags,
-    bond: shy ? 5 : kind === 'senior' ? 20 : 12, offeredAt: now, expiresAt: now + 4 * DAY };
+    bond: shy ? 5 : kind === 'senior' ? 20 : 12, offeredAt: now, expiresAt: now + 4 * DAY, need };
   seed.backstory = fillText(story, seed);
   return seed;
 }
@@ -238,6 +252,7 @@ export function dogFromSeed(seed, now) {
   d.id = seed.dogId || (seed.dogId = uid('d'));
   d.tags = seed.tags || [];
   d.kind = seed.kind;
+  if (seed.need) d.need = seed.need;
   return d;
 }
 
@@ -256,11 +271,33 @@ export function acceptOffer(state, offerId, now) {
 }
 
 // ---------- letters from alumni ----------
-export const LETTER_DAYS = [1, 3, 6, 10, 15, 22, 30, 45, 60, 90];
-export function letterDay(i) { return i < LETTER_DAYS.length ? LETTER_DAYS[i] : 90 + 30 * (i - LETTER_DAYS.length + 1); }
+// Fewer, weightier letters: they thin out as the dog settles in.
+export const LETTER_DAYS = [1, 4, 9, 16, 26, 40, 60, 90];
+export function letterDay(i) { return i < LETTER_DAYS.length ? LETTER_DAYS[i] : 90 + 45 * (i - LETTER_DAYS.length + 1); }
+export const LETTERS_PER_DAY = 2; // mailbox cap per game day; extra letters still add their photo to the album
 
-const SCENE_BY_HOME = { flat: ['park', 'sofa'], house: ['garden', 'park', 'sofa'], farm: ['field', 'garden'], cottage: ['beach', 'sofa'],
-  boat: ['canal', 'beach'], bungalow: ['garden', 'sofa'], loft: ['sofa', 'park'] };
+// Each family's photo settings rotate so an album never repeats: home turf first, then days out.
+const SCENE_BY_HOME = { flat: ['sofa', 'park', 'snow', 'beach'], house: ['garden', 'sofa', 'beach', 'snow', 'park'], farm: ['field', 'garden', 'snow', 'sofa'],
+  cottage: ['beach', 'sofa', 'garden', 'snow'], boat: ['canal', 'beach', 'sofa', 'snow'], bungalow: ['garden', 'sofa', 'beach', 'snow'], loft: ['sofa', 'park', 'snow', 'beach'] };
+// Pose per letter: every photo shows the dog doing something different. Seniors keep it gentle.
+const POSE_SEQ = ['sit', 'sleep', 'run', 'beg', 'belly', 'stand', 'jump', 'lie', 'dig', 'roll'];
+const SENIOR_POSES = ['lie', 'sleep', 'sit', 'stand', 'belly'];
+const SCENE_POSE = { sofa: ['sleep', 'belly', 'lie', 'beg', 'sit'], snow: ['run', 'jump', 'dig', 'stand', 'sit'], beach: ['run', 'dig', 'jump', 'stand', 'roll'] };
+const NO_RUN = new Set(['cart', 'cone']);
+export function photoFor(dog, alum, idx, at, fam) {
+  const scenes = SCENE_BY_HOME[fam?.home] || ['garden', 'sofa', 'beach', 'snow'];
+  const seed = (dog.id || dog.name || '').split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+  const scene = idx === 0 ? scenes[0] : scenes[(idx + seed) % scenes.length];
+  const senior = stageOf(dog, at).id === 'senior';
+  const prev = idx > 0 ? alum.letters?.[alum.letters.length - 1]?.pose : null;
+  const pool = senior ? SENIOR_POSES : (SCENE_POSE[scene] || POSE_SEQ);
+  let pose = idx === 0 ? 'sit' : pool[(idx * 3 + seed) % pool.length];
+  if (pose === prev) pose = pool[(idx * 3 + seed + 1) % pool.length];
+  if (dog.need === 'cart') pose = scene === 'sofa' ? 'lie' : ['walk', 'stand', 'run'][idx % 3]; // zooming in the cart
+  else if (dog.need && NO_RUN.has(dog.need) && /run|jump|roll|dig|belly/.test(pose)) pose = 'lie';
+  const framing = idx === 0 ? 'family' : ['solo', 'family', 'close'][idx % 3];
+  return { scene, pose, framing };
+}
 // Letters are woven from several pools: an opener, a personality line, a family-member line, a trick line,
 // a milestone (growth / days home), an adventure, and a sign-off with a P.S. Lines don't repeat per dog.
 const FIRST = [
@@ -411,14 +448,13 @@ export function makeLetter(state, alum, idx, at, rnd = Math.random) {
     .replace(/\{spot\}/g, SPOTS[fam.home] || 'sofa').replace(/\{home\}/g, HOME_WORD[fam.home] || 'house').replace(/\{since\}/g, since(at - alum.homedAt))
     .replace(/\{trick\}/g, tr.length ? trickName(pick(tr, rnd)) : 'Sit').replace(/\{fam\}/g, fam.name);
   text = fillText(text, dog);
-  const scenes = SCENE_BY_HOME[fam.home] || ['garden'];
-  const pose = pick(['sit', 'stand', 'sit', 'beg', 'stand'], rnd);
+  const ph = photoFor(dog, alum, idx, at, fam);
   // who is in the photo: rotate through the family, kids first
   const order = fam.members.map((m, i) => i).sort((a, b) => (fam.members[b].age === 'kid') - (fam.members[a].age === 'kid'));
   const members = fam.members.length > 1 && idx % 3 === 2 ? [order[0], order[1]] : [order[idx % order.length]];
   const titles = idx === 0 ? [`${dog.name} is home!`] : [`News from ${dog.name}`, `${dog.name}'s big adventure`, `A photo of ${dog.name}`, `Hello from ${fam.name}`, `${dog.name}, ${since(at - alum.homedAt)} on`];
   if (grewStage) titles.splice(0, titles.length, `${dog.name} grew up!`);
-  return { at, title: pick(titles, rnd), body: text, scene: pick(scenes, rnd), pose, members,
+  return { at, title: pick(titles, rnd), body: text, scene: ph.scene, pose: ph.pose, framing: ph.framing, members,
     gift: (idx === 1 || idx % 4 === 3) ? 20 + 10 * starLevel(state.fosterStars).level : 0 };
 }
 
@@ -436,11 +472,21 @@ export function deliverLetters(state, now, rnd = Math.random) {
       alum.nextLetterAt = alum.homedAt + letterDay(alum.letterIdx) * DAY;
       alum.letters.push(letter); // every photo goes in the album
       if (alum.letters.length > 12) alum.letters.shift();
-      // ...but only the latest few reach the mailbox when catching up after a long break
-      if (now - at > 10 * DAY && now >= alum.nextLetterAt) continue;
+      // ...but only the latest reaches the mailbox when catching up after a long break,
+      // and at most LETTERS_PER_DAY letters arrive on any one day (the rest wait in the album)
+      if (now >= alum.nextLetterAt) { alum.extraPhotos = (alum.extraPhotos || 0) + 1; continue; }
+      const day = Math.floor(at / DAY);
+      const sameDay = state.mail.filter(m => m.kind === 'letter' && Math.floor(m.at / DAY) === day).length;
+      if (sameDay >= LETTERS_PER_DAY) { alum.extraPhotos = (alum.extraPhotos || 0) + 1; continue; }
       const fam = FAMILY_BY_ID[alum.family];
-      addMail(state, { at, kind: 'letter', from: fam ? fam.name : 'A family', title: letter.title, body: letter.body, dogId: alum.dog.id,
-        photo: { scene: letter.scene, pose: letter.pose, at, members: letter.members }, gift: letter.gift });
+      // an older unread letter from the same dog is folded into this one (one weighty letter, not a pile)
+      const old = state.mail.findIndex(m => m.kind === 'letter' && m.dogId === alum.dog.id && !m.read);
+      let gift = letter.gift, extra = alum.extraPhotos || 0;
+      if (old >= 0) { gift += state.mail[old].giftClaimed ? 0 : (state.mail[old].gift || 0); extra++; state.mail.splice(old, 1); }
+      alum.extraPhotos = 0;
+      const body = extra ? letter.body + `\n\n(${extra} more photo${extra > 1 ? 's' : ''} of ${alum.dog.name} went straight into the album.)` : letter.body;
+      addMail(state, { at, kind: 'letter', from: fam ? fam.name : 'A family', title: letter.title, body, dogId: alum.dog.id,
+        photo: { scene: letter.scene, pose: letter.pose, framing: letter.framing, at, members: letter.members }, gift });
       out.push({ alum, letter });
     }
   }

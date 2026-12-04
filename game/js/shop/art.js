@@ -423,6 +423,60 @@ function foundArt(ctx, it, t) {
   }
 }
 
+// ---------------- rare swaps (Mags' cart) ----------------
+function driftwoodArt(ctx) {
+  ctx.save(); ctx.rotate(-0.35);
+  ctx.beginPath(); ctx.moveTo(-46, -6); ctx.bezierCurveTo(-20, -14, 10, -4, 44, -10); ctx.lineTo(46, 2); ctx.bezierCurveTo(14, 8, -18, 2, -44, 8); ctx.closePath(); fs(ctx, '#cdb89a');
+  ctx.beginPath(); ctx.moveTo(8, -6); ctx.quadraticCurveTo(18, -22, 30, -28); ctx.lineTo(33, -22); ctx.quadraticCurveTo(22, -16, 16, -4); fs(ctx, '#cdb89a', 2.5);
+  ctx.strokeStyle = '#a08a6c'; ctx.lineWidth = 2; for (const k of [-30, -12, 22]) { ctx.beginPath(); ctx.moveTo(k, -4); ctx.quadraticCurveTo(k + 8, -1, k + 16, -4); ctx.stroke(); }
+  ell(ctx, -6, 0, 4, 2.6); ctx.fillStyle = '#9c8466'; ctx.fill();
+  shine(ctx, -36, -8, 50, 3, 0.45);
+  // a curl of seaweed and a barnacle
+  ctx.strokeStyle = '#5fae5a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(36, -6); ctx.quadraticCurveTo(44, 8, 34, 16); ctx.stroke();
+  ell(ctx, -30, 4, 4, 3); fs(ctx, '#f3ece2', 1.5);
+  ctx.restore();
+}
+function pinePlushArt(ctx) {
+  // squishy cone body made of soft felt scales
+  ctx.beginPath(); ctx.moveTo(0, -40); ctx.bezierCurveTo(34, -30, 38, 22, 0, 38); ctx.bezierCurveTo(-38, 22, -34, -30, 0, -40); fs(ctx, '#a0683d');
+  ctx.save(); ctx.clip();
+  for (let r = 0; r < 7; r++) for (let k = -3; k <= 3; k++) { ctx.beginPath(); ctx.arc(k * 12 + (r % 2) * 6, -34 + r * 11, 8, 0, Math.PI); ctx.fillStyle = r % 2 ? '#8a5a35' : '#b5794a'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(90,61,49,0.6)'; ctx.stroke(); }
+  ctx.restore();
+  ctx.beginPath(); ctx.moveTo(0, -40); ctx.bezierCurveTo(34, -30, 38, 22, 0, 38); ctx.bezierCurveTo(-38, 22, -34, -30, 0, -40); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+  // leaf sprout + face
+  ctx.fillStyle = '#6cbf5a'; ell(ctx, -6, -44, 7, 4, -0.5); ctx.fill(); ell(ctx, 6, -44, 7, 4, 0.5); ctx.fill();
+  ell(ctx, 0, 6, 17, 13); ctx.fillStyle = '#f3dcc0'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.fillStyle = INK; ell(ctx, -6, 3, 2.5, 3); ctx.fill(); ell(ctx, 6, 3, 2.5, 3); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 8, 4, 0.2, Math.PI - 0.2); ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = 'rgba(239,138,106,0.55)'; ell(ctx, -11, 10, 3.5, 2.2); ctx.fill(); ell(ctx, 11, 10, 3.5, 2.2); ctx.fill();
+}
+function galaxyBallArt(ctx, t) {
+  ell(ctx, 0, 0, 34, 34); const g = ctx.createRadialGradient(-10, -12, 4, 0, 0, 36); g.addColorStop(0, '#7c6bd6'); g.addColorStop(0.6, '#2f3f7a'); g.addColorStop(1, '#1d2350');
+  ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.save(); ell(ctx, 0, 0, 34, 34); ctx.clip(); ctx.rotate(t * 0.4);
+  ctx.beginPath(); ctx.moveTo(-36, 10); ctx.bezierCurveTo(-12, -16, 12, 26, 36, -4); ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(244,167,185,0.75)'; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(191,244,255,0.9)'; ctx.stroke();
+  for (let i = 0; i < 9; i++) star(ctx, Math.cos(i * 2.4) * 22, Math.sin(i * 1.7) * 22, 2.5 + (i % 3), '#fff6c4');
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,0.7)'; ell(ctx, -12, -14, 8, 5, -0.5); ctx.fill();
+}
+// tiny keepsake charm hung on rare accessories (drawn at the item's lower right)
+function charmArt(ctx, charm) {
+  ctx.save(); ctx.translate(26, 22); ctx.scale(0.42, 0.42);
+  ctx.strokeStyle = '#d6a93e'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-10, -44); ctx.lineTo(0, -30); ctx.stroke();
+  const map = { shell: 'shell', feather: 'feather', acorn: 'acorn', seaglass: 'seaglass', key: 'key', fossil: 'fossil' };
+  if (charm === 'moon') { ctx.beginPath(); ctx.arc(0, 0, 28, 0.6, Math.PI * 2 - 0.6); ctx.arc(14, 0, 22, Math.PI * 2 - 0.9, 0.9, true); ctx.closePath(); fs(ctx, '#f6f0c8'); }
+  else if (map[charm]) foundArt(ctx, { art: map[charm] }, 0);
+  ctx.restore();
+}
+function rareAura(ctx, t) {
+  ctx.save();
+  const g = ctx.createRadialGradient(0, 0, 8, 0, 0, 56); g.addColorStop(0, 'rgba(255,233,150,0.55)'); g.addColorStop(1, 'rgba(255,233,150,0)');
+  ctx.fillStyle = g; ell(ctx, 0, 0, 56, 56); ctx.fill();
+  ctx.rotate(t * 0.5); ctx.fillStyle = 'rgba(255,217,122,0.35)';
+  for (let i = 0; i < 8; i++) { ctx.rotate(Math.PI / 4); ctx.beginPath(); ctx.moveTo(0, -18); ctx.lineTo(5, -52); ctx.lineTo(-5, -52); ctx.closePath(); ctx.fill(); }
+  ctx.restore();
+}
+
 // ---------------- entry point ----------------
 export function drawItemArt(ctx, id, x, y, size, { t = 0, locked = false, bob = true } = {}) {
   const it = ITEMS[id]; if (!it) return;
@@ -434,7 +488,8 @@ export function drawItemArt(ctx, id, x, y, size, { t = 0, locked = false, bob = 
   // soft ground shadow
   ctx.fillStyle = 'rgba(59,42,34,0.13)'; ell(ctx, 0, 44, 34, 6); ctx.fill();
   const a = { ...it, id };
-  if (it.kind === 'accessory') accessoryArt(ctx, a, t);
+  if (it.rare && !locked) rareAura(ctx, t);
+  if (it.kind === 'accessory') { accessoryArt(ctx, a, t); if (it.charm) charmArt(ctx, it.charm); }
   else if (it.kind === 'decor') decorArt(ctx, a, t);
   else if (it.kind === 'found') foundArt(ctx, a, t);
   else switch (it.art) {
@@ -459,6 +514,9 @@ export function drawItemArt(ctx, id, x, y, size, { t = 0, locked = false, bob = 
     case 'ring': ringArt(ctx, a); break;
     case 'plush': plushArt(ctx, a); break;
     case 'puzzle': puzzleArt(ctx, a); break;
+    case 'driftwood': driftwoodArt(ctx); break;
+    case 'pineplush': pinePlushArt(ctx); break;
+    case 'galaxyball': galaxyBallArt(ctx, t); break;
     default: ell(ctx, 0, 0, 30, 30); fs(ctx, it.c1 || PAL.peach);
   }
   ctx.restore();

@@ -60,6 +60,48 @@ function buildPages() {
   pages.push({ title: 'Expressions - front close-up (puppy)', cols: 2, rows: 4, cells: expCells('beagle', 3, 'front').concat([{ dog: fake('beagle', 3), o: { view: 'front', pose: 'sit', expression: 'curious', lookAt: 'orbit' }, label: 'lookAt (orbit)' }]), scale: 'fit', zoom: 1.6 });
   pages.push({ title: 'Expressions - side (Husky adult)', cols: 2, rows: 4, cells: expCells('husky', 30, 'side').concat([{ dog: fake('husky', 30), o: { view: 'side', pose: 'stand', expression: 'curious', lookAt: 'orbit' }, label: 'lookAt (orbit)' }]), scale: 'fit', zoom: 1.4 });
   pages.push({ title: 'Expressions - Pug & Poodle', cols: 2, rows: 4, cells: ['happy', 'sad', 'excited', 'blissful'].flatMap(e => [{ dog: fake('pug', 30), o: { view: 'front', pose: 'sit', expression: e }, label: 'pug ' + e }, { dog: fake('poodle', 4), o: { view: 'side', pose: 'sit', expression: e }, label: 'poodle ' + e }]), scale: 'fit' });
+  // whole-body mood: posture, tail, ears, weight (not just the face)
+  pages.push({ title: 'Body language - side (Retriever)', cols: 2, rows: 4, scale: 'fitAll', cells: [
+    ['sad', 'stand'], ['sad', 'sit'], ['excited', 'stand'], ['excited', 'sit'], ['sleepy', 'stand'], ['curious', 'stand'], ['happy', 'stand'], ['sad', 'walk'],
+  ].map(([e, p]) => ({ dog: fake('lab', 30), o: { view: 'side', pose: p, expression: e, key: 'bl' + e + p }, label: e + ' ' + p })) });
+  pages.push({ title: 'Body language - side (Husky, Corgi pup)', cols: 2, rows: 4, scale: 'fitAll', cells: [
+    ['husky', 30, 'sad'], ['husky', 30, 'excited'], ['husky', 30, 'curious'], ['husky', 30, 'sleepy'],
+    ['corgi', 3, 'sad'], ['corgi', 3, 'excited'], ['corgi', 3, 'curious'], ['corgi', 3, 'happy'],
+  ].map(([b, m, e]) => ({ dog: fake(b, m), o: { view: 'side', pose: 'stand', expression: e, key: 'bl2' + b + e }, label: b + ' ' + e })) });
+  pages.push({ title: 'Body language - front (Shiba)', cols: 2, rows: 3, scale: 'fitAll', cells: ['happy', 'sad', 'excited', 'sleepy', 'curious', 'blissful']
+    .map(e => ({ dog: fake('shiba', 8), o: { view: 'front', pose: 'sit', expression: e, key: 'blf' + e }, label: e })) });
+  // gaits
+  pages.push({ title: 'Gaits: gallop & walk', cols: 2, rows: 3, scale: 'fit', cells: [
+    { dog: fake('lab', 30), o: { pose: 'run' }, label: 'lab gallop' }, { dog: fake('corgi', 30), o: { pose: 'run' }, label: 'corgi gallop' },
+    { dog: fake('husky', 8), o: { pose: 'run' }, label: 'husky young gallop' }, { dog: fake('lab', 30), o: { pose: 'walk' }, label: 'lab walk' },
+    { dog: fake('lab', 130), o: { pose: 'walk' }, label: 'senior walk (stiff)' }, { dog: fake('corgi', 2.5), o: { pose: 'walk' }, label: 'corgi pup walk' },
+  ] });
+  // on its back
+  pages.push({ title: 'On its back: roll & belly', cols: 2, rows: 3, scale: 'fit', zoom: 1.6, cells: [
+    { dog: fake('lab', 30), o: { pose: 'belly', expression: 'blissful' }, label: 'side belly' },
+    { dog: fake('lab', 30), o: { pose: 'roll', fixedT: 1.3 }, label: 'side roll (mid)' },
+    { dog: fake('lab', 30), o: { view: 'front', pose: 'belly', expression: 'blissful' }, label: 'front belly' },
+    { dog: fake('husky', 8), o: { view: 'front', pose: 'roll', expression: 'happy' }, label: 'front roll' },
+    { dog: fake('corgi', 3), o: { pose: 'roll', fixedT: 1.3 }, label: 'corgi pup roll (mid)' },
+    { dog: fake('husky', 30), o: { pose: 'belly' }, label: 'husky side belly' },
+  ] });
+  // stages at a glance
+  pages.push({ title: 'Stages at a glance', cols: 2, rows: 4, scale: 'fitAll', cells: [
+    ['lab', 2.5, 'Retriever puppy'], ['lab', 130, 'Retriever senior'], ['beagle', 2.5, 'Beagle puppy'], ['beagle', 130, 'Beagle senior'],
+    ['husky', 2.5, 'Husky puppy'], ['husky', 130, 'Husky senior'], ['mutt', 2.5, 'Mutt puppy'], ['mutt', 130, 'Mutt senior'],
+  ].map(([b, m, l]) => ({ dog: fake(b, m), o: { view: 'side', pose: 'stand' }, label: l })) });
+  // neck, tails, folded haunch
+  pages.push({ title: 'Necks, tails, sitting haunch', cols: 2, rows: 3, scale: 'fit', zoom: 1.6, cells: [
+    { dog: fake('husky', 30), o: { pose: 'stand' }, label: 'husky neck + tail' }, { dog: fake('lab', 30), o: { pose: 'sit' }, label: 'lab sit haunch' },
+    { dog: fake('shiba', 30), o: { pose: 'stand' }, label: 'shiba curl tail' }, { dog: fake('collie', 30), o: { pose: 'lie' }, label: 'collie lie haunch' },
+    { dog: fake('beagle', 30), o: { pose: 'stand' }, label: 'beagle neck + tail' }, { dog: fake('mutt', 30), o: { pose: 'sit', expression: 'sad' }, label: 'mutt sad sit' },
+  ] });
+  // light coats on the room's wood floor
+  pages.push({ title: 'Light coats on the wood floor', cols: 2, rows: 3, scale: 'fit', floor: true, cells: [
+    { dog: fake('poodle', 30), o: { pose: 'stand' }, label: 'poodle' }, { dog: fake('lab', 30), o: { pose: 'sit' }, label: 'retriever' },
+    { dog: fake('poodle', 3), o: { pose: 'walk' }, label: 'poodle pup' }, { dog: fake('pug', 30), o: { pose: 'stand' }, label: 'pug' },
+    { dog: fake('poodle', 30), o: { view: 'front', pose: 'sit' }, label: 'poodle front' }, { dog: fake('lab', 3), o: { view: 'front', pose: 'belly' }, label: 'retriever pup belly' },
+  ] });
   // smooth transitions: poses cycle every 1.6 s with automatic blending
   pages.push({ title: 'Pose transitions (auto-blend)', cols: 2, rows: 2, scale: 'fitAll', cells: [
     { dog: fake('lab', 30), o: { cycle: ['stand', 'sit', 'lie', 'belly', 'lie', 'sit', 'beg', 'sit'] }, label: 'lab: stand>sit>lie>belly...' },
@@ -187,7 +229,8 @@ export const gallery = {
       const cw = W / pg.cols, chh = (bottom - top) / pg.rows;
       pg.cells.forEach((c, i) => {
         const cx = (i % pg.cols) * cw, cy = top + Math.floor(i / pg.cols) * chh;
-        panel(ctx, cx + 6, cy + 4, cw - 12, chh - 10, { fill: i % 2 ? '#fff3e3' : PAL.cream, r: 16, shadow: false, border: 'rgba(90,61,49,0.25)' });
+        panel(ctx, cx + 6, cy + 4, cw - 12, chh - 10, { fill: pg.floor ? '#e2b07a' : i % 2 ? '#fff3e3' : PAL.cream, r: 16, shadow: false, border: 'rgba(90,61,49,0.25)' });
+        if (pg.floor) { ctx.strokeStyle = '#b57d4a'; ctx.lineWidth = 2; for (let k = 1; k < 5; k++) { ctx.beginPath(); ctx.moveTo(cx + 8, cy + 4 + k * (chh - 10) / 5); ctx.lineTo(cx + cw - 8, cy + 4 + k * (chh - 10) / 5); ctx.stroke(); } }
         const o = Object.assign({ x: cx + cw / 2, y: cy + chh - 30, t: c.o.fixedT ?? (t + i * 0.37), now: game.now(), facing: 1, key: 'g' + this.page + '_' + i }, c.o);
         if (c.o.cycle) o.pose = c.o.cycle[Math.floor(t / 1.6) % c.o.cycle.length];
         if (c.o.lookAt === 'orbit') o.lookAt = { x: cx + cw / 2 + Math.cos(t * 1.3) * 120, y: cy + chh * 0.45 + Math.sin(t * 1.3) * 60 };

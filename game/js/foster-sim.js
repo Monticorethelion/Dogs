@@ -51,7 +51,7 @@ export function fosterTick(state, now, dtH) {
         const from = dog.lastStageSeen;
         f.pendingCards.push({ dogId: dog.id, from, to: st, at: now });
         const label = STAGES.find(s => s.id === st).label.toLowerCase();
-        addMail(state, { at: now, kind: 'growth', dogId: dog.id, title: `${dog.name} grew up!`, from: RESCUE.coordinatorFull,
+        addMail(state, { at: now, kind: 'growth', dogId: dog.id, from, to: st, title: `${dog.name} grew up!`, from: RESCUE.coordinatorFull,
           body: `Look at that! ${dog.name} is ${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label} now. Bigger paws, new habits, same wonderful dog. Thank you for helping ${dog.name} grow.` });
       }
       dog.lastStageSeen = st;
@@ -107,16 +107,25 @@ export function maybeShowCard(state) {
   const dog = findDog(state, card.dogId);
   if (!dog) return false;
   audio.play('levelup');
-  cardFx = new Particles(); let started = false, last = game.time;
+  // (the confetti waits for the growth animation to finish)
+  cardFx = new Particles(); let started = false, last = game.time, t0 = game.time, popped = false;
   ui.dialog({
     w: 500, h: 620, title: '',
     draw(ctx, x, y, w, h) {
       const t = game.time, dt = Math.min(0.05, t - last); last = t;
-      if (!started) { started = true; cardFx.burst(x + w / 2, y + 120, 40, 'confetti', { colors: CONFETTI, speed: 420, spread: Math.PI * 1.6, size: 18, life: 2.2 }); }
+      if (!started) { started = true; t0 = t; }
+      const el = t - t0;
       cardFx.update(dt);
       ctx.save(); ctx.beginPath(); ctx.rect(x + 3, y + 3, w - 6, h - 6); ctx.clip();
-      const { toSt } = drawGrewUp(ctx, dog, card, x + 10, y + 76, w - 20, 370, t, game.now());
+      const { toSt, ratio } = drawGrewUp(ctx, dog, card, x + 16, y + 76, w - 32, 370, t, game.now(), el);
       ctx.restore();
+      if (el > 2.8 && !popped) { popped = true; audio.play('success'); cardFx.burst(x + w / 2, y + 160, 40, 'confetti', { colors: CONFETTI, speed: 420, spread: Math.PI * 1.6, size: 18, life: 2.2 }); }
+      if (el > 2.9) {
+        const a = Math.min(1, (el - 2.9) * 3);
+        ctx.save(); ctx.globalAlpha = a; ctx.translate(x + w * 0.62, y + 98); ctx.rotate(-0.05);
+        text(ctx, ratio >= 1.2 ? `${ratio.toFixed(1)}x taller!` : 'Bigger every day!', 0, 0, { size: 22, color: PAL.coral, stroke: { color: PAL.white, width: 6 } });
+        ctx.restore();
+      }
       const pop = 1 + Math.max(0, 0.25 - (t % 3) * 0.3);
       ctx.save(); ctx.translate(x + w / 2, y + 44); ctx.scale(pop, pop);
       text(ctx, 'Grew up!', 0, 0, { size: 40, color: PAL.terracotta, stroke: { color: PAL.white, width: 8 } });

@@ -89,6 +89,7 @@ export class DogActor {
     // defaults derived from needs; tasks override
     let expression = n.energy < 22 ? 'sleepy' : mood < 32 ? 'sad' : mood > 70 ? 'happy' : 'neutral';
     let tailWag = clamp(mood / 100, 0.05, 1) * (mood < 32 ? 0.3 : 1);
+    this.droop = mood < 32; // neglected dogs hang their heads (see default lookAt below)
     let pose = 'stand', lookAt = null;
     const t = this.cur;
     if (t) {
@@ -99,8 +100,8 @@ export class DogActor {
         tx = clamp(tx, this.area.x0, this.area.x1); ty = clamp(ty, this.area.y0, this.area.y1);
         const dx = tx - this.x, dy = (ty - this.y) * 1.6, d = Math.hypot(dx, dy);
         const run = typeof t.run === 'function' ? t.run(this) : t.run;
-        const sp = (run ? 230 : 82) * this.scale * (t.speedMul || 1) * (this.dog.needs.energy < 15 ? 0.7 : 1);
-        const stop = t.stop ?? 6;
+        const sp = (run ? 230 : 82) * this.scale * (t.speedMul || 1) * (this.dog.needs.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
+        const stop = typeof t.stop === 'function' ? t.stop(this) : (t.stop ?? 6);
         if (d > stop) {
           // ease in from rest, slow down near the target
           this.speed = Math.min(sp, this.speed + sp * 4 * dt, Math.max(40, d * 3));
@@ -139,6 +140,7 @@ export class DogActor {
     if (pose !== 'sleep') {
       if (this.lookOverride) lookAt = this.lookOverride;
       else if (!lookAt && world.finger && !(t && t.ignoreFinger)) lookAt = world.finger;
+      if (!lookAt && this.droop && !this.moving) lookAt = { x: this.x + this.facing * 70, y: this.y + 30 };
       // turn around to face something behind us when standing still
       if (lookAt && !this.moving && (!t || !t.face) && Math.abs(lookAt.x - this.x) > 50 * this.scale && Math.sign(lookAt.x - this.x) !== this.facing
           && (pose === 'stand' || pose === 'sit')) { this.facing = Math.sign(lookAt.x - this.x); this.squashImpulse(0.1); }
