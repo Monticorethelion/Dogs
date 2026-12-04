@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paw print launcher foreground (108dp canvas, safe zone 66dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#5A3D31" android:pathData="M54,52 C44,52 36,62 36,69 C36,76 44,76 54,74 C64,76 72,76 72,69 C72,62 64,52 54,52 Z" />
+    <path android:fillColor="#5A3D31" android:pathData="M37,48 m-6,0 a6,8 0 1,0 12,0 a6,8 0 1,0 -12,0" />
+    <path android:fillColor="#5A3D31" android:pathData="M47,39 m-6,0 a6,8 0 1,0 12,0 a6,8 0 1,0 -12,0" />
+    <path android:fillColor="#5A3D31" android:pathData="M61,39 m-6,0 a6,8 0 1,0 12,0 a6,8 0 1,0 -12,0" />
+    <path android:fillColor="#5A3D31" android:pathData="M71,48 m-6,0 a6,8 0 1,0 12,0 a6,8 0 1,0 -12,0" />
+    <path android:fillColor="#EF8A6A" android:pathData="M54,62 C50,58 45,61 47,65 C48,67 54,71 54,71 C54,71 60,67 61,65 C63,61 58,58 54,62 Z" />
+</vector>

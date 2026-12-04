@@ -1,0 +1,107 @@
+// Save data, real-time simulation, and dog helpers. This file is the shared data contract.
+import { STAGES, MS_PER_DOG_MONTH, DECAY_PER_HOUR } from './config.js';
+
+const KEY = 'doggame.save.v1';
+const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
+export { clamp };
+
+export function newGame(now) {
+  return {
+    version: 1,
+    createdAt: now,
+    lastSim: now,
+    playerName: '',
+    money: 300,            // coins
+    pawPoints: 0,          // progression currency earned by contests, fostering, walks
+    fosterStars: 0,        // fostering reputation (unlocks more/harder fosters)
+    inventory: { kibble: 6, water: 1, brush: 1, shampoo: 3, ball: 1 }, // itemId -> count
+    decor: { wallpaper: 'cream', floor: 'wood', rug: null, bed: 'basic' },
+    dogs: [],              // dogs in your care: fosters and adopted (see makeDog)
+    alumni: [],            // dogs that went to forever homes: { dog, family, homedAt, letters: [] }
+    activeDogId: null,
+    foster: { nextArrivalAt: now, offers: [] }, // offers: dog seeds waiting to be accepted
+    walk: { lastWalkAt: 0, found: [] },
+    contest: { day: '', entriesToday: 0, classes: {} }, // classes: { disc: 0, obedience: 0, agility: 0 }
+    flags: { introDone: false },
+    mail: [],              // { id, at, from, title, body, read, dogId? } letters & notices
+  };
+}
+
+let idc = 0;
+export function uid(prefix = 'd') { return prefix + Date.now().toString(36) + (idc++).toString(36) + Math.floor(Math.random() * 1e4).toString(36); }
+
+// Create a dog. `seed` may set any field. ageMonths sets the birthday relative to now.
+export function makeDog(seed, now) {
+  const ageMonths = seed.ageMonths ?? 2;
+  return {
+    id: seed.id || uid('d'),
+    name: seed.name || 'Pup',
+    breed: seed.breed || 'mutt',
+    sex: seed.sex || (Math.random() < 0.5 ? 'girl' : 'boy'),
+    coat: seed.coat || null,          // renderer chooses breed default when null: { base, accent, pattern }
+    personality: seed.personality || { energy: Math.random(), cuddly: Math.random(), smart: Math.random(), shy: Math.random() },
+    backstory: seed.backstory || '',
+    birthAt: now - ageMonths * MS_PER_DOG_MONTH,
+    arrivedAt: now,
+    status: seed.status || 'foster',  // 'foster' | 'adopted'
+    needs: { hunger: 80, thirst: 80, clean: 70, energy: 90, fun: 60 },
+    bond: seed.bond ?? 10,            // 0..100 trust/affection with the player
+    tricks: {},                        // trickId -> mastery 0..100
+    stats: { walks: 0, pets: 0, meals: 0, baths: 0, contests: 0, wins: 0, daysCared: 0 },
+    accessory: null,                   // itemId of worn collar/bandana/etc
+    readyForHome: false,               // set by fostering logic
+  };
+}
+
+export function ageMonths(dog, now) { return (now - dog.birthAt) / MS_PER_DOG_MONTH; }
+export function stageOf(dog, now) {
+  const m = ageMonths(dog, now);
+  let s = STAGES[0];
+  for (const st of STAGES) if (m >= st.fromMonths) s = st;
+  return s;
+}
+// Continuous growth 0 (newborn) .. 1 (fully grown at 12 months), for the renderer to blend proportions.
+export function growthOf(dog, now) { return clamp(ageMonths(dog, now) / 12, 0, 1); }
+export function ageLabel(dog, now) {
+  const m = Math.floor(ageMonths(dog, now));
+  if (m < 12) return `${m} month${m === 1 ? '' : 's'}`;
+  const y = Math.floor(m / 12); return `${y} year${y === 1 ? '' : 's'}`;
+}
+
+export function activeDog(state) {
+  return state.dogs.find(d => d.id === state.activeDogId) || state.dogs[0] || null;
+}
+
+// Mood 0..100 derived from needs + bond. Used for animation and UI.
+export function moodOf(dog) {
+  const n = dog.needs;
+  return clamp(0.22 * n.hunger + 0.22 * n.thirst + 0.12 * n.clean + 0.12 * n.energy + 0.17 * n.fun + 0.15 * dog.bond);
+}
+
+// Hooks other modules can register to run during simulation (e.g. fostering arrivals, letters).
+export const simHooks = [];
+
+// Advance real-time simulation up to `now`.
+export function simulateTime(state, now) {
+  const dtH = Math.max(0, (now - state.lastSim) / 3600e3);
+  if (dtH <= 0) return;
+  for (const d of state.dogs) {
+    for (const k of Object.keys(DECAY_PER_HOUR)) d.needs[k] = clamp(d.needs[k] - DECAY_PER_HOUR[k] * dtH);
+    // Neglect erodes bond slowly; good care keeps it.
+    if (d.needs.hunger < 15 || d.needs.thirst < 15) d.bond = clamp(d.bond - 1.5 * dtH);
+  }
+  state.lastSim = now;
+  for (const h of simHooks) { try { h(state, now, dtH); } catch (e) { console.error(e); } }
+}
+
+export function saveState(state, now) {
+  try { state.savedAt = now; localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn('save failed', e); }
+}
+export function loadState() {
+  try { const s = localStorage.getItem(KEY); return s ? JSON.parse(s) : null; } catch { return null; }
+}
+
+// Inventory helpers
+export function hasItem(state, id) { return (state.inventory[id] || 0) > 0; }
+export function addItem(state, id, n = 1) { state.inventory[id] = (state.inventory[id] || 0) + n; }
+export function useItem(state, id) { if (!hasItem(state, id)) return false; state.inventory[id]--; return true; }
