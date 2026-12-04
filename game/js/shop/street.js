@@ -14,7 +14,13 @@ export const SHOPS = {
     display: ['kibble', 'squeaky', 'premium_food'],
     shelf: ['puppy_food', 'chicken_stew', 'shampoo', 'ball', 'rope', 'pb_cookie'],
     lines: {
-      hello: ['Morning! Fresh biscuits just out of the oven.', 'Hello hello! Mind the crumbs.', 'Something tasty for your pup?'],
+      hello: ['Hello hello! Mind the crumbs.', 'Something tasty for your pup?'],
+      timed: {
+        morning: ['Morning! Fresh biscuits just out of the oven.', 'Good morning, dear! Breakfast for the pup?'],
+        afternoon: ['Afternoon, dear! The kettle’s on.', 'Good afternoon! Peanut cookies are still warm.'],
+        evening: ['Evening, dear! Supper for the little one?', 'Good evening! Last batch of biscuits today.'],
+        night: ['Up late, dear? I’m just closing up the jars.', 'Shh, the shop cat’s asleep. A midnight snack?'],
+      },
       buy: ['Lovely choice!', 'Pop that in your bag, dear.', 'Tails will wag for that one!'],
       poor: ['Ooh, a few coins short. Contests pay well!', 'Not quite enough, dear. Mags buys walk finds!'],
       locked: ['That one’s for seasoned trainers. Earn paw points!'],
@@ -28,6 +34,7 @@ export const SHOPS = {
     display: ['bow_pink', 'hat_party', 'bandana_picnic'],
     shelf: ['collar_red', 'hat_straw', 'bow_lilac', 'sweater_stripe', 'collar_star', 'hat_beanie'],
     lines: {
+      timed: { morning: ['Bonjour, darling! An early fitting?'], afternoon: ['Good afternoon, darling!'], evening: ['Bonsoir, darling! Dressing for dinner?'], night: ['Bonne nuit... a late fitting? How chic.'] },
       hello: ['Bonjour, darling! Shall we try something on?', 'Every pup deserves a signature look.', 'Fresh from my sewing table!'],
       buy: ['Magnifique!', 'Simply darling on them.', 'Wear it with pride, petal.'],
       poor: ['Alas, darling, the purse is a little light.', 'Save up, and I’ll keep it pressed for you.'],
@@ -42,6 +49,7 @@ export const SHOPS = {
     display: ['bed_cushion', 'rug_paw'],
     shelf: ['wallpaper_mint', 'wallpaper_stars', 'floor_checker', 'rug_round_red', 'bed_tent', 'wallpaper_rose'],
     lines: {
+      timed: { morning: ['Morning, petal! The paint’s barely dry.'], afternoon: ['Afternoon, petal! Come and make your burrow bloom.'], evening: ['Evening, petal! Time to make things cosy.'], night: ['Late one, petal? Perfect time to plan a snug bed.'] },
       hello: ['Hello, petal! Come and make your burrow bloom.', 'Mind the paint pots, they’re still wet.', 'A cosy home makes a calm pup.'],
       buy: ['Oh, that’ll brighten the whole burrow!', 'Shall I wrap it? Ah, you’ll carry it.', 'A fine choice for napping.'],
       poor: ['Oh dear, not quite enough coins yet.', 'Come back after a contest win, petal!'],
@@ -52,6 +60,7 @@ export const SHOPS = {
   sell: {
     name: "Mags' Swap & Sell", keeper: 'mags', keeperName: 'Mags', interior: '#efe1c8', interior2: '#e2cba6',
     lines: {
+      timed: { morning: ['Caw! Early bird gets the shiny things!'], afternoon: ['Afternoon! What did your pup dig up?'], evening: ['Evening, love. Last trades before dark!'], night: ['Night owl, eh? I never sleep near treasure.'] },
       hello: ['Shiny things? Odd things? I buy ’em all!', 'Caw! What did your pup dig up today?', 'Walk finds paid in full. Spares at half price.'],
       buy: ['Ooh, lovely! Pleasure doing business.', 'Caw! Into the collection it goes.', 'Shiny shiny! Here’s your coin.'],
       none: ['Nothing to swap? Take your pup on a walk, they find all sorts!'],
@@ -62,6 +71,16 @@ export const SHOPS = {
     },
   },
 };
+
+// Time-of-day bucket for a real-clock hour (0-23).
+export function dayPart(hour) { return hour >= 5 && hour < 12 ? 'morning' : hour < 17 && hour >= 12 ? 'afternoon' : hour >= 17 && hour < 21 ? 'evening' : 'night'; }
+// A shopkeeper's opening line: their time-of-day greeting about half the time, otherwise a general hello
+// (never a 'Morning!' line at night).
+export function greeting(key, hour) {
+  const L = SHOPS[key].lines, timed = L.timed && L.timed[dayPart(hour)];
+  const pool = timed && (key === 'pantry' || Math.random() < 0.6 || !L.hello.length) ? timed : L.hello;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 
 const blink = (t, off = 0) => ((t + off) % 4.1) < 0.13;
 function ell(ctx, x, y, rx, ry, r = 0) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, r, 0, Math.PI * 2); }

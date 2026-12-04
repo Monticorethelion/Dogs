@@ -1,4 +1,5 @@
-// Synthesized sound effects (all original, pure WebAudio, no samples).
+// Sound effects. All synthesized (original, pure WebAudio) except dog barks / yips, which use CC0
+// recordings via voice.js when they are loaded (synthesis fallback otherwise).
 // Each entry: (c, out, t, o) => void. c = AudioContext (or OfflineAudioContext), out = destination node,
 // t = start time, o = options ({ size, vol, pitch, count, ... }). Kept context-agnostic so tests can
 // render them offline.
@@ -189,9 +190,10 @@ function bubble(c, out, t, o) {
 }
 
 function open(c, out, t, o) { const v = 0.12 * (o.vol ?? 1); blip(c, out, t, 420, 880, 0.09, v, 'triangle'); bell(c, out, t + 0.06, 1320, v * 0.6, 0.25); }
-function close(c, out, t, o) { blip(c, out, t, 760, 380, 0.08, 0.1 * (o.vol ?? 1), 'triangle'); }
+// UI ticks / close / hop sit ~5 dB hotter than before so they read on a phone speaker over the music.
+function close(c, out, t, o) { blip(c, out, t, 760, 380, 0.08, 0.18 * (o.vol ?? 1), 'triangle'); blip(c, out, t + 0.03, 520, 300, 0.06, 0.07 * (o.vol ?? 1), 'sine'); }
 function toggle(c, out, t, o) { blip(c, out, t, 660, 990, 0.055, 0.2 * (o.vol ?? 1), 'triangle'); blip(c, out, t + 0.045, 990, 1320, 0.05, 0.12 * (o.vol ?? 1), 'sine'); }
-function tick(c, out, t, o) { blip(c, out, t, 1800, 1500, 0.03, 0.16 * (o.vol ?? 1), 'triangle'); }
+function tick(c, out, t, o) { blip(c, out, t, 1800, 1500, 0.03, 0.29 * (o.vol ?? 1), 'triangle'); }
 function camera(c, out, t, o) {
   const v = 0.25 * (o.vol ?? 1);
   noiseBurst(c, out, t, 0.03, v, 'highpass', 2500, 1, 0.001);
@@ -227,7 +229,7 @@ function cheer(c, out, t, o) { // crowd applause: dense claps that swell and fad
   }
   if (Math.random() < 0.7) whistle(c, out, t + rnd(0.2, 0.6), { vol: 0.6 * (o.vol ?? 1) });
 }
-function hop(c, out, t, o) { blip(c, out, t, 300 * (o.pitch || 1), 700 * (o.pitch || 1), 0.1, 0.13 * (o.vol ?? 1), 'triangle'); }
+function hop(c, out, t, o) { blip(c, out, t, 300 * (o.pitch || 1), 700 * (o.pitch || 1), 0.1, 0.24 * (o.vol ?? 1), 'triangle'); }
 function rustle(c, out, t, o) { const v = 0.12 * (o.vol ?? 1); for (let i = 0; i < 4; i++) noiseBurst(c, out, t + i * 0.05, 0.05, v, 'highpass', 3000, 0.7, 0.01); }
 function dig(c, out, t, o) { const v = 0.35 * (o.vol ?? 1); for (let i = 0; i < 4; i++) noiseBurst(c, out, t + i * 0.11, 0.07, v, 'bandpass', rnd(700, 1200), 1, 0.005); }
 function unlock(c, out, t, o) { const v = 0.12 * (o.vol ?? 1); blip(c, out, t, 1200, 600, 0.05, v, 'square'); bell(c, out, t + 0.08, 1760, v, 0.6); }

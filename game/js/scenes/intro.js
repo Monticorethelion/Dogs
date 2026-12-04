@@ -38,6 +38,13 @@ function steps() {
 
 function makeCandidates() {
   const st = game.state, now = game.now();
+  // seeded once and kept in the save, so reloading mid-intro shows the same three dogs
+  ensureFoster(st);
+  const saved = st.foster.introCands;
+  if (Array.isArray(saved) && saved.length === 3 && saved.every(o => o && o.name && o.breed)) {
+    for (const o of saved) o.dogId ??= 'd_' + o.id;
+    return saved.map(seed => ({ seed, dog: dogFromSeed(seed, now), trust: 0 }));
+  }
   const kinds = ['puppy', 'young', 'adult'];
   const out = [], used = new Set();
   for (const k of kinds) {
@@ -46,8 +53,11 @@ function makeCandidates() {
     used.add(o.breed);
     if (k === 'young') { o.personality.shy = 0.82; o.personality.energy = 0.4; if (!o.tags.includes('Shy')) o.tags.push('Shy'); o.backstory = fillText(pick(BACKSTORIES.shy), o); }
     if (k === 'adult') { o.personality.cuddly = 0.92; o.personality.energy = 0.35; if (!o.tags.includes('Cuddler')) o.tags.push('Cuddler'); }
+    o.dogId = 'd_' + o.id;
     out.push(o);
   }
+  st.foster.introCands = out;
+  try { game.save(); } catch (e) { }
   return out.map(seed => ({ seed, dog: dogFromSeed(seed, now), trust: 0 }));
 }
 
@@ -64,6 +74,7 @@ function finish(skipped = false) {
   if (st.dogs.length < MAX_DOGS_AT_HOME && !st.dogs.some(d => d.id === dog.id)) st.dogs.push(dog);
   st.activeDogId = dog.id;
   st.flags.introDone = true;
+  delete st.foster.introCands;
   st.foster.nextArrivalAt = now + 10 * HOUR;
   addMail(st, { at: now, kind: 'notice', title: `Welcome to the team, ${st.playerName}!`, dogId: dog.id,
     body: `Thank you for opening your home to ${dog.name}. Feed, water, play and cuddle every day, and teach a trick when you can. Check the readiness list in the Foster centre to see how ${dog.name} is getting on. Love, Mari x` });

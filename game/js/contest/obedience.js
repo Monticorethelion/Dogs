@@ -3,25 +3,27 @@
 import { game } from '../game.js';
 import { W, H } from '../config.js';
 import { PAL, text, panel, roundRect, wrapText } from '../ui.js';
-import { drawDog } from '../dog/render.js';
+import { drawDog, dogAnchors } from '../dog/render.js';
 import { audio } from '../audio.js';
-import { TRICKS } from '../data/tricks.js';
+import { TRICKS, GESTURES } from '../data/tricks.js';
 import { CONTESTS } from './data.js';
 import { Particles, drawPerson, drawCrowd, makeRng, DISPLAY_FONT, obedienceTrickCount, FREESTYLE_MAX, star } from './common.js';
 import { recognizeLocal, gesturePath, GESTURE_LABEL } from './gestures.js';
 import { performTrick as performFallback } from './perform-fallback.js';
 
 // Prefer the training piece's modules when they exist (loaded once, lazily).
-let performImpl = null, recognizeImpl = null;
+let performImpl = null, recognizeImpl = null, shapeImpl = null;
 const ready = (async () => {
   try { const m = await import('../training/perform.js'); if (typeof m.performTrick === 'function') performImpl = m.performTrick; } catch { }
   try {
     const g = await import('../training/gestures.js');
     recognizeImpl = g.recognizeGesture || g.recognize || g.classifyGesture || g.classify || null;
+    if (typeof g.gestureShape === 'function') shapeImpl = g.gestureShape;
   } catch { }
 })();
 
-const KNOWN_GESTURES = new Set(Object.values(TRICKS).map(t => t.gesture));
+// live: tricks added to the catalogue later are recognised too
+const KNOWN_GESTURES = { has: (g) => !!g && Object.values(TRICKS).some(t => t.gesture === g) };
 function recognize(pts, dog) {
   if (recognizeImpl) {
     try {
@@ -42,51 +44,108 @@ function perform(dog, id, rng) {
   return performFallback(dog, id, rng);
 }
 
-export const POOL = [
+// Hand-tuned class lists; tricks the training piece adds to data/tricks.js later join by difficulty.
+const BASE_POOL = [
   ['sit', 'down', 'shake', 'spin'],
   ['sit', 'down', 'shake', 'spin', 'jump'],
   ['sit', 'down', 'shake', 'spin', 'jump', 'beg', 'bow'],
   ['down', 'shake', 'spin', 'jump', 'beg', 'bow', 'rollover'],
   ['down', 'shake', 'spin', 'jump', 'beg', 'bow', 'rollover', 'playdead'],
 ];
+const IN_BASE = new Set(BASE_POOL.flat());
+const LOCAL_GESTURES = new Set(Object.keys(GESTURE_LABEL));
+// A trick can be called only if its gesture can be recognised and shown (local recogniser, or the
+// training piece's shape table once it has loaded).
+function cueable(id) {
+  const g = TRICKS[id]?.gesture; if (!g) return false;
+  if (LOCAL_GESTURES.has(g)) return true;
+  if (!shapeImpl || shapeImpl(g) === shapeImpl('\u0000')) return false;
+  // self-test once: the canonical shape must read back as this gesture, or the judge can't fairly call it
+  if (!(g in SELF_TEST)) {
+    let ok = false;
+    try { const pts = cuePathOf(g).map(p => ({ x: 270 + p.x * 130, y: 900 + p.y * 130 })); let r = recognizeImpl ? recognizeImpl(pts) : recognizeLocal(pts); if (r && typeof r === 'object') r = r.id; ok = r === g; } catch { }
+    SELF_TEST[g] = ok;
+  }
+  return SELF_TEST[g];
+}
+const SELF_TEST = {};
+const minClassFor = (id) => { const d = TRICKS[id].difficulty ?? 3; return d <= 1 ? 0 : d === 2 ? 1 : d === 3 ? 2 : 3; };
+// Read live each call so new catalogue entries appear without a reload of this module.
+export function classPool(cls) {
+  const c = Math.max(0, Math.min(4, cls | 0));
+  const base = BASE_POOL[c].filter(cueable);
+  const extra = Object.keys(TRICKS).filter(id => !IN_BASE.has(id) && cueable(id) && c >= minClassFor(id) && !(c >= 3 && (TRICKS[id].difficulty ?? 3) <= 1));
+  return base.concat(extra);
+}
+export const POOL = BASE_POOL;   // legacy export (static lists); use classPool() for the live list
 const LIMIT = [8, 7, 6, 5.2, 4.6];
 const CALLS = ['{t}, please!', 'And now... {t}!', "Let's see {t}!", '{t}, if you would!', 'Next: {t}!'];
 export const KNOWN_MASTERY = 50;
 // Which tricks a class can call, and which of them this dog knows.
-export function classTricks(cls) { return POOL[Math.max(0, Math.min(4, cls))].slice(); }
+export function classTricks(cls) { return classPool(cls); }
 export function knownForClass(dog, cls) { return classTricks(cls).filter(id => (dog.tricks?.[id] || 0) >= KNOWN_MASTERY); }
-// Routine for a class: plain tricks, plus "Stay" holds and two-trick chains from the 3rd class up.
 // Where the dog rests after a trick (so the judge never calls the pose the dog is already in).
 export const REST_POSE = { sit: 'sit', down: 'lie', shake: 'sit', spin: 'stand', beg: 'sit', bow: 'stand', jump: 'stand', rollover: 'lie', playdead: 'lie' };
+export function restPose(id) { const p = TRICKS[id]?.pose; return REST_POSE[id] || (p === 'sit' || p === 'lie' ? p : 'stand'); }
+// Gesture path for hints: local canonical path, else the training piece's shape (densified).
+function cuePathOf(g) {
+  if (LOCAL_GESTURES.has(g) || !shapeImpl) return gesturePath(g);
+  const sh = shapeImpl(g), out = [];
+  if (sh.length < 2) return [{ x: 0, y: 0 }, { x: 0.01, y: 0.01 }];
+  for (let i = 1; i < sh.length; i++) for (let k = 0; k < 8; k++) { const u = k / 8; out.push({ x: sh[i - 1][0] + (sh[i][0] - sh[i - 1][0]) * u, y: sh[i - 1][1] + (sh[i][1] - sh[i - 1][1]) * u }); }
+  const e = sh[sh.length - 1]; out.push({ x: e[0], y: e[1] });
+  return out;
+}
+const gestureLabel = (g) => GESTURE_LABEL[g] || GESTURES[g]?.name || g;
+// Routine for a class: plain tricks, plus "Stay" holds and two-trick chains from the 3rd class up.
+// Rules: the opener is a plain trick; no cue repeats the one just before it (chains count by their
+// last link); the judge never calls the pose the dog is already resting in.
 function buildRoutine(cls, rng, dog) {
   const n = obedienceTrickCount(cls);
   const holds = cls >= 4 ? 2 : cls >= 2 ? 1 : 0, chains = cls >= 3 ? 2 : cls >= 2 ? 1 : 0;
+  const POOLC = classPool(cls);
   const known = knownForClass(dog, cls);
-  // early classes lean a little on what the dog knows, so a fresh dog still gets to shine
   // every trick in the class first; repeats (early classes) favour tricks the dog knows
-  const pool = POOL[cls].slice();
-  const pick = () => { if (!pool.length) pool.push(...(cls <= 1 && known.length ? known : POOL[cls])); return pool.splice(Math.floor(rng() * pool.length), 1)[0]; };
+  const pool = POOLC.slice();
+  const pick = (avoid) => {
+    if (!pool.length) pool.push(...(cls <= 1 && known.length ? known : POOLC));
+    let k = Math.floor(rng() * pool.length);
+    if (avoid && pool[k] === avoid && pool.length > 1) k = (k + 1) % pool.length;
+    return pool.splice(k, 1)[0];
+  };
   const items = [];
   for (let i = 0; i < n - holds - chains; i++) items.push({ kind: 'trick', ids: [pick()] });
+  const kpool = known.slice();   // chains lean on tricks the dog knows so they stay fair (no repeats)
+  const chainPairs = new Set();
   for (let i = 0; i < chains; i++) {
-    // chains lean on tricks the dog knows so they stay fair
-    const a = known.length ? known[Math.floor(rng() * known.length)] : pick();
-    let b = pick(); if (b === a) b = pick();
+    if (known.length && !kpool.length) kpool.push(...known);
+    const a = known.length ? kpool.splice(Math.floor(rng() * kpool.length), 1)[0] : pick();
+    let b = pick(a);
+    for (let k = 0; k < 8 && (b === a || TRICKS[b].pose === restPose(a) || chainPairs.has(a + b)); k++) b = POOLC[Math.floor(rng() * POOLC.length)];
+    chainPairs.add(a + b);
     items.push({ kind: 'chain', ids: [a, b] });
   }
   for (let i = 0; i < holds; i++) items.push({ kind: 'hold', ids: [], secs: 3 + (i && cls >= 4 ? 1 : 0) });
   // shuffle but keep the opener a plain trick
   for (let i = items.length - 1; i > 1; i--) { const j = 1 + Math.floor(rng() * i); [items[i], items[j]] = [items[j], items[i]]; }
-  // never call the same trick twice running, nor a trick whose pose the dog will already be resting in
+  const lastId = (it) => it && it.kind !== 'hold' ? it.ids[it.ids.length - 1] : null;
   let rest = 'stand';
   for (let i = 0; i < items.length; i++) {
-    const bad = (it) => it.kind !== 'hold' && (TRICKS[it.ids[0]].pose === rest || (i && items[i - 1].ids[0] === it.ids[0]));
+    const prev = i ? lastId(items[i - 1]) : null;
+    const bad = (it) => it.kind !== 'hold' && (TRICKS[it.ids[0]].pose === rest || it.ids[0] === prev);
     if (bad(items[i])) {
-      const j = items.findIndex((it, k) => k > i && !bad(it));
+      // swap with a later item (keeping the opener a plain trick) ...
+      const j = items.findIndex((it, k) => k > i && !bad(it) && (i || it.kind === 'trick'));
       if (j > 0) [items[i], items[j]] = [items[j], items[i]];
+      // ... or, at the end of the list, re-pick the first cue so it can never repeat
+      else {
+        const it = items[i], next = items[i + 1] ? items[i + 1].ids[0] : null;
+        const alts = POOLC.filter(id => id !== prev && TRICKS[id].pose !== rest && id !== next && !(it.kind === 'chain' && id === it.ids[1]));
+        if (alts.length) it.ids[0] = alts[Math.floor(rng() * alts.length)];
+      }
     }
     const it = items[i];
-    rest = it.kind === 'hold' ? 'sit' : REST_POSE[it.ids[it.ids.length - 1]] || 'stand';
+    rest = it.kind === 'hold' ? 'sit' : restPose(lastId(it));
   }
   return items;
 }
@@ -104,7 +163,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     step: 0, part: [], hold: null, free: null,
   };
   // Freestyle finale: every trick this dog knows (any class), cued in any order against the clock.
-  const freeTricks = Object.keys(TRICKS).filter(id => (dog.tricks?.[id] || 0) >= KNOWN_MASTERY);
+  const freeTricks = Object.keys(TRICKS).filter(id => cueable(id) && (dog.tricks?.[id] || 0) >= KNOWN_MASTERY);
   const FREE_SECS = 12 + Math.min(4, cls);
   const limit = LIMIT[cls];
   const matY = () => H * 0.6, matH = () => H - matY() - 26;
@@ -117,7 +176,8 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     const it = item();
     S.phase = 'call'; S.t = 0; S.expression = 'curious';
     S.pose = S.rest || 'stand';
-    if (it.kind !== 'hold' && TRICKS[it.ids[0]].pose === S.pose) S.pose = 'stand';   // up and ready, never "sit" while sitting S.card = null; S.trail = []; S.step = 0; S.part = []; S.hold = null;
+    if (it.kind !== 'hold' && TRICKS[it.ids[0]].pose === S.pose) S.pose = 'stand';   // up and ready, never "sit" while sitting
+    S.card = null; S.trail = []; S.step = 0; S.part = []; S.hold = null; S.stroke = null;
     S.judgeLine = it.kind === 'hold' ? `Stay... for ${it.secs} seconds!` : it.kind === 'chain' ? `${TRICKS[it.ids[0]].name}, then ${TRICKS[it.ids[1]].name}!`
       : CALLS[S.i % CALLS.length].replace('{t}', TRICKS[it.ids[0]].name);
     audio.play('whistle');
@@ -163,19 +223,31 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     }
     finishTrick(Math.round(r.pts * 2) / 2, r.line, r.ok);
   }
-  function holdResult(heldFor, broke) {
-    const it = item(), steady = Math.min(1, ((dog.tricks?.sit || 0) / 100) * 0.7 + ((dog.bond ?? 40) / 100) * 0.3);
+  // How settled this dog is in a Stay: sit mastery, bond, and a little temperament (shy dogs fidget).
+  const steadiness = () => Math.max(0, Math.min(1, ((dog.tricks?.sit || 0) / 100) * 0.6 + ((dog.bond ?? 40) / 100) * 0.3 + (1 - (dog.personality?.shy ?? 0.3)) * 0.1));
+  // At the start of a hold, plan the dog's wobbles: a nervous / low-bond dog fidgets more, and each
+  // wobble may turn into a full break. Your still finger is the anchor: wobbles that pass cost a mark.
+  function planWobbles(secs) {
+    const st = steadiness(), w = [];
+    const rate = Math.max(0, 1 - st) * 0.75;               // wobbles per second
+    for (let t = 0.6; t < secs - 0.3; t += 0.5) if (rng() < rate * 0.5) { w.push({ at: t, breaks: rng() < (1 - st) * 0.45, done: false }); t += 0.7; }
+    return w;
+  }
+  function holdResult(heldFor, broke, dogBroke = false) {
+    const it = item(), steady = steadiness(), wob = S.hold?.wobbled || 0;
     if (!broke && heldFor >= it.secs) {
       S.pose = 'sit'; S.expression = 'happy';
-      finishTrick(Math.round((7 + 3 * steady) * 2) / 2, steady > 0.7 ? 'Rock steady!' : 'Nicely held.', true);
+      const pts = Math.max(5, 7 + 3 * steady - 1.5 * wob);
+      finishTrick(Math.round(pts * 2) / 2, wob ? (wob > 1 ? 'Wobbly, but held!' : 'One wobble, then steady.') : steady > 0.7 ? 'Rock steady!' : 'Nicely held.', true);
     } else {
       S.pose = 'stand'; S.expression = 'curious';
-      finishTrick(Math.round(5 * Math.min(1, heldFor / it.secs) * 2) / 2, broke ? 'Oh! The stay broke.' : 'Released too soon!', false);
+      finishTrick(Math.round(5 * Math.min(1, heldFor / it.secs) * (dogBroke ? 0.6 : 1) * 2) / 2,
+        dogBroke ? `${dog.name} couldn't hold it!` : broke ? 'Oh! The stay broke.' : 'Released too soon!', false);
     }
   }
   function finishTrick(pts, line, ok) {
     const it0 = item();
-    S.rest = !ok ? 'stand' : it0.kind === 'hold' ? 'sit' : REST_POSE[it0.ids[it0.ids.length - 1]] || 'stand';
+    S.rest = !ok ? 'stand' : it0.kind === 'hold' ? 'sit' : restPose(it0.ids[it0.ids.length - 1]);
     S.marks.push({ id: seq[S.i], name: itemName(item()), kind: item().kind, pts, ok }); S.total += pts; S.hold = null;
     S.card = { pts, t: 0 }; S.judgeLine = line;
     S.phase = 'perform'; S.t = 0;
@@ -229,9 +301,15 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       else if (S.phase === 'input') {
         const it = item();
         if (S.hold) {
-          S.hold.t += dt;
-          // a nervous dog may wobble: low sit mastery makes the stay shakier near the end
-          if (S.hold.t >= it.secs) { audio.play('sparkle'); holdResult(S.hold.t, false); }
+          const h = S.hold; h.t += dt; h.shake = Math.max(0, (h.shake || 0) - dt);
+          // a nervous dog may wobble: each planned wobble shakes the sit; some become a full break
+          const wb = h.wob && h.wob.find(w => !w.done && h.t >= w.at);
+          if (wb) {
+            wb.done = true;
+            if (wb.breaks) { audio.play('whine'); S.fx.burst(W * 0.36, H * 0.38, 'star', 4, PAL.coral); holdResult(h.t, true, true); return; }
+            h.wobbled = (h.wobbled || 0) + 1; h.shake = 0.7; S.expression = 'curious'; S.judgeLine = 'Steady... steady...'; audio.play('pop');
+          } else if (h.shake <= 0 && S.expression === 'curious') S.expression = 'neutral';
+          if (S.hold && h.t >= it.secs) { audio.play('sparkle'); holdResult(h.t, false); }
         } else if (S.t >= limitFor(it)) {
           S.pose = 'stand'; S.expression = 'curious';
           if (it.kind === 'chain' && S.part.length) { const p0 = S.part[0]; finishTrick(Math.round(p0.pts / 2 * 2) / 2, "Time's up for the second cue!", false); }
@@ -278,10 +356,20 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
         ctx.restore();
       }
       // dog on the stage
-      const dx = W * 0.36, dy = mY - 44;
-      drawDog(ctx, dog, { x: dx, y: dy, scale: 1.1, facing: 1, pose: S.pose, t, now: game.now(),
-        expression: S.expression, tailWag: S.expression === 'excited' ? 1 : 0.5, lookAt: S.phase === 'input' ? { x: W / 2, y: mY + 80 } : { x: jx, y: jy - 100 } });
+      const sh = S.hold && S.hold.shake > 0 ? S.hold.shake : 0;
+      const dx = W * 0.36 + Math.sin(t * 38) * 5 * sh, dy = mY - 44 - Math.abs(Math.sin(t * 19)) * 6 * sh;
+      const dOpts = { x: dx, y: dy, scale: 1.1, facing: 1, pose: S.pose, t, now: game.now(),
+        expression: S.expression, tailWag: S.expression === 'excited' ? 1 : 0.5, lookAt: S.phase === 'input' ? { x: W / 2, y: mY + 80 } : { x: jx, y: jy - 100 } };
+      drawDog(ctx, dog, dOpts);
       S.fx.draw(ctx);
+      if (sh > 0) {   // wobble: little shake marks either side of the dog
+        ctx.save(); ctx.globalAlpha = Math.min(1, sh * 2); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(dx + sx * 70, dy - 70); ctx.quadraticCurveTo(dx + sx * 82, dy - 58, dx + sx * 70, dy - 46); ctx.moveTo(dx + sx * 84, dy - 76); ctx.quadraticCurveTo(dx + sx * 98, dy - 58, dx + sx * 84, dy - 40); ctx.stroke(); }
+        let hd = { x: dx + 20, y: dy - 150 };
+        try { const a = dogAnchors(dog, dOpts); if (a && a.head && isFinite(a.head.y)) hd = a.head; } catch { }
+        text(ctx, '!', hd.x - 72, hd.y + 4, { size: 34, color: PAL.coral, stroke: { color: '#fff', width: 6 } });
+        ctx.restore();
+      }
       // judge speech
       if (S.judgeLine) speechBubble(ctx, W - 230, jy - 250, S.judgeLine, S.phase === 'call');
       hud(ctx, t);
@@ -290,7 +378,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     onDown(p) {
       if (S.phase === 'free' && p.y >= matY()) { S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke; return; }
       if (S.phase !== 'input' || p.y < matY()) return;
-      if (item().kind === 'hold') { S.hold = { x: p.x, y: p.y, t: 0 }; S.judgeLine = 'Stay... stay...'; S.pose = 'sit'; audio.play('tap'); return; }
+      if (item().kind === 'hold') { S.hold = { x: p.x, y: p.y, t: 0, wob: planWobbles(item().secs), wobbled: 0, shake: 0 }; S.judgeLine = 'Stay... stay...'; S.pose = 'sit'; audio.play('tap'); return; }
       S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke;
     },
     onMove(p) {
@@ -315,7 +403,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     routine, item,
     cuePath(id = (item().ids[S.step] || seq[S.i])) {
       const cx = W / 2, cy = matY() + matH() / 2 + 40, sc = Math.min(150, matH() * 0.3);
-      return gesturePath(TRICKS[id].gesture).map(p => [cx + p.x * sc, cy + p.y * sc]);
+      return cuePathOf(TRICKS[id].gesture).map(p => [cx + p.x * sc, cy + p.y * sc]);
     },
   };
 
@@ -362,6 +450,8 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
         if (S.hold) { ctx.fillStyle = 'rgba(122,98,168,0.25)'; ctx.beginPath(); ctx.arc(S.hold.x, S.hold.y, 34 + Math.sin(t * 6) * 3, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(122,98,168,0.5)'; ctx.lineWidth = 2; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.arc(S.hold.x, S.hold.y, 22, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
         ctx.font = DISPLAY_FONT(44); ctx.fillStyle = S.hold ? '#2f7a45' : 'rgba(90,61,49,0.35)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(S.hold ? Math.max(0, it.secs - S.hold.t).toFixed(1) : 'Hold', cx, cy);
+        if (S.hold && S.hold.wobbled) text(ctx, S.hold.wobbled > 1 ? `${S.hold.wobbled} wobbles: keep still!` : 'A wobble! Keep still...', cx, cy + R + 30, { size: 17, color: PAL.coral });
+        else if (!S.hold) text(ctx, `${dog.name}'s steadiness: ${['shaky', 'wobbly', 'steady', 'rock solid'][Math.min(3, Math.floor(steadiness() * 4))]}`, cx, cy + R + 30, { size: 16, color: 'rgba(90,61,49,0.6)' });
       } else {
         const id = it.ids[S.step], tr = TRICKS[id];
         ctx.font = DISPLAY_FONT(it.kind === 'chain' ? 28 : 34); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -374,14 +464,14 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
           ctx.fillStyle = S.step === 1 ? C.dark : 'rgba(122,98,168,0.4)'; ctx.fillText(names[1], x0 + w0 + gap, y + 44);
           text(ctx, '→', x0 + w0 + gap / 2, y + 44, { size: 24, color: PAL.cocoa });
           if (S.part[0]) text(ctx, S.part[0].ok ? '✓' : '×', x0 + w0 / 2, y + 16, { size: 18, color: S.part[0].ok ? '#2f7a45' : PAL.coral });
-          text(ctx, `Chain, cue ${S.step + 1} of 2` + (showLabel ? ' · ' + (GESTURE_LABEL[tr.gesture] || tr.gesture) : ''), W / 2, y + 78, { size: 18, color: PAL.cocoa });
+          text(ctx, `Chain, cue ${S.step + 1} of 2` + (showLabel ? ' · ' + gestureLabel(tr.gesture) : ''), W / 2, y + 78, { size: 18, color: PAL.cocoa });
         } else {
           ctx.fillStyle = C.dark; ctx.fillText(tr.name, W / 2, y + 44);
-          if (showLabel) text(ctx, GESTURE_LABEL[tr.gesture] || tr.gesture, W / 2, y + 78, { size: 18, color: PAL.cocoa });
+          if (showLabel) text(ctx, gestureLabel(tr.gesture), W / 2, y + 78, { size: 18, color: PAL.cocoa });
           else text(ctx, 'Memory round: no hints', W / 2, y + 78, { size: 16, color: 'rgba(122,98,168,0.75)' });
         }
         const cx = W / 2, cy = y + h / 2 + 40, sc = Math.min(150, h * 0.3);
-        if (showGhost) ghost(ctx, gesturePath(tr.gesture), cx, cy, sc, t);
+        if (showGhost) ghost(ctx, cuePathOf(tr.gesture), cx, cy, sc, t);
         else { text(ctx, showLabel ? 'No guide at this level' : 'Draw the cue from memory!', W / 2, cy, { size: 18, color: 'rgba(90,61,49,0.45)' }); }
       }
       // timer
@@ -406,7 +496,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
         const done = f && f.seen[id];
         panel(ctx, cx, cy, cw, chH, { fill: done ? '#eaf6e4' : '#fff', r: 16, shadow: false, border: done ? '#5fae6e' : 'rgba(122,98,168,0.5)' });
         text(ctx, (done ? '✓ ' : '') + TRICKS[id].name, cx + cw / 2, cy + (showLabel ? 15 : 16), { size: 15, color: done ? '#2f7a45' : PAL.ink, maxWidth: cw - 12 });
-        if (showLabel) text(ctx, GESTURE_LABEL[TRICKS[id].gesture] || '', cx + cw / 2, cy + 33, { size: 11, color: PAL.cocoa, maxWidth: cw - 12 });
+        if (showLabel) text(ctx, gestureLabel(TRICKS[id].gesture), cx + cw / 2, cy + 33, { size: 11, color: PAL.cocoa, maxWidth: cw - 12 });
         lastY = cy + chH;
       });
       if (S.phase === 'free' && !S.stroke && y + h - 80 - lastY > 60) {
@@ -563,3 +653,4 @@ function audience(ctx, floorY, t, applause) {
   ctx.fillStyle = '#f2c14e'; for (let x = 84; x < W - 70; x += 30) { ctx.beginPath(); ctx.arc(x, bottom - 15, 4, 0, 7); ctx.fill(); }
   ctx.fillStyle = '#c0485a'; roundRect(ctx, 56, bottom - 36, W - 112, 10, 5); ctx.fill(); ctx.stroke();
 }
+export { buildRoutine as _buildRoutine };   // test hook

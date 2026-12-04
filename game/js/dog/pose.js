@@ -9,7 +9,7 @@ export const SX = n++, SY = n++, HX = n++, HY = n++, FLIP = n++,
   TANG = n++, TAMP = n++, LIFT = n++, ROT = n++, ROTY = n++, HAUNCH = n++, EYES = n++, MOUTH = n++, TONGUE = n++,
   EAR = n++, EARSWING = n++, FRONTOVER = n++, BREATH = n++, DIG = n++, ZZZ = n++, STIFF = n++, SQY = n++,
   PEEK = n++, CHEW = n++, LAP = n++, TAILGROUND = n++, HEADSIDE = n++,
-  BEND = n++, EARLAG = n++, TAILLAG = n++, EARB = n++; // EARB: ear/jowl bounce (gait impacts) // spine arch (local units, + = arched up), gait-driven ear / tail follow-through (rad)
+  BEND = n++, EARLAG = n++, TAILLAG = n++, EARB = n++, BACKV = n++; // BACKV: rolled away from the camera (near legs hidden behind the body) // EARB: ear/jowl bounce (gait impacts) // spine arch (local units, + = arched up), gait-driven ear / tail follow-through (rad)
 export const RIG_N = n;
 
 export const POSES = ['stand', 'sit', 'lie', 'sleep', 'walk', 'run', 'beg', 'roll', 'belly', 'jump', 'eat', 'drink', 'shake', 'spin', 'playdead', 'bow', 'dig'];
@@ -125,9 +125,9 @@ function gait(r, P, t, run) {
   const ph = t * hz;
   const duty = 0.62;
   const short = P.build === 'long' || P.build === 'stocky' ? 1 : 0; // short legs: longer reach, flatter swing so they stay visible
-  const old = 1 - 0.35 * P.sen; // seniors: shorter, shuffling, stiffer steps
+  const old = 1 - 0.5 * P.sen; // seniors: shorter, shuffling, stiffer steps
   const stride = (P.legLen * (0.62 + 0.22 * short) + 4) * old;
-  const lift = (P.legLen * 0.26 + 2) * (1 - 0.45 * P.sen);
+  const lift = (P.legLen * 0.26 + 2) * (1 - 0.6 * P.sen);
   const offs = [0.25, 0.75, 0.0, 0.5];
   const idx = [FNX, FFX, BNX, BFX];
   const clumsy = P.pp;
@@ -267,11 +267,13 @@ P_.playdead = (r, P, t) => {
   P_.belly(r, P, 0);
   const fr = frontRoot(r, P, _pt), hr = hindRoot(r, P, _pt2);
   const tw = Math.max(0, Math.sin(t * 1.3) - 0.9) * 10;
-  r[FNX] = fr.x + 4; r[FNY] = fr.y - P.legLen * 0.98;
-  r[FFX] = fr.x - 3; r[FFY] = fr.y - P.legLen * 0.95;
-  r[BNX] = hr.x - 4 + tw; r[BNY] = hr.y - P.legLen * 1.0;
-  r[BFX] = hr.x + 3; r[BFY] = hr.y - P.legLen * 0.97;
-  r[HFLIP] = 1; r[HANG] = 0.35; r[HDY] = -P.headR * 0.85; r[HDX] += P.headR * 0.1; r[EYES] = 1; r[MOUTH] = 0.5; r[TONGUE] = 1; r[TAMP] = 0; r[STIFF] = 1;
+  // stiff "dead bug": all four legs straight up, splayed so each one reads
+  const L = P.legLen;
+  r[FNX] = fr.x - L * 0.1; r[FNY] = fr.y - L * 0.98;
+  r[FFX] = fr.x + L * 0.38; r[FFY] = fr.y - L * 0.86;
+  r[BNX] = hr.x + L * 0.12 + tw; r[BNY] = hr.y - L * 1.0;
+  r[BFX] = hr.x - L * 0.36; r[BFY] = hr.y - L * 0.88;
+  r[HFLIP] = 1; r[HANG] = 0.3; r[HDY] = -P.headR * 0.98; r[HDX] += P.headR * (0.2 + 0.35 * P.pp); r[EYES] = 1; r[MOUTH] = 0.5; r[TONGUE] = 0.75; r[TAMP] = 0; r[STIFF] = 1;
   r[PEEK] = fract(t / 4.2) > 0.78 ? 1 : 0; r[BREATH] = 0;
 };
 P_.jump = (r, P, t) => {
@@ -348,36 +350,45 @@ P_.dig = (r, P, t) => {
   r[DIG] = 1; r[TANG] = -0.3; r[TAMP] = 1.3; r[EAR] = 0.5;
 };
 P_.roll = (r, P, t) => {
-  // lie -> roll onto the back (legs tucked) -> wiggle belly-up -> roll back. The body flip swaps sides
-  // mid-roll while the body stays round, so it reads as rolling over rather than squashing.
-  const u = fract(t / 2.6);
-  let w;
-  if (u < 0.18) w = 0; else if (u < 0.36) w = (u - 0.18) / 0.18; else if (u < 0.72) w = 1; else if (u < 0.9) w = 1 - (u - 0.72) / 0.18; else w = 0;
-  w = w * w * (3 - 2 * w);
+  // A full roll along the spine: lying -> over onto the side (legs tucked, swinging toward the camera) -> flat on
+  // the back (legs up) -> on over to the far side (back to the camera, legs hidden) -> up into the lie again.
+  const u = fract(t / 3.0);
+  let e = clamp((u - 0.1) / 0.78, 0, 1);
+  e = e * e * (3 - 2 * e);
+  const phi = e * TAU, c = Math.cos(phi), sn = Math.sin(phi);
+  const w = (1 - c) / 2; // 0 lying, 1 on the back
   P_.lie(r, P, t);
   P_.belly(_tmpB, P, t * 1.6);
   for (let i = 0; i < RIG_N; i++) r[i] = lerp(r[i], _tmpB[i], w);
-  const m = Math.sin(w * Math.PI); // 1 mid-roll
-  const sgn = w < 0.5 ? 1 : -1;
-  r[FLIP] = sgn; r[HFLIP] = w < 0.5 ? 1 : -1;
-  r[HAUNCH] = w < 0.5 ? 1 - m : 0;
-  // tuck the paws in toward the body mid-roll
+  const toCam = sn > 0, away = sn < 0;
+  r[FLIP] = c > 0 ? Math.max(0.55, c) : Math.min(-0.55, c); // the body stays round: it swaps sides edge-on
+  r[HFLIP] = c < -0.05 ? -1 : 1;
+  r[HAUNCH] = c > 0.3 && toCam ? 1 : (c > 0.3 && away ? 1 : 0);
+  // tuck the paws in to the body while rolling over (less when on the back: legs up)
   const fr = frontRoot(r, P, _pt), hr = hindRoot(r, P, _pt2);
-  const k = Math.min(1, m * 1.4), tk = P.legLen * 0.32;
-  r[FNX] = lerp(r[FNX], fr.x + tk, k); r[FNY] = lerp(r[FNY], fr.y + tk * 0.5 * sgn, k);
-  r[FFX] = lerp(r[FFX], fr.x + tk * 0.7, k); r[FFY] = lerp(r[FFY], fr.y + tk * 0.6 * sgn, k);
-  r[BNX] = lerp(r[BNX], hr.x + tk, k); r[BNY] = lerp(r[BNY], hr.y + tk * 0.4 * sgn, k);
-  r[BFX] = lerp(r[BFX], hr.x + tk * 0.7, k); r[BFY] = lerp(r[BFY], hr.y + tk * 0.5 * sgn, k);
-  r[ROT] = m * -0.12; r[ROTY] = -P.chestRy;
-  r[LIFT] = m * 5; r[SQY] = 1 - m * 0.08;
-  // keep every paw above the floor: drawn y = SQY * (y rotated by ROT about the body centre) - LIFT
-  const gy = (r[LIFT] - P.pawRy * 1.1) / r[SQY];
+  const k = Math.min(1, Math.abs(sn) * 1.3), tk = P.legLen * 0.3, sg = r[FLIP] > 0 ? 1 : -1;
+  r[FNX] = lerp(r[FNX], fr.x + tk, k); r[FNY] = lerp(r[FNY], fr.y + tk * 0.5 * sg, k);
+  r[FFX] = lerp(r[FFX], fr.x + tk * 0.7, k); r[FFY] = lerp(r[FFY], fr.y + tk * 0.6 * sg, k);
+  r[BNX] = lerp(r[BNX], hr.x + tk, k); r[BNY] = lerp(r[BNY], hr.y + tk * 0.4 * sg, k);
+  r[BFX] = lerp(r[BFX], hr.x + tk * 0.7, k); r[BFY] = lerp(r[BFY], hr.y + tk * 0.5 * sg, k);
+  r[FRONTOVER] = toCam && Math.abs(sn) > 0.2 ? 1 : r[FRONTOVER];
+  r[BACKV] = away && Math.abs(sn) > 0.25 ? 1 : 0;
+  // the face turns toward the camera on the way over and away on the way back
+  r[YAW] = toCam ? lerp(r[YAW], 0.15, Math.abs(sn)) : lerp(r[YAW], 1.35, Math.abs(sn));
+  r[ROT] = -sn * 0.16; r[ROTY] = -P.chestRy;
+  r[LIFT] = Math.abs(sn) * P.chestRy * 0.1; r[SQY] = 1 - Math.abs(sn) * 0.06;
+  r[TAMP] = 1.4; r[TAILGROUND] = 1;
+  // keep every paw and the body above the floor: drawn y = SQY * (y rotated by ROT about the body centre) - LIFT
   const pcx = (r[SX] + r[HX]) / 2, pcy = r[ROTY], cr = Math.cos(r[ROT]), sr = Math.sin(r[ROT]);
+  let low = -1e9;
+  for (const [x, y, rad] of [[r[SX], r[SY], P.chestRy * 0.9], [r[HX], r[HY], P.hipRy * 0.9], [r[HDX], r[HDY], P.headR * 0.9]]) low = Math.max(low, pcy + (x - pcx) * sr + (y - pcy) * cr + rad);
+  if (low * r[SQY] > r[LIFT]) r[LIFT] = low * r[SQY];
+  const gy = (r[LIFT] - P.pawRy * 1.1) / r[SQY];
   for (const i of PAWS) {
     const yr = pcy + (r[i] - pcx) * sr + (r[i + 1] - pcy) * cr;
     if (yr > gy) r[i + 1] -= (yr - gy) / cr;
   }
-  r[EAR] = -0.3 * m; r[EARSWING] = m;
+  r[EAR] = -0.3 * Math.abs(sn); r[EARSWING] = Math.abs(sn); r[EARLAG] = sn * 0.6;
 };
 P_.spin = (r, P, t) => { P_.walk(r, P, t * 1.4); r[MOUTH] = 0.8; r[TONGUE] = 0.8; r[TAMP] = 1.5; };
 const _tmpB = new Float32Array(RIG_N);
@@ -402,14 +413,14 @@ export function moodLayer(r, P, t, exp, pose) {
     // head hangs low, ears pinned flat back, tail clamped between the legs, hips dropped, weight back
     if (upright) {
       r[HDY] += R * (sit ? 0.42 : 0.55); r[HDX] -= R * (sit ? 0.12 : 0.05); r[HANG] += 0.32;
-      if (!sit) { r[HY] += L * 0.13; r[SY] += L * 0.05; r[BEND] -= 2.5; r[SX] -= 2; }
+      if (!sit) { r[HY] += L * 0.19; r[SY] += L * 0.06; r[BEND] -= 3.5; r[SX] -= 2; r[HX] += 2; }
       else r[SY] += L * 0.05;
       r[TANG] += sit ? 0.2 : 1.05;
     } else if (lie) { r[HDY] = Math.max(r[HDY], -R * 0.95 - P.pawRy * 0.4); r[HDX] += R * 0.15; r[HANG] += 0.2; r[TANG] += 0.3; }
     MOOD.earPin = 1; MOOD.tuck = sit || lie ? 0 : 1;
   } else if (exp === 'excited') {
-    MOOD.wagHz = 1.35;
-    r[TANG] -= 0.55;
+    MOOD.wagHz = 1.45;
+    r[TANG] -= stand || walk ? 0.95 : 0.55; // tail flagged high over the back
     if (stand || sit) {
       // bouncy weight shifts: front end bounces, rump wiggles side to side with the wag
       const b1 = Math.abs(Math.sin(t * 6.5)), b2 = Math.abs(Math.sin(t * 6.5 + 1.2));

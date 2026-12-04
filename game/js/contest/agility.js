@@ -1,5 +1,8 @@
 // Clover Dash Agility: a side-on course. The dog runs on its own; the player cues each obstacle
 // on the beat (tap for jumps, weave poles and the seesaw; swipe right for tunnels).
+// Forks: at some obstacles a decoy stands on the other line (near or far side of the field). The
+// player steers with a swipe up (far line) or down (near line); left to itself the dog guesses, and
+// taking the decoy is a wrong-course fault. So the run never plays itself.
 // Missed or wrong cues are faults (+5 s each). Perfect cues give the dog a burst of speed.
 // The dog physically takes every obstacle: arcs over jumps, vanishes inside the tunnel, threads in
 // front of / behind the weave poles and rides the tilting seesaw. Speed grows with dog.skills.agility.
@@ -9,7 +12,7 @@ import { PAL, text, panel, roundRect } from '../ui.js';
 import { drawDog } from '../dog/render.js';
 import { audio } from '../audio.js';
 import { CONTESTS } from './data.js';
-import { dogAbility, skillMul, skillOf, Particles, drawSky, drawCrowd, drawBunting, DISPLAY_FONT, agilityObstacleCount, agilityLabel, star } from './common.js';
+import { dogAbility, skillMul, skillOf, Particles, drawSky, drawCrowd, drawBunting, DISPLAY_FONT, agilityObstacleCount, agilityLabel, star, makeRng } from './common.js';
 
 const ORDER = ['hurdle', 'tunnel', 'hurdle', 'weave', 'seesaw', 'hurdle', 'tunnel', 'weave', 'hurdle'];
 const SPACING = 330, START_X = 120, FIRST = 420;
@@ -17,6 +20,10 @@ const LANE_PX = 230;   // rhythm lane pixels per second
 const TUN_W = 176, WEAVE_N = 6, WEAVE_GAP = 50, SEE_L = 276, SEE_PIV = 50;
 const OB_COL = { hurdle: '#ef8a6a', tunnel: '#6f8fc9', weave: '#b49ad8', seesaw: '#e9b949' };
 const OB_NAME = { hurdle: 'Jump', tunnel: 'Tunnel', weave: 'Weave', seesaw: 'Seesaw' };
+const LANE_OFF = { far: -24, near: 30 };            // world y offset of the far / near line at a fork
+const FORKS = [1, 1, 2, 2, 3];                     // forks per class
+const FORK_AHEAD = 345, FORK_LOCK = 130;
+const decoyDX = (f) => f.decoy === 'tunnel' ? -TUN_W / 2 : TUN_W / 2;   // decoys sit centred on the real obstacle           // fork shows this far ahead; the line locks this close
 
 export function createAgility({ dog, cls, onFinish, practice = false }) {
   const C = CONTESTS.agility;
@@ -37,13 +44,36 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     else if (type === 'seesaw') { add(x, 'tap'); add(x + 130, 'tap'); }
   }
   const finishX = FIRST + count * SPACING - 40;
+  // forks: a decoy of another type on the other line; only at single-cue obstacles (jumps, tunnels)
+  const frng = makeRng('agi' + game.now());
+  const cand = obs.filter(o => o.i >= 1 && (o.type === 'hurdle' || o.type === 'tunnel'));
+  for (let k = 0; k < FORKS[Math.max(0, Math.min(4, cls))] && cand.length; k++) {
+    const o = cand.splice(Math.floor(frng() * cand.length), 1)[0];
+    const line = frng() < 0.5 ? 'far' : 'near';
+    // the decoy wears another obstacle's number (as off-course equipment does), never the next one
+    let num = ((o.i + 2 + Math.floor(frng() * Math.max(1, count - 2))) % count) + 1; if (num === o.i + 1) num = (num % count) + 1;
+    o.fork = { line, decoy: o.type === 'hurdle' ? 'tunnel' : 'hurdle', pick: null, auto: false, taken: null, wrong: false, num };
+  }
+  // left alone the dog guesses the line: smarter, better-trained dogs guess right more often
+  const guessRight = Math.min(0.85, 0.45 + 0.35 * skill / 100 + 0.1 * (ab.focus ?? 0.5));
   const S = {
     phase: 'count', t: 0, time: 0, faults: 0, dogX: 60, v: baseV, boost: 0, pause: 0, camX: 0,
     fx: new Particles(), down: null, combo: 0, best: 0, perfects: 0, goods: 0, pop: null, callout: null, excite: 0, jump: null,
+    laneOff: 0, wrongCourse: 0, steers: 0,
   };
   const laneY = () => Math.round(H - Math.min(290, H * 0.27));
-  const gY = () => laneY() - 64;
-  const Z = 1.3; // world zoom
+  const MAP_Y = 116, MAP_H = 118;   // compact course strip under the HUD
+  // world zoom: the live course fills the space between the course strip and the rhythm lane; on tall
+  // phones the spare height goes partly to a deeper field (room for the near / far fork lines)
+  let Z = 1.3, G = 600;
+  const fitZ = () => {
+    const top = MAP_Y + MAP_H + 14, base = laneY() - 64, avail = base - top;
+    Z = Math.max(1.25, Math.min(1.6, avail / 205));
+    G = Math.round(base - Math.max(0, avail - 205 * Z) * 0.55);
+    return Z;
+  };
+  const gY = () => G;
+  fitZ();
   const v = () => S.pause > 0 ? 0 : S.v * (1 + S.boost);
 
   function untilBeat(b) { return (b.x - S.dogX) / Math.max(60, S.v * (1 + S.boost)); }
@@ -86,13 +116,38 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     judge(b, kind);
   }
 
+  // ---- forks ----
+  const forkAhead = () => obs.find(o => o.fork && !o.fork.taken && o.x - S.dogX < FORK_AHEAD && o.x - S.dogX > -40);
+  function steer(dir) {
+    const o = forkAhead();
+    if (!o) { pop(dir === 'far' ? 'No fork here' : 'No fork here', '#8f6a5a'); return; }
+    if (o.x - S.dogX < FORK_LOCK) { pop('Too late to turn!', PAL.coral); return; }
+    o.fork.pick = dir; o.fork.auto = false; S.steers++;
+    pop(dir === 'far' ? 'Far line!' : 'Near line!', '#3f7fa6'); audio.play('whistle');
+  }
+  function resolveFork(o) {
+    const f = o.fork;
+    if (!f.pick) { f.pick = frng() < guessRight ? f.line : (f.line === 'far' ? 'near' : 'far'); f.auto = true; }
+    f.taken = f.pick; f.wrong = f.pick !== f.line;
+    if (f.wrong) {
+      // took the decoy: the real obstacle's cues no longer count, and it's a wrong-course fault
+      for (const b of beats) if (b.o === o && !b.res) b.res = 'void';
+      o.faulted = true; S.faults++; S.wrongCourse++; S.combo = 0; S.boost = 0;
+      S.callout = { str: f.auto ? `${dog.name} guessed wrong: off course!` : 'Wrong course!', t: 0, c: PAL.coral };
+      audio.play('fail');
+      if (f.decoy === 'hurdle') S.jump = { x0: o.x + decoyDX(f) - 105, x1: o.x + decoyDX(f) + 85, h: 40 };
+    } else if (f.auto) pop(`${dog.name} found the line`, '#2f7a45');
+  }
+
   // ---- where the dog is on the obstacles (world units) ----
   function dogPlacement() {
     const x = S.dogX; let dy = 0, depth = 0, rot = 0, hidden = null, pose = S.pause > 0 ? 'stand' : 'run';
     if (S.jump) { const u = Math.max(0, Math.min(1, (x - S.jump.x0) / (S.jump.x1 - S.jump.x0))); dy = Math.sin(u * Math.PI) * S.jump.h; pose = 'jump'; }
     for (const o of obs) {
       const rel = x - o.x;
-      if (o.type === 'tunnel' && rel > -40 && rel < TUN_W + 40) hidden = o;
+      const wrong = o.fork && o.fork.wrong;
+      if (o.type === 'tunnel' && !wrong && rel > -40 && rel < TUN_W + 40) hidden = o;
+      if (wrong && o.fork.decoy === 'tunnel') { const r2 = rel - decoyDX(o.fork); if (r2 > -40 && r2 < TUN_W + 40) hidden = { x: o.x + decoyDX(o.fork) }; }
       if (o.type === 'weave' && rel > -25 && rel < (WEAVE_N - 1) * WEAVE_GAP + 25 && !(o.faulted && S.pause <= 0 && rel > 200)) depth = Math.cos(Math.PI * rel / WEAVE_GAP);
       if (o.type === 'seesaw' && !o.faulted && rel > -6 && rel < SEE_L + 4) {
         const dx = rel - SEE_L / 2;
@@ -112,7 +167,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
         if (o.knock > 0) o.knock = Math.min(1, o.knock + dt * 3);
         const rel = S.dogX - o.x;
         if (o.type === 'seesaw') { const want = rel > SEE_L / 2 && !o.faulted ? Math.atan2(40, 130) : -Math.atan2(40, 130); const prev = o.ang; o.ang += (want - o.ang) * Math.min(1, dt * 7); if (prev < 0 && o.ang >= 0) { audio.play('step'); S.fx.dust(o.x + SEE_L - 10, gY(), 6); } }
-        if (o.type === 'tunnel') o.bulge = rel > 0 && rel < TUN_W ? rel / TUN_W : -1;
+        if (o.type === 'tunnel') o.bulge = !(o.fork && o.fork.wrong) && rel > 0 && rel < TUN_W ? rel / TUN_W : -1;
         const end = o.type === 'hurdle' ? 40 : o.type === 'tunnel' ? TUN_W : o.type === 'weave' ? (WEAVE_N - 1) * WEAVE_GAP : SEE_L;
         if (!o.done && rel > end) { o.done = true; if (!o.faulted) S.fx.burst(o.x + end * 0.5, gY() - 40, 'star', 5, PAL.butter); }
       }
@@ -125,6 +180,12 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
         S.pause = Math.max(0, S.pause - dt); S.boost = Math.max(0, S.boost - dt * 0.05);
         S.dogX += v() * dt;
         if (v() > 0 && Math.random() < dt * 8) S.fx.dust(S.dogX - 24, gY(), 1);
+        // forks: the line locks in just before the obstacle; the dog drifts onto its chosen line
+        for (const o of obs) if (o.fork && !o.fork.taken && o.x - S.dogX < FORK_LOCK) resolveFork(o);
+        const fo = obs.find(o => o.fork && S.dogX > o.x - FORK_AHEAD && S.dogX < o.x + (o.type === 'tunnel' ? TUN_W : 60) + 40);
+        const wantOff = fo ? LANE_OFF[fo.fork.taken || fo.fork.pick || 'mid'] ?? 0 : 0;
+        S.laneOff += (wantOff - S.laneOff) * Math.min(1, dt * 5);
+        if (S.auto && S.auto !== 'nosteer') { const f = forkAhead(); if (f && !f.fork.pick && f.x - S.dogX > FORK_LOCK + 20 && f.x - S.dogX < FORK_AHEAD - 40) steer(S.auto === 'wrong' ? (f.fork.line === 'far' ? 'near' : 'far') : f.fork.line); }
         if (S.auto) { const b = nextBeat(); if (b && Math.abs(untilBeat(b)) < perfect * 0.5) input(b.kind); } // test autopilot
         for (const b of beats) if (!b.res && untilBeat(b) < -good) { b.res = 'miss'; onMiss(b); }
         if (S.jump && S.dogX > S.jump.x1) S.jump = null;
@@ -138,15 +199,17 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
         if (S.t > 2.2 && !S.finished) {
           S.finished = true;
           const tm = Math.round(S.time * 10) / 10;
-          const quality = Math.max(0, Math.min(1, (S.perfects + 0.55 * S.goods) / beats.length - 0.12 * S.faults));
+          const live = beats.filter(b => b.res !== 'void').length || 1;
+          const quality = Math.max(0, Math.min(1, (S.perfects + 0.55 * S.goods) / live - 0.12 * S.faults));
           onFinish({ time: tm, faults: S.faults, score: -(tm + 5 * S.faults), tb: S.perfects, tbLabel: 'more perfect cues', quality,
-            label: agilityLabel(tm, S.faults), detail: `${S.perfects} perfect cues · best streak ${S.best}` });
+            label: agilityLabel(tm, S.faults), detail: `${S.perfects} perfect cues · best streak ${S.best}` + (S.wrongCourse ? ` · ${S.wrongCourse} wrong course` : '') });
         }
       }
-      S.camX = Math.max(0, S.dogX - (W / Z) * 0.3);
+      fitZ(); S.camX = Math.max(0, S.dogX - (W / Z) * 0.3);
     },
 
     draw(ctx) {
+      fitZ();
       const t = game.time, cam = S.camX, gy = gY();
       const standsTop = gy - 200 * Z;
       drawSky(ctx, W, gy, t, '#a6d8ef', '#fbf1df', cam);
@@ -174,28 +237,48 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       const P = dogPlacement();
       const visible = o => { const x = o.x - cam; return x > -340 && x < W / Z + 60; };
       // obstacle numbers on little ground flags
-      for (const o of obs) if (visible(o)) numberFlag(ctx, o.x - cam - 46, gy + 26, o.i + 1, o);
+      for (const o of obs) if (visible(o)) {
+        numberFlag(ctx, o.x - cam - 46, (o.fork ? gy + LANE_OFF[o.fork.line] : gy) + 26, o.i + 1, o);
+        if (o.fork) numberFlag(ctx, o.x + decoyDX(o.fork) - cam - 46, gy + LANE_OFF[o.fork.line === 'far' ? 'near' : 'far'] + 26, o.fork.num, { done: false, decoy: true });
+      }
+      // fork decoys and far-line obstacles sit up-field (behind); near-line ones down-field (in front)
+      const obY = (o) => o.fork ? gy + LANE_OFF[o.fork.line] : gy;
+      const decoyOf = (o) => { const x = o.x + decoyDX(o.fork), rel = S.dogX - x; return { ...o, x, type: o.fork.decoy, fork: null, knock: 0, decoy: true, num: o.fork.num, done: false, faulted: false,
+        bulge: o.fork.wrong && rel > 0 && rel < TUN_W ? rel / TUN_W : -1, ang: 0 }; };
+      const decY = (o) => gy + LANE_OFF[o.fork.line === 'far' ? 'near' : 'far'];
+      const layers = (front) => {
+        const list = [];
+        for (const o of obs) if (visible(o)) {
+          list.push([o, obY(o)]);
+          if (o.fork) list.push([decoyOf(o), decY(o)]);
+        }
+        return list.sort((a, b) => a[1] - b[1]);
+      };
+      const lineDraw = layers();
+      for (const [o, y] of lineDraw) if (o.fork || o.decoy) forkLine(ctx, o, o.x - cam, y, t);
       // obstacles behind the dog
-      for (const o of obs) if (visible(o)) drawObstacle(ctx, o, o.x - cam, gy, t, S.dogX - o.x, 'back');
+      for (const [o, y] of lineDraw) drawObstacle(ctx, o, o.x - cam, y, t, S.dogX - o.x, 'back');
       // dog
       let pose = P.pose, expression = S.pause > 0 ? 'curious' : S.phase === 'finish' ? 'blissful' : 'excited';
       if (S.phase === 'count') pose = 'stand';
       if (S.phase === 'finish' && S.t > 0.8) pose = 'sit';
-      const sc = 0.72 * (1 + 0.07 * P.depth), dx = S.dogX - cam, dyy = gy - P.dy + P.depth * 9;
+      const sc = 0.72 * (1 + 0.07 * P.depth) * (1 + S.laneOff * 0.002), dx = S.dogX - cam, dyy = gy + S.laneOff - P.dy + P.depth * 9;
       ctx.save();
       if (P.hidden) { // anything inside the tube is out of sight
         const tx = P.hidden.x - cam;
-        ctx.beginPath(); ctx.rect(-200, -200, 4000, 4000); ctx.rect(tx + 14, gy - 120, TUN_W - 22, 140); ctx.clip('evenodd');
+        const ty0 = gy + S.laneOff;
+        ctx.beginPath(); ctx.rect(-200, -200, 4000, 4000); ctx.rect(tx + 14, ty0 - 120, TUN_W - 22, 140); ctx.clip('evenodd');
       }
       if (P.rot) { ctx.translate(dx, dyy); ctx.rotate(P.rot); ctx.translate(-dx, -dyy); }
       drawDog(ctx, dog, { x: dx, y: dyy, scale: sc, facing: 1, pose, t, now: game.now(), expression, tailWag: 1, shadow: !P.dy });
       ctx.restore();
-      for (const o of obs) if (visible(o)) drawObstacle(ctx, o, o.x - cam, gy, t, S.dogX - o.x, 'front');
+      for (const [o, y] of lineDraw) drawObstacle(ctx, o, o.x - cam, y, t, S.dogX - o.x, 'front');
       S.fx.draw(ctx, cam);
       ctx.restore();
+      forkPrompt(ctx, cam, gy, t);
       // HUD, course map and rhythm lane
       hud(ctx);
-      courseMap(ctx, t, standsTop);
+      courseMap(ctx, t);
       lane(ctx, t);
       if (S.callout) {
         const k = Math.min(1, S.callout.t * 6), a = Math.min(1, (1.6 - S.callout.t) * 4);
@@ -227,10 +310,47 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       const dx = p.x - S.down.x, dy = p.y - S.down.y; S.down = null;
       const d = Math.hypot(dx, dy);
       if (d > 45 && dx > Math.abs(dy)) input('swipe');
+      else if (d > 45 && Math.abs(dy) > Math.abs(dx)) { if (S.phase === 'run') steer(dy < 0 ? 'far' : 'near'); }
       else if (d < 34) input('tap');
     },
-    state: S, beats, obs,
+    state: S, beats, obs, steer,
   };
+
+  // Chalk lines on the grass from the run line to both sides of a fork (the chosen one glows).
+  function forkLine(ctx, o, x, y, t) {
+    const real = !o.decoy, f = real ? o.fork : obs[o.i].fork; if (!f) return;
+    const side = real ? f.line : (f.line === 'far' ? 'near' : 'far');
+    const chosen = (f.taken || f.pick) === side;
+    if (f.taken && !chosen) return;
+    const gy = gY(), x0 = x - FORK_AHEAD + 60, x1 = x - 60;
+    ctx.save(); ctx.lineCap = 'round';
+    ctx.strokeStyle = chosen ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.45)'; ctx.lineWidth = chosen ? 6 : 4;
+    ctx.setLineDash([3, 13]); ctx.lineDashOffset = -t * 40;
+    ctx.beginPath(); ctx.moveTo(x0, gy + 4); ctx.bezierCurveTo(x0 + 120, gy + 4, x1 - 120, y + 4, x1, y + 4); ctx.stroke();
+    ctx.restore();
+  }
+  // Screen prompt while a fork is coming up: which number is next, and the two lines to steer to.
+  function forkPrompt(ctx, cam, gy, t) {
+    const o = forkAhead(); if (!o || S.phase !== 'run') return;
+    const f = o.fork, d = o.x - S.dogX, locked = d < FORK_LOCK || !!f.taken;
+    if (f.taken && d < -20) return;
+    const cx = W / 2, cy = MAP_Y + MAP_H + 44;
+    const farLbl = f.line === 'far' ? `${o.i + 1} ${OB_NAME[o.type]}` : `${f.num} ${OB_NAME[f.decoy]}`;
+    const nearLbl = f.line === 'near' ? `${o.i + 1} ${OB_NAME[o.type]}` : `${f.num} ${OB_NAME[f.decoy]}`;
+    const pulse = locked ? 0 : Math.sin(t * 8) * 0.04;
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(1 + pulse, 1 + pulse);
+    panel(ctx, -230, -34, 460, 68, { fill: 'rgba(255,250,240,0.96)', r: 22, border: '#3f7fa6', shadow: false });
+    text(ctx, `Fork! Next is #${o.i + 1}`, 0, -16, { size: 18, color: '#3f7fa6' });
+    const pick = f.taken || f.pick;
+    const chip = (x, dir, lbl) => {
+      const on = pick === dir;
+      panel(ctx, x - 104, 0, 208, 28, { fill: on ? (f.taken && f.wrong ? '#fde3da' : '#e3f3dc') : '#fff', r: 14, shadow: false, border: on ? (f.taken && f.wrong ? PAL.coral : '#5fae6e') : 'rgba(90,61,49,0.35)' });
+      text(ctx, `${dir === 'far' ? '↑ far' : '↓ near'}: #${lbl}`, x, 14, { size: 15, color: PAL.ink, maxWidth: 196 });
+    };
+    chip(-110, 'far', farLbl); chip(110, 'near', nearLbl);
+    ctx.restore();
+    if (!locked && !f.pick) text(ctx, 'Swipe up or down to steer!', cx, cy + 50, { size: 15, color: '#3f7fa6', stroke: { color: '#fff', width: 4 } });
+  }
 
   function hud(ctx) {
     panel(ctx, 14, 14, W - 28, 92, { fill: PAL.cream, r: 22 });
@@ -242,74 +362,54 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     text(ctx, 'faults', W - 66, 77, { size: 14, color: PAL.cocoa });
   }
 
-  // Top-down course map: the serpentine route, numbered obstacles, and a marker for the dog.
-  function courseMap(ctx, t, standsTop) {
-    const mx = 20, my = 118, mw = W - 40, mh = Math.max(0, Math.min(360, standsTop - my - 20));
-    if (mh < 110) return;
-    panel(ctx, mx, my, mw, mh, { fill: '#f6ecd8', r: 22, shadow: true });
-    // field
-    const fx = mx + 12, fy = my + 36, fw = mw - 24, fh = mh - 48;
-    ctx.save(); roundRect(ctx, fx, fy, fw, fh, 16); ctx.clip();
+  // Compact top-down course strip: the winding route, numbered obstacles (ring = obstacle type),
+  // fork decoys as grey dots, and a marker for the dog. The live course below gets the space.
+  function courseMap(ctx, t) {
+    const mx = 20, my = MAP_Y, mw = W - 40, mh = MAP_H;
+    panel(ctx, mx, my, mw, mh, { fill: '#f6ecd8', r: 20, shadow: true });
+    const fx = mx + 10, fy = my + 30, fw = mw - 20, fh = mh - 38;
+    ctx.save(); roundRect(ctx, fx, fy, fw, fh, 14); ctx.clip();
     ctx.fillStyle = '#9fd38a'; ctx.fillRect(fx, fy, fw, fh);
-    ctx.fillStyle = 'rgba(255,255,255,0.13)'; for (let x = fx; x < fx + fw; x += 44) ctx.fillRect(x, fy, 22, fh);
+    ctx.fillStyle = 'rgba(255,255,255,0.13)'; for (let x = fx; x < fx + fw; x += 36) ctx.fillRect(x, fy, 18, fh);
     ctx.restore();
-    ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, fx, fy, fw, fh, 16); ctx.stroke();
-    ctx.font = DISPLAY_FONT(19); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Course map', mx + 16, my + 19);
+    ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, fx, fy, fw, fh, 14); ctx.stroke();
+    ctx.font = DISPLAY_FONT(17); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Course', mx + 14, my + 16);
     const nx = obs.findIndex(o => !o.done);
-    text(ctx, nx >= 0 ? `Next: ${nx + 1} ${OB_NAME[obs[nx].type]}` : 'Home stretch!', mx + mw - 16, my + 19, { size: 15, color: PAL.cocoa, align: 'right' });
-    const pt = (u) => ({ x: fx + fw * (0.5 - 0.4 * Math.cos(3 * Math.PI * u)), y: fy + fh * (0.86 - 0.72 * u) });
-    // obstacles sit at even spacing along the route (never bunched on a hairpin); the dog interpolates between them
+    text(ctx, nx >= 0 ? `Next: ${nx + 1} ${OB_NAME[obs[nx].type]}${obs[nx].fork && !obs[nx].fork.taken ? ' (fork!)' : ''}` : 'Home stretch!', mx + mw - 14, my + 16, { size: 14, color: PAL.cocoa, align: 'right' });
+    const pt = (u) => ({ x: fx + fw * (0.06 + 0.88 * u), y: fy + fh * (0.5 - 0.27 * Math.sin(u * Math.PI * 3)) });
     const mid = (o) => o.x + (o.type === 'weave' ? 125 : o.type === 'seesaw' ? 130 : o.type === 'tunnel' ? 88 : 0);
-    // spread obstacles over the three straight legs of the S-route, keeping clear of the hairpins
-    const legN = [0, 1, 2].map(l => Math.floor(obs.length / 3) + (l < obs.length % 3 ? 1 : 0));
-    const slot = [];
-    legN.forEach((k, l) => { for (let j = 0; j < k; j++) slot.push((l + 0.24 + 0.52 * (j + 0.5) / k) / 3); });
-    const knots = [[START_X, 0], ...obs.map((o, i) => [mid(o), slot[i]]), [finishX, 1]];
+    const knots = [[START_X, 0], ...obs.map((o, i) => [mid(o), (i + 1) / (obs.length + 1)]), [finishX, 1]];
     const uOf = (wx) => {
       if (wx <= knots[0][0]) return 0;
       for (let k = 1; k < knots.length; k++) if (wx <= knots[k][0]) { const [x0, u0] = knots[k - 1], [x1, u1] = knots[k]; return u0 + (u1 - u0) * (wx - x0) / Math.max(1, x1 - x0); }
       return 1;
     };
-    // route: dashed ahead, solid behind
     const du = uOf(S.dogX);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 7; ctx.setLineDash([2, 12]);
-    ctx.beginPath(); for (let i = 0; i <= 120; i++) { const p = pt(i / 120); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); } ctx.stroke(); ctx.setLineDash([]);
-    ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 6;
-    ctx.beginPath(); for (let i = 0; i <= 120 * du; i++) { const p = pt(i / 120); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); } ctx.stroke();
-    // start / finish
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 5; ctx.setLineDash([2, 10]);
+    ctx.beginPath(); for (let i = 0; i <= 100; i++) { const p = pt(i / 100); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); } ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 5;
+    ctx.beginPath(); for (let i = 0; i <= 100 * du; i++) { const p = pt(i / 100); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); } ctx.stroke();
     const s0 = pt(0), s1 = pt(1);
-    ctx.fillStyle = PAL.sky; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; roundRect(ctx, s0.x - 24, s0.y + 8, 48, 18, 6); ctx.fill(); ctx.stroke();
-    text(ctx, 'START', s0.x, s0.y + 17, { size: 11 });
-    ctx.fillStyle = PAL.butter; roundRect(ctx, s1.x - 26, s1.y - 26, 52, 18, 6); ctx.fill(); ctx.stroke();
-    text(ctx, 'FINISH', s1.x, s1.y - 17, { size: 11 });
-    // obstacles
-    const badges = obs.map(o => {
-      const u = uOf(mid(o)), p = pt(u), q = pt(Math.min(1, u + 0.01)), ang = Math.atan2(q.y - p.y, q.x - p.x);
-      return { o, p, ang, bx: p.x, by: p.y + 24 };   // number badge always just below its glyph
-    });
-    // nudge any number badges that still touch apart
-    for (let it = 0; it < 6; it++) for (let a = 0; a < badges.length; a++) for (let b = a + 1; b < badges.length; b++) {
-      const A = badges[a], B = badges[b], dx = B.bx - A.bx, dy = B.by - A.by, d = Math.hypot(dx, dy) || 0.01;
-      if (d < 30) { const k = (30 - d) / 2 / d; A.bx -= dx * k; A.by -= dy * k; B.bx += dx * k; B.by += dy * k; }
+    ctx.fillStyle = PAL.sky; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(s0.x, s0.y, 7, 0, 7); ctx.fill(); ctx.stroke();
+    star(ctx, s1.x, s1.y, 9, PAL.butter);
+    for (const o of obs) {
+      const u = uOf(mid(o)), p = pt(u), cur = nx === o.i;
+      if (o.fork && !o.fork.taken) {  // decoy beside the route
+        const side = o.fork.line === 'far' ? 1 : -1;
+        ctx.fillStyle = '#e6dfd6'; ctx.strokeStyle = 'rgba(90,61,49,0.6)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(p.x, p.y + side * 17, 7, 0, 7); ctx.fill(); ctx.stroke();
+      }
+      ctx.fillStyle = o.done ? (o.faulted ? PAL.coral : '#5fae6e') : '#fff';
+      ctx.strokeStyle = o.done ? PAL.cocoa : OB_COL[o.type]; ctx.lineWidth = cur ? 4 : 3;
+      const r = cur ? 11 + Math.sin(t * 8) : 9.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill(); ctx.stroke();
+      text(ctx, o.done ? (o.faulted ? '×' : '✓') : String(o.i + 1), p.x, p.y + 1, { size: o.done ? 12 : 12, color: o.done ? '#fff' : PAL.ink });
     }
-    for (const { o, p, ang, bx, by } of badges) {
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(ang); mapGlyph(ctx, o.type); ctx.restore();
-      const cur = nx === o.i;
-      ctx.fillStyle = o.done ? (o.faulted ? PAL.coral : '#5fae6e') : cur ? '#fff' : '#fff6ea';
-      ctx.strokeStyle = cur ? PAL.terracotta : PAL.cocoa; ctx.lineWidth = cur ? 3.5 : 2;
-      ctx.beginPath(); ctx.arc(bx, by, cur ? 13 + Math.sin(t * 8) : 11, 0, 7); ctx.fill(); ctx.stroke();
-      text(ctx, o.done ? (o.faulted ? '×' : '✓') : String(o.i + 1), bx, by + 1, { size: o.done ? 14 : 13, color: o.done ? '#fff' : PAL.ink });
-    }
-    // dog marker
-    const dp = pt(du);
-    ctx.fillStyle = 'rgba(59,42,34,0.2)'; ctx.beginPath(); ctx.ellipse(dp.x, dp.y + 4, 14, 5, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = PAL.terracotta; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(dp.x, dp.y - 2 - Math.abs(Math.sin(t * 10)) * 3, 11, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fff'; const py0 = dp.y - 2 - Math.abs(Math.sin(t * 10)) * 3;
-    ctx.beginPath(); ctx.ellipse(dp.x, py0 + 2.5, 4, 3.4, 0, 0, 7); ctx.fill();
-    for (const [ax, ay] of [[-4.5, -2.5], [-1.5, -5], [1.5, -5], [4.5, -2.5]]) { ctx.beginPath(); ctx.arc(dp.x + ax, py0 + ay, 1.6, 0, 7); ctx.fill(); }
-    if (mh > 170) text(ctx, dog.name, dp.x, py0 - 22, { size: 13, color: PAL.terracotta, stroke: { color: '#fff', width: 4 } });
+    const dp = pt(du), bob = Math.abs(Math.sin(t * 10)) * 2;
+    ctx.fillStyle = PAL.terracotta; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(dp.x, dp.y - 14 - bob, 7, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(dp.x - 4, dp.y - 9 - bob); ctx.lineTo(dp.x, dp.y - 3 - bob); ctx.lineTo(dp.x + 4, dp.y - 9 - bob); ctx.fillStyle = PAL.terracotta; ctx.fill();
   }
 
   function lane(ctx, t) {
@@ -342,6 +442,19 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       text(ctx, String(b.o.i + 1), 18, -19.5, { size: 11 });
       ctx.restore();
     }
+    // fork markers: the moment the line locks, as a blue up/down token travelling down the lane
+    for (const o of obs) {
+      if (!o.fork || o.fork.taken) continue;
+      const u = (o.x - FORK_LOCK - S.dogX) / Math.max(60, S.v * (1 + S.boost)), x = 90 + u * LANE_PX;
+      if (x < 20 || x > W + 40) continue;
+      ctx.save(); ctx.translate(x, ty);
+      ctx.fillStyle = o.fork.pick ? '#9cc5a1' : '#8fcbe8'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
+      roundRect(ctx, -20, -30, 40, 60, 16); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff';
+      for (const sy of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, sy * 24); ctx.lineTo(-10, sy * 10); ctx.lineTo(10, sy * 10); ctx.closePath(); ctx.fill(); }
+      ctx.fillRect(-3, -10, 6, 20);
+      ctx.restore();
+    }
     // single judgement pop with a punchy scale-in (never stacks)
     if (S.pop) {
       const j = S.pop, k = j.t < 0.12 ? 0.6 + j.t / 0.12 * 0.55 : 1.15 - Math.min(0.15, (j.t - 0.12) * 0.8);
@@ -353,7 +466,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     const lgY = ty + 64;
     if (lgY + 20 < H) {
       text(ctx, 'Tap on the ring for jumps, weaves & seesaw', W / 2, lgY, { size: 18, color: PAL.cocoa });
-      text(ctx, 'Swipe right for tunnels', W / 2, lgY + 28, { size: 18, color: '#6f8fc9' });
+      text(ctx, obs.some(o => o.fork) ? 'Swipe right for tunnels · up/down at forks' : 'Swipe right for tunnels', W / 2, lgY + 28, { size: 18, color: '#6f8fc9' });
       if (lgY + 64 < H) text(ctx, `Agility skill ${Math.round(skill)} · practise to run faster`, W / 2, lgY + 58, { size: 14, color: 'rgba(90,61,49,0.6)' });
     }
   }
@@ -373,18 +486,10 @@ function arenaBackdrop(ctx, standsTop, t) {
   void t;
 }
 
-function mapGlyph(ctx, type) {
-  ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; ctx.lineCap = 'round';
-  if (type === 'hurdle') { ctx.fillStyle = OB_COL.hurdle; roundRect(ctx, -3, -14, 6, 28, 3); ctx.fill(); ctx.stroke(); }
-  else if (type === 'tunnel') { ctx.fillStyle = OB_COL.tunnel; ctx.beginPath(); ctx.moveTo(-20, -7); ctx.quadraticCurveTo(0, -16, 20, -7); ctx.lineTo(20, 7); ctx.quadraticCurveTo(0, -2, -20, 7); ctx.closePath(); ctx.fill(); ctx.stroke(); }
-  else if (type === 'weave') { ctx.fillStyle = OB_COL.weave; for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(-20 + i * 8, 0, 3, 0, 7); ctx.fill(); ctx.stroke(); } }
-  else { ctx.fillStyle = OB_COL.seesaw; roundRect(ctx, -22, -5, 44, 10, 4); ctx.fill(); ctx.stroke(); ctx.fillStyle = PAL.terracotta; ctx.beginPath(); ctx.arc(0, 0, 3, 0, 7); ctx.fill(); }
-}
-
 function numberFlag(ctx, x, gy, n, o) {
   ctx.save();
   ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, gy + 8); ctx.lineTo(x, gy - 24); ctx.stroke();
-  ctx.fillStyle = o.done ? (o.faulted ? PAL.coral : '#5fae6e') : '#fff6ea';
+  ctx.fillStyle = o.decoy ? '#e6dfd6' : o.done ? (o.faulted ? PAL.coral : '#5fae6e') : '#fff6ea';
   roundRect(ctx, x - 15, gy - 42, 30, 22, 6); ctx.fill(); ctx.stroke();
   text(ctx, String(n), x, gy - 31, { size: 14, color: o.done ? '#fff' : PAL.ink });
   ctx.restore();

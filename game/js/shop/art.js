@@ -252,6 +252,16 @@ export function accessoryArt(ctx, it, t = 0) {
     ctx.beginPath(); ctx.moveTo(-18, -36); ctx.quadraticCurveTo(0, -24, 18, -36); ctx.lineWidth = 6; ctx.strokeStyle = shade(c, -0.15); ctx.stroke();
   } else if (it.style === 'hat') hatArt(ctx, it, t);
 }
+// A little spiral ammonite fossil (cream disc, brown spiral, ribbed edge).
+function ammonite(ctx, x, y, r) {
+  ell(ctx, x, y, r, r); fs(ctx, '#efe4cc', 2);
+  ctx.save(); ctx.translate(x, y);
+  ctx.strokeStyle = '#8e7a5a'; ctx.lineWidth = Math.max(1.4, r * 0.16); ctx.beginPath();
+  for (let a = 0; a < 12.5; a += 0.25) { const rr2 = r * 0.06 + a * r * 0.068; ctx.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2); }
+  ctx.stroke();
+  ctx.lineWidth = 1.2; for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) { ctx.beginPath(); ctx.moveTo(Math.cos(a) * r * 0.72, Math.sin(a) * r * 0.72); ctx.lineTo(Math.cos(a) * r * 0.95, Math.sin(a) * r * 0.95); ctx.stroke(); }
+  ctx.restore();
+}
 function hatArt(ctx, it, t) {
   const c = it.color, c2 = it.color2;
   if (it.hat === 'party') {
@@ -276,8 +286,14 @@ function hatArt(ctx, it, t) {
     ctx.beginPath(); ctx.moveTo(-34, 26); ctx.lineTo(-38, -22); ctx.lineTo(-18, 0); ctx.lineTo(0, -32); ctx.lineTo(18, 0); ctx.lineTo(38, -22); ctx.lineTo(34, 26); ctx.closePath();
     ctx.shadowColor = '#fff3b0'; ctx.shadowBlur = 10 + Math.sin(t * 3) * 6; fs(ctx, c); ctx.shadowBlur = 0;
     rr(ctx, -36, 18, 72, 12, 5); fs(ctx, c2, 2.5);
-    for (const [gx, gy, gc] of [[-38, -24, PAL.sky], [0, -34, c2], [38, -24, PAL.mint]]) { ell(ctx, gx, gy, 5, 5); fs(ctx, gc, 2); }
-    for (const gx of [-18, 0, 18]) { ell(ctx, gx, 8, 4, 5); fs(ctx, gx ? PAL.sky : c2, 2); }
+    if (it.charm === 'fossil') {
+      // Fossil Tiara: a spiral ammonite on every point and a big one on the front
+      for (const [gx, gy, gr] of [[-37, -24, 9], [0, -34, 10], [37, -24, 9], [-18, 8, 8], [18, 8, 8]]) ammonite(ctx, gx, gy, gr);
+      ammonite(ctx, 0, 6, 14);
+    } else {
+      for (const [gx, gy, gc] of [[-38, -24, PAL.sky], [0, -34, c2], [38, -24, PAL.mint]]) { ell(ctx, gx, gy, 5, 5); fs(ctx, gc, 2); }
+      for (const gx of [-18, 0, 18]) { ell(ctx, gx, 8, 4, 5); fs(ctx, gx ? PAL.sky : c2, 2); }
+    }
     shine(ctx, -28, -4, 6, 18, 0.5);
   }
 }
@@ -374,10 +390,66 @@ function roomSwatch(slot, id) {
 function blit(ctx, s, x, y, w, h) { ctx.drawImage(s.canvas, s.sx, s.sy, s.sw, s.sh, x, y, w, h); }
 // Draws a bed exactly as the home does (back + front), centred at (cx, cy) inside a box ~size wide.
 export function drawRoomBedArt(ctx, id, cx, cy, size, t = 0) {
+  if (id === 'basket') { const k = size / 200; ctx.save(); ctx.translate(cx, cy); ctx.scale(k, k); drawWickerBasket(ctx, 0, 20, 'back', t); drawWickerBasket(ctx, 0, 20, 'front', t); ctx.restore(); return; }
   if (!hasRoomDecor('bed', id)) { drawBed(ctx, id, cx, cy, size); return; }
   const k = size / 200;                           // room beds are ~184 px wide (156 * 1.18)
   ctx.save(); ctx.translate(cx, cy); ctx.scale(k, k);
   roomBed(ctx, id, 0, 20, 'back', t); roomBed(ctx, id, 0, 20, 'front', t);
+  ctx.restore();
+}
+// Wicker Basket bed, drawn like room.js beds (ground point x,y; ~184 px wide; part 'back' | 'front').
+// Low woven sides with an over-under weave, a rolled rim, side handles and a pink gingham blanket
+// spilling over the front, so it reads as a cosy basket (not a cage). Offered to room.js as well.
+export function drawWickerBasket(ctx, x, y, part, t = 0) {
+  const rx = 78, ry = 34, rimY = y - 12, baseY = y + 8, wick = '#d2a463', dark = '#9a6a35', mid = '#b98a4f';
+  ctx.save(); ctx.translate(x, y); ctx.scale(1.18, 1.18); ctx.translate(-x, -y);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const weaveRows = (yTop, h, front) => {
+    for (let r = 0, yy = yTop; yy < yTop + h; r++, yy += 6) {
+      for (let a = (r % 2) * 0.13 + 0.03; a < Math.PI; a += 0.26) {
+        const ang = front ? a : Math.PI + a;
+        const px = x + Math.cos(ang) * rx * 0.99, py = yy + Math.sin(ang) * ry;
+        ctx.fillStyle = 'rgba(255,240,205,0.55)'; ctx.beginPath(); ctx.ellipse(px, py, 7.5 * Math.max(0.35, Math.abs(Math.sin(ang))), 2.3, 0, 0, 7); ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(120,80,40,0.45)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(x, yy + 3, rx, ry, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); ctx.stroke();
+    }
+  };
+  if (part === 'back') {
+    ctx.fillStyle = 'rgba(59,42,34,0.2)'; ctx.beginPath(); ctx.ellipse(x, y + 12, rx + 8, ry + 6, 0, 0, 7); ctx.fill();
+    // inner back wall (shaded) and basket floor
+    ctx.fillStyle = mid; ctx.beginPath(); ctx.ellipse(x, rimY, rx, ry, 0, 0, 7); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.ellipse(x, rimY, rx, ry, 0, 0, 7); ctx.clip(); weaveRows(rimY - ry, 22, false); ctx.restore();
+    ctx.fillStyle = 'rgba(90,55,25,0.25)'; ctx.beginPath(); ctx.ellipse(x, rimY + 8, rx * 0.86, ry * 0.7, 0, 0, 7); ctx.fill();
+    // blanket: soft pink gingham with a fold
+    ctx.save(); ctx.beginPath(); ctx.ellipse(x, rimY + 6, rx * 0.84, ry * 0.66, 0, 0, 7); ctx.clip();
+    ctx.fillStyle = '#f6b3c4'; ctx.fillRect(x - rx, rimY - ry, rx * 2, ry * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)'; for (let i = -6; i <= 6; i++) { ctx.fillRect(x + i * 13 - 3, rimY - ry, 6, ry * 2); } for (let j = -3; j <= 3; j++) ctx.fillRect(x - rx, rimY + 6 + j * 11 - 3, rx * 2, 6);
+    ctx.fillStyle = 'rgba(200,90,120,0.18)'; ctx.beginPath(); ctx.ellipse(x - 10, rimY + 12, rx * 0.5, ry * 0.25, -0.15, 0, 7); ctx.fill();
+    ctx.restore();
+    // back half of the rolled rim
+    ctx.strokeStyle = dark; ctx.lineWidth = 9; ctx.beginPath(); ctx.ellipse(x, rimY, rx, ry, 0, Math.PI, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = wick; ctx.lineWidth = 5; ctx.beginPath(); ctx.ellipse(x, rimY - 1, rx, ry, 0, Math.PI, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,240,205,0.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 6]); ctx.beginPath(); ctx.ellipse(x, rimY - 1, rx, ry, 0, Math.PI, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  } else {
+    // front wall: low woven band between the rim and the base
+    ctx.beginPath(); ctx.ellipse(x, rimY, rx, ry, 0, 0, Math.PI); ctx.lineTo(x - rx * 0.95, baseY); ctx.ellipse(x, baseY, rx * 0.95, ry * 0.95, 0, Math.PI, 0, true); ctx.closePath();
+    ctx.fillStyle = wick; ctx.fill();
+    ctx.save(); ctx.clip(); weaveRows(rimY + 2, 24, true); ctx.fillStyle = 'rgba(90,55,25,0.18)'; ctx.fillRect(x - rx, baseY + ry * 0.6, rx * 2, 20); ctx.restore();
+    ctx.strokeStyle = dark; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(x, baseY, rx * 0.95, ry * 0.95, 0, 0.05, Math.PI - 0.05); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - rx, rimY); ctx.lineTo(x - rx * 0.95, baseY); ctx.moveTo(x + rx, rimY); ctx.lineTo(x + rx * 0.95, baseY); ctx.stroke();
+    // blanket corner spilling over the front lip
+    const sway = Math.sin(t * 1.3) * 1.5;
+    ctx.beginPath(); ctx.moveTo(x - 50, rimY + ry * 0.75); ctx.quadraticCurveTo(x - 30, rimY + ry + 2, x - 8, rimY + ry);
+    ctx.lineTo(x - 14 + sway, rimY + ry + 20); ctx.quadraticCurveTo(x - 30, rimY + ry + 26, x - 44 + sway, rimY + ry + 16); ctx.closePath();
+    ctx.fillStyle = '#f6b3c4'; ctx.fill(); ctx.strokeStyle = '#d97c98'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'; for (const [bx, by] of [[-36, 10], [-24, 14], [-28, 22]]) ctx.fillRect(x + bx - 3 + sway * 0.5, rimY + ry + by - 3, 6, 6);
+    // front half of the rolled rim, braided
+    ctx.strokeStyle = dark; ctx.lineWidth = 10; ctx.beginPath(); ctx.ellipse(x, rimY, rx, ry, 0, 0, Math.PI); ctx.stroke();
+    ctx.strokeStyle = wick; ctx.lineWidth = 6; ctx.beginPath(); ctx.ellipse(x, rimY - 1, rx, ry, 0, 0, Math.PI); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,240,205,0.85)'; ctx.lineWidth = 2.2; ctx.setLineDash([5, 6]); ctx.beginPath(); ctx.ellipse(x, rimY - 1, rx, ry, 0, 0, Math.PI); ctx.stroke(); ctx.setLineDash([]);
+    // side handles
+    for (const sd of [-1, 1]) { ctx.strokeStyle = dark; ctx.lineWidth = 6; ctx.beginPath(); ctx.ellipse(x + sd * (rx + 2), rimY - 2, 9, 12, 0, sd < 0 ? Math.PI * 0.5 : -Math.PI * 0.5, sd < 0 ? Math.PI * 1.5 : Math.PI * 0.5); ctx.stroke(); ctx.strokeStyle = wick; ctx.lineWidth = 3; ctx.stroke(); }
+  }
   ctx.restore();
 }
 function decorArt(ctx, it, t) {
@@ -460,9 +532,11 @@ function galaxyBallArt(ctx, t) {
   ctx.fillStyle = 'rgba(255,255,255,0.7)'; ell(ctx, -12, -14, 8, 5, -0.5); ctx.fill();
 }
 // tiny keepsake charm hung on rare accessories (drawn at the item's lower right)
-function charmArt(ctx, charm) {
-  ctx.save(); ctx.translate(26, 22); ctx.scale(0.42, 0.42);
-  ctx.strokeStyle = '#d6a93e'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-10, -44); ctx.lineTo(0, -30); ctx.stroke();
+function charmArt(ctx, charm, t = 0) {
+  ctx.save(); ctx.translate(30, 26); ctx.rotate(Math.sin(t * 2.4) * 0.12); ctx.scale(0.56, 0.56);
+  ctx.strokeStyle = '#d6a93e'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-14, -56); ctx.lineTo(0, -40); ctx.stroke();
+  ell(ctx, 0, -40, 6, 6); fs(ctx, '#f2c14e', 3);
+  ctx.fillStyle = 'rgba(255,255,255,0.9)'; ell(ctx, 0, 0, 40, 40); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#d6a93e'; ctx.stroke();
   const map = { shell: 'shell', feather: 'feather', acorn: 'acorn', seaglass: 'seaglass', key: 'key', fossil: 'fossil' };
   if (charm === 'moon') { ctx.beginPath(); ctx.arc(0, 0, 28, 0.6, Math.PI * 2 - 0.6); ctx.arc(14, 0, 22, Math.PI * 2 - 0.9, 0.9, true); ctx.closePath(); fs(ctx, '#f6f0c8'); }
   else if (map[charm]) foundArt(ctx, { art: map[charm] }, 0);
@@ -489,7 +563,7 @@ export function drawItemArt(ctx, id, x, y, size, { t = 0, locked = false, bob = 
   ctx.fillStyle = 'rgba(59,42,34,0.13)'; ell(ctx, 0, 44, 34, 6); ctx.fill();
   const a = { ...it, id };
   if (it.rare && !locked) rareAura(ctx, t);
-  if (it.kind === 'accessory') { accessoryArt(ctx, a, t); if (it.charm) charmArt(ctx, it.charm); }
+  if (it.kind === 'accessory') { accessoryArt(ctx, a, t); if (it.charm && !(it.charm === 'fossil' && it.hat === 'crown')) charmArt(ctx, it.charm, t); }
   else if (it.kind === 'decor') decorArt(ctx, a, t);
   else if (it.kind === 'found') foundArt(ctx, a, t);
   else switch (it.art) {

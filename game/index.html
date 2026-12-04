@@ -18,6 +18,20 @@
     html, body { margin: 0; height: 100%; background: #3b2a22; overflow: hidden;
       touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
     canvas { position: absolute; display: block; touch-action: none; }
+    /* Back up / Restore save sheet (DOM, so the code can be selected, copied and pasted) */
+    .dg-sheet { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+      background: rgba(40,25,18,0.55); font-family: Nunito, system-ui, sans-serif; touch-action: auto; }
+    .dg-card { width: min(88vw, 440px); background: #fff6ea; border: 3px solid #5a3d31; border-radius: 22px; padding: 18px 18px 16px;
+      box-shadow: 0 6px 0 rgba(59,42,34,0.25); color: #3b2a22; }
+    .dg-card h2 { margin: 0 0 6px; font: 800 24px "Baloo 2", Nunito, sans-serif; color: #c8644a; }
+    .dg-card p { margin: 0 0 10px; font-weight: 700; font-size: 15px; line-height: 1.35; }
+    .dg-card textarea { width: 100%; box-sizing: border-box; border: 2px solid #5a3d31; border-radius: 12px; padding: 8px;
+      font: 600 12px ui-monospace, monospace; background: #fff; color: #3b2a22; resize: none; -webkit-user-select: text; user-select: text; }
+    .dg-row { display: flex; gap: 10px; margin-top: 12px; }
+    .dg-row button { flex: 1; min-height: 50px; border: 3px solid #5a3d31; border-radius: 16px; background: #fbe8d3; color: #3b2a22;
+      font: 900 18px Nunito, sans-serif; box-shadow: 0 4px 0 #b9997f; }
+    .dg-row button.primary { background: #b04a33; color: #fff; box-shadow: 0 4px 0 #7d2f1f; }
+    .dg-row button:active { transform: translateY(3px); box-shadow: none; }
   </style>
 </head>
 <body>

@@ -1,5 +1,5 @@
 // Shop economy: ownership, unlocks, prices, daily deal, buy and sell. Pure logic on game.state.
-import { ITEMS, shopOf, sellValue } from '../data/items.js';
+import { ITEMS, shopOf, sellValue, wearSlot, isWearing } from '../data/items.js';
 
 export function ensureShopState(state) {
   state.inventory ??= {};
@@ -12,6 +12,24 @@ export function ensureShopState(state) {
   state.shop.dealBought ??= '';   // dayKey of the last daily deal bought (one per day)
   state.shop.seen ??= {};         // itemId -> true once inspected (for the "new" sparkle)
   state.shop.swapped ??= 0;       // rare items traded at Mags' cart
+  for (const d of state.dogs || []) migrateWear(d);
+}
+
+// Two outfit slots: dog.headwear (bows, hats) and dog.accessory (collars, bandanas, knits).
+// Old saves kept head items in dog.accessory: move them to headwear (and stray neck items back).
+export function migrateWear(dog) {
+  if (!dog) return;
+  if (dog.headwear === undefined) dog.headwear = null;
+  const a = ITEMS[dog.accessory], h = ITEMS[dog.headwear];
+  if (a && a.kind === 'accessory' && a.slot === 'head') { if (!dog.headwear || (h && h.slot !== 'head')) { const old = dog.headwear; dog.headwear = dog.accessory; dog.accessory = old && ITEMS[old] && ITEMS[old].slot !== 'head' ? old : null; } else dog.accessory = null; }
+  const h2 = ITEMS[dog.headwear];
+  if (h2 && h2.kind === 'accessory' && h2.slot !== 'head') { if (!dog.accessory) dog.accessory = dog.headwear; dog.headwear = null; }
+}
+// Put an accessory on (in its own slot) or take it off. Returns true if now worn.
+export function toggleWear(dog, id) {
+  const k = wearSlot(id);
+  if (dog[k] === id) { dog[k] = null; return false; }
+  dog[k] = id; return true;
 }
 
 export function dayKey(now) {
@@ -26,11 +44,19 @@ export function shopItems(shopId) {
     .sort((a, b) => (ITEMS[a].unlock || 0) - (ITEMS[b].unlock || 0) || ITEMS[a].price - ITEMS[b].price);
 }
 
-// One discounted item per real day, seeded by the date: same deal all day for everyone.
-const DEAL_POOL = Object.keys(ITEMS).filter(id => shopOf(id) && !ITEMS[id].starter && ITEMS[id].price >= 25 && (ITEMS[id].unlock || 0) <= 120);
-export function dailyDeal(now) {
-  const key = dayKey(now), h = hash('deal:' + key);
-  const id = DEAL_POOL[h % DEAL_POOL.length];
+// One discounted item per real day, seeded by the date. Only items the player has unlocked, and for
+// new players only everyday-priced things (so the first deal is something you can actually buy):
+//   paw points < 30 -> list price <= 90;  < 120 -> <= 200;  otherwise anything unlocked.
+const DEAL_POOL = Object.keys(ITEMS).filter(id => shopOf(id) && !ITEMS[id].starter && ITEMS[id].price >= 25);
+export function dealPool(state) {
+  const pp = state ? (state.pawPoints || 0) : 0;
+  const cap = pp < 30 ? 90 : pp < 120 ? 200 : Infinity;
+  const pool = DEAL_POOL.filter(id => (ITEMS[id].unlock || 0) <= pp && ITEMS[id].price <= cap);
+  return pool.length ? pool : DEAL_POOL.filter(id => !ITEMS[id].unlock);
+}
+export function dailyDeal(now, state) {
+  const key = dayKey(now), h = hash('deal:' + key), pool = dealPool(state);
+  const id = pool[h % pool.length];
   const off = [25, 30, 35, 40][(h >>> 8) % 4];
   const it = ITEMS[id];
   return { id, off, day: key, price: Math.max(1, Math.round(it.price * (100 - off) / 100)), was: it.price };
@@ -41,12 +67,18 @@ export function ownedCount(state, id) {
   const n = state.inventory[id] || 0;
   return ITEMS[id]?.starter ? Math.max(1, n) : n;
 }
-export function priceOf(state, id, now) {
-  const d = dailyDeal(now);
-  if (d.id === id && state.shop?.dealBought !== d.day) return d.price;
-  return ITEMS[id].price;
+// List price, or firstPrice while you own none (the starter disc), or today's deal: whichever is lowest.
+export function basePrice(state, id) {
+  const it = ITEMS[id];
+  return it.firstPrice != null && ownedCount(state, id) <= 0 ? Math.min(it.firstPrice, it.price) : it.price;
 }
-export function isDealToday(state, id, now) { const d = dailyDeal(now); return d.id === id && state.shop?.dealBought !== d.day; }
+export function isFirstPrice(state, id) { return basePrice(state, id) < ITEMS[id].price; }
+export function priceOf(state, id, now) {
+  const d = dailyDeal(now, state), base = basePrice(state, id);
+  if (d.id === id && state.shop?.dealBought !== d.day) return Math.min(base, d.price);
+  return base;
+}
+export function isDealToday(state, id, now) { const d = dailyDeal(now, state); return d.id === id && state.shop?.dealBought !== d.day; }
 // Accessories, decor and reusable gear: one is enough (buying more is allowed only for consumables).
 export function isOneOff(id) { const it = ITEMS[id]; return it.kind === 'accessory' || it.kind === 'decor' || !!it.reusable; }
 
@@ -121,7 +153,7 @@ export function buy(state, id, now) {
 // What can be sold, and whether the last one is in use (worn by a dog / placed in the home).
 export function inUse(state, id) {
   const it = ITEMS[id];
-  if (it.kind === 'accessory') return state.dogs.some(d => d.accessory === id);
+  if (it.kind === 'accessory') return state.dogs.some(d => isWearing(d, id));
   if (it.kind === 'decor') return state.decor[it.slot] === it.decor;
   return false;
 }
@@ -145,3 +177,19 @@ export function sell(state, id) {
   state.money += v; state.shop.sold++; state.shop.earned += v;
   return v;
 }
+
+// How to earn: shown when you are short of coins or an item is still locked (buttons go to the scene).
+// Numbers match contest/data.js (Beginner 1st: 120 coins + 8 paw), foster/logic.js (60-300 coins,
+// 40-120 paw per home) and training/learn.js (paw points when a trick becomes known / reliable).
+export const EARN_TIPS = {
+  coins: [
+    { scene: 'contest', label: 'Contests', icon: 'trophy', short: 'Win: about +120', line: 'Win a Beginner contest: about +120 coins' },
+    { scene: 'walk', label: 'Walk', icon: 'paw', short: 'Finds to sell', line: 'Walks find treasures: sell them to Mags' },
+    { scene: 'foster', label: 'Foster', icon: 'heart', short: '+60 to 300', line: 'Foster a pup into a loving home: +60 to 300 coins' },
+  ],
+  paw: [
+    { scene: 'contest', label: 'Contests', icon: 'trophy', short: 'Up to +8 a win', line: 'Contests: up to +8 paw points a win (Beginner)' },
+    { scene: 'training', label: 'Tricks', icon: 'star', short: 'Learn a trick', line: 'Tricks: paw points every time one is learned' },
+    { scene: 'foster', label: 'Foster', icon: 'heart', short: '+40 to 120', line: 'Fostering: +40 to 120 paw points per happy home' },
+  ],
+};

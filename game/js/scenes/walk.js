@@ -11,22 +11,24 @@ import { audio } from '../audio.js';
 import { ITEMS } from '../data/items.js';
 import * as town from '../walk/town.js';
 import { drawSpotIcon } from '../walk/town.js';
-import { drawStreetBack, drawStreetFront, layout, timeOfDay, drawBench } from '../walk/street.js';
+import { drawStreetBack, drawStreetFront, layout, timeOfDay, drawBench, setViewWidth } from '../walk/street.js';
 import { drawKeeper } from '../shop/street.js';
 import { buildTrack, PX_PER_UNIT } from '../walk/events.js';
 import { drawPerson, neighbourDog, drawItemArt, NEIGHBOURS, drawSeatedOwner, BAKER, drawCritter, drawWall } from '../walk/people.js';
 
 // Per growth stage: comfortable range (m), walking speed (px/s), energy per 100 m, rest minutes after a walk.
+// (a full comfy walk costs an adult ~30 energy and ~30 thirst: 2.4 km)
 const STAGE = {
-  puppy: { range: 950, speed: 96, cost: 3.4, rest: 40, label: 'Little legs' },
-  young: { range: 1600, speed: 106, cost: 2.4, rest: 30, label: 'Bouncy' },
-  adult: { range: 2400, speed: 114, cost: 1.7, rest: 30, label: 'Long strider' },
-  senior: { range: 1100, speed: 82, cost: 2.6, rest: 40, label: 'Gentle pace' },
+  puppy: { range: 950, speed: 96, cost: 2.5, rest: 40, label: 'Little legs' },
+  young: { range: 1600, speed: 106, cost: 1.75, rest: 30, label: 'Bouncy' },
+  adult: { range: 2400, speed: 114, cost: 1.25, rest: 30, label: 'Long strider' },
+  senior: { range: 1100, speed: 82, cost: 1.9, rest: 40, label: 'Gentle pace' },
 };
+const THIRST_PER_100M = 1.25;
 const HAND_X = 58, DOG_SCALE = 1.45, DOG_MAX_W = 310, NPC_SCALE = 1.2, LEASH_LEN = 300, LEAD0 = 190;
 const SNIFF_FINDS = ['bottle_cap', 'button', 'pretty_rock', 'marble', 'acorn', 'feather'];
 const BUFFER_S = 0.5;       // a swipe made just before an event starts still counts
-const HURRY_S = 2.6, MAX_FORKS = 2;
+const HURRY_S = 2.6, MAX_FORKS = 2, FORK_MIN_T = 8.5;
 const SHORT = { bakery: 'Bakery', pond: 'Pond', park: 'Park', cafe: 'Café', shop: 'Market Lane', foster: 'Foster Centre', hill: 'Lookout Hill', beach: 'Beach', garden: 'Daisy Row', home: 'Home' };
 
 const S = { mode: 'map', route: [], trace: [], drawing: false, dogId: null, fx: [], t: 0, w: null, sum: null, warned: false, note: null };
@@ -121,6 +123,10 @@ function startWalk() {
     res: { finds: [], friends: [], places: [], nose: 0, bond: 0, fun: 0, energy: 0, thirst: 0, clean: 0, pp: 0, scooped: 0, missed: 0, heel: 0, dragged: 0, splashes: 0, lost: 0, tags: 0, sniffs: 0, eaten: 0 },
     shake: 0, prompt: null, banner: null, ending: 0, offLeash: false, startedAt: game.now(), visited: new Set(),
     hurry: 0, hurried: false, stopT: 0, tugBuf: -9, forks: 0, forkX: 0, squat: 0, snout: 120, dogOpts: null, shopAfter: false,
+    // the physical leash: how hard the dog pulls (pullW), how taut the leash is (tens), where your hand has
+    // been dragged to (hand, px forward of its rest spot), the dog's lean, the leash's swinging sag
+    pullW: 0, tens: 0, hand: 0, lean: 0, sag: 30, sagV: 0, leashK: 240, whiffT: 6 + Math.random() * 4, whiff: 0,
+    zoom: 1, flop: null, flopCD: 10, pantT: 0, thirstSaid: false, tiredSaid: false,
   };
   audio.play('bark');
   audio.music && audio.music('walk');
@@ -145,7 +151,36 @@ function curNeeds(w) {
   const n = w.dog.needs, r = w.res;
   return { energy: clamp(n.energy + r.energy), fun: clamp(n.fun + r.fun), thirst: clamp(n.thirst + r.thirst), clean: clamp(n.clean + r.clean), bond: clamp(w.dog.bond + r.bond) };
 }
-function floater(w, msg, x, y, color = PAL.ink) { w.parts.push({ kind: 'text', msg, x, y, vx: 0, vy: -40, life: 1.8, max: 1.8, color, world: true }); }
+// Floating words queue up: at most one new one every 0.4 s, never the same words twice at once, and the
+// ones on screen stack (drawFloaters) so they never print over each other.
+function floater(w, msg, x, y, color = PAL.ink) {
+  const live = w.parts.filter(p => p.kind === 'text');
+  if (live.some(p => p.msg === msg && p.life > 0.6)) return;
+  const lastAt = Math.max(w.t - 1, ...live.map(p => p.at));
+  const at = Math.max(w.t, lastAt + 0.4);
+  w.parts.push({ kind: 'text', msg, x, y, vx: 0, vy: -26, life: 1.9, max: 1.9, color, world: true, at, delay: at - w.t });
+}
+function drawFloaters(ctx, w, cx) {
+  // newest at the bottom, older ones pushed up above it; the stack never climbs under the HUD
+  const live = w.parts.filter(p => p.kind === 'text' && !(p.delay > 0)).sort((a, b) => b.at - a.at).slice(0, 4);
+  ctx.font = font(22);
+  const boxes = [];
+  for (const p of live) {
+    const hw = ctx.measureText(p.msg).width / 2 + 12, Z = w.zoomT || { z: 1, ax: 0, ay: 0 };
+    const x = clamp(Z.ax + ((p.world ? p.x - cx : p.x) - Z.ax) * Z.z, hw, W - hw);
+    let y = Z.ay + (p.y - Z.ay) * Z.z;
+    for (const b of boxes) if (Math.abs(b.x - x) < b.hw + hw - 10 && y > b.y - 30) y = b.y - 30;
+    boxes.push({ x, y, hw, p });
+  }
+  const top = boxes.length ? Math.min(...boxes.map(b => b.y)) : 0, shift = Math.max(0, 182 - top);
+  for (const b of boxes.reverse()) {
+    const p = b.p, a = Math.max(0, Math.min(1, p.life / p.max * 1.6, (p.max - p.life) * 8));
+    ctx.save(); ctx.globalAlpha = a;
+    const ty = b.y + shift; p.sy = p.sy == null ? ty : p.sy + (ty - p.sy) * 0.3;
+    text(ctx, p.msg, b.x, p.sy, { size: 22, color: p.color, stroke: { color: '#fff', width: 6 } });
+    ctx.restore();
+  }
+}
 function burst(list, x, y, n, kind, world) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 160;
@@ -242,7 +277,7 @@ const EV = {
     },
     meter: (w, e) => ({ label: e.braced > e.tension ? 'Bracing...' : 'Leash strain!', v: Math.max(e.tension, e.braced / 0.9), col: e.braced > e.tension ? '#8cc77a' : PAL.coral }),
     update(w, e, dt) {
-      w.leadT = e.t < 1.3 ? 250 : 330; w.expr = 'excited'; w.pose = 'run'; w.wag = 1; e.boost = w.hold ? 0.7 : 2.0;
+      w.leadT = w.hold ? LEAD0 + 30 : e.t < 1.3 ? 250 : 330; w.expr = 'excited'; w.pose = 'run'; w.wag = 1; e.boost = w.hold ? 0.7 : 2.0;
       if (w.hold) { e.braced += dt; e.tension = Math.max(0, e.tension - dt); } else e.tension += dt / 2.4;
       w.yank = Math.max(w.yank, e.tension);
       if (e.braced > 0.9) {
@@ -250,14 +285,14 @@ const EV = {
         floater(w, 'Good heel!', dogX(w), headY(w), '#3c7a46'); hearts(w, 2); return true;
       }
       if (e.tension >= 1) {
-        w.res.bond -= 1; w.res.dragged++; w.shake = 0.6; audio.play('yip'); w.lead = Math.min(w.lead + 60, 360);
+        w.res.bond -= 1; w.res.dragged++; w.shake = 0.6; audio.play('yip'); w.hand = 90; w.yank = 1;
         floater(w, `Whoa! ${nameOf(w)} is walking YOU!`, dogX(w) - 40, headY(w), PAL.terracotta); return true;
       }
     },
     onTug(w, e) { e.braced += 0.45; e.tension = Math.max(0, e.tension - 0.3); floater(w, 'Easy...', dogX(w), headY(w), PAL.cocoa); return true; },
   },
   gross: {
-    pre: 170, hint: 'tug',
+    pre: 170, hint: (w, e) => (e.phase === 'eat' || e.left ? null : 'tug'),
     start(w, e) { w.prompt = 'A dropped sandwich! Swipe ← to tug: "Leave it!"'; e.gap0 = Math.max(60, e.x - 75 - dogX(w)); },
     meter: (w, e) => ({ label: e.phase === 'eat' ? 'Chomp...' : 'Leave it!', v: e.phase === 'eat' ? 1 : 1 - clamp((e.x - 75 - dogX(w)) / e.gap0, 0, 1), col: PAL.coral }),
     update(w, e, dt) {
@@ -368,7 +403,7 @@ const EV = {
       }
       // proud little stand, looking back at it; walk on after a moment (it is missed if it scrolls away)
       w.pose = 'stand'; w.expr = 'happy'; w.wag = 1; w.look = { x: e.poop.x - camX(w), y: L.ground };
-      w.leadT = LEAD0 + 110; // a proud step forward, so you can see what was left behind
+      w.leadT = LEAD0 + 50; // a proud step forward, so you can see what was left behind
       e.block = !e.poop.got && e.t - e.at < 3.2;
       if (e.poop.got && e.poop.gotT > 1.0) return true;
       if (!e.poop.got && e.t - e.at > 3.2) return true;
@@ -425,6 +460,7 @@ const EV = {
       if (e.phase === 'ask') { w.pose = 'sit'; w.expr = 'excited'; w.wag = 1; w.look = { x: HAND_X, y: L.ground - 180 }; return; }
       if (e.phase === 'free') {
         const ft = e.t - e.at;
+        if (!e.met) { e.met = true; meetPals(w, e); }
         w.offLeash = true;
         updatePals(w, e, dt, L);
         // our dog: chase a tapped pal, run to a tapped spot, or bound about
@@ -432,7 +468,7 @@ const EV = {
         if (e.chase) { tx = e.chase.x; tl = e.chase.lane; }
         if (tx == null || (!e.chase && Math.abs(tx - w.lead) < 20 && Math.abs(tl - w.lane) < 0.15)) {
           if (tx != null && !e.chase) { w.yOff = -30; }
-          e.target = tx = 100 + Math.random() * 340; e.targetLane = tl = (Math.random() - 0.5) * 1.6;
+          const o = openSpot(w, e, null); e.target = tx = o.x; e.targetLane = tl = o.l * 0.9;
         }
         const dx = tx - w.lead, dir = Math.sign(dx); w.facing = dir || w.facing;
         const sp = e.chase ? 380 : 330;
@@ -440,7 +476,7 @@ const EV = {
         w.lane += clamp(tl - w.lane, -2.2 * dt, 2.2 * dt); w.laneT = w.lane;
         w.pose = 'run'; w.expr = 'excited'; w.wag = 1; w.look = e.chase ? { x: HAND_X + e.chase.x, y: dogY(w, L) - 60 } : null;
         if (e.chase && Math.abs(dx) < 70 && Math.abs(tl - w.lane) < 0.45) tagPal(w, e, e.chase);
-        w.res.fun += 2.2 * dt; w.res.energy -= 1.1 * dt;
+        w.res.fun += 2.2 * dt; w.res.energy -= 0.6 * dt; w.res.thirst -= 0.5 * dt;
         if (Math.random() < dt * 3) w.parts.push({ kind: 'dust', x: dogX(w) - w.facing * 40, y: dogY(w, L), vx: -w.facing * 30, vy: -20, life: 0.6, max: 0.6, world: true });
         if (ft > 12) { e.phase = 'return'; w.prompt = null; e.chase = null; audio.play('whistle'); for (const p of e.pals) { p.leaving = true; } }
         return;
@@ -457,13 +493,16 @@ const EV = {
     },
     onTap(w, e, p) {
       if (e.phase !== 'free') return false;
-      const L = layout(H); if (p.y < L.base - 120 || p.y > L.curb + 10) return false;
+      const L = layout(H), z = w.zoom, ax = W / 2, ay = L.curb;
+      p = { x: ax + (p.x - ax) / z, y: ay + (p.y - ay) / z }; // screen → zoomed-out field
+      if (p.y < L.base - 160 || p.y > L.curb + 20) return false;
       // a pal?
       let best = null, bd = 90;
-      for (const pal of e.pals) { const d = Math.hypot(p.x - (HAND_X + pal.x), p.y - (L.ground + pal.lane * L.lane - 50)); if (d < bd) { bd = d; best = pal; } }
+      bd = 130; for (const pal of e.pals) { const d = Math.hypot(p.x - (HAND_X + pal.x), p.y - (L.ground + pal.lane * L.lane - 50)); if (d < bd) { bd = d; best = pal; } }
+      e.lastTapT = w.t;
       if (best) { e.chase = best; audio.play('bark'); floater(w, 'Chase!', HAND_X + best.x + camX(w), L.ground - 170, PAL.terracotta); return true; }
       e.chase = null;
-      e.target = clamp(p.x - HAND_X, 60, W - HAND_X - 50); e.targetLane = clamp((p.y - L.ground) / L.lane, -1, 1); audio.play('whistle');
+      e.target = clamp(p.x - HAND_X, e.fx0 ?? FIELD_X0, e.fx1 ?? FIELD_X1); e.targetLane = clamp((p.y - L.ground) / L.lane, -1, 1); audio.play('whistle');
       w.parts.push({ kind: 'ring', x: p.x + camX(w), y: p.y, life: 0.6, max: 0.6, world: true, vx: 0, vy: 0 });
       return true;
     },
@@ -507,6 +546,33 @@ const EV = {
       w.look = { x: dogX(w) - camX(w) + 200, y: L.ground + (e.nose === 0 ? -120 : 20) };
       if (Math.floor(e.t * 1.2) !== Math.floor((e.t - dt) * 1.2)) floater(w, 'sniff sniff', snoutX(w) + 20, dogY(w, L) - 90, PAL.cocoa);
       if (e.t > 7) takeFork(w, e, e.planned);
+    },
+  },
+  // The Waggle Café's water bowl: a thirsty dog tows you to it and laps it up.
+  water: {
+    pre: 330, hint: null,
+    start(w, e) {
+      e.phase = 'go'; e.level = 1; e.thirsty = curNeeds(w).thirst < 88;
+      if (e.thirsty) { floater(w, curNeeds(w).thirst < 30 ? 'WATER!' : 'A water bowl!', dogX(w) + 40, headY(w), '#3d7fae'); audio.play('bark'); }
+    },
+    meter: (w, e) => (e.phase === 'drink' ? { label: 'Lap lap lap...', v: e.gain / e.need, col: '#7ab8e0' } : null),
+    update(w, e, dt) {
+      const L = layout(H);
+      if (e.phase === 'go') {
+        w.look = { x: e.x - camX(w), y: L.ground - 4 };
+        if (!e.thirsty) { w.expr = 'curious'; if (dogX(w) > e.x + 40) { floater(w, 'Not thirsty, thanks!', dogX(w), headY(w), PAL.cocoa); return true; } return; }
+        w.expr = 'excited'; w.wag = 1; w.laneT = 0;
+        if (snoutX(w) >= e.x - 6) { e.phase = 'drink'; e.at = e.t; e.gain = 0; e.need = clamp(97 - curNeeds(w).thirst, 12, 75); }
+        return;
+      }
+      e.block = true; w.pose = 'drink'; w.expr = 'blissful'; w.wag = 0.9; w.look = { x: e.x - camX(w), y: L.ground };
+      const g = Math.min(dt * 15, e.need - e.gain); e.gain += g; w.res.thirst += g; e.level = Math.max(0.15, 1 - e.gain / 90);
+      if (Math.floor(e.t * 3) !== Math.floor((e.t - dt) * 3)) audio.play('drink');
+      if (Math.random() < dt * 10) w.parts.push({ kind: 'drop', x: e.x + (Math.random() - 0.5) * 30, y: L.ground - 10, vx: (Math.random() - 0.5) * 120, vy: -90 - Math.random() * 120, life: 0.5, max: 0.5, world: true });
+      if (e.gain >= e.need - 0.01 && e.t - e.at > 2.2) {
+        w.res.drank = (w.res.drank || 0) + 1; w.res.bond += 0.5; w.thirstSaid = false;
+        floater(w, 'Ahh! Thirst quenched', dogX(w), headY(w), '#3d7fae'); hearts(w, 2); audio.play('success'); return true;
+      }
     },
   },
   // Little things to look at between the bigger moments.
@@ -593,20 +659,42 @@ const EV = {
 };
 
 // Other dogs playing in Clover Park's off-leash field (screen-space x like w.lead, lane like w.lane).
+// The camera pulls back over the field so three dogs have room to run (x is relative to HAND_X).
+const PARK_ZOOM = 0.62, PARK_OFF = (W / PARK_ZOOM - W) / 2;
+const FIELD_X0 = -PARK_OFF + 80 - HAND_X, FIELD_X1 = W + PARK_OFF - 80 - HAND_X;
+// a free spot on the field, as far as possible from the other dogs
+function openSpot(w, e, self) {
+  let best = null, bd = -1;
+  for (let i = 0; i < 6; i++) {
+    const x0 = e.fx0 ?? FIELD_X0, x1 = e.fx1 ?? FIELD_X1, x = x0 + Math.random() * (x1 - x0), l = (Math.random() - 0.5) * 2;
+    const others = [{ x: w.lead, lane: w.lane }].concat((e.pals || []).filter(p => p !== self).map(p => ({ x: p.tx ?? p.x, lane: p.tl ?? p.lane })));
+    const d = Math.min(...others.map(o => Math.abs(o.x - x) + Math.abs(o.lane - l) * 60));
+    if (d > bd) { bd = d; best = { x, l }; }
+  }
+  return best;
+}
 function spawnPals(w, e) {
   const pool = NEIGHBOURS.slice().sort(() => Math.random() - 0.5).slice(0, 2);
-  e.pals = pool.map((n, i) => ({ n, dog: neighbourDog(n, game.now()), x: W + 60 + i * 120, lane: i ? 0.7 : -0.5, tx: 220 + i * 160, tl: i ? 0.6 : -0.6, face: -1, flee: 0, t: i * 1.7, bow: 0 }));
+  // the field is the park's grass (not the pavement either side of it)
+  const lm = w.street.landmarks.find(l => l.place === 'park'), px = lm ? lm.x - camX(w) - HAND_X : (FIELD_X0 + FIELD_X1) / 2;
+  e.fx0 = Math.max(FIELD_X0, px - 360); e.fx1 = Math.min(FIELD_X1, px + 360);
+  e.pals = pool.map((n, i) => ({ n, dog: neighbourDog(n, game.now()), x: W + PARK_OFF + 60 + i * 140, lane: i ? 0.8 : -0.7, tx: i ? e.fx1 - 20 : e.fx1 - 300, tl: i ? 0.8 : -0.8, face: -1, flee: 0, t: i * 1.7, bow: 0 }));
   e.tags = 0;
 }
 function updatePals(w, e, dt, L) {
   for (const p of e.pals) {
     p.t += dt; if (p.flee > 0) p.flee -= dt; if (p.bow > 0) p.bow -= dt;
-    if (p.leaving) { p.tx = W + 200; }
+    if (p.leaving) { p.tx = W + PARK_OFF + 200; }
     const dx = p.tx - p.x, sp = p.flee > 0 ? 400 : p.leaving ? 320 : 230;
     if (Math.abs(dx) < 12 && Math.abs(p.tl - p.lane) < 0.1 && !p.leaving) {
       // pick a new spot; sometimes stop for a play bow
       if (Math.random() < 0.35) p.bow = 0.9;
-      p.tx = 80 + Math.random() * 360; p.tl = (Math.random() - 0.5) * 1.8;
+      const sp2 = openSpot(w, e, p); p.tx = sp2.x; p.tl = sp2.l;
+    }
+    // never pile up: a pal that ends up on top of another dog (or heading there) picks a fresh spot
+    if (!p.leaving && p.flee <= 0) {
+      const crowd = [{ x: w.lead, lane: w.lane }].concat(e.pals.filter(q => q !== p));
+      if (crowd.some(q => Math.abs(q.x - p.x) < 120 && Math.abs(q.lane - p.lane) < 0.7) && (p.unpile = (p.unpile ?? 0) - dt) <= 0) { const o = openSpot(w, e, p); p.tx = o.x; p.tl = o.l; p.unpile = 0.8; }
     }
     if (p.bow > 0) continue;
     if (Math.abs(dx) > 2) p.face = Math.sign(dx);
@@ -614,11 +702,14 @@ function updatePals(w, e, dt, L) {
     p.lane += clamp(p.tl - p.lane, -1.8 * dt, 1.8 * dt);
   }
 }
+// The dogs you played with at the park count as friends met.
+function meetPals(w, e) {
+  for (const p of e.pals || []) if (!w.res.friends.includes(p.dog.name)) w.res.friends.push(p.dog.name);
+}
 function tagPal(w, e, p) {
   if (p.flee > 0) return;
   e.tags = (e.tags || 0) + 1; w.res.tags++; w.res.fun += 3; p.flee = 1.2; p.bow = 0;
-  p.tx = p.x > w.lead ? clamp(p.x + 220, 80, 460) : clamp(p.x - 220, 80, 460); if (Math.abs(p.tx - p.x) < 100) p.tx = p.x > 270 ? 90 : 450;
-  p.tl = -Math.sign(p.lane || 1) * 0.8;
+  const o = openSpot(w, e, p); p.tx = o.x; p.tl = o.l;
   e.chase = null; hearts(w, 2); audio.play('yip'); w.yOff = -36;
   floater(w, 'Tag! You\'re it!', HAND_X + p.x + camX(w), layout(H).ground - 190, PAL.terracotta);
 }
@@ -682,7 +773,7 @@ function forkAt(w, i) {
   return { opts: [A, B], planned: 0, nose: Math.random() < 0.5 ? 0 : 1, idx: i };
 }
 function maybeFork(w) {
-  if (w.forks >= MAX_FORKS) return false;
+  if (w.forks >= MAX_FORKS || w.t < FORK_MIN_T) return false;
   const nx = w.track.nodeX, sn = snoutX(w), nextE = w.events[w.evI];
   for (let i = 1; i < w.route.length - 1; i++) {
     const x = nx[i];
@@ -733,7 +824,7 @@ function walkUpdate(dt) {
   const leadBefore = w.lead;
 
   // activate next event
-  if (!w.active && !w.ending && !maybeFork(w)) {
+  if (!w.active && !w.ending && !w.flop && !maybeFork(w)) {
     const e = w.events[w.evI];
     if (e && dogX(w) >= e.x - (EV[e.type].pre || 0)) {
       w.active = e; e.t = 0; e.started = true; w.evI++; EV[e.type].start(w, e); if (e.type === 'park') spawnPals(w, e);
@@ -752,21 +843,30 @@ function walkUpdate(dt) {
   if (!w.ending && dogX(w) >= w.track.total - 30 && !w.active) { w.ending = 0.001; w.prog = w.track.total; audio.play('success'); hearts(w, 4); }
   if (w.ending) { w.ending += dt; block = true; w.pose = 'sit'; w.expr = 'blissful'; w.wag = 1; w.look = { x: HAND_X, y: L.ground - 190 }; w.laneT = 0; if (w.ending > 1.6) finishWalk(false); }
 
+  bodyUpdate(w, dt, L, block);
+  const field = w.active && w.active.type === 'park' && w.active.phase === 'free';
+  w.zoom += ((field ? PARK_ZOOM : 1) - w.zoom) * Math.min(1, dt * 2.2);
+  if (Math.abs(w.zoom - 1) < 0.002) w.zoom = 1;
+  if (w.flop) block = true;
+  if (!block && !w.hold && !w.active && w.pullW > 0.3) boost *= 1 + 0.35 * w.pullW * w.tens; // being towed along by an eager nose
+
   // movement
-  const tired = curNeeds(w).energy < 12;
+  const nd = curNeeds(w), slow = (nd.energy < 12 ? 0.6 : w.tired ? 0.75 : 1) * (w.thirsty ? 0.86 : 1);
   // HOLD stops the walk (unless this moment wants a hold for something else); swipe → hurries along
   const holdStop = w.hold && w.holdT > 0.12 && hintOf(w, e) !== 'hold' && !w.offLeash;
   if (w.hurry > 0 && !block) boost *= 1.75;
-  let target = block || holdStop ? 0 : w.P.speed * boost * (tired ? 0.6 : 1);
+  let target = block || holdStop ? 0 : w.P.speed * boost * slow;
   w.speed += (target - w.speed) * Math.min(1, dt * (target > w.speed ? 3 : 6));
   if (w.speed < 1 && target === 0) w.speed = 0;
   const before = w.ox;
   w.ox = Math.min(w.ox + w.speed * dt, w.track.total + 400);
   const dm = pxToM(w.ox - before);
   const over = pxToM(w.ox) > w.P.range ? 2 : 1;
-  w.res.energy -= w.P.cost * over * (w.hurry > 0 ? 1.5 : 1) * dm / 100; w.res.thirst -= 2.4 * dm / 100; w.res.fun += 1.4 * dm / 100;
+  w.res.energy -= w.P.cost * over * (w.hurry > 0 ? 1.5 : 1) * dm / 100; w.res.thirst -= THIRST_PER_100M * dm / 100; w.res.fun += 1.4 * dm / 100;
   if (!w.offLeash) {
     w.lead += (w.leadT - w.lead) * Math.min(1, dt * 3);
+    // the leash is a real length: the dog can only get as far ahead as your hand lets it
+    if (!restingAt(w)) w.lead = Math.min(w.lead, w.leashK + w.hand + 14);
     // steering: the dog follows your finger across the pavement, and drifts back to the middle when nothing is going on
     if (!w.downP && !(e && e.type === 'puddle')) w.laneT += (0 - w.laneT) * Math.min(1, dt * 0.6);
     w.lane += clamp(w.laneT - w.lane, -2.4 * dt, 2.4 * dt);
@@ -833,8 +933,76 @@ function walkUpdate(dt) {
   }
   w.critters = w.critters.filter(c => c.t < c.life && !(c.screen && c.sx > W + 140));
   // particles
-  for (const p of w.parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.kind === 'leaf') { p.y += Math.sin(p.life * 5 + p.rot) * 70 * dt; p.rot += dt * 5; } if (p.kind === 'drop' || p.kind === 'dirt' || p.kind === 'sparkle') p.vy += 700 * dt; }
+  for (const p of w.parts) { if (p.delay > 0) { p.delay -= dt; continue; } p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.kind === 'leaf') { p.y += Math.sin(p.life * 5 + p.rot) * 70 * dt; p.rot += dt * 5; } if (p.kind === 'drop' || p.kind === 'dirt' || p.kind === 'sparkle') p.vy += 700 * dt; }
   w.parts = w.parts.filter(p => p.life > 0);
+}
+
+// Thirst, tiredness and the nose: how the dog's body shapes the walk (and the pull on your hand).
+function bodyUpdate(w, dt, L, block) {
+  const nd = curNeeds(w), name = nameOf(w), ae = w.active;
+  w.thirsty = nd.thirst < 30 && !w.offLeash; w.tired = nd.energy < 18 && !w.offLeash;
+  if (w.thirsty && !w.thirstSaid && !w.ending) {
+    w.thirstSaid = true;
+    const bowl = w.events.some(v => v.type === 'water' && !v.started);
+    floater(w, bowl ? `${name} is panting... water at the café!` : `${name} is panting... so thirsty!`, dogX(w), headY(w), '#3d7fae'); audio.play('pant');
+  }
+  if (w.thirsty) {
+    w.pantT += dt; if (w.pantT > 4.5 && !block) { w.pantT = 0; audio.play('pant'); }
+    if (w.expr === 'happy') w.expr = 'excited'; // tongue out
+    if (w.dogOpts && Math.random() < dt * 3.2 && w.pose !== 'drink') { const a = dogAnchors(w.dog, w.dogOpts); w.parts.push({ kind: 'puff', x: a.mouth.x + camX(w) + 8, y: a.mouth.y + 4, vx: 30, vy: -18, life: 0.7, max: 0.7, world: true }); }
+  }
+  if (w.tired && !w.tiredSaid && !w.ending) { w.tiredSaid = true; floater(w, `${name}'s paws are getting tired...`, dogX(w), headY(w), '#7a62a8'); }
+  // a worn-out dog flops down for a breather now and then (a pep talk gets them up sooner)
+  if (w.flop) {
+    w.flop.t += dt; w.pose = 'lie'; w.expr = 'sleepy'; w.wag = 0.15; w.look = { x: HAND_X, y: L.ground - 160 };
+    if (w.flop.t > w.flop.dur) { w.flop = null; w.prompt = null; w.yOff = -10; floater(w, 'Up we get!', dogX(w), headY(w), '#3c7a46'); }
+  } else if (nd.energy < 15 && !ae && !w.ending && !w.offLeash) {
+    w.flopCD -= dt;
+    if (w.flopCD <= 0) {
+      w.flop = { t: 0, dur: 5, pep: 0 }; w.flopCD = 15 + Math.random() * 6;
+      w.prompt = `${name} flopped down, worn out. Tap them for a pep talk!`; audio.play('whine');
+      floater(w, 'Paws need a rest...', dogX(w), headY(w), '#7a62a8');
+    }
+  }
+  // what the nose wants right now: critters, snacks, smells and sparkles ahead make the dog lean and pull
+  let want = 0;
+  if (ae && !w.offLeash) {
+    if (ae.type === 'pull') want = 1;
+    else if (ae.type === 'gross' && ae.phase !== 'eat' && !ae.finish) want = 0.7;
+    else if (ae.type === 'find' && !ae.phase) want = 0.6;
+    else if (ae.type === 'water' && ae.phase === 'go' && ae.thirsty) want = 0.8;
+    else if (ae.type === 'ambient' && ae.kind === 'lamp' && ae.phase === 'go') want = 0.55;
+    else if (ae.type === 'ambient' && ae.kind === 'bird' && !ae.flew) want = 0.7;
+    else if (ae.type === 'ambient' && ae.kind === 'cat' && !ae.judged) want = 0.65;
+    else if (ae.type === 'friend' && ae.phase === 'approach') want = 0.45;
+  }
+  const nx = w.events[w.evI];
+  if (!ae && nx && nx.type === 'sniff' && nx.x - dogX(w) < 300) want = Math.max(want, 0.55);
+  if (!ae && !w.ending && !w.flop && w.t > 4) { w.whiffT -= dt; if (w.whiffT <= 0) { w.whiff = 1.8; w.whiffT = 9 + Math.random() * 8; } }
+  if (w.whiff > 0) {
+    w.whiff -= dt;
+    if (!ae) { want = Math.max(want, 0.6); w.expr = 'curious'; w.look = { x: dogX(w) - camX(w) + 240, y: L.ground + 16 }; }
+  }
+  if (w.flop || w.offLeash || w.ending || restingAt(w) || (ae && ae.block)) want = 0;
+  if (w.tired) want *= 0.5;
+  w.pullW += (want - w.pullW) * Math.min(1, dt * (want > w.pullW ? 5 : 3));
+  if (!w.offLeash && !restingAt(w)) w.leadT += w.pullW * 130 * (w.hold ? 0.12 : 1);
+  // leash tension and your hand: dragged forward by a pulling dog, braced back while you HOLD
+  const leadMax = w.leashK + w.hand;
+  w.tens = w.offLeash || restingAt(w) ? 0 : clamp((w.lead - (leadMax - 40)) / 40, 0, 1);
+  const strain = w.tens * Math.max(w.pullW, w.hurry > 0 ? 0.4 : 0);
+  const bracing = w.hold && !w.offLeash;
+  w.handT = bracing ? -18 - strain * 10 : strain * 64;
+  w.hand += (w.handT - w.hand) * Math.min(1, dt * (bracing ? 9 : 5));
+  if (!bracing && strain > 0.35) w.yank = Math.max(w.yank, strain * 0.55);
+  w.brace = bracing ? Math.min(1, (w.brace || 0) + dt * 6) : Math.max(0, (w.brace || 0) - dt * 4);
+  w.strain = strain;
+  const wk = game.state.walk;
+  if (bracing && w.pullW > 0.3 && !wk.knowsBrace) { wk.knowsBrace = true; }
+  w.strainT = strain > 0.45 && !bracing && !wk.knowsBrace ? (w.strainT || 0) + dt : 0;
+  // lean: chest-down into the pull, or reined back up when you brace against it
+  const leanT = w.offLeash || w.flop ? 0 : bracing && w.pullW > 0.2 ? -0.08 * w.pullW : w.pullW * (0.35 + 0.65 * w.tens) * 0.11;
+  w.lean += (leanT - w.lean) * Math.min(1, dt * 6);
 }
 
 function finishWalk(early) {
@@ -864,45 +1032,162 @@ function finishWalk(early) {
     heel: r.heel, dragged: r.dragged, splashes: r.splashes, lost: r.lost, tags: r.tags,
     d: { bond: dog.bond - before.bond, fun: dog.needs.fun - before.fun, energy: dog.needs.energy - before.energy, thirst: dog.needs.thirst - before.thirst, clean: dog.needs.clean - before.clean },
     t: 0, camX: camX(w), street: w.street, restMin, shopAfter: w.shopAfter, nose: r.nose,
-    alerts: needAlerts(dog),
+    alerts: walkAlerts(dog, { thirst: dog.needs.thirst - before.thirst, energy: dog.needs.energy - before.energy, clean: dog.needs.clean - before.clean }, r),
   };
   S.mode = 'summary'; S.route = []; S.trace = [];
   audio.play('success');
 }
 
 // ---------- walk drawing ----------
-function leashLine(ctx, hx, hy, cx, cy, taut) {
-  const d = Math.hypot(cx - hx, cy - hy), sag = taut ? 4 : Math.max(10, (LEASH_LEN - d) * 0.55 + 18);
+// A leash of fixed length: it hangs in a swinging curve while there is slack, and snaps straight (and
+// trembles, reddening) as the dog takes up the slack and pulls.
+function leashLine(ctx, hx, hy, cx, cy, sag = null, tens = 0, t = 0) {
+  const d = Math.hypot(cx - hx, cy - hy);
+  if (sag == null) sag = Math.sqrt(Math.max(0, 3 * d * (LEASH_LEN - d) / 8));
+  const mx = (hx + cx) / 2, my = (hy + cy) / 2, nx = -(cy - hy) / Math.max(1, d), ny = (cx - hx) / Math.max(1, d);
+  const buzz = tens > 0.5 ? Math.sin(t * 55) * 2.2 * tens : 0;
+  const qx = mx + nx * buzz, qy = my + Math.max(0, sag) * 2 + ny * buzz;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 7;
-  ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo((hx + cx) / 2, (hy + cy) / 2 + sag, cx, cy); ctx.stroke();
-  ctx.strokeStyle = taut ? '#e0573c' : PAL.coral; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo((hx + cx) / 2, (hy + cy) / 2 + sag, cx, cy); ctx.stroke();
+  const path = () => { ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo(qx, qy, cx, cy); };
+  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 7 + tens; path(); ctx.stroke();
+  const r = Math.round(239 - 15 * tens), g = Math.round(138 - 60 * tens), b = Math.round(106 - 50 * tens);
+  ctx.strokeStyle = `rgb(${r},${g},${b})`; ctx.lineWidth = 4; path(); ctx.stroke();
+  if (tens > 0.55) { // strain ticks along a taut leash
+    ctx.strokeStyle = `rgba(224,87,60,${(tens - 0.55) * 2})`; ctx.lineWidth = 2.5;
+    for (const k of [0.3, 0.5, 0.7]) { const px = hx + (cx - hx) * k, py = hy + (cy - hy) * k; ctx.beginPath(); ctx.moveTo(px + nx * 7, py + ny * 7 - 2); ctx.lineTo(px + nx * 13, py + ny * 13 - 4); ctx.moveTo(px - nx * 7, py - ny * 7 + 2); ctx.lineTo(px - nx * 13, py - ny * 13 + 4); ctx.stroke(); }
+  }
   ctx.fillStyle = '#c9c4bd'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 7); ctx.fill(); ctx.stroke();
+  return { qx, qy };
 }
-const collarOf = (w, o) => { const b = dogBounds(w.dog, o); return { x: o.x + o.facing * b.w * 0.17, y: b.y + b.h * 0.42 }; };
-function drawHandAndLeash(ctx, w, L, dogOpts) {
+const collarOf = (w, o) => {
+  const b = dogBounds(w.dog, o), c = { x: o.x + o.facing * b.w * 0.17, y: b.y + b.h * 0.42 }, lp = w.leanPivot;
+  if (!lp) return c;
+  const ca = Math.cos(lp.a), sa = Math.sin(lp.a), dx = c.x - lp.x, dy = c.y - lp.y;
+  return { x: lp.x + dx * ca - dy * sa, y: lp.y + dx * sa + dy * ca };
+};
+function handPos(w, L) {
   const bob = w.speed > 10 ? Math.sin(w.step * Math.PI) * 4 : Math.sin(w.t * 2) * 1.5;
-  const yank = w.yank * (8 + Math.sin(w.t * 40) * 4);
-  const hx = HAND_X - w.tug * 18 - (w.hold ? 10 : 0) + yank * 2.2, hy = L.ground - 200 + bob + w.tug * 6 + yank * 0.6;
-  const taut = w.lead > 265 || w.tug > 0.3 || w.yank > 0.2;
-  if (!w.offLeash) { const c = collarOf(w, dogOpts); leashLine(ctx, hx + 6, hy + 4, c.x, c.y, taut); }
-  // sleeve + hand reaching in from the left (that's you!)
-  ctx.save(); ctx.translate(hx, hy); ctx.rotate(-0.12 + w.tug * 0.25 + w.yank * 0.2);
+  const shakeY = (w.strain || 0) > 0.3 && !w.hold ? Math.sin(w.t * 38) * 3 * w.strain : 0;
+  const yank = w.yank * (6 + Math.sin(w.t * 40) * 3);
+  return { x: HAND_X + w.hand - w.tug * 18 + yank, y: L.ground - 200 + bob + w.tug * 6 + yank * 0.5 + shakeY + (w.brace || 0) * 6 };
+}
+function drawHandAndLeash(ctx, w, L, dogOpts) {
+  const { x: hx, y: hy } = handPos(w, L), br = w.brace || 0;
+  let lp = null;
+  if (!w.offLeash) {
+    const c = collarOf(w, dogOpts), d = Math.hypot(c.x - hx - 6, c.y - hy - 4);
+    // remember the leash's reach so the update can keep the dog inside it
+    const dy = c.y - hy - 4, reach = Math.sqrt(Math.max(0, LEASH_LEN * LEASH_LEN - dy * dy));
+    w.leashK = reach - (c.x - dogOpts.x) + 6 - (HAND_X + w.hand - hx);
+    // slack swings like a rope: a damped spring toward the hanging sag
+    const target = Math.sqrt(Math.max(0, 3 * d * (LEASH_LEN - d) / 8));
+    w.sagV += ((target - w.sag) * 60 - w.sagV * 7) / 60; w.sag += w.sagV / 60;
+    if (target < 2) { w.sag = Math.min(w.sag, target + 1); w.sagV = 0; }
+    lp = leashLine(ctx, hx + 6, hy + 4, c.x, c.y, w.sag, w.tens, w.t);
+    lp.hx = hx + 6; lp.hy = hy + 4; lp.cx = c.x; lp.cy = c.y;
+  }
+  w.leashPts = lp;
+  // sleeve + hand reaching in from the left (that's you!). Dragged forward it stretches out with speed
+  // lines; braced (HOLD) it pulls back, wrist cocked, knuckles tight.
+  const yankRot = (w.strain || 0) * 0.28 * (w.hold ? 0 : 1);
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(-0.12 + w.tug * 0.25 + w.yank * 0.2 + yankRot - br * 0.3);
   ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
-  ctx.fillStyle = '#7fb6d9'; roundRect(ctx, -150, -22, 140, 44, 20); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.35)'; for (let i = 0; i < 4; i++) ctx.fillRect(-140 + i * 28, -20, 8, 40);
+  ctx.fillStyle = '#7fb6d9'; roundRect(ctx, -190, -22, 180, 44, 20); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'; for (let i = 0; i < 5; i++) ctx.fillRect(-180 + i * 30 + (br ? 4 : 0), -20, 8, 40);
+  if (br > 0.3) { ctx.strokeStyle = 'rgba(59,42,34,0.45)'; ctx.lineWidth = 2; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-60 - i * 12, -18); ctx.quadraticCurveTo(-54 - i * 12, 0, -60 - i * 12, 18); ctx.stroke(); } ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; }
   ctx.fillStyle = '#e9e1d6'; roundRect(ctx, -22, -24, 20, 48, 9); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#f2c9a6'; ctx.beginPath(); ctx.ellipse(10, 0, 20, 17, 0, 0, 7); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(18, -11, 9, 6, -0.4, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#f2c9a6'; ctx.beginPath(); ctx.ellipse(10, 0, 20 - br * 2, 17, 0, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(18 - br * 6, -11 + br * 3, 9, 6, -0.4, 0, 7); ctx.fill(); ctx.stroke();
   ctx.strokeStyle = PAL.coral; ctx.lineWidth = 6; ctx.beginPath(); ctx.ellipse(12, 4, 9, 16, 0.2, 0, 7); ctx.stroke();
-  ctx.fillStyle = '#f2c9a6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(22, -2 + i * 9, 8, 5, 0, 0, 7); ctx.fill(); ctx.stroke(); }
+  ctx.fillStyle = br > 0.5 ? '#f7dcc4' : '#f2c9a6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(22 - br * 4, -2 + i * 9, 8, 5 - br, 0, 0, 7); ctx.fill(); ctx.stroke(); }
   ctx.restore();
+  // speed lines when the dog is towing you; grip sparks when you brace against it
+  if ((w.strain || 0) > 0.3 && !w.hold) {
+    ctx.strokeStyle = `rgba(90,61,49,${0.5 * w.strain})`; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) { const yy = hy - 16 + i * 16, ph = (w.t * 6 + i * 0.33) % 1; ctx.beginPath(); ctx.moveTo(hx - 60 - ph * 30, yy); ctx.lineTo(hx - 30 - ph * 30, yy); ctx.stroke(); }
+  }
+  if (br > 0.5 && w.pullW > 0.25) {
+    ctx.strokeStyle = PAL.terracotta; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) { const a = -2.3 + i * 0.5 + Math.sin(w.t * 20 + i) * 0.08; ctx.beginPath(); ctx.moveTo(hx + 4 + Math.cos(a) * 30, hy + Math.sin(a) * 30); ctx.lineTo(hx + 4 + Math.cos(a) * 42, hy + Math.sin(a) * 42); ctx.stroke(); }
+  }
+}
+// ---------- contextual hints: a ghost finger on the thing to touch, an arrow on the leash ----------
+function ghostFinger(ctx, x, y, t, mode = 'tap', label = null) {
+  let ox = 0, oy = 0, press = 0;
+  if (mode === 'tap') { const k = (t * 1.3) % 1; press = k < 0.3 ? Math.sin(k / 0.3 * Math.PI) : 0; oy = 10 - press * 10; }
+  else if (mode === 'hold') press = 0.75 + 0.25 * Math.sin(t * 5);
+  else if (mode === 'swipeL' || mode === 'swipeR') { const k = (t * 0.9) % 1; ox = (mode === 'swipeL' ? -1 : 1) * Math.min(1, k / 0.75) * 90; press = k < 0.8 ? 1 : 0; }
+  else if (mode === 'drag') { const k = (t * 0.7) % 1; oy = Math.sin(k * Math.PI * 2) * 38; press = 1; }
+  const fx = x + ox, fy = y + oy;
+  ctx.save();
+  if (press > 0) {
+    ctx.fillStyle = `rgba(239,138,106,${0.28 * press})`; ctx.beginPath(); ctx.arc(fx, fy, 30, 0, 7); ctx.fill();
+    ctx.strokeStyle = `rgba(239,138,106,${0.8 * press})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(fx, fy, 16 + (1 - press) * 16, 0, 7); ctx.stroke();
+  }
+  if (mode === 'swipeL' || mode === 'swipeR' || mode === 'drag') { // the path the finger takes
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 5; ctx.setLineDash([6, 8]); ctx.beginPath();
+    if (mode === 'drag') { ctx.moveTo(x, y - 40); ctx.lineTo(x, y + 40); } else { ctx.moveTo(x, y); ctx.lineTo(x + (mode === 'swipeL' ? -90 : 90), y); }
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+  const s = 1 - press * 0.08;
+  ctx.translate(fx, fy); ctx.scale(s, s); ctx.globalAlpha = 0.92;
+  ctx.fillStyle = '#f2c9a6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.ellipse(10, 34, 15, 22, -0.25, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(1, 10, 7.5, 15, -0.15, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.ellipse(0, 1, 3.5, 2.4, 0, 0, 7); ctx.fill();
+  ctx.restore();
+  if (label) {
+    ctx.font = font(16); const tw = ctx.measureText(label).width + 22, lx = clamp(x + 4, tw / 2 + 6, W - tw / 2 - 6), ly = y + 76;
+    panel(ctx, lx - tw / 2, ly - 15, tw, 30, { fill: PAL.coral, r: 15, shadow: false });
+    text(ctx, label, lx, ly + 1, { size: 16, color: '#fff', stroke: { color: PAL.cocoa, width: 3 } });
+  }
+}
+// chevrons sliding along the leash toward your hand: "pull back / brace"
+function leashArrow(ctx, w, t, col = PAL.coral) {
+  const lp = w.leashPts; if (!lp) return;
+  const at = (k) => { const u = 1 - k; return { x: u * u * lp.hx + 2 * u * k * lp.qx + k * k * lp.cx, y: u * u * lp.hy + 2 * u * k * lp.qy + k * k * lp.cy }; };
+  for (let i = 0; i < 3; i++) {
+    const k = 0.78 - (((t * 0.8) + i / 3) % 1) * 0.56, p = at(k), q = at(k - 0.04), ang = Math.atan2(q.y - p.y, q.x - p.x);
+    ctx.save(); ctx.translate(p.x, p.y - 16); ctx.rotate(ang); ctx.globalAlpha = 0.9;
+    ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -10); ctx.lineTo(-1, 0); ctx.lineTo(-6, 10); ctx.closePath(); ctx.stroke(); ctx.fill();
+    ctx.restore();
+  }
+}
+// Only when needed: what this moment wants, shown on the thing itself, and only until you do it.
+function drawHints(ctx, w, L, cx) {
+  const e = w.active, want = hintOf(w, e), t = w.t, hp = handPos(w, L), name = nameOf(w);
+  const dogPt = () => { const b = w.dogOpts ? dogBounds(w.dog, w.dogOpts) : { x: dogX(w) - cx - 80, y: L.ground - 160, w: 160, h: 160 }; return { x: b.x + b.w * 0.5, y: b.y + b.h * 0.45 }; };
+  if (w.flop && w.flop.pep === 0 && w.flop.t > 0.8) { const d = dogPt(); ghostFinger(ctx, d.x, d.y, t, 'tap', `Pep talk!`); return; }
+  if (!e) {
+    // a dog towing you for a while: show how to brace (the arrow sits on the leash itself)
+    if (w.strainT > 0.9 && !w.hold) { leashArrow(ctx, w, t); ghostFinger(ctx, hp.x + 14, hp.y + 8, t, 'hold', 'HOLD to brace'); }
+    return;
+  }
+  const since = e.t || 0;
+  if (want === 'hold' && !w.hold && since > 0.35) { leashArrow(ctx, w, t); ghostFinger(ctx, hp.x + 14, hp.y + 8, t, 'hold', e.type === 'pull' ? 'HOLD! Brace!' : 'HOLD'); return; }
+  if (want === 'tug' && since > 0.25 && !e.finish) { leashArrow(ctx, w, t, '#e0573c'); ghostFinger(ctx, hp.x + 40, hp.y + 8, t, 'swipeL', 'Swipe ← Leave it!'); return; }
+  if (want === 'steer' && !w.steering && !e.hit && !e.dodged) { const d = dogPt(); ghostFinger(ctx, d.x + 20, d.y + 10, t, 'drag', 'Drag ↕ to steer'); return; }
+  if (want !== 'tap') return;
+  // tap targets: a find or a tossed treat, the poop, a pal in the park, your resting dog, a waving neighbour
+  const it = w.items.find(i => !i.got && !i.lost);
+  if (it) { ghostFinger(ctx, it.x - cx + 26, it.y - 4, t, 'tap'); return; }
+  const pp = w.poops.find(q => !q.got && !q.miss && (q.drop == null || q.drop >= 1));
+  if (pp) { const gx = pp.x - cx, gy = L.ground + (pp.lane || 0) * L.lane - 4; ghostFinger(ctx, gx + 6, gy, t, 'tap', 'Scoop it!'); return; }
+  if (e.type === 'park' && e.phase === 'free' && e.pals && !e.chase && (e.tags || 0) < 2 && (w.t - (e.lastTapT || -9)) > 2.5) {
+    let best = null; for (const p of e.pals) if (p.flee <= 0 && (!best || Math.abs(p.x - w.lead) > Math.abs(best.x - w.lead))) best = p;
+    if (best) ghostFinger(ctx, HAND_X + best.x, L.ground + best.lane * L.lane - 70, t, 'tap', `Chase ${best.dog.name}!`);
+    return;
+  }
+  if (e.type === 'bench' && e.phase === 'rest' && (e.pets || 0) < 2) { const d = dogPt(); ghostFinger(ctx, d.x, d.y - 20, t, 'tap', `Cuddle ${name}`); return; }
+  if (e.type === 'ambient' && e.kind === 'wave' && !e.waved) { const x = e.wx - cx; if (x < W - 60 && x > 60) ghostFinger(ctx, x + 10, L.base - 150, t, 'tap', 'Wave back!'); }
 }
 const restingAt = (w) => (w.active && w.active.type === 'bench' && w.active.phase === 'rest' ? w.active : null);
 
 function drawProps(ctx, w, L, cx) {
   for (const e of w.events) if (e.type === 'bench') { const x = e.x - cx; if (x > -200 && x < W + 200) drawBench(ctx, x - 20, L.base + 2); }
+  for (const e of w.events) if (e.type === 'water') { const x = e.x - cx; if (x > -160 && x < W + 160) drawWaterBowl(ctx, x, L, e.level ?? 1, w.t); }
   // background characters: a neighbour waving over the fence, a cat on a wall, the baker / shopkeeper at their door
   for (const e of w.events) {
     if (e.type === 'ambient' && e.kind === 'wave' && e.started && !e.done && e.who) {
@@ -1011,10 +1296,6 @@ function drawPoopFx(ctx, w, L, cx) {
     }
     if (p.miss || (p.drop != null && p.drop < 1)) continue;
     const pr = (w.t * 1.5) % 1; ctx.strokeStyle = `rgba(239,138,106,${1 - pr})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(gx, gy - 12, 30 + pr * 28, 0, 7); ctx.stroke();
-    ctx.save(); ctx.translate(gx - 44, gy - 70 + Math.sin(w.t * 5) * 4);
-    drawBag(ctx, 0, 0, 0.8, false, w.t, true);
-    text(ctx, 'tap', 0, 28, { size: 15, color: PAL.ink, stroke: { color: '#fff', width: 4 } });
-    ctx.restore();
   }
 }
 function drawPoop(ctx, x, y, s = 1, local = false) {
@@ -1039,6 +1320,24 @@ function drawBag(ctx, x, y, s, closed, t, icon_ = false) {
     ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(-12, -18, 5, 30);
     icon(ctx, 'paw', 2, 0, 16, 'rgba(59,42,34,0.45)');
   }
+  ctx.restore();
+}
+// The Waggle Café's water bowl on the pavement, with its little chalkboard sign.
+function drawWaterBowl(ctx, x, L, level, t) {
+  const sx = x + 70, sy = L.base + 6; // A-frame sign at the back of the pavement
+  ctx.save(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
+  ctx.fillStyle = '#a77b55'; ctx.beginPath(); ctx.moveTo(sx - 30, sy); ctx.lineTo(sx - 18, sy - 78); ctx.lineTo(sx + 18, sy - 78); ctx.lineTo(sx + 30, sy); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#3f4a44'; ctx.beginPath(); ctx.moveTo(sx - 23, sy - 8); ctx.lineTo(sx - 15, sy - 70); ctx.lineTo(sx + 15, sy - 70); ctx.lineTo(sx + 23, sy - 8); ctx.closePath(); ctx.fill();
+  text(ctx, 'WATER', sx, sy - 52, { size: 11, color: '#fff' }); text(ctx, 'for', sx, sy - 39, { size: 10, color: '#cfe8f5' }); text(ctx, 'DOGS', sx, sy - 26, { size: 11, color: '#fff' });
+  icon(ctx, 'paw', sx, sy - 14, 9, '#ffd97a');
+  // the bowl
+  const by = L.ground - 2;
+  ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.ellipse(x, by + 6, 40, 8, 0, 0, 7); ctx.fill();
+  const g = ctx.createLinearGradient(x - 34, 0, x + 34, 0); g.addColorStop(0, '#9aa7b0'); g.addColorStop(0.45, '#eef3f6'); g.addColorStop(1, '#8b98a2');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - 36, by - 16); ctx.lineTo(x - 28, by + 4); ctx.quadraticCurveTo(x, by + 9, x + 28, by + 4); ctx.lineTo(x + 36, by - 16); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#dfe7ec'; ctx.beginPath(); ctx.ellipse(x, by - 16, 36, 8, 0, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#7ab8e0'; ctx.beginPath(); ctx.ellipse(x, by - 15, 30 * (0.55 + 0.45 * level), 5.5 * (0.55 + 0.45 * level), 0, 0, 7); ctx.fill();
+  const rr = (t * 0.9) % 1; ctx.strokeStyle = `rgba(255,255,255,${0.8 * (1 - rr)})`; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.ellipse(x + 6, by - 15, 4 + rr * 16, 1 + rr * 3, 0, 0, 7); ctx.stroke();
   ctx.restore();
 }
 function drawBakerHat(ctx, x, by) {
@@ -1168,7 +1467,10 @@ function drawPad(ctx, w, L, choice) {
   const chH = Math.min(58, Math.max(44, bh * 0.22)), chY = top + 12;
   const e = w.active, def = e ? EV[e.type] : null;
   // prompt (choices put their buttons here instead)
-  const soft = w.ending ? 'Home sweet home!' : w.offLeash ? '' : w.stopT > 0.4 ? `Stopped for a sniff. Let go to walk on` : w.hurry > 0 ? 'Hurrying! Swipe → again to keep it up' : `Walking ${nameOf(w)}... swipe → to hurry, HOLD to stop`;
+  const nm = nameOf(w), bowlAhead = w.events.some(v => v.type === 'water' && !v.started);
+  const soft = w.ending ? 'Home sweet home!' : w.offLeash ? '' : w.stopT > 0.4 ? `Stopped for a sniff. Let go to walk on` : w.hurry > 0 ? 'Hurrying! Swipe → again to keep it up'
+    : w.pullW > 0.4 && !w.hold ? `${nm} is pulling you along! HOLD to brace` : w.hold && w.pullW > 0.25 ? `Bracing... ${nm} eases off` : w.thirsty ? `${nm} is panting. ${bowlAhead ? 'Water bowl at the Waggle Café ahead!' : 'A drink at home soon!'}`
+    : w.tired ? `${nm} is tired: nice and easy now` : w.t < 9 && !w.interacted ? `Walking ${nm}... HOLD to stop, swipe → to hurry` : `Walking ${nm} around ${town.TOWN_NAME}`;
   const msg = choice ? '' : (w.prompt || soft);
   const strong = !!w.prompt && !choice;
   if (msg) {
@@ -1181,44 +1483,25 @@ function drawPad(ctx, w, L, choice) {
     lines.slice(0, 3).forEach((l, i) => text(ctx, l, x0 + pw / 2, py + 8 + lh / 2 + i * lh, { size: strong ? 20 : 17, color: strong ? PAL.ink : PAL.cocoa, maxWidth: pw - 12 }));
     if (strong) ctx.restore();
   }
-  // event meter
+  // event meter, along the bottom of the pad (the leash controls are taught on the dog and leash itself)
   const m = def && def.meter ? def.meter(w, e) : null;
-  const ctrlY = top + bh - 44;
-  // the leash grip: a little diagram of what your finger can do (it lights up with what you are doing)
-  const want0 = hintOf(w, e);
-  const gTop = top + 12 + (choice ? chH + 8 : msg ? (strong ? 70 : 56) : 0), gBot = ctrlY - (m ? 46 : 8), gy = (gTop + gBot) / 2, gx = x0 + pw / 2, gr = Math.min(34, (gBot - gTop) / 2 - 6);
-  if (gr > 16) {
-    const on = (id) => want0 === id, act = (id) => (id === 'hold' && w.hold) || (id === 'tug' && w.tug > 0.2) || (id === 'steer' && w.steering) || (id === 'hurry' && w.hurry > 0);
-    const arrow = (x, y, ang, id) => { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); const sc = on(id) ? 1 + Math.sin(w.t * 8) * 0.12 : 1; ctx.scale(sc, sc); ctx.fillStyle = act(id) ? '#8cc77a' : on(id) ? PAL.coral : 'rgba(90,61,49,0.22)'; ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-6, -12); ctx.lineTo(-2, 0); ctx.lineTo(-6, 12); ctx.closePath(); ctx.fill(); ctx.restore(); };
-    arrow(gx - gr - 30 - (w.tug > 0.2 ? 8 : 0), gy, Math.PI, 'tug');
-    arrow(gx + gr + 30 + (w.hurry > 0 ? 8 + Math.sin(w.t * 12) * 3 : 0), gy, 0, 'hurry');
-    arrow(gx, gy - gr - 18, -Math.PI / 2, 'steer'); arrow(gx, gy + gr + 18, Math.PI / 2, 'steer');
-    ctx.fillStyle = act('hold') ? 'rgba(140,199,122,0.45)' : on('hold') ? `rgba(239,138,106,${0.25 + 0.15 * Math.sin(w.t * 8)})` : 'rgba(90,61,49,0.08)';
-    ctx.beginPath(); ctx.arc(gx, gy, gr + (w.hold ? 4 : 0), 0, 7); ctx.fill();
-    ctx.strokeStyle = PAL.coral; ctx.lineWidth = 7; ctx.beginPath(); ctx.ellipse(gx, gy, gr * 0.38, gr * 0.66, 0.2, 0, 7); ctx.stroke();
-    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(gx, gy, gr * 0.38 + 4, gr * 0.66 + 4, 0.2, 0, 7); ctx.stroke();
-    ctx.strokeStyle = PAL.coral; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(gx + gr * 0.2, gy + gr * 0.6); ctx.quadraticCurveTo(gx + gr * 1.6, gy + gr * 1.1, gx + gr * 2.6 + Math.sin(w.t * 3) * 4, gy + gr * 0.2); ctx.stroke();
-  }
+  const gauge = !choice && !w.offLeash && !restingAt(w) && !w.ending;
   if (m) {
-    const my2 = ctrlY - 34, v = clamp(m.v, 0, 1);
-    text(ctx, m.label, x0 + 4, my2 - 2, { size: 15, align: 'left', color: PAL.cocoa });
-    ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, x0 + 4, my2 + 10, pw - 8, 14, 7); ctx.fill();
-    ctx.fillStyle = m.col; roundRect(ctx, x0 + 4, my2 + 10, Math.max(14, (pw - 8) * v), 14, 7); ctx.fill();
-    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, x0 + 4, my2 + 10, pw - 8, 14, 7); ctx.stroke();
+    const my2 = top + bh - 42, v = clamp(m.v, 0, 1);
+    text(ctx, m.label, x0 + 4, my2 - 2, { size: 16, align: 'left', color: PAL.cocoa });
+    ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, x0 + 4, my2 + 10, pw - 8, 16, 8); ctx.fill();
+    ctx.fillStyle = m.col; roundRect(ctx, x0 + 4, my2 + 10, Math.max(16, (pw - 8) * v), 16, 8); ctx.fill();
+    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, x0 + 4, my2 + 10, pw - 8, 16, 8); ctx.stroke();
   }
-  // control chips: the one this moment wants pulses
-  const want = want0;
-  const chips = [['hold', w.stopT > 0.4 ? 'STOP' : 'HOLD'], ['tug', '← TUG'], ['hurry', 'GO →'], ['steer', '↕'], ['tap', 'TAP']];
-  const cw = (pw - 4 * 5) / 5;
-  chips.forEach(([id, lab], i) => {
-    const cx = x0 + i * (cw + 5), on = want === id, active = (id === 'hold' && w.hold) || (id === 'tug' && w.tug > 0.2) || (id === 'steer' && w.steering) || (id === 'hurry' && w.hurry > 0);
-    ctx.save();
-    if (on) { const p = 1 + Math.sin(w.t * 8) * 0.05; ctx.translate(cx + cw / 2, ctrlY + 18); ctx.scale(p, p); ctx.translate(-cx - cw / 2, -ctrlY - 18); }
-    ctx.fillStyle = active ? '#8cc77a' : on ? PAL.coral : 'rgba(90,61,49,0.08)'; roundRect(ctx, cx, ctrlY, cw, 36, 14); ctx.fill();
-    if (on || active) { ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.stroke(); }
-    text(ctx, lab, cx + cw / 2, ctrlY + 18, { size: 14, color: on || active ? '#fff' : PAL.cocoa, maxWidth: cw - 6, stroke: on || active ? { color: PAL.cocoa, width: 3 } : undefined });
-    ctx.restore();
-  });
+  if (gauge && (!m || bh > 190)) {
+    // a live leash gauge: slack ... taut, and "Bracing!" while you HOLD against a pull
+    const gy = top + bh - (m ? 82 : 30), gw = pw - 8, k = clamp(w.tens * 0.45 + (w.strain || 0) * 0.55, 0, 1);
+    text(ctx, w.hold ? (w.pullW > 0.25 ? 'Bracing!' : 'Holding') : (w.strain || 0) > 0.4 ? 'Leash: pulling!' : k > 0.2 ? 'Leash: tight' : 'Leash: slack', x0 + 4, gy - 14, { size: 15, align: 'left', color: w.hold ? '#3c7a46' : k > 0.6 ? PAL.terracotta : PAL.cocoa });
+    ctx.fillStyle = 'rgba(90,61,49,0.12)'; roundRect(ctx, x0 + 4, gy, gw, 12, 6); ctx.fill();
+    const grad = ctx.createLinearGradient(x0, 0, x0 + gw, 0); grad.addColorStop(0, '#9cc5a1'); grad.addColorStop(0.6, PAL.butter); grad.addColorStop(1, '#e0573c');
+    ctx.fillStyle = grad; roundRect(ctx, x0 + 4, gy, Math.max(12, gw * k), 12, 6); ctx.fill();
+    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.5; roundRect(ctx, x0 + 4, gy, gw, 12, 6); ctx.stroke();
+  }
   // finger feedback
   if (w.finger) {
     ctx.save(); ctx.globalAlpha = 0.5; ctx.fillStyle = w.hold ? PAL.coral : PAL.butter;
@@ -1282,8 +1565,20 @@ function drawMiniMap(ctx, w, x, y, mw, mh) {
   ctx.restore();
 }
 
-function drawPal(ctx, w, L, p) {
+function drawPal(ctx, w, L, p, e) {
   const y = L.ground + p.lane * L.lane - (p.flee > 0 ? Math.abs(Math.sin(p.t * 12)) * 16 : 0);
+  if (e && e.phase === 'free' && !p.leaving) {
+    // which dogs you can tap: a ring on the grass, a name tag; the one being chased gets a red marker
+    const gx = HAND_X + p.x, gy = L.ground + p.lane * L.lane + 6, chased = e.chase === p, pr = (w.t * 1.4 + p.t) % 1;
+    ctx.save();
+    ctx.fillStyle = chased ? 'rgba(224,87,60,0.28)' : 'rgba(255,217,122,0.45)'; ctx.beginPath(); ctx.ellipse(gx, gy, 70, 16, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = chased ? '#e0573c' : `rgba(200,100,74,${0.9 * (1 - pr)})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(gx, gy, chased ? 70 : 50 + pr * 40, chased ? 16 : 11 + pr * 9, 0, 0, 7); ctx.stroke();
+    const bb = dogBounds(p.dog, { x: gx, y: gy - 6, scale: NPC_SCALE, facing: p.face, pose: 'run', now: game.now() });
+    ctx.font = font(20); const tw = ctx.measureText(p.dog.name).width + 26, ty = bb.y - 26 - Math.sin(w.t * 4 + p.t) * 4;
+    panel(ctx, gx - tw / 2, ty - 16, tw, 32, { fill: chased ? '#e0573c' : '#fff', r: 16, shadow: false });
+    text(ctx, p.dog.name, gx, ty + 1, { size: 20, color: chased ? '#fff' : PAL.ink });
+    ctx.restore();
+  }
   const moving = p.bow <= 0;
   drawDog(ctx, p.dog, { x: HAND_X + p.x, y, scale: NPC_SCALE, facing: p.face, pose: p.bow > 0 ? 'bow' : moving ? 'run' : 'stand', t: w.t * 1.2 + p.t, expression: 'excited', tailWag: 1, lookAt: { x: dogX(w) - camX(w), y: dogY(w, L) - 60 }, now: game.now(), key: 'pal_' + p.n.id });
 }
@@ -1293,7 +1588,14 @@ function drawWalk(ctx) {
   let cx = camX(w);
   ctx.save();
   if (w.shake > 0) ctx.translate(Math.sin(w.t * 60) * w.shake * 10, Math.cos(w.t * 47) * w.shake * 5);
-  const L = drawStreetBack(ctx, w.street, cx, w.t, tod, H);
+  // zoomed out over the park field: the plain scene fills the margins, then the wide view is drawn smaller
+  const z = w.zoom, Lz = layout(H), off = z < 1 ? (W / z - W) / 2 : 0;
+  w.zoomT = { z, ax: W / 2, ay: Lz.curb };
+  const vTop = z < 1 ? Lz.curb - Lz.curb / z - 2 : 0, vBot = z < 1 ? Lz.curb + (H - Lz.curb) / z + 2 : null;
+  if (z < 1) { ctx.translate(W / 2, Lz.curb); ctx.scale(z, z); ctx.translate(-W / 2, -Lz.curb); }
+  ctx.save(); ctx.translate(-off, 0); setViewWidth(W + 2 * off, vTop, vBot);
+  const L = drawStreetBack(ctx, w.street, cx - off, w.t, tod, H);
+  setViewWidth(); ctx.restore();
   drawProps(ctx, w, L, cx);
   for (const k of w.walkers) drawWalker(ctx, w, L, k, cx);
   const rest = restingAt(w);
@@ -1301,10 +1603,11 @@ function drawWalk(ctx) {
   if (rest) ownerHand = drawSeatedOwner(ctx, rest.x - 20 - 40 - cx, L.base + 2, w.t, { pet: rest.petT && w.t - rest.petT < 1 ? 1 : 0.3 });
   // off-leash pals (behind our dog if further back)
   const pals = w.active && w.active.type === 'park' && w.active.pals ? w.active.pals : [];
-  for (const p of pals) if (p.lane < w.lane) drawPal(ctx, w, L, p);
+  for (const p of pals) if (p.lane < w.lane) drawPal(ctx, w, L, p, w.active);
   // our dog (1.5x bigger, gait locked to the ground speed)
   const dx = HAND_X + w.lead + (w.playOff || 0);
-  const dogOpts = { x: dx, y: dogY(w, L), scale: w.scale, facing: w.playOff ? (Math.cos(w.t * 3.2) > 0 ? 1 : -1) : w.facing, pose: w.pose, t: w.gaitT,
+  const pant = w.thirsty && (w.pose === 'stand' || w.pose === 'walk' || w.pose === 'sit') ? Math.sin(w.t * 17) * 1.4 : 0;
+  const dogOpts = { x: dx, y: dogY(w, L) + pant, scale: w.scale, facing: w.playOff ? (Math.cos(w.t * 3.2) > 0 ? 1 : -1) : w.facing, pose: w.pose, t: w.gaitT,
     expression: w.expr, tailWag: w.wag, lookAt: w.look, dirty: w.dirt, now };
   w.dogOpts = dogOpts;
   if (!w.offLeash && w.facing === 1 && w.pose !== 'dig') { const a = dogAnchors(w.dog, dogOpts); w.snout += (a.mouth.x - dx - w.snout) * 0.2; }
@@ -1314,8 +1617,14 @@ function drawWalk(ctx) {
     ctx.save(); ctx.translate(px + Math.sin(w.t * 45) * 1.2 * w.squat, py); ctx.rotate(0.15 * w.squat); ctx.translate(-px, -py);
     drawDog(ctx, w.dog, dogOpts); ctx.restore();
     if (Math.sin(w.t * 3) > 0.2) for (const k of [0, 1]) { const a = dogAnchors(w.dog, dogOpts); ctx.strokeStyle = 'rgba(90,61,49,0.6)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(a.head.x + 30 + k * 12, a.head.y - 20 - k * 8); ctx.lineTo(a.head.x + 40 + k * 14, a.head.y - 34 - k * 10); ctx.stroke(); }
+  } else if (Math.abs(w.lean) > 0.004) {
+    // leaning into the pull (chest down, hind legs pushing) or reined back up by a braced leash
+    const b = dogBounds(w.dog, dogOpts), px = dx - b.w * 0.3, py = dogOpts.y;
+    w.leanPivot = { x: px, y: py, a: w.lean };
+    ctx.save(); ctx.translate(px, py); ctx.rotate(w.lean); ctx.translate(-px, -py); drawDog(ctx, w.dog, dogOpts); ctx.restore();
   } else drawDog(ctx, w.dog, dogOpts);
-  for (const p of pals) if (p.lane >= w.lane) drawPal(ctx, w, L, p);
+  if (Math.abs(w.lean) <= 0.004 || w.squat > 0) w.leanPivot = null;
+  for (const p of pals) if (p.lane >= w.lane) drawPal(ctx, w, L, p, w.active);
   // items on the ground / in flight
   for (const it of w.items) {
     if (it.got) continue;
@@ -1333,23 +1642,28 @@ function drawWalk(ctx) {
     ctx.globalAlpha = 1;
   }
   drawPoopFx(ctx, w, L, cx);
-  if (rest) { const c = collarOf(w, dogOpts); leashLine(ctx, ownerHand.x, ownerHand.y, c.x, c.y, false); }
+  if (rest) { const c = collarOf(w, dogOpts); leashLine(ctx, ownerHand.x, ownerHand.y, c.x, c.y); }
   else drawHandAndLeash(ctx, w, L, dogOpts);
-  drawStreetFront(ctx, w.street, cx, w.t, tod, H);
+  ctx.save(); ctx.translate(-off, 0); setViewWidth(W + 2 * off, vTop, vBot);
+  drawStreetFront(ctx, w.street, cx - off, w.t, tod, H);
+  setViewWidth(); ctx.restore();
   for (const p of w.parts) {
     const x = p.world ? p.x - cx : p.x, a = Math.max(0, Math.min(1, p.life / p.max * 1.6));
     ctx.save(); ctx.globalAlpha = a;
-    if (p.kind === 'text') { ctx.font = font(22); const hw = ctx.measureText(p.msg).width / 2 + 12; text(ctx, p.msg, clamp(x, hw, W - hw), Math.max(180, p.y), { size: 22, color: p.color, stroke: { color: '#fff', width: 6 } }); }
+    if (p.kind === 'text') { /* drawn by drawFloaters */ }
     else if (p.kind === 'heart') icon(ctx, 'heart', x, p.y, 26);
     else if (p.kind === 'sparkle') icon(ctx, 'sparkle', x, p.y, 20, PAL.butter);
     else if (p.kind === 'drop') { ctx.fillStyle = '#7ab8e0'; ctx.beginPath(); ctx.arc(x, p.y, 5.5, 0, 7); ctx.fill(); }
     else if (p.kind === 'dirt') { ctx.fillStyle = '#8a6040'; ctx.beginPath(); ctx.arc(x, p.y, 5, 0, 7); ctx.fill(); }
     else if (p.kind === 'dust') { ctx.fillStyle = 'rgba(220,200,170,0.8)'; ctx.beginPath(); ctx.arc(x, p.y, 12 + (1 - p.life / p.max) * 16, 0, 7); ctx.fill(); }
     else if (p.kind === 'leaf') { ctx.translate(x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.col; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-11, 0); ctx.quadraticCurveTo(0, -9, 11, 0); ctx.quadraticCurveTo(0, 9, -11, 0); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(9, 0); ctx.stroke(); }
+    else if (p.kind === 'puff') { const k = 1 - p.life / p.max; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, p.y, 5 + k * 8, -1.2, 1.2); ctx.stroke(); }
     else if (p.kind === 'ring') { ctx.strokeStyle = PAL.coral; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(x, p.y, 20 + (1 - p.life / p.max) * 30, 7 + (1 - p.life / p.max) * 8, 0, 0, 7); ctx.stroke(); }
     ctx.restore();
   }
+  drawHints(ctx, w, L, cx);
   ctx.restore();
+  drawFloaters(ctx, w, cx);
   drawHud(ctx, w, L);
 
   // event UI: choices (neighbour chat / park / bench / junction / Market Lane) sit at the top of the leash pad;
@@ -1395,13 +1709,12 @@ function confirmEnd() {
 }
 
 // ===================================================================== SUMMARY
-// Honest care reminders when a need has hit the floor.
-function needAlerts(dog) {
+// Honest care reminders, but only about what this walk did (d = change in each need during the walk).
+function walkAlerts(dog, d, r) {
   const n = dog.needs, out = [];
-  if (n.thirst < 20) out.push(['water', 'Thirsty! Give water', '#3d7fae']);
-  if (n.hunger < 20) out.push(['bowl', 'Hungry! Fill the food bowl', PAL.terracotta]);
-  if (n.energy < 15) out.push(['bed', 'Worn out! Time for a nap', '#7a62a8']);
-  if (n.clean < 20) out.push(['bath', 'Muddy! Bath time', '#8a6040']);
+  if (n.thirst < 30 && d.thirst < -3) out.push(['water', r.drank ? 'Still thirsty after the walk: water bowl!' : 'Thirsty after the walk: water bowl!', '#3d7fae']);
+  if (n.energy < 20 && d.energy < -3) out.push(['bed', 'Tired paws from the walk: nap time', '#7a62a8']);
+  if (n.clean < 40 && (r.splashes > 0 || r.eaten > 0) && d.clean < (r.splashes ? -4 : -8)) out.push(['bath', r.splashes ? 'Muddy from the puddles: bath time' : 'Grubby snout from street snacks: bath time', '#8a6040']);
   return out;
 }
 function lineWrap(ctx, str, maxW) {
@@ -1575,7 +1888,8 @@ function drawMapScene(ctx) {
   // hint bubble when empty
   if (S.route.length < 2) {
     const hn = town.NODES[town.HOME], hx = R.x + hn.x * R.s, hy = R.y + hn.y * R.s;
-    bubble(ctx, 'Start at Home and trace the streets with your finger. Come back home to finish!', W / 2, hy - 64, 380, hx);
+    // narrow, between the Foster Centre and Market Lane labels, so no place name is covered
+    bubble(ctx, 'Trace a loop from Home and back again!', hx, hy - 64, 250, hx);
     const fp = (S.t * 0.6) % 1, fx = hx + Math.sin(fp * Math.PI * 2) * 40, fy = hy - fp * 70;
     ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = '#f2c9a6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.ellipse(fx + 6, fy + 18, 12, 18, -0.3, 0, 7); ctx.fill(); ctx.stroke();
@@ -1599,7 +1913,11 @@ function drawMapScene(ctx) {
     ctx.fillStyle = '#f2c14e'; roundRect(ctx, bx + 22, by, Math.max(10, bw * dog.needs.energy / 100), 14, 7); ctx.fill();
     ctx.fillStyle = f.after < 15 ? PAL.coral : '#e6a93a'; ctx.fillRect(bx + 22 + bw * f.after / 100, by, bw * (dog.needs.energy - f.after) / 100, 14);
     ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, bx + 22, by, bw, 14, 7); ctx.stroke();
-    text(ctx, f.over ? `Long for a ${stageId(dog)}! (${fmtDist(f.P.range)} is comfy)` : `${dog.name} will use ${Math.round(f.cost)} energy`, 30, y0 + 86, { size: 15, align: 'left', color: f.over ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: 230 });
+    {
+      ctx.font = font(15, 700);
+      const ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `${dog.name} will use ${Math.round(f.cost)} energy`, 214).slice(0, 2);
+      ln.forEach((l, i) => text(ctx, l, 30, y0 + (ln.length > 1 ? 79 : 86) + i * 18, { size: ln.length > 1 ? 14 : 15, align: 'left', color: f.over ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: 214 }));
+    }
   } else {
     text(ctx, `${dog.name} · ${STAGE[stageId(dog)] ? STAGE[stageId(dog)].label : ''}`, 30, y0 + 30, { size: 20, align: 'left', maxWidth: 222 });
     text(ctx, `Comfy walk: up to ${fmtDist(params(dog).range)}`, 30, y0 + 58, { size: 16, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222 });
@@ -1674,6 +1992,15 @@ export const walk = {
     for (const pp of w.poops) if (!pp.got && !pp.miss && (pp.drop == null || pp.drop >= 1) && Math.hypot(p.x - (pp.x - cx), p.y - (L.ground + (pp.lane || 0) * L.lane - 12)) < 80) {
       pp.got = true; pp.gotT = 0; w.res.scooped++; w.res.pp += 3; w.prompt = null; audio.play('rustle');
       floater(w, 'Good citizen! +3', pp.x + 40, L.ground - 150, '#3c7a46'); return;
+    }
+    if (w.flop && w.dogOpts) {
+      const b = dogBounds(w.dog, w.dogOpts);
+      if (p.x > b.x - 30 && p.x < b.x + b.w + 30 && p.y > b.y - 40 && p.y < b.y + b.h + 30) {
+        w.flop.pep++; hearts(w, 2); audio.play('heart'); w.wag = 1;
+        if (w.flop.pep === 1) w.res.bond += 0.5;
+        floater(w, ['You can do it!', 'Nearly home!', 'Good dog!'][Math.min(2, w.flop.pep - 1)], dogX(w), headY(w), '#3c7a46');
+        w.flop.dur = Math.min(w.flop.dur, w.flop.t + 0.7); return;
+      }
     }
     if (w.active && EV[w.active.type].onTap && EV[w.active.type].onTap(w, w.active, p)) return;
     w.hold = true; w.holdT = 0; w.downP = { x: p.x, y: p.y }; w.tugged = false; w.hurried = false; w.interacted = true; w.laneStart = w.laneT; w.steering = false; w.finger = { x: p.x, y: p.y };

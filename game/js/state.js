@@ -27,7 +27,7 @@ export function newGame(now) {
     createdAt: now,
     lastSim: now,
     playerName: '',
-    money: 300,            // coins
+    money: 400,            // coins
     pawPoints: 0,          // progression currency earned by contests, fostering, walks
     fosterStars: 0,        // fostering reputation (unlocks more/harder fosters)
     inventory: { kibble: 6, water: 1, brush: 1, shampoo: 3, ball: 1 }, // itemId -> count
@@ -104,9 +104,21 @@ export function simulateTime(state, now) {
   const dtH = Math.max(0, (now - state.lastSim) / 3600e3);
   if (dtH <= 0) return;
   for (const d of state.dogs) {
-    for (const k of Object.keys(DECAY_PER_HOUR)) d.needs[k] = clamp(d.needs[k] - DECAY_PER_HOUR[k] * dtH);
-    // Neglect erodes bond slowly; good care keeps it.
-    if (d.needs.hunger < 15 || d.needs.thirst < 15) d.bond = clamp(d.bond - 1.5 * dtH);
+    // Each dog has its own metabolism: personality and life stage change decay rates (stable per dog).
+    const p = d.personality || {}, st = stageOf(d, now).id;
+    const rate = {
+      hunger: (st === 'puppy' ? 1.2 : st === 'senior' ? 0.85 : 1) * (0.9 + 0.2 * (p.energy ?? 0.5)),
+      thirst: 0.9 + 0.25 * (p.energy ?? 0.5),
+      clean: 0.8 + 0.4 * (p.energy ?? 0.5),
+      energy: st === 'puppy' ? 1.15 : st === 'senior' ? 0.8 : 1,
+      fun: 0.8 + 0.4 * (p.energy ?? 0.5),
+    };
+    for (const k of Object.keys(DECAY_PER_HOUR)) d.needs[k] = clamp(d.needs[k] - DECAY_PER_HOUR[k] * (rate[k] ?? 1) * dtH);
+    // Neglect erodes bond slowly; trust never fully resets. Adopted dogs keep a higher floor.
+    if (d.needs.hunger < 15 || d.needs.thirst < 15) {
+      const floor = d.status === 'adopted' ? 40 : 15;
+      if (d.bond > floor) d.bond = Math.max(floor, d.bond - 0.5 * dtH);
+    }
   }
   state.lastSim = now;
   for (const h of simHooks) { try { h(state, now, dtH); } catch (e) { console.error(e); } }

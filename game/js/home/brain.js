@@ -187,12 +187,16 @@ function sniffDog(a, b, world) {
 export function homeBrain(a, world) {
   const { L, home, now } = world;
   const n = a.dog.needs;
+  const nr = a.memo.near;
+  if (nr && nr.phase !== 'come') // up close at the glass: stay put, looking at you
+    return [{ type: 'pose', pose: 'sit', dur: 1.5, tag: 'near', ignoreFinger: true, expression: nr.coax ? 'sad' : 'happy', tailWag: nr.coax ? 0.3 : 0.9, lookAt: nr.look }];
   if (a.idleFor < (a.memo.pause ?? 0.8)) return null;
   if (world.stage && world.stage.actor !== a) { // something is happening with another dog: watch it
     const s = world.stage, sa = s.actor;
     if (Math.random() < 0.6) { const p = spotFor(a, world, false); return [{ type: 'goto', ...p }, { type: 'pose', pose: Math.random() < 0.7 ? 'sit' : 'lie', dur: R(3, 6), lookAt: () => sa.head(world.now), expression: 'curious', tailWag: 0.7 }]; }
   }
   a.memo.pause = R(0.4, 1.6);
+  if (a.dog.hiding && !(n.thirst < 50 && home.water > 4 && !world.locks.water) && !(n.hunger < 50 && home.food && home.food.amount > 4 && !world.locks.food)) return hideBrain(a, world);
   if (n.energy < 26) { goNap(a, world); return null; }
   if (n.thirst < 50 && home.water > 4 && !world.locks.water) { goDrink(a, world); return null; }
   if (n.hunger < 50 && home.food && home.food.amount > 4 && !world.locks.food) { goEat(a, world); return null; }
@@ -254,6 +258,24 @@ export function homeBrain(a, world) {
     case 'spin': return [{ type: 'pose', pose: 'spin', dur: 1.2, expression: 'excited', tailWag: 1, onStart: () => world.sfx('yip') }, { type: 'pose', pose: 'sit', dur: 1.2 }];
   }
   return null;
+}
+
+// Neglect end point: a dog that was left hungry/thirsty for hours hides in the back corner, curled up
+// facing the wall. It comes out to eat and drink, then waits (peeking at you) to be coaxed with slow pets.
+// each dog has its own hiding place: the back corner by the toy basket, behind the bed, the far corner
+export const hideSpot = (L, i = 0) => [{ x: 540 - 74, y: L.walkY0 }, { x: L.bed.x + 6, y: L.walkY0 }, { x: 540 - 200, y: L.walkY0 + 6 }][i % 3];
+function hideBrain(a, world) {
+  const sp = hideSpot(world.L, (world.actors || []).indexOf(a)), n = a.dog.needs;
+  const there = Math.hypot(a.x - sp.x, a.y - sp.y) < 30;
+  const ready = n.hunger >= 50 && n.thirst >= 50;
+  const out = [];
+  if (!there) out.push({ type: 'goto', x: sp.x, y: sp.y, speedMul: 0.55, stop: 6, tag: 'hide', noAvoid: true, expression: 'sad', tailWag: 0.05, ignoreFinger: true });
+  if (ready) out.push({ type: 'pose', pose: 'sit', dur: R(3, 5), tag: 'hide', expression: 'sad', tailWag: 0.15, lookAt: x => ({ x: x.x - 140, y: x.y + 160 }), // peeking out at you
+    onStart: x => { x.facing = -1; if (Math.random() < 0.4) x.emote('heart', 1.4); } });
+  else out.push({ type: 'pose', pose: 'lie', dur: R(5, 8), tag: 'hide', face: 1, expression: 'sad', tailWag: 0, ignoreFinger: true, lookAt: x => ({ x: x.x + 90, y: x.y + 10 }),
+    onStart: x => { x.facing = 1; if (Math.random() < 0.5) { world.sfx('whine'); x.emote(n.hunger < n.thirst ? 'food' : 'water', 2.4); } },
+    onTick: (x) => { x.wiggle = Math.max(x.wiggle, 0.05); } });
+  return out;
 }
 
 export function poopDelay(a, world) {

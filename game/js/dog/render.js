@@ -1,4 +1,4 @@
-// Dog renderer: procedural, soft, hand-drawn-feeling vector dogs (side view + front view).
+// Dog renderer: procedural, soft, hand-drawn-feeling vector dogs (side view, 3/4 view, front view).
 // Contract (keep the signatures stable; other scenes rely on them):
 //
 // drawDog(ctx, dog, opts)
@@ -6,7 +6,10 @@
 //   opts: { x, y,            // ground point under the dog's feet (logical px)
 //           scale = 1,        // extra scale (1 = normal on-screen size in the home room)
 //           facing = 1,       // 1 = facing right, -1 = facing left
-//           view = 'side',    // 'side' | 'front' (front = facing the camera, used for petting close-ups)
+//           view = 'side',    // 'side' | 'three4' | 'front' (front = facing the camera, used for petting close-ups)
+//           turn,             // optional 0..1: continuous turn toward the camera (0 side, 0.5 = 'three4', 1 front);
+//                             //   overrides view. Animate it to turn smoothly. >= 0.72 uses the front rig (front poses only;
+//                             //   other poses stop at 3/4). With lookAt the dog also turns toward a target below / behind it.
 //           pose = 'stand',   // stand | sit | lie | sleep | walk | run | beg | roll | belly | jump | eat | drink | shake | spin | playdead | bow | dig
 //           t = 0,            // animation time in seconds (drive gaits, breathing, tail)
 //           expression = 'happy', // happy | neutral | sad | excited | sleepy | curious | blissful
@@ -15,7 +18,18 @@
 //           dirty = 0,        // 0..1 dirt overlay
 //           now = Date.now() }// clock used for growth (puppy/young/adult/senior proportions)
 //   Extra optional opts: blend (default true: smooth pose changes, keyed by `key` or dog.id),
-//           shadow (default true), accessory (override dog.accessory).
+//           shadow (default true), accessory / headwear (override dog.accessory / dog.headwear; null = none).
+//   petting = { x, y, region } while a finger touches the dog (same coordinate space as x/y and lookAt; region from
+//           dogHitTest: head | chin | ears | back | belly | chest | tail | body). The dog pushes its head up toward the
+//           touch (chin lifts for 'chin'), closes its eyes blissfully, flattens its ears softly, wags fast with a motion
+//           blur, leans / arches into back strokes and paddles a hind leg on belly / chest rubs. Eases in and out per
+//           `key`, so just stop passing it when the finger lifts.
+//   panting = 0..1     warm / just played: mouth open, tongue out. Otherwise idle faces vary by dog.personality
+//           (energy -> how often it pants in bouts, shy -> smaller smile / glances away, cuddly -> blush); a closed-mouth
+//           smile is the default resting face.
+//   Worn items: dog.accessory (neck slot: collar | bandana | bow tie | sweater | charm; a head item here still works)
+//           + dog.headwear (head slot: hat | bow). Items with `charm` (shell | key | feather | moon | acorn | seaglass |
+//           fossil) or style 'charm' hang a swinging charm; Fossil Tiara (hat crown + charm fossil) draws a shell tiara.
 //   Front view supports: stand, sit, lie, sleep, beg, shake (other poses fall back to the side view).
 //
 // dogHitTest(dog, opts, p) -> null | 'head' | 'chin' | 'ears' | 'back' | 'belly' | 'tail' | 'body'
@@ -33,12 +47,12 @@ import { TAU, clamp, lerp, fract, ik, ell, fluffEll, capsule, mix, hash01 } from
 import { proportions } from './proportions.js';
 import * as R_ from './pose.js';
 import { drawHead } from './head.js';
-import { neckSide, neckFront, sweaterSide, sweaterFront, sleeveFront, headItem } from './accessory.js';
+import { neckSide, neckFront, sweaterSide, sweaterFront, sleeveFront, headItem, setAccTime } from './accessory.js';
 
 const {
   SX, SY, HX, HY, FLIP, HDX, HDY, HANG, YAW, HFLIP, FNX, FNY, FFX, FFY, BNX, BNY, BFX, BFY,
   TANG, TAMP, LIFT, ROT, ROTY, HAUNCH, EYES, MOUTH, TONGUE, EAR, EARSWING, FRONTOVER, BREATH, DIG, ZZZ, STIFF, SQY,
-  PEEK, CHEW, LAP, TAILGROUND, BEND, EARLAG, TAILLAG, EARB, RIG_N, poseRig, bodyAngle, bodyPt, frontRoot, hindRoot, neckBase,
+  PEEK, CHEW, LAP, TAILGROUND, BEND, EARLAG, TAILLAG, EARB, BACKV, RIG_N, poseRig, bodyAngle, bodyPt, frontRoot, hindRoot, neckBase,
   moodLayer, moodTimeScale, MOOD,
 } = R_;
 export { POSES } from './pose.js';
@@ -150,10 +164,77 @@ function setupState(dog, o, P, r, t) {
   // seniors: lower head carriage, a softly sagging back, lower tail
   if (P.sen > 0 && (upright || pose === 'eat' || pose === 'drink' || pose === 'beg')) {
     const sn = P.sen;
-    if (pose !== 'eat' && pose !== 'drink') { r[HDY] += P.headR * 0.42 * sn; r[HDX] += P.headR * 0.02 * sn; r[HANG] += 0.22 * sn; }
+    if (pose !== 'eat' && pose !== 'drink') { r[HDY] += P.headR * 0.55 * sn; r[HDX] += P.headR * 0.06 * sn; r[HANG] += 0.26 * sn; }
     if (pose !== 'sit' && pose !== 'beg') { r[BEND] -= P.chestRy * 0.34 * sn; r[HY] += P.legLen * 0.05 * sn; } // sagging back, lower rump
-    r[TANG] += 0.4 * sn;
+    r[TANG] += 0.5 * sn;
   }
+  // seniors wag lower, slower and narrower
+  ST.wagHz *= 1 - 0.45 * P.sen; ST.wagAmp = 1 - 0.5 * P.sen;
+  // ---- idle faces vary by personality and mood: a closed-mouth smile most of the time, panting in bouts
+  // (energetic dogs pant more; opts.panting 0..1 = warm / just played -> panting) ----
+  ST.smile = 0; ST.tongueRot = 0; ST.tongueSwing = 0;
+  const pers = dog.personality || null;
+  const energy = pers && pers.energy != null ? pers.energy : seed, cuddly = pers && pers.cuddly != null ? pers.cuddly : 0.5;
+  const shy = pers && pers.shy != null ? pers.shy : 0.3;
+  if ((exp === 'happy' || exp === 'neutral' || exp === 'curious') && !sleeping && r[MOUTH] < 0.3 && !r[CHEW]) {
+    const warm = clamp(o.panting ?? 0, 0, 1);
+    let open = 0;
+    if (exp === 'happy') {
+      const duty = clamp(0.1 + 0.32 * energy + warm, 0, 1);
+      const u = fract(t / (6 + 6 * seed) + seed * 3.1);
+      open = duty >= 1 ? 1 : clamp(Math.min(u / 0.08, (duty - u) / 0.08), 0, 1); // soft ramps in and out of a bout
+      open = Math.max(open, warm);
+    } else open = warm * 0.8;
+    open = open * open * (3 - 2 * open);
+    ST.mouth = (exp === 'happy' ? 0.62 : 0.45) * open + r[MOUTH] * (1 - open);
+    ST.tongue = (0.35 + 0.35 * energy + 0.3 * warm) * open;
+    ST.smile = exp === 'happy' ? (1 - open) * (0.6 + 0.4 * (1 - shy)) : 0;
+  }
+  ST.blush += 0.12 * (cuddly - 0.5);
+  if (shy > 0.6 && !o.lookAt) ST.lookX += Math.sin(t * 0.31 + seed * 4) > 0.4 ? -0.45 : 0; // shy dogs glance away
+  // panting tongue bounces with the gallop and streams back
+  if (pose === 'run') { const ph = fract(t * P.walkHz * 1.5); ST.tongueSwing = Math.sin(TAU * (ph - 0.5)); }
+  // upside down: the tongue flops toward the floor instead of sticking up
+  if (r[HFLIP] < 0) ST.tongueRot = Math.PI - 0.35; // flops out over the lips, toward the floor
+  else if (pose === 'playdead') ST.tongueRot = -0.55; // lying on its side: lolls out sideways onto the floor
+  ST.petW = 0; ST.blur = exp === 'excited' ? 1 : 0;
+}
+
+// ---------- petting response ----------
+// opts.petting = { x, y, region } while a finger is on the dog (same coordinate space as opts.x/y and lookAt).
+// The dog pushes its head up into the hand, closes its eyes, flattens its ears softly and wags fast.
+// Eased in and out per dog (keyed like the pose blend), so lifting the finger relaxes smoothly.
+const petMem = new Map();
+const PETP = { x: 0, y: 0, region: '' };
+function petWeight(dog, o) {
+  const key = o.key ?? dog.id ?? 'dog';
+  const now = performance.now() / 1000;
+  let m = petMem.get(key);
+  if (!m) { m = { w: 0, x: 0, y: 0, region: '', at: now }; petMem.set(key, m); if (petMem.size > 64) petMem.clear(); }
+  const dt = clamp(now - m.at, 0, 0.1); m.at = now;
+  const p = o.petting;
+  if (p) { m.x = p.x; m.y = p.y; m.region = p.region || 'head'; }
+  const target = p ? 1 : 0;
+  if (o.blend === false) m.w = target;
+  else m.w += (target - m.w) * (1 - Math.exp(-dt * (p ? 9 : 4)));
+  if (m.w < 0.01 && !p) return 0;
+  PETP.x = m.x; PETP.y = m.y; PETP.region = m.region;
+  return m.w;
+}
+// Face + tail + ears while petted (both views).
+function petFace(w, t) {
+  if (w <= 0) return;
+  ST.petW = w;
+  ST.eyesClosed = Math.max(ST.eyesClosed, clamp(w * 1.4 - 0.2, 0, 1));
+  if (w > 0.5 && ST.exp !== 'sad') ST.exp = 'blissful';
+  ST.blink = 0;
+  ST.wag = lerp(ST.wag, 1, w); ST.wagHz = lerp(ST.wagHz, 1.55, w); ST.wagAmp = lerp(ST.wagAmp ?? 1, 1, w * 0.5);
+  ST.blur = Math.max(ST.blur, w);
+  ST.earPerk = lerp(ST.earPerk, -0.45, w); ST.earPin = Math.max(ST.earPin, 0.5 * w); ST.earAsym *= 1 - w;
+  ST.mouth = lerp(ST.mouth, 0.42, w); ST.tongue = lerp(ST.tongue, 0.45, w); ST.smile *= 1 - w;
+  ST.blush += 0.3 * w; ST.tear *= 1 - w;
+  ST.lookX *= 1 - w; ST.lookY *= 1 - w;
+  void t;
 }
 
 // ---------- secondary motion (follow-through) ----------
@@ -197,7 +278,7 @@ function applyLook(o, r, K, F, view) {
   const ax = Math.abs(dx);
   ST.lookX = clamp(dx / 110, -1, 1); ST.lookY = clamp(dy / 110, -1, 1);
   if (r[HFLIP] < 0) ST.lookY = -ST.lookY;
-  if (view === 'front') { ST.yaw = clamp(dx / (ax + 170), -1, 1) * 0.55; return clamp(dy / (ax + Math.abs(dy) + 80), -1, 1) * 0.18; }
+  if (view === 'front') { ST.yaw = clamp(dx / (ax + 150), -1, 1) * 0.7; return clamp(dy / (ax + Math.abs(dy) + 80), -1, 1) * 0.18; }
   ST.yaw = r[YAW] + clamp(dx / (ax + 120), -1, 1) * 0.3;
   return clamp(dy / (ax + Math.abs(dy) + 60), -1, 1) * 0.4;
 }
@@ -333,7 +414,7 @@ const ARC_CURL = { cx: 0, cy: 0, r0: 0, r1: 0, a0: 0, a1: 0 };
 // Tail in its own frame: origin = root, +x = carriage direction, +y = toward the dog's back.
 function tail(ctx, P, wagA, far, droop = false) {
   ARC = null;
-  const pal = P.pal, ow = P.ow, L = P.tailLen, W = P.tailW / 2, T = P.T;
+  const pal = P.pal, ow = P.ow, L = P.tailLen, W = P.tailW / 2 * (1 - 0.25 * P.sen), T = P.T;
   // a sad / sleepy dog lets a curled or sickle tail uncurl and hang
   const kind = droop && (P.tail === 'curl' || (P.tail === 'plume' && T.tailUp)) ? 'droop' : P.tail;
   const lag = -wagA * L * 0.35;
@@ -404,7 +485,7 @@ function tailGeom(r, P) {
   TT.rx = tr.x; TT.ry = tr.y;
   const a = bodyAngle(r), fs = r[FLIP] < 0 ? -1 : 1;
   let ta = a + fs * (tailCarriage(P) - r[TANG]);
-  if (r[TAILGROUND] > 0.5) ta = Math.PI - 0.12 + (P.tail === 'curl' ? 0.9 : 0);
+  if (r[TAILGROUND] > 0.5) ta = Math.PI - 0.12 + (P.tail === 'curl' || (P.tail === 'plume' && P.T.tailUp) ? 0.9 : 0);
   const tl = Math.max(P.tailLen, 14) * (P.tail === 'curl' ? 0.7 : P.tail === 'plume' ? 0.9 : 1.0);
   TT.a = ta; TT.x = TT.rx + Math.cos(ta) * tl; TT.y = TT.ry + Math.sin(ta) * tl;
   return TT;
@@ -487,13 +568,12 @@ function neckShape(ctx, P, crx, cry, hbx, hby, ccw) {
 }
 
 
-function drawBody(ctx, P, r, o, ow) {
-  const pal = P.pal;
+// Body + neck silhouette as the current path (shared by the body and the 3/4 far-flank copy).
+function bodySilhouette(ctx, P, r) {
   const a = bodyAngle(r), c = Math.cos(a), s = Math.sin(a);
   const fs = r[FLIP] < 0 ? -1 : 1, fl = fs * Math.max(0.1, Math.abs(r[FLIP]));
   const L = Math.hypot(r[SX] - r[HX], r[SY] - r[HY]);
   const crx = P.chestRx, cry = P.chestRy * (1 + r[BREATH]), hrx = P.hipRx, hry = P.hipRy;
-  // neck in body frame
   const nbx = crx * 0.3, nby = -cry * 0.38;
   const dx = r[HDX] - r[SX], dy = r[HDY] - r[SY];
   const hbx = dx * c + dy * s, hby = (-dx * s + dy * c) / fl;
@@ -502,6 +582,17 @@ function drawBody(ctx, P, r, o, ow) {
   ctx.beginPath();
   bodyPath(ctx, P, r, L, crx, cry, hrx, hry, fl < 0, nbx, nby, hbx, hby);
   ctx.restore();
+}
+function drawBody(ctx, P, r, o, ow) {
+  const pal = P.pal;
+  const a = bodyAngle(r);
+  const fs = r[FLIP] < 0 ? -1 : 1, fl = fs * Math.max(0.1, Math.abs(r[FLIP]));
+  const L = Math.hypot(r[SX] - r[HX], r[SY] - r[HY]);
+  const crx = P.chestRx, cry = P.chestRy * (1 + r[BREATH]), hrx = P.hipRx, hry = P.hipRy;
+  const nbx = crx * 0.3, nby = -cry * 0.38;
+  const c0 = Math.cos(a), s0 = Math.sin(a), dx0 = r[HDX] - r[SX], dy0 = r[HDY] - r[SY];
+  const hbx = dx0 * c0 + dy0 * s0, hby = (-dx0 * s0 + dy0 * c0) / fl;
+  bodySilhouette(ctx, P, r);
   ctx.lineJoin = 'round';
   ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke();
   ctx.fillStyle = pal.base; ctx.fill();
@@ -643,16 +734,25 @@ function neckPoint(r, P, u, out) {
   return out;
 }
 
-let CUR_ITEM = null; // accessory of the dog being drawn (set per drawDog call)
-function itemOf(dog, o) {
-  const id = o.accessory !== undefined ? o.accessory : dog.accessory;
-  const it = id ? ITEMS[id] : null;
-  return it && it.kind === 'accessory' ? it : null;
+// Worn items of the dog being drawn (set per drawDog call). Two slots: CUR_ITEM = neck / body (collar, bandana,
+// bow tie, sweater, charm), CUR_HEAD = head (hat, hair bow). dog.accessory may hold either slot (old saves);
+// dog.headwear holds a head item. opts.accessory / opts.headwear override them (null = none).
+let CUR_ITEM = null, CUR_HEAD = null;
+const accItem = (id) => { const it = id ? ITEMS[id] : null; return it && it.kind === 'accessory' ? it : null; };
+function itemsOf(dog, o) {
+  const a = accItem(o.accessory !== undefined ? o.accessory : dog.accessory);
+  const h = accItem(o.headwear !== undefined ? o.headwear : dog.headwear);
+  CUR_ITEM = a && a.slot !== 'head' ? a : (h && h.slot !== 'head' ? h : null);
+  CUR_HEAD = h && h.slot === 'head' ? h : (a && a.slot === 'head' ? a : null);
+}
+function headOf(dog, o) {
+  const a = accItem(o.accessory !== undefined ? o.accessory : dog.accessory);
+  const h = accItem(o.headwear !== undefined ? o.headwear : dog.headwear);
+  return h && h.slot === 'head' ? h : (a && a.slot === 'head' ? a : null);
 }
 
 // Neck-slot accessories in the side view: sits on the visible part of the neck, just below the jaw.
 function drawAccessory(ctx, P, r, item) {
-  if (item.slot === 'head') return; // head bows are drawn with the head
   const R = P.headR;
   const nb = neckBase(r, P, A3);
   const dx = r[HDX] - nb.x, dy = r[HDY] - nb.y, d = Math.hypot(dx, dy) || 1;
@@ -723,66 +823,124 @@ function effects(ctx, P, r, t, o) {
   }
 }
 
+// 3/4 view: the side rig seen turned toward the camera by th = turn * 90deg. The ground plane is sheared
+// (x -> x cos th, y -> y + E3 x sin th: the head end comes forward and down, the rump recedes up), the far side
+// of the body and the far legs shift toward the head side, the near legs the other way, and the head is drawn
+// unsheared with its face turned toward the camera.
+const E3 = 0.36;
+const TV = { tc: 1, ts: 0, zw: 0 };
+function sideOffset(ctx, sign, k) { // translate so the screen offset is the near (-1) / far (+1) side of the body
+  if (TV.ts < 0.01) return;
+  const D = sign * TV.zw * TV.ts * k, V = -sign * 0.3 * TV.zw * TV.ts * k;
+  const a = D / TV.tc; ctx.translate(a, V - E3 * TV.ts * a);
+}
 function drawSide(ctx, dog, o, P, r, t, K, F, scx) {
   const pal = P.pal, ow = P.ow;
+  const th = clamp(o._turn || 0, 0, 0.95) * Math.PI / 2;
+  TV.tc = Math.cos(th); TV.ts = Math.sin(th); TV.zw = P.chestRy * 0.72;
   ctx.save();
   ctx.translate(o.x, o.y);
   // ground shadow
   if (o.shadow !== false) {
-    const cx = (r[SX] + r[HX]) / 2 * K * F * scx;
-    const w = (Math.abs(r[SX] - r[HX]) + P.chestRx + P.hipRx) * K * 0.6 * Math.max(0.35, Math.abs(scx));
+    const mx = (r[SX] + r[HX]) / 2;
+    const cx = mx * K * F * scx * TV.tc;
+    const len = (Math.abs(r[SX] - r[HX]) + P.chestRx + P.hipRx);
+    const sl = Math.hypot(TV.tc, E3 * TV.ts); // projected length of the spine on the floor
+    const w = (len * 0.6 * sl + TV.zw * TV.ts * 0.5) * K * Math.max(0.35, Math.abs(scx));
     const f = 1 / (1 + r[LIFT] / 60);
     ctx.fillStyle = 'rgba(59,42,34,' + (0.2 * f).toFixed(3) + ')';
-    ctx.beginPath(); ctx.ellipse(cx, 0, w * f + 4, (6 + 4 * K) * f, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, mx * E3 * TV.ts * K, w * f + 4, ((6 + 4 * K) + TV.zw * TV.ts * K * 0.5) * f, F * Math.atan2(E3 * TV.ts, TV.tc), 0, TAU); ctx.fill();
   }
   ctx.scale(F * K * scx, K);
+  if (TV.ts > 0.01) ctx.transform(TV.tc, E3 * TV.ts, 0, 1, 0, 0);
   ctx.translate(0, -r[LIFT]);
   if (r[SQY] !== 1) ctx.scale(1 / Math.sqrt(r[SQY]), r[SQY]);
   if (r[ROT]) { const px = (r[SX] + r[HX]) / 2, py = r[ROTY] || (r[SY] + r[HY]) / 2; ctx.translate(px, py); ctx.rotate(r[ROT]); ctx.translate(-px, -py); }
 
   const dirty = o.dirty || 0;
   const look = applyLook(o, r, K, F * Math.sign(scx || 1), 'side');
+  const turnU = clamp((o._turn || 0) / TURN_FRONT, 0, 1);
+  if (turnU > 0) ST.yaw = lerp(ST.yaw, ST.yaw - r[YAW] + 0.3, turnU); // the face turns toward the camera
+  let petTilt = 0;
+  const pw = petWeight(dog, o);
+  if (pw > 0) { // petting: push the head up into the hand, lean in, kick when the belly is scratched
+    petFace(pw, t);
+    const R = P.headR, L = Math.max(P.legLen, 30), reg = PETP.region;
+    const lx = (PETP.x - o.x) / (K * F * (scx || 1)), ly = (PETP.y - o.y) / K + r[LIFT];
+    const onHead = reg === 'head' || reg === 'ears' || reg === 'chin';
+    if (r[FLIP] > 0) {
+      const k = onHead ? 1 : 0.5;
+      r[HDX] += clamp(lx - r[HDX], -R * 1.5, R * 1.5) * 0.16 * pw * k;
+      r[HDY] += (clamp(ly - r[HDY], -R * 1.2, 0) * 0.12 - R * 0.08) * pw * k; // a short push up, mostly a chin lift
+      r[HANG] -= (reg === 'chin' ? 0.5 : onHead ? 0.28 : 0.1) * pw;
+      r[HANG] += Math.sin(t * 3.1) * 0.05 * pw; // nuzzling against the hand
+      petTilt = Math.sin(t * 2.3) * 0.07 * pw;
+      if (reg === 'back' || reg === 'body' || reg === 'tail') { r[BEND] += P.chestRy * 0.14 * pw; r[HY] -= L * 0.03 * pw; }
+    }
+    if (reg === 'belly' || reg === 'chest') { // scratch reflex: the near hind leg paddles
+      const k = Math.sin(t * 17);
+      if (r[FLIP] < 0) { r[BNY] += k * L * 0.16 * pw; r[BNX] += k * L * 0.08 * pw; }
+      else if (r[HAUNCH] < 0.5) { r[BNY] -= (0.55 + 0.45 * k) * L * 0.22 * pw; r[BNX] += k * L * 0.12 * pw; }
+    }
+  }
   secondary(dog, o, P, K, F * scx, o.x + r[HDX] * K * F * scx, o.y + (r[HDY] - r[LIFT]) * K, o.x + r[HX] * K * F * scx, o.y + (r[HY] - r[LIFT]) * K);
   if (r[EARB]) { ST.earStretch *= 1 + r[EARB] * 0.12; ST.earLag -= r[EARB] * 0.18; ST.earFlap += Math.max(0, r[EARB]) * 0.2; }
   const stiff = r[STIFF] > 0.5;
   const fr = frontRoot(r, P, A1), hr = hindRoot(r, P, A2);
   const frx = fr.x, fry = fr.y, hrx = hr.x, hry = hr.y;
   // far legs
+  ctx.save(); sideOffset(ctx, 1, 1);
   leg(ctx, P, frx - 3, fry, r[FFX], r[FFY], true, true, stiff, dirty);
   if (r[HAUNCH] < 0.5) leg(ctx, P, hrx + 3, hry, r[BFX], r[BFY], false, true, stiff, dirty);
   else { // far hind foot peeks out
     paw(ctx, P, r[BFX], r[BFY], 0, pal.far, pal.outline, false, false);
   }
+  if (TV.ts > 0.05) { // 3/4: the far flank shows beside the near one, so the body has width
+    sideOffset(ctx, 1, -0.5);
+    bodySilhouette(ctx, P, r); ctx.lineJoin = 'round'; ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke(); ctx.fillStyle = pal.shade; ctx.fill();
+  }
+  ctx.restore();
   // tail
   const a = bodyAngle(r), fs = r[FLIP] < 0 ? -1 : 1;
   const wagHz = (6 + 12 * ST.wag) * ST.wagHz;
   const ex = EXP[ST.exp];
-  const wagA = Math.sin(t * wagHz) * (0.08 + 0.5 * ST.wag) * r[TAMP];
+  const wagAmp = (0.08 + 0.5 * ST.wag) * r[TAMP] * (ST.wagAmp ?? 1);
+  const wagA = Math.sin(t * wagHz) * wagAmp;
   const droop = ST.tuck > 0 || ST.exp === 'sleepy' || ST.exp === 'sad';
   let tAng = (droop && (P.tail === 'curl' || P.T.tailUp) ? Math.PI + 0.35 : tailCarriage(P)) - r[TANG] - ex.tail * 0.8;
   if (ST.tuck) tAng = Math.PI * 0.6; // clamped down against the back of the thighs
   const tr = bodyPt(r, r[HX], r[HY], -P.hipRx * 0.85, -P.hipRy * 0.35, A3);
   let worldA = a + fs * tAng;
   if (r[TAILGROUND] > 0) {
-    const ground = Math.PI - 0.12 + (P.tail === 'curl' ? 0.9 : 0);
+    const ground = Math.PI - 0.12 + (P.tail === 'curl' || (P.tail === 'plume' && P.T.tailUp) ? 0.9 : 0);
     worldA = lerp(worldA, ground, clamp(r[TAILGROUND], 0, 1) * (P.tail === 'stub' ? 0 : 1));
   }
   const tailFront = (P.tail === 'curl' || (P.tail === 'plume' && P.T.tailUp)) && r[TAILGROUND] < 0.5 && !droop;
   const tLag = r[TAILGROUND] > 0.5 ? 0 : ST.tailLag;
-  const drawT = () => {
-    ctx.save(); ctx.translate(tr.x, tr.y); ctx.rotate(worldA + (wagA + tLag) * fs); ctx.scale(1, ST.tuck ? -fs : fs); // tucked: curls forward under the belly
-    tail(ctx, P, wagA - tLag * 0.8, false, droop); ctx.restore();
+  const drawT = (wa = wagA) => {
+    ctx.save(); ctx.translate(tr.x, tr.y); ctx.rotate(worldA + (wa + tLag) * fs); ctx.scale(1, ST.tuck ? -fs : fs); // tucked: curls forward under the belly
+    tail(ctx, P, wa - tLag * 0.8, false, droop); ctx.restore();
   };
+  // a fast, happy wag blurs: faint ghost tails at the ends of the swing
+  if (ST.blur > 0.2 && wagHz * wagAmp > 4 && P.tail !== 'stub') {
+    ctx.globalAlpha = 0.22 * ST.blur; drawT(wagAmp * 0.95); drawT(-wagAmp * 0.95);
+    ctx.globalAlpha = 0.35 * ST.blur; drawT(wagAmp * 0.5); drawT(-wagAmp * 0.5); ctx.globalAlpha = 1;
+  }
   drawT(); // tails over the back are drawn twice: here (root hidden by the body) and again in front, minus the root
   // near legs behind the body
   const onBack = r[FLIP] < -0.5; // belly up: the near legs stick up in front of the belly
-  const frontOver = r[FRONTOVER] >= 0.5 || onBack, hindOver = onBack && r[HAUNCH] < 0.5;
+  const behind = r[BACKV] > 0.5;  // rolled away from the camera: legs hidden behind the body
+  const frontOver = !behind && (r[FRONTOVER] >= 0.5 || onBack), hindOver = !behind && onBack && r[HAUNCH] < 0.5;
+  ctx.save(); sideOffset(ctx, -1, 0.55);
   if (!frontOver) leg(ctx, P, frx, fry, r[FNX], r[FNY], true, false, stiff, dirty);
   if (r[HAUNCH] < 0.5 && !hindOver) leg(ctx, P, hrx, hry, r[BNX], r[BNY], false, false, stiff, dirty);
+  ctx.restore();
   drawBody(ctx, P, r, o, ow);
+  ctx.save(); sideOffset(ctx, -1, 0.55);
   if (r[HAUNCH] >= 0.5) drawHaunch(ctx, P, r, dirty);
   if (hindOver) leg(ctx, P, hrx, hry, r[BNX], r[BNY], false, false, stiff, dirty);
   if (frontOver) leg(ctx, P, frx, fry, r[FNX], r[FNY], true, false, stiff, dirty);
+  ctx.restore();
   if (tailFront) {
     ctx.save(); ctx.beginPath(); ctx.rect(tr.x - 400, tr.y - 400, 800, 800); ctx.arc(tr.x, tr.y, P.tailW * 0.95, 0, TAU); ctx.clip('evenodd');
     drawT(); ctx.restore();
@@ -793,17 +951,18 @@ function drawSide(ctx, dog, o, P, r, t, K, F, scx) {
   // head
   ctx.save();
   ctx.translate(r[HDX], r[HDY]);
-  ctx.rotate(r[HANG] + ST.tilt * fs + look);
+  if (TV.ts > 0.01) ctx.transform(1 / TV.tc, -E3 * TV.ts / TV.tc, 0, 1, 0, 0); // the head is not sheared
+  ctx.rotate(r[HANG] * (1 - 0.5 * turnU) + ST.tilt * fs + look + petTilt);
   if (r[HFLIP] < 0) ctx.scale(1, -1);
   drawHead(ctx, P, ST);
-  if (item && item.slot === 'head') headItem(ctx, P, item, ST);
+  if (CUR_HEAD) headItem(ctx, P, CUR_HEAD, ST);
   ctx.restore();
   effects(ctx, P, r, t, o);
   ctx.restore();
 }
 
 // ---------- front view ----------
-const FV = { neckY: 0, neckW: 0, headX: 0, headY: 0, chestY: 0, chestW: 0, chestH: 0, tumY: 0, earY: 0, bodyRx: 0, bodyRy: 0, hop: 0, tap: 0, lean: 0 };
+const FV = { kick: 0, neckY: 0, neckW: 0, headX: 0, headY: 0, chestY: 0, chestW: 0, chestH: 0, tumY: 0, earY: 0, bodyRx: 0, bodyRy: 0, hop: 0, tap: 0, lean: 0 };
 const FRONT_POSES = { stand: 1, sit: 1, lie: 1, sleep: 1, beg: 1, shake: 1, belly: 1, roll: 1 };
 const frontMem = new Map();
 const FRONT_HEAD = 1.1;
@@ -814,7 +973,7 @@ function frontLayout(P, pose, t, exp, F = 1) {
   const ch = P.chestRy * 1.12;
   const br = Math.sin(t * (pose === 'sleep' ? 1.1 : 2.2));
   FV.chestW = cw; FV.chestH = ch * (1 + br * 0.015);
-  FV.headX = 0;
+  FV.headX = 0; FV.kick = 0; FV.lean = 0; FV.hop = 0; FV.tap = 0;
   if (isBelly(pose)) { // flat on its back, spine across the screen, seen from above: head on the floor at one end
     FV.bodyRx = Math.max(P.bodyLen * 0.5 + P.chestRx * 0.8, P.headR * 1.55); FV.bodyRy = cw * 1.08;
     FV.chestY = -FV.bodyRy - P.pawRy * 0.2 + br * 0.6;
@@ -867,6 +1026,21 @@ function frontLimb(ctx, P, x0, y0, x1, y1, w, col, low) {
   if (low) { ctx.strokeStyle = low; strokeSeg(ctx, lerp(x0, x1, 0.5), lerp(y0, y1, 0.5), x1, y1); }
 }
 
+// Front-view tail (behind the body): wagging over one side; curled tails show over the back.
+function drawFrontTail(ctx, P, F, lie, stand, wagA) {
+  const cw = FV.chestW, ch = FV.chestH, side = F;
+  const up = P.tail === 'curl' || (P.tail === 'plume' && P.T.tailUp);
+  const sad = ST.exp === 'sad' ? 0.9 : ST.exp === 'sleepy' ? 0.35 : ST.exp === 'excited' ? -0.5 : 0; // tucked low / held high
+  let tx = side * cw * 0.55, ty = lie ? -P.hipRy * 0.9 : stand ? FV.chestY + ch * 0.1 : -P.hipRy * 0.7, rel;
+  if (up && !lie) { tx = side * cw * 0.45; ty = FV.chestY - ch * 0.1; rel = 0.35 + sad + wagA * 0.35; }
+  else rel = clamp((lie ? 1.2 : 0.8) + sad + wagA, 0.2, lie ? 1.45 : 1.3); // never sweeps below the floor
+  ctx.save(); ctx.translate(tx, ty);
+  ctx.rotate(-Math.PI / 2 + side * rel);
+  if (side < 0) ctx.scale(1, -1);
+  tail(ctx, P, wagA * 0.5, false);
+  ctx.restore();
+}
+
 function drawFront(ctx, dog, o, P, t, K, F, sx) {
   const pal = P.pal, ow = P.ow;
   const pose = FRONT_POSES[o.pose] ? o.pose : 'sit';
@@ -891,9 +1065,33 @@ function drawFront(ctx, dog, o, P, t, K, F, sx) {
   }
   ctx.scale(K * sx, K);
   if (FV.hop) ctx.translate(0, -FV.hop);
+  FRIG[HDY] = FV.headY; FRIG[HDX] = FV.headX;
+  let tilt = applyLook(o, FRIG, K, 1, 'front');
+  const belly0 = isBelly(pose);
+  if (o.lookAt && !belly0) { // the whole dog turns a little toward what it looks at: head swings over, chest leans
+    FV.headX += ST.yaw * P.headR * 0.5; FV.lean += ST.yaw * 0.11;
+  }
+  // 3/4 turn (opts.turn 0.72..1): the face keeps turning toward the side the dog faces
+  const side34 = clamp((1 - (o._turn ?? 1)) / (1 - TURN_FRONT), 0, 1);
+  if (side34 > 0 && !belly0) { ST.yaw += F * side34 * 0.32; FV.headX += F * side34 * P.headR * 0.28; FV.lean += F * side34 * 0.07; }
+  // petting: push up into the hand, lean the cheek into it, nuzzle
+  const pw = petWeight(dog, o);
+  if (pw > 0) {
+    petFace(pw, t);
+    const R = P.headR, reg = PETP.region;
+    const lx = (PETP.x - o.x) / (K * sx), ly = (PETP.y - o.y) / K;
+    if (!belly0) {
+      const onHead = reg === 'head' || reg === 'ears' || reg === 'chin', k = onHead ? 1 : 0.5;
+      const dx = clamp((lx - FV.headX) / R, -1, 1);
+      FV.headX += dx * R * 0.18 * pw * k;
+      FV.headY -= R * (0.2 + (reg === 'chin' ? 0.12 : 0)) * pw * k + Math.max(0, Math.min(R, FV.headY - R - ly)) * 0.12 * pw * k;
+      FV.neckY -= R * 0.08 * pw * k;
+      tilt += (dx * 0.22 + Math.sin(t * 2.4) * 0.07) * pw * k + (reg === 'chin' ? 0 : 0);
+      if (!onHead) FV.lean += clamp((lx) / (FV.chestW * 3), -1, 1) * 0.08 * pw;
+    } else FV.kick = pw * (reg === 'belly' || reg === 'chest' ? 1 : 0.3);
+    void ly;
+  }
   if (FV.lean) { ctx.translate(0, FV.chestY); ctx.rotate(FV.lean); ctx.translate(0, -FV.chestY); }
-  FRIG[HDY] = FV.headY;
-  const tilt = applyLook(o, FRIG, K, 1, 'front');
   secondary(dog, o, P, K, 1, o.x + FV.headX * K * sx, o.y + FV.headY * K, o.x, o.y + FV.chestY * K);
   if (isBelly(pose)) { drawFrontBelly(ctx, o, P, t, F, pose, tilt); ctx.restore(); return; }
   const dirty = o.dirty || 0;
@@ -904,20 +1102,16 @@ function drawFront(ctx, dog, o, P, t, K, F, sx) {
   const pawCol = pcol(sm ? pal.accent : pal.base), farPaw = pcol(sm ? mix(pal.accent, pal.far, 0.35) : pal.far);
   // tail behind (wagging over one side; curled tails show over the back)
   const wagHz = (6 + 12 * ST.wag) * ST.wagHz;
-  const wagA = Math.sin(t * wagHz) * (0.15 + 0.6 * ST.wag) * (pose === 'sleep' ? 0.1 : 1);
-  {
-    const side = F;
-    const up = P.tail === 'curl' || (P.tail === 'plume' && P.T.tailUp);
-    const sad = ST.exp === 'sad' ? 0.9 : ST.exp === 'sleepy' ? 0.35 : ST.exp === 'excited' ? -0.25 : 0; // tucked low / held high
-    let tx = side * cw * 0.55, ty = lie ? -P.hipRy * 0.9 : stand ? FV.chestY + ch * 0.1 : -P.hipRy * 0.7, rel;
-    if (up && !lie) { tx = side * cw * 0.45; ty = FV.chestY - ch * 0.1; rel = 0.35 + sad + wagA * 0.35; }
-    else rel = clamp((lie ? 1.2 : 0.8) + sad + wagA, 0.25, lie ? 1.45 : 1.3); // never sweeps below the floor
-    ctx.save(); ctx.translate(tx, ty);
-    ctx.rotate(-Math.PI / 2 + side * rel);
-    if (side < 0) ctx.scale(1, -1);
-    tail(ctx, P, wagA * 0.5, false);
-    ctx.restore();
+  const wagAmp = (0.15 + 0.6 * ST.wag) * (pose === 'sleep' ? 0.1 : 1) * (ST.wagAmp ?? 1);
+  const wagA = Math.sin(t * wagHz) * wagAmp;
+  if (ST.blur > 0.2 && wagHz * wagAmp > 4) { // blurred fast wag: ghost tails across the swing
+    ctx.globalAlpha = 0.2 * ST.blur;
+    drawFrontTail(ctx, P, F, lie, stand, wagAmp * 0.95); drawFrontTail(ctx, P, F, lie, stand, -wagAmp * 0.95);
+    ctx.globalAlpha = 0.32 * ST.blur;
+    drawFrontTail(ctx, P, F, lie, stand, wagAmp * 0.5); drawFrontTail(ctx, P, F, lie, stand, -wagAmp * 0.5);
+    ctx.globalAlpha = 1;
   }
+  drawFrontTail(ctx, P, F, lie, stand, wagA);
   // hind quarters
   const hipW = cw * 0.92;
   if (stand) {
@@ -1001,15 +1195,21 @@ function drawFront(ctx, dog, o, P, t, K, F, sx) {
     ctx.beginPath(); fluffEll(ctx, 0, FV.neckY + P.headR * 0.35, FV.neckW * 1.45, P.headR * 0.8, 0, 12, 0.09);
     ctx.lineWidth = ow * 2; ctx.strokeStyle = pal.outline; ctx.stroke(); ctx.fillStyle = P.pattern === 'collar' ? pal.accent : pal.base; ctx.fill();
   }
+  // neck item: drawn BEFORE the head so the chin and muzzle always overlap it (never a collar across the mouth),
+  // and placed at the throat just under the jaw (follows the head when it bobs, hangs low or pushes up).
+  if (item && pose !== 'sleep') {
+    const jaw = FV.headY + P.headR * FRONT_HEAD * (P.snout === 'long' ? 1.02 : P.snout === 'medium' ? 0.94 : 0.86);
+    const cy = Math.max(FV.neckY + FV.chestH * 0.1, jaw);
+    ctx.save(); ctx.translate(FV.headX * 0.6, 0); neckFront(ctx, P, item, cy, FV.neckW * 1.06, ow); ctx.restore();
+  }
   // head
   ctx.save();
   ctx.translate(FV.headX, FV.headY);
   ctx.rotate(ST.tilt + tilt + (pose === 'sleep' ? 0.15 : 0));
   ctx.scale(FRONT_HEAD, FRONT_HEAD); // close-ups read better with a slightly bigger face
   drawHead(ctx, P, ST);
-  if (item && item.slot === 'head') headItem(ctx, P, item, ST);
+  if (CUR_HEAD) headItem(ctx, P, CUR_HEAD, ST);
   ctx.restore();
-  if (item && item.slot !== 'head' && pose !== 'sleep') neckFront(ctx, P, item, Math.max(FV.neckY, FV.headY + P.headR * 0.95), FV.neckW, ow);
   // raised paws in front of the chest
   for (const s of SIDES) {
     const raised = (pose === 'beg') || (pose === 'shake' && s === -F);
@@ -1032,7 +1232,7 @@ function drawFrontBelly(ctx, o, P, t, F, pose, tilt) {
   const bx = FV.bodyRx, by = FV.bodyRy, cy = FV.chestY;
   const roll = pose === 'roll';
   const rock = roll ? Math.sin(t * 3.1) : Math.sin(t * 1.3) * 0.25; // roll: wriggles side to side on its back
-  const kick = Math.sin(t * (roll ? 7 : 4.2));
+  const kick = Math.sin(t * ((roll ? 7 : 4.2) + 11 * FV.kick)) * (1 + 2.2 * FV.kick); // belly scratch: legs paddle
   const sm = socksMode(P), dirty = o.dirty || 0;
   const pcol = (c) => (dirty > 0.3 ? mix(c, '#7a5a3c', Math.min(0.6, dirty * 0.6)) : c);
   const pawCol = pcol(sm ? pal.accent : pal.base), farPaw = pcol(sm ? mix(pal.accent, pal.far, 0.35) : pal.far);
@@ -1110,11 +1310,13 @@ function drawFrontBelly(ctx, o, P, t, F, pose, tilt) {
   // head lolling on the floor at the chest end: crown toward the outside, ears splayed
   ctx.save();
   ctx.translate(FV.headX + rock * by * 0.1, FV.headY);
-  ctx.rotate(F * 1.12 + tilt * 0.4 + ST.tilt * 0.5 + rock * 0.1); // lolling sideways: crown out, cheek on the floor
+  const hr = F * 1.12 + tilt * 0.4 + ST.tilt * 0.5 + rock * 0.1;
+  ctx.rotate(hr); // lolling sideways: crown out, cheek on the floor
+  ST.tongueRot = -hr * 0.85; // the tongue flops out toward the floor
   drawHead(ctx, P, ST);
-  if (CUR_ITEM && CUR_ITEM.slot === 'head') headItem(ctx, P, CUR_ITEM, ST);
+  if (CUR_HEAD) headItem(ctx, P, CUR_HEAD, ST);
   ctx.restore();
-  if (CUR_ITEM && CUR_ITEM.slot !== 'head' && CUR_ITEM.style !== 'sweater') {
+  if (CUR_ITEM && CUR_ITEM.style !== 'sweater') {
     ctx.save(); ctx.translate(fx * 0.95 + F * P.headR * 0.1, cy - by * 0.1); ctx.rotate(F * Math.PI / 2);
     neckFront(ctx, P, CUR_ITEM, 0, FV.neckW, ow); ctx.restore();
   }
@@ -1140,13 +1342,40 @@ function prep(dog, o) {
   return { P, t, K, F };
 }
 
+// Continuous turn toward the camera: 0 = side profile, 1 = facing the camera. view 'three4' = 0.5 by default,
+// 'front' = 1, 'side' = 0; opts.turn overrides. lookAt below / above the dog nudges the turn (it turns to look at you).
+const TURN_FRONT = 0.72; // turn >= this: drawn with the front rig (the face keeps turning until 1)
+function turnOf(o, K) {
+  let tu = o.turn != null ? o.turn : o.view === 'three4' ? 0.5 : o.view === 'front' ? 1 : 0;
+  if (tu > 0 && tu < 1 && o.lookAt) { // turns toward the camera to look down at you or back over its shoulder
+    const fx = (o.lookAt.x - o.x) * (o.facing === -1 ? -1 : 1);
+    tu += clamp((o.lookAt.y - o.y) / (260 * K), -1, 1) * 0.12 + clamp(-fx / (220 * K), -1, 1) * 0.16;
+  }
+  return clamp(tu, 0, 1);
+}
+function drawView(ctx, dog, o, P, t, K, F, pose, front) {
+  if (front) {
+    const r = rigFor(dog, o, P, 'stand', t * moodTimeScale(o.expression, 'stand'));
+    setupState(dog, o, P, r, t);
+    ST.mouth = (pose === 'sleep') ? 0 : ST.mouth;
+    ST.eyesClosed = pose === 'sleep' ? 1 : 0;
+    ST.earSwing = 0;
+    drawFront(ctx, dog, o, P, t, K, F, 1);
+  } else {
+    const r = rigFor(dog, o, P, pose, t * moodTimeScale(o.expression, pose));
+    setupState(dog, o, P, r, t);
+    drawSide(ctx, dog, o, P, r, t, K, F, 1);
+  }
+}
 export function drawDog(ctx, dog, o) {
   grads(ctx);
-  CUR_ITEM = itemOf(dog, o);
+  itemsOf(dog, o);
   const { P, t, K, F } = prep(dog, o);
-  let view = o.view === 'front' ? 'front' : 'side';
-  let pose = o.pose || 'stand';
-  if (view === 'front' && !FRONT_POSES[pose] && pose !== 'spin') view = 'side';
+  setAccTime(t);
+  const pose = o.pose || 'stand';
+  const canFront = !!FRONT_POSES[pose];
+  let turn = turnOf(o, K);
+  if (!canFront && pose !== 'spin') turn = Math.min(turn, TURN_FRONT - 0.02); // side-only poses: at most 3/4
   ctx.save();
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   if (pose === 'spin') {
@@ -1155,31 +1384,36 @@ export function drawDog(ctx, dog, o) {
     const r = RIG;
     setupState(dog, o, P, r, t);
     if (Math.abs(c) < 0.3 && Math.sin(ang) > 0) { // facing the camera mid-turn
-      const oo = SPIN_O; Object.assign(oo, o); oo.pose = 'stand'; oo.view = 'front';
+      const oo = Object.assign({}, o); oo.pose = 'stand'; oo.view = 'front'; oo._turn = 1;
       drawFront(ctx, dog, oo, P, t, K, F, 0.75 + Math.abs(c));
     } else {
-      drawSide(ctx, dog, o, P, r, t, K, F * (c < 0 ? -1 : 1), 0.3 + 0.7 * Math.abs(c));
+      const oo = Object.assign({}, o); oo._turn = 0;
+      drawSide(ctx, dog, oo, P, r, t, K, F * (c < 0 ? -1 : 1), 0.3 + 0.7 * Math.abs(c));
     }
     ctx.restore();
     return;
   }
-  const rp = view === 'front' ? 'stand' : pose;
-  const r = rigFor(dog, o, P, rp, t * moodTimeScale(o.expression, rp));
-  setupState(dog, o, P, r, t);
-  if (view === 'front') {
-    ST.mouth = (pose === 'sleep') ? 0 : ST.mouth;
-    ST.eyesClosed = pose === 'sleep' ? 1 : 0;
-    ST.earSwing = 0;
-    drawFront(ctx, dog, o, P, t, K, F, 1);
-  } else drawSide(ctx, dog, o, P, r, t, K, F, 1);
+  const oo = Object.assign({}, o); oo._turn = turn;
+  drawView(ctx, dog, oo, P, t, K, F, pose, turn >= TURN_FRONT);
   ctx.restore();
 }
-const SPIN_O = {};
 
 // ----- geometry queries (bounds, anchors, hit testing) -----
+// Turn of a query (same rules as drawDog). Sets QT.tc / QT.ts for the 3/4 shear; returns true if drawn front-on.
+const QT = { tc: 1, ts: 0, turn: 0 };
+function queryTurn(o, K) {
+  const pose = o.pose || 'stand';
+  let tu = turnOf(o, K);
+  if (!FRONT_POSES[pose] && pose !== 'spin') tu = Math.min(tu, TURN_FRONT - 0.02);
+  QT.turn = tu;
+  const front = tu >= TURN_FRONT && !!FRONT_POSES[pose];
+  const th = front ? 0 : clamp(tu, 0, 0.95) * Math.PI / 2;
+  QT.tc = Math.cos(th); QT.ts = Math.sin(th);
+  return front;
+}
 function toLocal(o, r, K, F, p, out) {
-  out.x = (p.x - o.x) / (K * F);
-  out.y = (p.y - o.y) / K + (r ? r[LIFT] : 0);
+  out.x = (p.x - o.x) / (K * F * QT.tc);
+  out.y = (p.y - o.y) / K - E3 * QT.ts * out.x + (r ? r[LIFT] : 0);
   return out;
 }
 const QR = new Float32Array(RIG_N);
@@ -1191,14 +1425,14 @@ function queryRig(dog, o, P, t) {
   if (m && o.blend !== false && m.pose === pose) QR.set(m.last); // match what was drawn
   return QR;
 }
-function sideView(o) { return !(o.view === 'front' && FRONT_POSES[o.pose || 'stand']); }
+function sideView(o, K) { return !queryTurn(o, K); }
 
 export function dogBounds(dog, o) {
   const { P, t, K, F } = prep(dog, o);
-  if (!sideView(o)) {
+  if (!sideView(o, K)) {
     const pose = FRONT_POSES[o.pose] ? o.pose : 'sit';
     frontLayout(P, pose, t, o.expression, F);
-    const it = itemOf(dog, o);
+    const it = headOf(dog, o);
     if (isBelly(pose)) {
       const bx = FV.bodyRx, x0 = -bx - P.tailLen * 0.95 - 6, x1 = FV.headX * F + P.headR * 1.6 + 6;
       const top = Math.min(FV.chestY - FV.bodyRy - P.legLen * 0.85 - P.pawRy * 2.2, FV.headY - P.headR * 1.5) * K;
@@ -1216,9 +1450,16 @@ export function dogBounds(dog, o) {
   let x0 = Math.min(r[HX] - P.hipRx, tg.x - P.tailW, r[FNX] - P.pawRx, r[BNX] - P.pawRx, r[HDX] - P.headR * 1.1) - 4;
   const x1 = Math.max(r[SX] + P.chestRx, r[HDX] + P.headR * 0.9 + P.snoutLen + P.snoutR, r[FNX] + P.pawRx * 1.4, tg.x + P.tailW) + 4;
   let y0 = Math.min(r[SY] - P.chestRy, r[HY] - P.hipRy, r[HDY] - P.headR * (P.ear === 'prick' || P.ear === 'tipped' ? 1.75 : 1.25), r[FNY] - P.pawRy, r[BNY] - P.pawRy, tg.y - P.tailW * 1.5) - r[LIFT] - 4;
-  const it = itemOf(dog, o);
-  if (it && it.slot === 'head') y0 -= P.headR * (it.style === 'hat' ? 0.9 : 0.4);
-  const y1 = 2;
+  const it = headOf(dog, o);
+  if (it) y0 -= P.headR * (it.style === 'hat' ? 0.9 : 0.4);
+  let y1 = 2;
+  if (QT.ts > 0.01) { // 3/4: foreshortened, wider, head end lower / rump end higher
+    const zw = P.chestRy * 0.72 * QT.ts;
+    y0 += Math.min(x0, x1) * E3 * QT.ts - zw * 0.3; y1 += Math.max(x0, x1) * E3 * QT.ts + zw * 0.3;
+    x0 = x0 * QT.tc - zw; const x1b = x1 * QT.tc + zw + P.headR * 0.4 * QT.ts;
+    const ax = F > 0 ? o.x + x0 * K : o.x - x1b * K;
+    return { x: ax, y: o.y + y0 * K, w: (x1b - x0) * K, h: (y1 - y0) * K };
+  }
   const ax = F > 0 ? o.x + x0 * K : o.x - x1 * K;
   return { x: ax, y: o.y + y0 * K, w: (x1 - x0) * K, h: (y1 - y0) * K };
 }
@@ -1226,7 +1467,7 @@ export function dogBounds(dog, o) {
 const LP = { x: 0, y: 0 };
 export function dogAnchors(dog, o) {
   const { P, t, K, F } = prep(dog, o);
-  if (!sideView(o)) {
+  if (!sideView(o, K)) {
     const pose = FRONT_POSES[o.pose] ? o.pose : 'sit';
     frontLayout(P, pose, t, o.expression, F);
     const hy = o.y + FV.headY * K;
@@ -1234,16 +1475,17 @@ export function dogAnchors(dog, o) {
     return { head: { x: o.x, y: hy - P.headR * K * 0.6 }, mouth: { x: o.x, y: hy + P.headR * K * 0.55 }, tail: { x: o.x + F * FV.chestW * K, y: o.y - P.hipRy * K }, back: { x: o.x, y: o.y + (FV.chestY - FV.chestH) * K } };
   }
   const r = queryRig(dog, o, P, t);
-  const X = (lx) => o.x + lx * K * F, Y = (ly) => o.y + (ly - r[LIFT]) * K;
+  const X = (lx) => o.x + lx * K * F * QT.tc;
+  const Y = (ly, lx = 0) => o.y + (ly - r[LIFT] + E3 * QT.ts * lx) * K;
   const sl = P.snoutLen + P.headR * 0.6;
   const ha = r[HANG];
   const mx = r[HDX] + Math.cos(ha) * sl - Math.sin(ha) * P.headR * 0.45, my = r[HDY] + Math.sin(ha) * sl + Math.cos(ha) * P.headR * 0.45;
   const tr = bodyPt(r, r[HX], r[HY], -P.hipRx * 0.85, -P.hipRy * 0.35, LP);
   return {
-    head: { x: X(r[HDX]), y: Y(r[HDY] - P.headR * 0.9) },
-    mouth: { x: X(mx), y: Y(my) },
-    tail: { x: X(tr.x), y: Y(tr.y) },
-    back: { x: X((r[SX] + r[HX]) / 2), y: Y(Math.min(r[SY] - P.chestRy, r[HY] - P.hipRy)) },
+    head: { x: X(r[HDX]), y: Y(r[HDY] - P.headR * 0.9, r[HDX]) },
+    mouth: { x: X(mx), y: Y(my, r[HDX]) },
+    tail: { x: X(tr.x), y: Y(tr.y, tr.x) },
+    back: { x: X((r[SX] + r[HX]) / 2), y: Y(Math.min(r[SY] - P.chestRy, r[HY] - P.hipRy), (r[SX] + r[HX]) / 2) },
   };
 }
 
@@ -1251,7 +1493,7 @@ const HP = { x: 0, y: 0 };
 export function dogHitTest(dog, o, p) {
   const { P, t, K, F } = prep(dog, o);
   const tol = 8 / K; // finger tolerance (local units)
-  if (!sideView(o)) {
+  if (!sideView(o, K)) {
     const pose = FRONT_POSES[o.pose] ? o.pose : 'sit';
     frontLayout(P, pose, t, o.expression, F);
     const x = (p.x - o.x) / K, y = (p.y - o.y) / K;

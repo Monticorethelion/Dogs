@@ -4,6 +4,7 @@ import { clamp } from '../state.js';
 import { drawToy } from '../room.js';
 import { PAL, font } from '../ui.js';
 import { drawGrip } from './closeup.js';
+import { HUD_H } from './hud.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const TOY_PHYS = {
@@ -17,12 +18,28 @@ export function createThrow(env, id) {
   // env: { L, fx, sfx, now(), actors(), active(), toast, save, time() }
   const ph = TOY_PHYS[id] || TOY_PHYS.ball;
   const L = env.L();
-  const hand = () => ({ x: W / 2 - 40, y: env.L().bottom - 30 });
+  const hand = () => ({ x: W / 2 - 140, y: env.L().bottom - 36 });
   const toy = {
     id, ph, x: hand().x, y: hand().y, z: 34, vx: 0, vy: 0, vz: 0, rot: 0, state: 'hand', carrier: null, samples: [], fetches: 0, lastBounce: 0,
-    grabbedAt: null,
+    grabbedAt: null, offering: null, offerT: 0,
     near(p) { const sy = this.y - this.z; return Math.hypot(p.x - this.x, p.y - sy) < 60; },
+    // the dog sits up big at the glass holding the toy out: tap or drag it out of its mouth
+    mouthPt(a) { const m = a.mouth(env.now()), front = a.turn >= 1; return { x: m.x + (front ? 0 : a.facing * 4), y: m.y + (front ? 10 : 4) * a.scale }; },
+    offer(a) { if (this.carrier !== a) return; this.offering = a; this.offerT = 0; env.sfx('yip'); a.squashImpulse(0.2); a.emote('ball', 1.2); },
+    take(a, p) {
+      this.offering = null; a.carry = null; this.carrier = null;
+      this.state = 'held'; this.samples = [{ x: p.x, y: p.y, t: env.time() }]; this.grabbedAt = { x: p.x, y: p.y };
+      this.x = p.x; this.y = p.y + 30; this.z = 30;
+      env.sfx(ph.squeak ? 'squeak' : 'pop'); this.squash = 1;
+      this.reward(a);
+      a.plan([{ type: 'pose', pose: 'sit', dur: 1.6, tag: 'near', ignoreFinger: true, expression: 'excited', tailWag: 1, lookAt: () => ({ x: this.x, y: this.y - this.z }), onStart: x => { x.hop(70); env.sfx('bark'); } }]);
+    },
     down(p) {
+      if (this.state === 'carried' && this.offering && this.offering === this.carrier) {
+        const a = this.offering, m = this.mouthPt(a);
+        if (Math.hypot(p.x - m.x, p.y - m.y) < Math.max(60, 26 * a.scale)) { this.take(a, p); return true; }
+        return false;
+      }
       if (this.state === 'hand' || (this.state === 'ground' && !this.chasers().length)) {
         if (!this.near(p)) return false;
         this.state = 'held'; this.samples = [{ x: p.x, y: p.y, t: env.time() }]; this.grabbedAt = { x: p.x, y: p.y };
@@ -56,22 +73,31 @@ export function createThrow(env, id) {
     chasers() { return env.actors().filter(a => a.isDoing('fetch')); },
     startChase() {
       const act = env.active();
+      if (env.nearDown) env.nearDown(null, true); // whoever was up close shrinks back and joins the chase
+      let lane = 0;
       for (const a of env.actors()) {
         if (a.isDoing('held') || a.isDoing('bath')) continue;
+        if (a.dog.hiding) { a.plan([{ type: 'pose', pose: 'lie', dur: 2, expression: 'sad', tailWag: 0, tag: 'hide' }]); continue; } // too scared to play
         const keen = a === act ? 1 : (a.dog.needs.energy / 100) * (0.3 + (a.dog.personality?.energy ?? 0.5)) * 0.8;
         if (a.dog.needs.energy < 10 && a !== act) continue;
         if (Math.random() > keen) { a.plan([{ type: 'pose', pose: 'sit', dur: 1.5, lookAt: () => ({ x: this.x, y: this.y - this.z }), expression: 'curious' }]); continue; }
         const delay = a === act ? 0.12 : R(0.35, 0.7);
         // the selected dog gets first go: the others trail behind and hang back while it's chasing
         const mine = a === act, hangBack = () => !mine && act && act.isDoing('fetch') && (this.groundT || 0) < 2.5;
+        const side = mine ? 0 : (lane++ % 2 ? 1 : -1) * (1 + Math.floor(lane / 2) * 0.6); // the others fan out to either side
+        const tgt = () => {
+          if (this.state !== 'air' && this.state !== 'ground') return null;
+          if (!hangBack()) return { x: this.x - Math.sign(this.x - a.x) * 10, y: this.y };
+          const bw = a.bounds(env.now()).w;
+          return { x: clamp(this.x + side * (bw + 70), 50, W - 50), y: this.y + side * 30 };
+        };
         a.plan([
           { type: 'pose', pose: 'stand', dur: delay, expression: 'excited', tailWag: 1, lookAt: () => ({ x: this.x, y: this.y - this.z }), tag: 'fetch', onStart: x => x.squashImpulse(0.2) },
-          { type: 'follow', target: () => (this.state === 'air' || this.state === 'ground' ? { x: this.x - Math.sign(this.x - x0(a)) * 10, y: this.y } : null), run: true, stop: () => hangBack() ? 110 : 12, speedMul: mine ? 1.05 : 0.85, dur: 12, expression: 'excited', tailWag: 1, tag: 'fetch', ignoreFinger: true,
+          { type: 'follow', target: tgt, run: true, stop: () => hangBack() ? 30 : 12, speedMul: mine ? 1.05 : 0.85, dur: 12, expression: 'excited', tailWag: 1, tag: 'fetch', ignoreFinger: true,
             lookAt: () => ({ x: this.x, y: this.y - this.z }),
             onTick: undefined, until: (x) => this.tryCatch(x) },
         ]);
       }
-      function x0(a) { return a.x; }
     },
     tryCatch(a) {
       if (this.state !== 'air' && this.state !== 'ground') return true;
@@ -85,20 +111,20 @@ export function createThrow(env, id) {
         if (a !== act) { env.fx.spawn('text', m.x, m.y - 70, { text: `${a.dog.name} got it first!`, vy: -40, life: 1.6, size: 24, color: '#c8644a' }); }
         env.sfx(ph.squeak ? 'squeak' : 'pop'); if (aerial) { a.hop(170); env.fx.spawn('text', m.x, m.y - 40, { text: 'Nice catch!', vy: -50, life: 1.3, size: 24, color: '#4a7fd8' }); }
         for (const o of env.actors()) if (o !== a && o.isDoing('fetch')) o.plan([{ type: 'pose', pose: 'bow', dur: 0.6, expression: 'excited', tailWag: 1, lookAt: () => a.head(env.now()) }, { type: 'pose', pose: 'sit', dur: 1.2, lookAt: () => a.head(env.now()) }]);
-        const h = hand();
-        a.plan([
-          { type: 'pose', pose: 'stand', dur: 0.25, expression: 'excited', tailWag: 1, tag: 'fetch' },
-          { type: 'goto', x: h.x + 70, y: h.y - 22, run: true, stop: 8, expression: 'excited', tailWag: 1, tag: 'fetch', ignoreFinger: true },
-          { type: 'do', fn: (a) => { a.facing = -1; this.drop(a); } },
-          { type: 'pose', pose: 'sit', dur: 2.2, expression: 'excited', tailWag: 1, lookAt: () => ({ x: this.x, y: this.y - 60 }), onStart: x => { x.squashImpulse(0.25); env.sfx('bark'); } },
-        ]);
+        // proud trot right up to the front edge, then sit up big at the glass and hold it out for you
+        const self = this;
+        a.plan([{ type: 'pose', pose: 'stand', dur: 0.25, expression: 'excited', tailWag: 1, tag: 'fetch' },
+          { type: 'do', tag: 'fetch', fn: x => { if (env.nearUp) env.nearUp(x, { x: W / 2 + 50, expression: 'excited', onArrive: y => self.offer(y) }); else self.drop(x); } }]);
         return true;
       }
       return false;
     },
     drop(a) {
-      a.carry = null; this.carrier = null;
+      a.carry = null; this.carrier = null; this.offering = null;
       const h = hand(); this.state = 'hand'; this.x = h.x + 20; this.y = h.y; this.z = 60; this.vz = 0;
+      this.reward(a);
+    },
+    reward(a) {
       this.fetches++;
       const sat = a.memo.fetchSat || 0, dim = 1 / (1 + sat);
       a.memo.fetchSat = sat + 0.35;
@@ -108,7 +134,7 @@ export function createThrow(env, id) {
       const hd = a.head(env.now());
       env.fx.hearts(hd.x, hd.y - 10, 3, true);
       env.fx.spawn('text', hd.x, hd.y - 60, { text: this.fetches === 1 ? 'Good fetch!' : ['Again!', 'Good dog!', 'Woohoo!', 'Super!'][this.fetches % 4], vy: -50, life: 1.4, size: 26, color: '#c8644a' });
-      env.fx.burst('sparkle', this.x, this.y - 40, 5, { speed: [40, 120], size: 16 });
+      env.fx.burst('sparkle', this.x, this.y - this.z, 5, { speed: [40, 120], size: 16 });
       env.sfx('success');
       if (a.dog.needs.energy < 25) { a.emote('sleep', 2.5); env.toast(`${a.dog.name} is getting sleepy...`); }
       env.save();
@@ -116,6 +142,11 @@ export function createThrow(env, id) {
     update(dt) {
       this.squash = Math.max(0, (this.squash || 0) - dt * 4);
       const L = env.L();
+      if (this.offering) {
+        this.offerT += dt;
+        if (this.state !== 'carried' || this.carrier !== this.offering) this.offering = null;
+        else if (this.offerT > 9) { const a = this.offering; this.drop(a); a.emote('?', 1.2); } // you didn't take it: it drops it at your feet
+      }
       if (this.state === 'hand') { const h = hand(); this.x += (h.x - this.x) * Math.min(1, dt * 8); this.y += (h.y - this.y) * Math.min(1, dt * 8); this.z += (34 + Math.sin(env.time() * 3) * 4 - this.z) * Math.min(1, dt * 8); return; }
       if (this.state === 'carried') { const a = this.carrier; if (!a || !a.carry) { this.state = 'ground'; } else { const m = a.mouth(env.now()); this.x = m.x; this.y = a.y + 1; this.z = a.y - m.y; } return; }
       if (this.state !== 'air' && this.state !== 'ground') return;
@@ -143,8 +174,15 @@ export function createThrow(env, id) {
     sortY() { return this.state === 'carried' && this.carrier ? this.carrier.y + 0.5 : this.y; },
     draw(ctx) {
       if (this.state === 'carried') { // drawn by the carrier's mouth
-        const a = this.carrier; if (!a) return; const m = a.mouth(env.now());
-        drawToy(ctx, this.id, m.x + a.facing * 4, m.y + 4, a.scale * 1.05, a.facing * 0.2); return;
+        const a = this.carrier; if (!a) return; const m = this.mouthPt(a), front = a.turn >= 1;
+        if (this.offering === a) { // pulsing "take it" glow
+          const r = Math.max(30, 15 * a.scale) * (1 + 0.08 * Math.sin(env.time() * 6));
+          const g = ctx.createRadialGradient(m.x, m.y, r * 0.3, m.x, m.y, r * 1.5); g.addColorStop(0, 'rgba(255,246,200,0.75)'); g.addColorStop(1, 'rgba(255,246,200,0)');
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(m.x, m.y, r * 1.5, 0, 7); ctx.fill();
+          ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 4; ctx.setLineDash([10, 9]); ctx.lineDashOffset = -env.time() * 30;
+          ctx.beginPath(); ctx.arc(m.x, m.y, r * 1.15, 0, 7); ctx.stroke(); ctx.restore();
+        }
+        drawToy(ctx, this.id, m.x, m.y, a.scale * (front ? 0.72 : 1.05), front ? 0 : a.facing * 0.2); return;
       }
       const sy = this.y - this.z, s = 1.15 * (0.85 + 0.3 * (this.y - L.floorTop) / (L.bottom - L.floorTop));
       // shadow
@@ -169,10 +207,11 @@ export function createTug(env) {
   // A meter runs from -1 (you win) to +1 (the dog wins).
   const L = env.L();
   const a = env.active();
-  const anchorX = W / 2 + 110, anchorY = L.bottom - 62;
+  // mid-floor, well away from the bowls in the front corners; the dog plays big (zoom, see home.update)
+  const anchorX = W / 2 + 100, anchorY = L.walkY1 - 78;
   const yankEvery = () => R(0.9, 1.7) * (a.dog.needs.energy < 30 ? 1.5 : 1);
   const tug = {
-    hand: { x: W / 2 - 130, y: L.bottom - 76 }, grabbed: false, started: false, over: false, winner: null, t: 0, overT: 0,
+    hand: { x: W / 2 - 120, y: anchorY - 60 }, grabbed: false, pending: null, started: false, over: false, winner: null, t: 0, overT: 0,
     m: 0, yank: 0, yankIn: 1.2, tension: 0, shake: 0, tugs: 0, anchorX, actor: a, flyRope: null, bannerT: 0, actorFree: false,
     start() {
       a.plan([{ type: 'goto', x: anchorX, y: anchorY, run: true, stop: 6, tag: 'tug', ignoreFinger: true },
@@ -186,13 +225,21 @@ export function createTug(env) {
       const m = a.mouth(env.now()), c = Math.cos(a.lean), s = Math.sin(a.lean), dx = m.x - a.x, dy = m.y - a.y;
       return { x: a.x + dx * c - dy * s, y: a.y + dx * s + dy * c };
     },
-    down(p) { if (!this.ready() || this.over) return false; if (Math.hypot(p.x - this.hand.x, p.y - this.hand.y) < 120) { this.grabbed = true; if (!this.started) { this.started = true; env.sfx('bark'); } this.move(p); return true; } return false; },
-    move(p) { if (!this.grabbed) return; this.hand.x = clamp(p.x, 30, W - 30); this.hand.y = clamp(p.y, L.floorTop, L.bottom - 10); },
-    up() { this.grabbed = false; },
+    // grabs are accepted at once: before the dog is ready the grab waits and takes the knot as soon as it is offered
+    down(p) {
+      if (this.over) return false;
+      if (!this.ready()) { this.pending = { x: p.x, y: p.y }; return true; }
+      if (Math.hypot(p.x - this.hand.x, p.y - this.hand.y) < 130) { this.grab(p); return true; }
+      return false;
+    },
+    grab(p) { this.grabbed = true; this.pending = null; if (!this.started) { this.started = true; env.sfx('bark'); } this.move(p); },
+    move(p) { if (this.pending) { this.pending = { x: p.x, y: p.y }; return; } if (!this.grabbed) return; this.hand.x = clamp(p.x, 30, W - 30); this.hand.y = clamp(p.y, L.floorTop, L.bottom - 40); },
+    up() { this.grabbed = false; this.pending = null; },
     update(dt) {
       this.t += dt; this.bannerT += dt;
       if (this.flyRope) { this.flyRope.t += dt; if (this.flyRope.t > 0.5) this.flyRope = null; }
       if (this.over || !this.ready()) return;
+      if (this.pending) this.grab(this.pending);
       const m = this.mouth();
       const dist = Math.hypot(m.x - this.hand.x, m.y - this.hand.y);
       this.tension = clamp((dist - 120) / 110, 0, 1.6);
@@ -272,7 +319,7 @@ export function createTug(env) {
       if (this.over) {
         if (this.winner === 'you' && !this.flyRope) { drawToy(ctx, 'rope', this.hand.x, this.hand.y, 1.6, Math.sin(t * 6) * 0.3); drawFist(ctx, this.hand.x, this.hand.y + 6, 1.1); }
         const k = Math.min(1, this.bannerT * 5), s = 0.6 + 0.4 * k + Math.sin(Math.min(1, this.bannerT * 4) * Math.PI) * 0.12;
-        const by = L.floorTop + 70;
+        const by = HUD_H + 58; // up on the wall, clear of the dogs on the floor
         ctx.save(); ctx.translate(W / 2, by); ctx.scale(s, s); ctx.globalAlpha = Math.min(1, k * 2);
         ctx.fillStyle = this.winner === 'you' ? '#4a7fd8' : PAL.coral; roundRectP(ctx, -170, -36, 340, 72, 36); ctx.fill();
         ctx.strokeStyle = PAL.white; ctx.lineWidth = 4; ctx.stroke();

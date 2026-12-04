@@ -153,13 +153,32 @@ export function drawHead(ctx, P, st) {
     for (const E of EYES2) if (E.vis > -0.1) ell(ctx, E.x - E.rx * 0.2, E.y - er * 1.75, E.rx * 0.6, er * 0.42, -0.2);
     ctx.fill();
   }
-  // senior greying
+  // senior greying: frosted, feathered grizzle on the chin, muzzle and brows (never a flat painted disc).
+  // Dark masks (pug) frost only partly, so the mask still shows through the silver.
   if (pal.sen > 0) {
-    ctx.globalAlpha = 0.85 * pal.sen; ctx.fillStyle = pal.grey;
-    ctx.beginPath(); capsule(ctx, S.bx, S.by, rs * 1.1, S.tx, S.ty, rt * 1.0);
-    ell(ctx, lerp(S.bx, S.tx, 0.55), S.ty + rs * 0.55, rs * 0.8, rs * 0.6);
-    for (const E of EYES2) if (E.vis > 0) { ell(ctx, E.x, E.y, E.rx * 1.75, er * 1.75); ell(ctx, E.x - E.rx * 0.1, E.y - er * 1.85, E.rx * 1.05, er * 0.6, -0.2); }
-    ctx.fill(); ctx.globalAlpha = 1;
+    const dm = pal.accDark && pat === 'mask';
+    const cx = lerp(S.bx, S.tx, 0.55);
+    ctx.fillStyle = pal.grey;
+    ctx.globalAlpha = (dm ? 0.34 : 0.55) * pal.sen;
+    ctx.beginPath();
+    fluffEll(ctx, cx, S.ty + rs * 0.5, rs * (dm ? 0.75 : 0.9), rs * 0.5, 0, 9, 0.16); // chin
+    if (dm) { // grizzled edges around the dark muzzle
+      fluffEll(ctx, S.tx - rs * 0.05, S.ty + rs * 0.1, muzW * 1.05, rs * 0.55, 0, 10, 0.14, false, 0.2, 2.9);
+    } else fluffEll(ctx, cx, S.ty - rs * 0.05, Math.abs(S.tx - S.bx) * 0.5 + rs * 0.9, rs * 0.8, Math.atan2(S.ty - S.by, S.tx - S.bx), 12, 0.1);
+    for (const E of EYES2) if (E.vis > 0) ell(ctx, E.x - E.rx * 0.1, E.y - er * 1.85, E.rx * 1.05, er * 0.55, -0.2); // grey brows
+    ctx.fill();
+    ctx.globalAlpha = (dm ? 0.42 : 0.5) * pal.sen; // a soft second layer, smaller, so the frost thickens toward the chin
+    ctx.beginPath(); fluffEll(ctx, cx, S.ty + rs * 0.58, rs * 0.55, rs * 0.32, 0, 7, 0.2); ctx.fill();
+    // grizzle: short white hairs
+    ctx.globalAlpha = 0.85 * pal.sen; ctx.strokeStyle = pal.grey; ctx.lineWidth = Math.max(0.8, ow * 0.6); ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 14; i++) {
+      const u = (i * 0.618 + 0.13) % 1, v = (i * 0.383 + 0.29) % 1;
+      const hx = lerp(S.bx - rs * 0.4, S.tx + rs * 0.5, u), hy = S.ty + rs * (v * 1.0 - 0.15);
+      ctx.moveTo(hx, hy); ctx.lineTo(hx + rs * 0.08, hy + rs * 0.16);
+    }
+    for (const E of EYES2) if (E.vis > 0) for (let i = -1; i <= 1; i++) { ctx.moveTo(E.x + i * E.rx * 0.5, E.y - er * 1.6); ctx.lineTo(E.x + i * E.rx * 0.6, E.y - er * 2.1); }
+    ctx.stroke(); ctx.globalAlpha = 1;
   }
   // soft volume shading
   ctx.save(); ctx.scale(R * 1.2, R * 1.2); ctx.fillStyle = gHead; ctx.fillRect(-2, -2, 4, 4); ctx.restore();
@@ -261,9 +280,13 @@ function drawEye(ctx, P, st, E, near) {
   ctx.beginPath(); ctx.arc(0, 0, 1, 0, TAU);
   ctx.fillStyle = P.T.eyeColor ? gIrisBlue : gIris; ctx.fill();
   if (P.T.eyeColor) { ctx.fillStyle = EYE_DARK; ctx.beginPath(); ctx.arc(st.lookX * 0.25, st.lookY * 0.2 + 0.05, 0.48, 0, TAU); ctx.fill(); }
-  if (pal.sen > 0.05) { // seniors: soft milky haze over the iris
-    ctx.globalAlpha = 0.42 * pal.sen; ctx.fillStyle = '#c9d6e2';
-    ctx.beginPath(); ctx.arc(0, 0.15, 0.85, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+  if (pal.sen > 0.05) { // seniors: milky, cloudy lens with a bluish rim (gentle cataract haze)
+    ctx.globalAlpha = 0.55 * pal.sen; ctx.fillStyle = '#cfdbe6';
+    ctx.beginPath(); ctx.arc(0, 0.12, 0.8, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 0.45 * pal.sen; ctx.fillStyle = '#eef3f8';
+    ctx.beginPath(); ctx.arc(0.05, 0.2, 0.45, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 0.5 * pal.sen; ctx.strokeStyle = '#9fb6cc'; ctx.lineWidth = 0.14;
+    ctx.beginPath(); ctx.arc(0, 0, 0.9, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
   }
   ctx.restore();
   ctx.beginPath(); ell(ctx, x, y, xr, yr);
@@ -350,6 +373,22 @@ function drawMouth(ctx, P, st, R, rs, rt, sy, cy) {
   const nr = R * (0.15 + 0.03 * P.pp) * (P.snout === 'flat' ? 1.1 : 1);
   const nx = S.tx + sy * rt * 0.42, ny = S.ty - rt * 0.42 - (P.snout === 'flat' ? rs * 0.15 : 0);
   const nw = nr * (0.85 + 0.45 * cy), nh = nr * 0.78;
+  const flop = Math.abs(st.tongueRot || 0) > 1.5 && st.mouth > 0.05; // tongue flopped over the nose: nose first
+  const drawNose = () => {
+  ctx.beginPath();
+  ctx.moveTo(nx - nw, ny - nh * 0.3);
+  ctx.quadraticCurveTo(nx, ny - nh * 0.85, nx + nw, ny - nh * 0.3);
+  ctx.quadraticCurveTo(nx + nw * 1.05, ny + nh * 0.35, nx, ny + nh * 0.62);
+  ctx.quadraticCurveTo(nx - nw * 1.05, ny + nh * 0.35, nx - nw, ny - nh * 0.3);
+  ctx.closePath();
+  ctx.fillStyle = NOSE; ctx.fill();
+  ctx.lineWidth = ow * 0.8; ctx.strokeStyle = '#1a1210'; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.beginPath(); ell(ctx, nx - nw * 0.3, ny - nh * 0.3, nw * 0.34, nh * 0.2, -0.2);
+  ctx.moveTo(nx + nw * 0.5, ny - nh * 0.1); ctx.arc(nx + nw * 0.38, ny - nh * 0.1, nw * 0.1, 0, TAU);
+  ctx.fill();
+  };
+  if (flop) drawNose();
   // mouth line
   const mx = nx - sy * nr * 0.2, my = ny + nh * 0.6 + rs * 0.32;
   const mwL = rs * (0.55 + 0.55 * sy), mwR = rs * (0.12 + 0.5 * cy);
@@ -370,6 +409,12 @@ function drawMouth(ctx, P, st, R, rs, rt, sy, cy) {
     const tl = rs * (0.35 + 0.95 * tg) * (1 + pant) + (st.lap ? Math.max(0, Math.sin(st.t * 11)) * rs * 0.5 : 0);
     const tw = rs * 0.42 * (1 + 0.1 * cy);
     const tx = mx - mwL * 0.15 + mwR * 0.2, ty = my + md * 0.55;
+    // tongueRot: flop toward gravity (upside down); tongueSwing: bounce + stream back with the gallop
+    const trot = (st.tongueRot || 0) + (st.tongueSwing || 0) * 0.28;
+    const tsw = (1 + (st.tongueSwing || 0) * 0.16) * (1 + 0.45 * Math.min(1, Math.abs(st.tongueRot || 0))); // a flopped tongue lolls longer
+    ctx.save();
+    if (trot) { ctx.translate(tx, ty - rs * 0.1); ctx.rotate(trot); ctx.translate(-tx, -(ty - rs * 0.1)); }
+    if (tsw !== 1) { ctx.translate(tx, ty); ctx.scale(1, tsw); ctx.translate(-tx, -ty); }
     ctx.beginPath();
     ctx.moveTo(tx - tw, ty - rs * 0.1);
     ctx.lineTo(tx - tw, ty + tl * 0.55);
@@ -383,6 +428,7 @@ function drawMouth(ctx, P, st, R, rs, rt, sy, cy) {
     ctx.beginPath(); ctx.moveTo(tx, ty + tl * 0.15); ctx.lineTo(tx, ty + tl * 0.7); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.45)';
     ctx.beginPath(); ell(ctx, tx - tw * 0.45, ty + tl * 0.55, tw * 0.18, tl * 0.15); ctx.fill();
+    ctx.restore();
   } else {
     // closed: w-mouth (or small frown when sad, tiny 'o' when curious)
     ctx.strokeStyle = pal.dark ? mix(pal.base, '#000', 0.7) : pal.outline; ctx.lineWidth = ow * 1.05;
@@ -393,25 +439,14 @@ function drawMouth(ctx, P, st, R, rs, rt, sy, cy) {
       ctx.moveTo(mx, my); ctx.quadraticCurveTo(mx + mwR * 0.5, my - rs * 0.12, mx + mwR, my + rs * 0.18);
     } else {
       const chew = st.chew ? Math.abs(Math.sin(st.t * 9)) * rs * 0.15 : 0;
-      ctx.moveTo(mx, my); ctx.quadraticCurveTo(mx - mwL * 0.5, my + rs * 0.35 + chew, mx - mwL, my - rs * 0.05);
-      ctx.moveTo(mx, my); ctx.quadraticCurveTo(mx + mwR * 0.5, my + rs * 0.35 + chew, mx + mwR, my - rs * 0.05);
+      const sm = st.smile || 0; // closed-mouth smile: deeper curve and upturned corners
+      ctx.moveTo(mx, my); ctx.quadraticCurveTo(mx - mwL * 0.5, my + rs * (0.35 + 0.18 * sm) + chew, mx - mwL, my - rs * (0.05 + 0.2 * sm));
+      ctx.moveTo(mx, my); ctx.quadraticCurveTo(mx + mwR * 0.5, my + rs * (0.35 + 0.18 * sm) + chew, mx + mwR, my - rs * (0.05 + 0.2 * sm));
     }
     ctx.stroke();
     if (st.exp === 'curious') { ctx.beginPath(); ell(ctx, mx, my + rs * 0.28, rs * 0.12, rs * 0.14); ctx.fillStyle = MOUTH; ctx.fill(); }
   }
-  // nose
-  ctx.beginPath();
-  ctx.moveTo(nx - nw, ny - nh * 0.3);
-  ctx.quadraticCurveTo(nx, ny - nh * 0.85, nx + nw, ny - nh * 0.3);
-  ctx.quadraticCurveTo(nx + nw * 1.05, ny + nh * 0.35, nx, ny + nh * 0.62);
-  ctx.quadraticCurveTo(nx - nw * 1.05, ny + nh * 0.35, nx - nw, ny - nh * 0.3);
-  ctx.closePath();
-  ctx.fillStyle = NOSE; ctx.fill();
-  ctx.lineWidth = ow * 0.8; ctx.strokeStyle = '#1a1210'; ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.beginPath(); ell(ctx, nx - nw * 0.3, ny - nh * 0.3, nw * 0.34, nh * 0.2, -0.2);
-  ctx.moveTo(nx + nw * 0.5, ny - nh * 0.1); ctx.arc(nx + nw * 0.38, ny - nh * 0.1, nw * 0.1, 0, TAU);
-  ctx.fill();
+  if (!flop) drawNose();
 }
 
 // Ears. e = attach point {x,y,vis,s}; s = -1 near/left ear, +1 far/right ear.
@@ -439,6 +474,7 @@ function drawEar(ctx, P, st, e, back) {
   else if (kind === 'button') ang = Math.PI / 2 - s * (1.4 - 0.25 * perk) + sw * 0.5 + lagA * 0.6;
   else ang = -Math.PI / 2 + s * (0.32 + 0.55 * Math.max(0, -perk) - 0.12 * Math.max(0, perk) + 0.06 * (1 - perk)) + sw * 0.6 - lagA * 0.22 - (st.earPin || 0) * 1.15 * syaw + (s > 0 ? 0.55 : -0.1) * (st.earAsym || 0);
   if (hang) len *= st.earStretch || 1;
+  else if (st.hflip < 0) { ang -= 1.0; len *= 0.8; } // upside down: upright ears fold back along the floor, not through it
   const fill = P.T.darkEars ? (back ? mix(pal.accent, '#000000', 0.2) : pal.accent) : back ? pal.far : hang ? mix(pal.base, pal.shade, 0.45) : pal.base;
   ctx.save();
   ctx.translate(e.x, e.y);

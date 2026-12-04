@@ -2,6 +2,7 @@
 import { stageOf, clamp } from '../state.js';
 import { MS_PER_DOG_MONTH } from '../config.js';
 import { BREEDS, defaultCoat } from '../data/breeds.js';
+import { ITEMS } from '../data/items.js';
 import { PAL, roundRect, text, font } from '../ui.js';
 import {
   CONTESTS, CONTEST_TYPES, RIVAL_TIERS, PROMOTE_PODIUMS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION,
@@ -120,12 +121,15 @@ export function gainSkill(dog, type, quality, now, { practice = false } = {}) {
 export function skillMul(dog, type, lo, hi) { return lo + (hi - lo) * skillOf(dog, type) / 100; }
 
 // ---------- Rivals ----------
-export function rivalDog(r, now, i = 0) {
+// Neck wear for rivals, so two dogs of the same breed never look identical.
+const RIVAL_WEAR = Object.keys(ITEMS).filter(k => ITEMS[k].kind === 'accessory' && ITEMS[k].slot === 'neck' && ITEMS[k].style !== 'sweater');
+export function rivalDog(r, now, i = 0, coatIdx = r.coat ?? hashStr(r.dog) % 3, wear = r.wear) {
   const b = BREEDS[r.breed] ? r.breed : 'mutt';
+  const acc = wear !== undefined ? wear : RIVAL_WEAR.length ? RIVAL_WEAR[hashStr(r.dog + r.owner) % RIVAL_WEAR.length] : null;
   return {
-    id: 'rival_' + r.dog, name: r.dog, breed: b, sex: i % 2 ? 'girl' : 'boy', coat: defaultCoat(b, hashStr(r.dog) % 3),
+    id: 'rival_' + r.dog, name: r.dog, breed: b, sex: i % 2 ? 'girl' : 'boy', coat: defaultCoat(b, coatIdx), accessory: ITEMS[acc] ? acc : null,
     personality: { energy: 0.6, cuddly: 0.5, smart: 0.6, shy: 0.2 }, birthAt: now - (16 + (hashStr(r.owner) % 30)) * MS_PER_DOG_MONTH,
-    needs: { hunger: 90, thirst: 90, clean: 95, energy: 90, fun: 80 }, bond: 80, tricks: {}, stats: {}, accessory: null,
+    needs: { hunger: 90, thirst: 90, clean: 95, energy: 90, fun: 80 }, bond: 80, tricks: {}, stats: {},
     status: 'adopted', rival: true,
   };
 }
@@ -138,15 +142,26 @@ export function makeField(type, cls, now, extraSeed = '') {
   // one signature rival per field (they take turns), the rest drawn from the class's regulars
   const sigs = tier.filter(r => r.sig), regs = tier.filter(r => !r.sig);
   const pool = regs.slice();
-  const field = [];
+  const field = [], looks = new Set(), worn = new Set();
+  // same-breed rivals get a different coat (when the breed has one) and different neck wear
+  const dress = (r, i) => {
+    const b = BREEDS[r.breed] ? r.breed : 'mutt', nc = BREEDS[b].coats.length;
+    let c = r.coat ?? hashStr(r.dog) % 3;
+    for (let k = 0; k < nc && looks.has(b + ':' + (c % nc)); k++) c++;
+    looks.add(b + ':' + (c % nc));
+    let w = r.wear !== undefined ? r.wear : RIVAL_WEAR[hashStr(r.dog + r.owner) % RIVAL_WEAR.length];
+    for (let k = 0; k < RIVAL_WEAR.length && worn.has(w); k++) w = RIVAL_WEAR[(RIVAL_WEAR.indexOf(w) + 1) % RIVAL_WEAR.length];
+    worn.add(w);
+    return rivalDog(r, now, i, c, w);
+  };
   if (sigs.length) {
     const r = sigs[Math.floor(rng() * sigs.length)];
-    field.push({ ...r, dogObj: rivalDog(r, now, 0), result: rivalResult(type, cls, r.skill, rng) });
+    field.push({ ...r, dogObj: dress(r, 0), result: rivalResult(type, cls, r.skill, rng) });
   }
   for (let i = field.length; i < n && pool.length; i++) {
     const r = pool.splice(Math.floor(rng() * pool.length), 1)[0];
     const res = rivalResult(type, cls, r.skill, rng);
-    field.push({ ...r, dogObj: rivalDog(r, now, i), result: res });
+    field.push({ ...r, dogObj: dress(r, i), result: res });
   }
   return field;
 }
@@ -162,7 +177,7 @@ export function rivalResult(type, cls, skill, rng) {
   }
   if (type === 'obedience') {
     const max = obedienceMax(cls);
-    const frac = clamp([0.5, 0.58, 0.65, 0.72, 0.8][cls] * (0.55 + 0.5 * k), 0.15, 0.97);
+    const frac = clamp([0.5, 0.58, 0.65, 0.72, 0.8][cls] * (0.55 + 0.5 * k), 0.15, 0.93);   // a flawless routine (every cue + full freestyle) always beats the field
     const score = Math.round(max * frac * 2) / 2;
     return { score, label: `${score.toFixed(1)} / ${max}`, tb: Math.floor(rng() * (obedienceTrickCount(cls) + 1)), tbLabel: 'more top marks' };
   }
@@ -245,6 +260,14 @@ export function settleContest(state, dog, type, cls, result, field, now) {
     progress, progressGained, need: PROMOTE_PODIUMS, rival, rivalPlace };
 }
 
+// The signature rival's podium line, chosen by where the rival actually placed.
+export function rivalLine(rv, rivalPlace, place) {
+  if (!rv) return '';
+  if (rivalPlace === 1) return rv.win || rv.beat;
+  if (rivalPlace < place) return rv.beat;
+  if (place === 1 && rv.youWon) return rv.youWon;
+  return rv.lost;
+}
 export function ordinal(n) { return n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th'); }
 
 // ---------- Particles ----------

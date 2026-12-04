@@ -6,7 +6,7 @@ import { drawDog, dogBounds } from '../dog/render.js';
 import { ageLabel, stageOf, moodOf } from '../state.js';
 import { drawBowl, drawToy } from '../room.js';
 
-export const HUD_H = 150;
+export const HUD_H = 184;
 
 // An invisible tap target that behaves like a ui.button (swallows taps, debug-pressable by id).
 export function hitZone(id, x, y, w, h, onTap) { ui._frame.push({ id, x, y, w, h, label: '', onTap, disabled: false }); }
@@ -17,7 +17,8 @@ export function drawPortrait(ctx, dog, cx, cy, r, { active = false, t = 0, now }
   ctx.fillStyle = active ? PAL.butter : PAL.paper; ctx.beginPath(); ctx.arc(cx, cy, r + 3, 0, 7); ctx.fill();
   ctx.fillStyle = active ? '#fff3cf' : '#f6ebe0'; ctx.beginPath(); ctx.arc(cx, cy, r - 1, 0, 7); ctx.fill();
   ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r - 1, 0, 7); ctx.clip();
-  const o = { x: 0, y: 0, scale: 1, view: 'front', pose: 'sit', t, expression: moodOf(dog) < 32 ? 'sad' : 'happy', tailWag: 0.6, now };
+  // a fixed sitting portrait with its own blend key: it never shares (or inherits) the live dog's pose
+  const o = { x: 0, y: 0, scale: 1, view: 'front', pose: 'sit', t, expression: moodOf(dog) < 32 ? 'sad' : 'happy', tailWag: 0.6, now, key: 'portrait:' + dog.id, blend: false, shadow: false };
   const b = dogBounds(dog, o);
   const s = (r * 3.1) / Math.max(1, b.h);
   o.scale = s; o.x = cx; o.y = cy + r * 2.25;
@@ -38,61 +39,86 @@ export function drawPortrait(ctx, dog, cx, cy, r, { active = false, t = 0, now }
 export function drawHud(ctx, scene) {
   const st = game.state, now = game.now(), t = game.time;
   const dog = scene.activeDog(); if (!dog) return;
-  panel(ctx, 10, 8, W - 20, HUD_H - 14, { fill: 'rgba(255,246,234,0.96)', r: 24 });
-  // portraits (right side), tap to switch
+  panel(ctx, 10, 8, W - 20, HUD_H - 14, { fill: 'rgba(255,246,234,0.97)', r: 24 });
+  // wallet: top right, the same pill and spot as every other scene's header
+  const wr = ui.wallet(ctx, W - 14, 18, { money: st.money, pawPoints: st.pawPoints ?? 0, align: 'right', h: 40 });
+  // portraits (right, under the wallet), tap to switch
   const dogs = st.dogs.slice(0, 3);
   dogs.forEach((d, i) => {
-    const cx = W - 46 - (dogs.length - 1 - i) * 62, cy = 44, r = 25;
+    const r = 21, cx = W - 42 - (dogs.length - 1 - i) * 54, cy = 84;
     hitZone('dog_' + i, cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12, () => scene.selectDog(d.id));
     drawPortrait(ctx, d, cx, cy + (d.id === dog.id ? -2 : 0), r, { active: d.id === dog.id, t, now });
   });
   // name, tag, age/stage
-  const nameX = 28;
-  ctx.font = font(30, 900); const nw = ctx.measureText(dog.name).width;
-  text(ctx, dog.name, nameX, 34, { size: 30, align: 'left', color: PAL.ink, weight: 900 });
+  const nameX = 28, maxName = wr.x - nameX - 100;
+  let ns = 30; ctx.font = font(ns, 900); while (ns > 20 && ctx.measureText(dog.name).width > maxName) { ns -= 2; ctx.font = font(ns, 900); }
+  const nw = ctx.measureText(dog.name).width;
+  text(ctx, dog.name, nameX, 38, { size: ns, align: 'left', color: PAL.ink, weight: 900 });
   const adopted = dog.status === 'adopted';
   const tag = adopted ? 'Adopted' : 'Foster';
-  ctx.font = font(15, 900); const tw = ctx.measureText(tag).width + 22;
+  ctx.font = font(15, 900); const tw = ctx.measureText(tag).width + 22 + (adopted ? 10 : 0);
   const tx = nameX + nw + 10;
-  ctx.fillStyle = adopted ? PAL.sage : PAL.rose; roundRect(ctx, tx, 22, tw, 24, 12); ctx.fill();
+  ctx.fillStyle = adopted ? PAL.sage : PAL.rose; roundRect(ctx, tx, 26, tw, 25, 12.5); ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
-  if (adopted) icon(ctx, 'heart', tx + 12, 34, 12, PAL.white);
-  text(ctx, tag, tx + tw / 2 + (adopted ? 5 : 0), 35, { size: 15, color: PAL.ink });
+  if (adopted) icon(ctx, 'heart', tx + 13, 38.5, 12, PAL.white);
+  text(ctx, tag, tx + tw / 2 + (adopted ? 5 : 0), 39.5, { size: 15, color: PAL.ink });
   const sex = dog.sex === 'girl' ? '♀' : '♂';
-  text(ctx, `${sex} ${ageLabel(dog, now)} · ${stageOf(dog, now).label}`, nameX, 62, { size: 18, align: 'left', color: PAL.cocoa, weight: 800 });
-  // need bars, 3 x 2. Bars ease toward their value; gains pulse the bar and float a "+N Bond" tick.
+  const sub = `${sex} ${ageLabel(dog, now)} · ${stageOf(dog, now).label}` + (dog.hiding ? ' · hiding' : '');
+  text(ctx, sub, nameX, 76, { size: 18, align: 'left', color: dog.hiding ? '#6a7fb0' : PAL.cocoa, weight: 800, maxWidth: W - 42 - 2 * 54 - 36 - nameX });
+  // need bars, 3 x 2: icon, a readable label above (never on the coloured fill), then the bar.
   const n = dog.needs;
   const bars = [
     ['hunger', n.hunger, 'bone', '#e8b25a', 'Food'], ['thirst', n.thirst, 'drop', '#6cb7e6', 'Water'], ['clean', n.clean, 'sparkle', '#8fd0f2', 'Clean'],
     ['energy', n.energy, 'bolt', '#ffd34d', 'Energy'], ['fun', n.fun, 'ball', '#a6cf5a', 'Fun'], ['bond', dog.bond, 'heart', '#f27a96', 'Bond'],
   ];
   const hf = rewardState(scene, dog, bars, t);
-  const cw = (W - 48) / 3;
+  const cw = (W - 44) / 3;
   bars.forEach(([key, v, ic, c, label], i) => {
-    const x = 22 + (i % 3) * cw, y = 82 + Math.floor(i / 3) * 30, bw = cw - 14;
+    const x = 20 + (i % 3) * cw, y = 111 + Math.floor(i / 3) * 35, bw = cw - 12;
     const pu = hf.pulse[key] || 0;
     if (pu > 0.01) { // warm glow + a little swell when the bar grows
       ctx.save(); ctx.globalAlpha = pu * 0.75; ctx.fillStyle = PAL.butter;
-      roundRect(ctx, x + 26, y - 2, bw - 20, 28, 14); ctx.fill(); ctx.restore();
+      roundRect(ctx, x + 22, y - 3, bw - 18, 34, 12); ctx.fill(); ctx.restore();
     }
     ctx.save();
-    const sc = 1 + pu * 0.07, cx = x + bw / 2, cy = y + 12;
+    const sc = 1 + pu * 0.06, cx = x + bw / 2, cy = y + 16;
     ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
-    needBar(ctx, x, y, bw, hf.disp[key], ic, c);
-    text(ctx, label, x + 40, y + 12.5, { size: 11, align: 'left', color: 'rgba(59,42,34,0.75)', weight: 900 });
+    statBar(ctx, x, y, bw, hf.disp[key], v, ic, c, label, t);
     ctx.restore();
   });
-  for (const tk of hf.ticks) { // floating "+N Label" ticks rising off the bar
-    const i = bars.findIndex(b => b[0] === tk.key); if (i < 0) continue;
-    const x = 22 + (i % 3) * cw + cw - 40, y = 82 + Math.floor(i / 3) * 30 + 4 - Math.min(1, tk.t * 2) * 18;
-    const k = Math.min(1, tk.t * 8, (1.3 - tk.t) * 3), pop = 1 + Math.max(0, 0.3 - tk.t) * 1.2;
-    ctx.save(); ctx.globalAlpha = Math.max(0, k); ctx.translate(x, y); ctx.scale(pop, pop);
-    ctx.font = font(17, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-    ctx.lineWidth = 5; ctx.strokeStyle = '#fff'; ctx.strokeText(tk.txt, 0, 0);
-    ctx.fillStyle = tk.color; ctx.fillText(tk.txt, 0, 0); ctx.restore();
-  }
-  // wallet: coins then paw points (shared style)
-  ui.wallet(ctx, 12, HUD_H + 2, { money: st.money, pawPoints: st.pawPoints ?? 0, h: 36 });
+  // floating "+N Label" ticks rise off the dog itself (never over the HUD labels or portraits)
+  const an = scene.tickAnchor ? scene.tickAnchor() : null;
+  const ticks = hf.ticks.filter(tk => tk.t < 1.6);
+  ticks.forEach((tk, j) => {
+    const side = an && an.x > W * 0.6 ? -1 : 1;
+    const ax = an ? clampN(an.x + side * 92, 74, W - 74) : W / 2;
+    const ay = an ? Math.max(HUD_H + 34, an.y - 10) : HUD_H + 60;
+    const x = ax, y = ay - 24 - j * 30 - Math.min(1, tk.t * 4) * 8;
+    const k = Math.min(1, tk.t * 8, (1.6 - tk.t) * 3), pop = 1 + Math.max(0, 0.3 - tk.t) * 1.2;
+    ctx.save(); ctx.globalAlpha = Math.max(0, k); ctx.translate(x, Math.max(HUD_H + 16, y)); ctx.scale(pop, pop);
+    ctx.font = font(20, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const bi = bars.find(b => b[0] === tk.key), tw2 = ctx.measureText(tk.txt).width;
+    ctx.lineWidth = 6; ctx.strokeStyle = '#fff'; ctx.strokeText(tk.txt, 10, 0);
+    ctx.fillStyle = tk.color; ctx.fillText(tk.txt, 10, 0);
+    if (bi) icon(ctx, bi[2], 10 - tw2 / 2 - 14, 0, 20, bi[2] === 'heart' ? PAL.coral : undefined);
+    ctx.restore();
+  });
+}
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// One need: icon, label in ink on the cream panel, then a chunky bar underneath.
+function statBar(ctx, x, y, w, disp, v, ic, color, label, t) {
+  const value = Math.max(0, Math.min(100, +disp || 0)), low = v < 25;
+  icon(ctx, ic, x + 12, y + 17 + (low ? Math.sin(t * 8) * 1.5 : 0), 25);
+  text(ctx, label, x + 30, y + 6, { size: 15, align: 'left', color: low ? '#c0392b' : PAL.ink, weight: 900 });
+  const bx = x + 30, by = y + 16, bw = w - 30, bh = 13;
+  ctx.save();
+  ctx.fillStyle = 'rgba(90,61,49,0.14)'; roundRect(ctx, bx, by, bw, bh, bh / 2); ctx.fill();
+  const fw = Math.max(bh, bw * value / 100), c = low ? PAL.coral : color;
+  ctx.fillStyle = c; roundRect(ctx, bx, by, fw, bh, bh / 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.45)'; roundRect(ctx, bx + 4, by + 2.5, Math.max(4, fw - 8), 3.5, 1.75); ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, bx, by, bw, bh, bh / 2); ctx.stroke();
+  ctx.restore();
 }
 
 // Track gains per stat: displayed values ease up, gains collect into ticks and bar pulses.
@@ -109,7 +135,7 @@ function rewardState(scene, dog, bars, t) {
     hf.disp[k] += (v - hf.disp[k]) * Math.min(1, dt * (v > hf.disp[k] ? 3 : 8));
     const acc = hf.acc[k];
     if ((acc >= 1 && t - hf.lastTick[k] > 0.5) || (acc >= 0.25 && t - hf.accT[k] > 0.6)) {
-      const prev = hf.ticks.find(tk => tk.key === k && tk.t < 1); // keep adding to a fresh tick instead of stacking
+      const prev = hf.ticks.find(tk => tk.key === k && tk.t < 1.2); // keep adding to a fresh tick instead of stacking
       if (prev) { prev.n += acc; prev.t = Math.min(prev.t, 0.15); prev.txt = `+${Math.max(1, Math.round(prev.n))} ${label}`; }
       else hf.ticks.push({ key: k, t: 0, n: acc, txt: `+${Math.max(1, Math.round(acc))} ${label}`, color: shadeDark(c) });
       hf.pulse[k] = 1; hf.acc[k] = 0; hf.lastTick[k] = t;
@@ -117,7 +143,7 @@ function rewardState(scene, dog, bars, t) {
     hf.pulse[k] = Math.max(0, (hf.pulse[k] || 0) - dt * 1.6);
   }
   for (const tk of hf.ticks) tk.t += dt;
-  hf.ticks = hf.ticks.filter(tk => tk.t < 1.3);
+  hf.ticks = hf.ticks.filter(tk => tk.t < 1.6);
   return hf;
 }
 const shadeDark = c => ({ '#e8b25a': '#b07a1e', '#6cb7e6': '#2f7fb8', '#8fd0f2': '#2f8fc0', '#ffd34d': '#b8900a', '#a6cf5a': '#5d9426', '#f27a96': '#d2456a' }[c] || PAL.terracotta);

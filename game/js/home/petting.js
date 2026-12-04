@@ -46,6 +46,7 @@ export function createPetting(env) {
       if (isRough) this.rough += d / 500; else this.rough = Math.max(0, this.rough - d / 900);
       if (this.rough > 1.2 && !this.annoyed) {
         this.rough = 0; this.dirFlips = 0;
+        if (env.onRough && env.onRough(a)) return;
         if (shy) return this._annoyed();
         // confident dogs think it's a game
         this.view.expression = 'excited'; a.hop(90); env.sfx('bark'); a.dog.needs.fun = clamp(a.dog.needs.fun + 2);
@@ -110,6 +111,7 @@ export function createPetting(env) {
         a.dog.bond = clamp(a.dog.bond + 1.0 * dim * regionMul * (1 - a.dog.bond / 130));
         a.dog.needs.fun = clamp(a.dog.needs.fun + 1.8 * dim * regionMul);
         a.memo.sat = sat + 0.05;
+        if (env.onPetUnit) env.onPetUnit(a, { region, speed, units: this.units });
         const nh = dim > 0.45 ? (regionMul > 1.5 ? 3 : 2) : (Math.random() < dim * 2 ? 1 : 0);
         if (nh) env.fx.hearts(p.x, p.y - 16, nh, this.closeup || regionMul > 1.5);
         if (nh && this.units % 3 === 0) { const h = a.head(env.now()); if (!this.closeup) env.fx.hearts(h.x, h.y - 12, 1, true); }

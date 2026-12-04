@@ -1,5 +1,6 @@
-// Audio: every sound is synthesized with WebAudio (original, no recordings). See js/audio/sfx.js,
-// js/audio/voice.js (dog voices, layered with generated breath / throat-catch noise) and js/audio/music.js.
+// Audio: barks and yips are real CC0 dog recordings (js/audio/dogsamples.js, sources in game/sounds/LICENSES.md),
+// pitch/rate-shifted per dog voice and decoded on unlock; everything else (and the bark fallback) is
+// synthesized with WebAudio. See js/audio/sfx.js, js/audio/voice.js and js/audio/music.js.
 // Mix: dog sounds go through their own bus (DOG_GAIN, about -4 dB) so they sit under the music and UI.
 // Haptics: key moments (rewards, errors, arrivals) also call ui.haptic(), even when muted.
 //
@@ -29,6 +30,7 @@
 //           doorbell (arrive: a new foster), mail (letter), whistle
 import { SFX } from './audio/sfx.js';
 import { MusicPlayer, resolveTrack } from './audio/music.js';
+import { loadSamples, samplesReady } from './audio/voice.js';
 import { game } from './game.js';
 import { growthOf } from './state.js';
 import { BREEDS } from './data/breeds.js';
@@ -102,6 +104,7 @@ export const audio = {
         this.musicBus = c.createGain(); this.musicBus.connect(this.master);
         this.player = new MusicPlayer(c, this.musicBus);
         this._apply();
+        loadSamples(c); // recorded barks: decode in the background (synthesis is used until they are ready)
         document.addEventListener('visibilitychange', () => {
           if (!this.ctx) return;
           if (document.hidden) this.ctx.suspend().catch(() => { }); else this.ctx.resume().catch(() => { });
@@ -154,6 +157,7 @@ export const audio = {
     return { size, voice: dog.id || dog.name || 'dog' };
   },
 
+  get samplesReady() { return !!this.ctx && samplesReady(this.ctx); },
   // Names available to audio.play (for tests / debug).
   get names() { return Object.keys(SFX); },
 };

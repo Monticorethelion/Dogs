@@ -43,8 +43,12 @@ export class DogActor {
     this.idleFor = 0; this.moving = false; this.speed = 0;
     this.lookOverride = null; this.lookOverrideT = 0;
     this.memo = {};                       // free slot for brains (timers, flags)
+    this.zoom = 1;                        // extra close-up scale (a dog brought right up to the camera)
+    this.turn = 0;                        // 0 = side view .. 1 = turned to face the camera (closeView)
+    this.closeView = 'front';             // view used once fully turned ('front' or 'three4')
+    this.petting = null;                  // { x, y, region } while a finger is on the dog (renderer response)
   }
-  get scale() { return this.baseScale * this.scaleAt(this.y); }
+  get scale() { return this.baseScale * this.scaleAt(this.y) * this.zoom; }
 
   // ---------------------------------------------------------- task API
   plan(tasks) { this._end(); this.tasks = [...tasks]; this.cur = null; return this; }
@@ -100,7 +104,7 @@ export class DogActor {
         tx = clamp(tx, this.area.x0, this.area.x1); ty = clamp(ty, this.area.y0, this.area.y1);
         const dx = tx - this.x, dy = (ty - this.y) * 1.6, d = Math.hypot(dx, dy);
         const run = typeof t.run === 'function' ? t.run(this) : t.run;
-        const sp = (run ? 230 : 82) * this.scale * (t.speedMul || 1) * (this.dog.needs.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
+        const sp = (run ? 230 : 82) * this.baseScale * this.scaleAt(this.y) * (t.speedMul || 1) * (this.dog.needs.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
         const stop = typeof t.stop === 'function' ? t.stop(this) : (t.stop ?? 6);
         if (d > stop) {
           // ease in from rest, slow down near the target
@@ -108,7 +112,7 @@ export class DogActor {
           const step = Math.min(d, this.speed * dt);
           this.x += dx / d * step; this.y += dy / d * step / 1.6;
           if (Math.abs(dx) > 3) { const nf = Math.sign(dx); if (nf !== this.facing && Math.abs(dx) > 10) { this.facing = nf; this.squashImpulse(0.12); } }
-          pose = run && this.speed > 120 * this.scale ? 'run' : 'walk';
+          pose = run && this.speed > 120 * this.baseScale * this.scaleAt(this.y) ? 'run' : 'walk';
           this.moving = true;
           if (t.type === 'goto' && t.age > 9) t.done = true; // never get stuck
         } else {
@@ -155,8 +159,9 @@ export class DogActor {
   opts(now, extra = {}) {
     const n = this.dog.needs;
     return {
-      x: this.x, y: this.y - this.z - this.lift, scale: this.scale, facing: this.facing, view: 'side', pose: this.pose, t: this.t,
-      expression: this.expression, tailWag: this.tailWag, lookAt: this.lookAt,
+      x: this.x, y: this.y - this.z - this.lift, scale: this.scale, facing: this.facing, view: this.turn >= 0.999 ? this.closeView : 'side', pose: this.pose, t: this.t,
+      expression: this.expression, tailWag: this.tailWag, lookAt: this.lookAt, ...(this.turn > 0.001 && this.turn < 0.999 ? { turn: this.turn } : null),
+      ...(this.petting ? { petting: this.petting } : null),
       dirty: clamp((72 - n.clean) / 62, 0, 1), now, ...extra,
     };
   }
@@ -177,7 +182,8 @@ export class DogActor {
     ctx.scale(sx, sy);
     // drawn at the origin under a transform: lookAt must be in the same local space
     const lookAt = o.lookAt ? { x: o.lookAt.x - tx, y: o.lookAt.y - ty } : null;
-    drawDog(ctx, this.dog, { ...o, x: 0, y: 0, lookAt, shadow: o.shadow ?? !(this.z > 1 || this.lift > 0) });
+    const petting = o.petting ? { ...o.petting, x: o.petting.x - tx, y: o.petting.y - ty } : undefined;
+    drawDog(ctx, this.dog, { ...o, x: 0, y: 0, lookAt, petting, shadow: o.shadow ?? !(this.z > 1 || this.lift > 0) });
     ctx.restore();
   }
   drawBubble(ctx, now) {

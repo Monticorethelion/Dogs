@@ -6,7 +6,10 @@
 // Dynamics: every track plays as sections, never one flat loop: a soft 4-bar intro, then a cycle of
 // A (melody, light groove) -> B (busier: arpeggio, comping, full drums, counter-melody, drum fill)
 // -> A' (new melodic variation) -> breakdown (quiet: pad, sparse melody, no drums). Each pass
-// re-seeds the B phrase so the music keeps changing.
+// re-seeds the B phrase so the music keeps changing. A per-section gain bus makes the dynamics audible:
+// breakdowns sit about 8.5-12 dB under the A/B sections (SECTION_GAIN), the intro swells in.
+// Timbres: plucked strings are physically modelled (Karplus-Strong: kalimba, nylon guitar), keys are a
+// two-operator FM electric piano, pads are soft detuned triangles through a slowly breathing lowpass.
 
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -31,25 +34,76 @@ function tone(c, out, t, type, f, a, peak, d, hold = 0, lp) {
   n.connect(g).connect(out); o.start(t); o.stop(t + a + hold + d + 0.05);
   return o;
 }
+// Karplus-Strong plucked string, rendered once per (instrument, note) into a small buffer (24 kHz mono).
+// bright: excitation brightness 0..1, t60: seconds to fade 60 dB, body: extra lowpass on the loop.
+const ksCache = new WeakMap();
+function ksNote(c, key, m, { bright = 0.5, t60 = 1.2, dur = 1.3, stretch = 0.5 } = {}) {
+  let map = ksCache.get(c); if (!map) { map = new Map(); ksCache.set(c, map); }
+  const id = key + m; let e = map.get(id); if (e) return e;
+  const sr = 24000, f = Math.min(mtof(m), sr / 6), N = Math.max(4, Math.floor(sr / f - (1 - stretch)));
+  const len = Math.floor(sr * dur), b = c.createBuffer(1, len, sr), d = b.getChannelData(0);
+  const ring = new Float32Array(N); let lp = 0, mean = 0;
+  for (let i = 0; i < N; i++) { lp += ((Math.random() * 2 - 1) - lp) * bright; ring[i] = lp; mean += lp; }
+  mean /= N; for (let i = 0; i < N; i++) ring[i] -= mean;
+  const g = Math.pow(10, -3 / (t60 * f)); // per-period loss for the requested decay time
+  let idx = 0, peak = 1e-6;
+  for (let i = 0; i < len; i++) {
+    const a = ring[idx], nx = ring[(idx + 1) % N];
+    d[i] = a; ring[idx] = g * (stretch * a + (1 - stretch) * nx); idx = (idx + 1) % N;
+    const v = Math.abs(a); if (v > peak) peak = v;
+  }
+  for (let i = 0; i < len; i++) d[i] /= peak;
+  const fl = Math.min(4000, len); for (let i = 0; i < fl; i++) d[len - 1 - i] *= i / fl; // no click at the end
+  e = { b, rate: f / (sr / (N + (1 - stretch))) };
+  map.set(id, e); return e;
+}
+function pluckString(c, out, t, m, v, opts, key, lpF) {
+  const e = ksNote(c, key, m, opts);
+  const s = c.createBufferSource(); s.buffer = e.b; s.playbackRate.value = e.rate;
+  const g = c.createGain(); g.gain.value = v;
+  let n = s; if (lpF) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lpF; f.Q.value = 0.6; s.connect(f); n = f; }
+  n.connect(g).connect(out); s.start(t); s.stop(t + e.b.duration / e.rate + 0.02);
+}
+// Two-operator FM voice: modulator (ratio r) with a decaying index gives a struck, bell-like attack.
+function fm(c, out, t, f, v, { ratio = 1, index = 2.5, indexEnd = 0.3, idxDecay = 0.35, a = 0.004, d = 0.8, hold = 0 } = {}) {
+  const car = c.createOscillator(); car.frequency.value = f;
+  const mod = c.createOscillator(); mod.frequency.value = f * ratio;
+  const mg = c.createGain(); mg.gain.setValueAtTime(index * f, t); mg.gain.exponentialRampToValueAtTime(Math.max(1, indexEnd * f), t + idxDecay);
+  mod.connect(mg).connect(car.frequency);
+  const g = c.createGain(); const p = g.gain;
+  p.setValueAtTime(0.0001, t); p.linearRampToValueAtTime(v, t + a); if (hold) p.setValueAtTime(v, t + a + hold);
+  p.exponentialRampToValueAtTime(0.0001, t + a + hold + d);
+  car.connect(g).connect(out);
+  for (const o of [car, mod]) { o.start(t); o.stop(t + a + hold + d + 0.05); }
+}
 const INST = {
   // music box: bright sine + high partial, long ring
   musicbox(c, out, t, m, dur, v) { const f = mtof(m); tone(c, out, t, 'sine', f, 0.003, v, 1.4); tone(c, out, t, 'sine', f * 4, 0.002, v * 0.18, 0.25); tone(c, out, t, 'sine', f * 3, 0.002, v * 0.08, 0.4); },
   // kalimba / soft mallet
-  kalimba(c, out, t, m, dur, v) { const f = mtof(m); tone(c, out, t, 'triangle', f, 0.004, v, Math.min(1.1, 0.35 + dur)); tone(c, out, t, 'sine', f * 5.4, 0.002, v * 0.12, 0.08); },
+  // kalimba: soft-plucked metal tine (Karplus-Strong, mellow excitation) + its bright inharmonic overtone
+  kalimba(c, out, t, m, dur, v) { const f = mtof(m); pluckString(c, out, t, m, v * 1.25, { bright: 0.22, t60: 0.9, dur: 1.1, stretch: 0.5 }, 'kal', 3200); tone(c, out, t, 'sine', f * 5.4, 0.002, v * 0.1, 0.07); tone(c, out, t, 'sine', f, 0.003, v * 0.3, 0.5); },
   // plucky lead for bouncy tracks
-  pluck(c, out, t, m, dur, v) { const f = mtof(m); tone(c, out, t, 'square', f, 0.005, v * 0.45, Math.min(0.5, 0.12 + dur * 0.6), 0, 1800); tone(c, out, t, 'triangle', f, 0.005, v * 0.6, Math.min(0.6, 0.15 + dur * 0.6)); },
+  // nylon-string guitar (Karplus-Strong) with a touch of body
+  pluck(c, out, t, m, dur, v) { pluckString(c, out, t, m, v * 1.1, { bright: 0.55, t60: 1.4, dur: 1.3, stretch: 0.45 }, 'gtr', 3400); tone(c, out, t, 'sine', mtof(m) / 2, 0.004, v * 0.12, 0.25); },
+  guitar(c, out, t, m, dur, v) { pluckString(c, out, t, m, v * 1.1, { bright: 0.45, t60: 1.6, dur: 1.4, stretch: 0.5 }, 'gtr2', 2800); },
   // brighter lead (contest)
   lead(c, out, t, m, dur, v) { const f = mtof(m); tone(c, out, t, 'sawtooth', f, 0.01, v * 0.35, 0.12, dur * 0.6, 2400); tone(c, out, t, 'triangle', f * 2, 0.01, v * 0.2, 0.1, dur * 0.5); },
   bass(c, out, t, m, dur, v) { const f = mtof(m); tone(c, out, t, 'triangle', f, 0.01, v, 0.15, dur * 0.55, 700); tone(c, out, t, 'sine', f / 2, 0.01, v * 0.5, 0.15, dur * 0.5); },
   // warm pad: detuned saws through a soft lowpass, slow attack
+  // soft pad: three detuned triangles + a sine an octave down, through a lowpass that slowly breathes
   pad(c, out, t, m, dur, v) {
-    const f = mtof(m); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.5;
-    const g = c.createGain(); const p = g.gain; const a = Math.min(0.6, dur * 0.3);
-    p.setValueAtTime(0.0001, t); p.linearRampToValueAtTime(v, t + a); p.setValueAtTime(v, t + dur - 0.05); p.linearRampToValueAtTime(0.0001, t + dur + 0.5);
+    const f = mtof(m); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = 0.4;
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.18 + Math.random() * 0.08; const lg = c.createGain(); lg.gain.value = 380; lfo.connect(lg).connect(lp.frequency);
+    const g = c.createGain(); const p = g.gain; const a = Math.min(0.9, dur * 0.35);
+    p.setValueAtTime(0.0001, t); p.linearRampToValueAtTime(v * 1.7, t + a); p.setValueAtTime(v * 1.7, t + dur - 0.05); p.linearRampToValueAtTime(0.0001, t + dur + 0.8);
     lp.connect(g).connect(out);
-    for (const det of [-6, 5]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det; o.connect(lp); o.start(t); o.stop(t + dur + 0.6); }
+    const end = t + dur + 0.9;
+    for (const det of [-9, 0, 8]) { const o = c.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = det; o.connect(lp); o.start(t); o.stop(end); }
+    const sub = c.createOscillator(); sub.frequency.value = f / 2; const sg = c.createGain(); sg.gain.value = 0.35; sub.connect(sg).connect(lp); sub.start(t); sub.stop(end);
+    lfo.start(t); lfo.stop(end);
   },
-  keys(c, out, t, m, dur, v) { const f = mtof(m); tone(c, out, t, 'triangle', f, 0.005, v, 0.18, Math.min(0.15, dur * 0.4), 2200); },
+  // FM electric piano: soft tine attack that mellows as the index falls
+  keys(c, out, t, m, dur, v) { const f = mtof(m); fm(c, out, t, f, v * 1.1, { ratio: 1, index: 1.8, indexEnd: 0.25, idxDecay: 0.4, d: 0.35, hold: Math.min(0.2, dur * 0.4) }); fm(c, out, t, f, v * 0.12, { ratio: 14, index: 0.6, indexEnd: 0.1, idxDecay: 0.05, d: 0.06 }); },
   // wooden marimba: fundamental + 4th partial, quick decay
   marimba(c, out, t, m, dur, v) { const f = mtof(m); tone(c, out, t, 'sine', f, 0.002, v, Math.min(0.6, 0.25 + dur * 0.3)); tone(c, out, t, 'sine', f * 3.93, 0.001, v * 0.22, 0.07); tone(c, out, t, 'sine', f * 2, 0.002, v * 0.12, 0.15); },
   // vibraphone: soft bell with tremolo
@@ -135,7 +189,7 @@ const TRACKS = {
     chords: [0, 1, 4, 0, 3, 2, 1, 4], sev: true, pad: 0.018, bassVel: 0.18, bass: 'bossa',
     cells: [[[0, 1.5], [1.5, 1], [2.5, 1.5]], [[0, 0.5], [0.5, 1], [1.5, 0.5], [2, 2]], [[1, 0.5], [1.5, 0.5], [2, 1], [3, 1]], [[0, 1], [1.5, 0.5], [2, 0.5], [2.5, 1.5]]],
     arp: { inst: 'kalimba', vel: 0.04, step: 0.5, oct: 0 }, counter: { inst: 'glock', vel: 0.04 },
-    comp: { inst: 'keys', vel: 0.045, beats: [0.5, 1.5, 2.5, 3] },
+    comp: { inst: 'guitar', vel: 0.07, beats: [0.5, 1.5, 2.5, 3] },
     drums: { kick: 'x.......x.......', shaker: 'xxxxxxxxxxxxxxxx', rim: 'x..x..x...x..x..', vel: { kick: 0.16, shaker: 0.018, rim: 0.05 } },
   },
   foster: {
@@ -154,7 +208,9 @@ export function resolveTrack(name) { return TRACKS[name] ? name : (ALIASES[name]
 const SECTIONS = ['A', 'B', 'A2', 'break'];
 export function sectionOf(loop) { return loop === 0 ? 'intro' : SECTIONS[(loop - 1) % 4]; }
 const LIGHT_DRUMS = new Set(['shaker', 'hat']);
-const LEVEL = { intro: 0.7, A: 0.85, B: 1, A2: 0.9, break: 0.62 };
+const LEVEL = { intro: 0.8, A: 0.85, B: 1, A2: 0.9, break: 0.9 };
+// Section bus gains (on top of LEVEL): measured offline, breaks land ~8.5-10 dB under A and ~10-12 dB under B.
+export const SECTION_GAIN = { intro: 0.62, A: 0.9, B: 1, A2: 0.94, break: 0.27 };
 
 // Compose one section. Returns { ev: [[beat, dur, midi, inst, vel]], beats }.
 function compose(def, loop) {
@@ -246,9 +302,10 @@ export class MusicPlayer {
     if (!tn) return;
     const c = this.c, def = TRACKS[tn];
     const g = c.createGain(); g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.linearRampToValueAtTime(1, c.currentTime + 1.2); g.connect(this.dest);
+    const sg = c.createGain(); sg.gain.setValueAtTime(SECTION_GAIN.intro, c.currentTime); sg.connect(g); // section dynamics bus
     const spb = 60 / def.bpm;
     const first = compose(def, 0);
-    this.cur = { name: tn, def, g, spb, start: c.currentTime + 0.1, loop: 0, ev: first.ev, beats: first.beats, i: 0 };
+    this.cur = { name: tn, def, g, sg, spb, start: c.currentTime + 0.1, loop: 0, ev: first.ev, beats: first.beats, i: 0 };
     this.timer = setInterval(() => this.tick(), 60);
     this.tick();
   }
@@ -267,12 +324,16 @@ export class MusicPlayer {
     if (s.start + (s.ev[s.i]?.[0] ?? s.beats) * s.spb < c.currentTime - 0.5) { s.start = c.currentTime + 0.05; s.i = 0; }
     let guard = 0;
     while (guard++ < 400) {
-      if (s.i >= s.ev.length) { s.loop++; s.start += s.beats * s.spb; const nx = compose(s.def, s.loop); s.ev = nx.ev; s.beats = nx.beats; s.i = 0; }
+      if (s.i >= s.ev.length) {
+        s.loop++; s.start += s.beats * s.spb; const nx = compose(s.def, s.loop); s.ev = nx.ev; s.beats = nx.beats; s.i = 0;
+        const sec = sectionOf(s.loop), at = Math.max(c.currentTime, s.start - 0.15);
+        try { s.sg.gain.setTargetAtTime(SECTION_GAIN[sec], at, sec === 'break' ? 0.35 : 0.2); } catch { }
+      }
       const [beat, dur, midi, inst, vel] = s.ev[s.i];
       let b = beat; if (s.def.swing && (beat * 2) % 2 === 1) b += s.def.swing; // swing off-beat eighths
       const t = s.start + b * s.spb;
       if (t > horizon) break;
-      if (t >= c.currentTime - 0.02) { try { INST[inst](c, s.g, Math.max(t, c.currentTime), midi, dur * s.spb, vel); } catch { } }
+      if (t >= c.currentTime - 0.02) { try { INST[inst](c, s.sg, Math.max(t, c.currentTime), midi, dur * s.spb, vel); } catch { } }
       s.i++;
     }
   }

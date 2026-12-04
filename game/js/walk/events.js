@@ -5,7 +5,7 @@ import { NEIGHBOURS, CAFE_REGULAR, FOSTER_VOLUNTEER } from './people.js';
 import { ITEMS } from '../data/items.js';
 
 export const PX_PER_UNIT = 4.2;   // world pixels per map unit
-const PRIORITY = { park: 5, bench: 4, friend: 3, gift: 3, find: 3, poop: 3.5, puddle: 1, sniff: 1, pull: 1, gross: 1, ambient: 0.5 };
+const PRIORITY = { water: 4, park: 5, bench: 4, friend: 3, gift: 3, find: 3, poop: 3.5, puddle: 1, sniff: 1, pull: 1, gross: 1, ambient: 0.5 };
 // Random (filler) events allowed per walk, per type, so no beat gets old. Spots and landmarks don't count.
 export const CAP = { sniff: 2, pull: 1, puddle: 2, gross: 1, find: 2, friend: 1, ambient: 5 };
 export const AMBIENT = ['lamp', 'bird', 'wave', 'cat', 'leaves'];
@@ -41,6 +41,9 @@ export function buildTrack(route, spots, used, stage, seed, opts = {}) {
   const npcPool = NEIGHBOURS.slice().sort(() => r() - 0.5);
   const nextNpc = () => npcPool.shift() || NEIGHBOURS[Math.floor(r() * NEIGHBOURS.length)];
   const add = (e) => events.push({ done: false, ...e, pri: e.pri ?? PRIORITY[e.type] });
+  // landmark moments (the baker's biscuits, Market Lane, the café regular...) are the reason to walk a
+  // route: they outrank everything else, and other events shift or drop around them
+  const addFixed = (e) => { if (!prior.some(o => o.lm === e.lm) && (e.door ?? e.x) >= from) add({ ...e, fixed: true, pri: 6 }); };
 
   // landmark events
   const seen = new Set();
@@ -49,12 +52,16 @@ export function buildTrack(route, spots, used, stage, seed, opts = {}) {
     seen.add(l.place);
     if (l.place === 'park') add({ type: 'park', x: l.x + 60, place: l.name });
     else if ((l.place === 'hill' || l.place === 'pond') && !events.some(e => e.type === 'bench' && Math.abs(e.x - l.x) < 1600)) add({ type: 'bench', x: l.x + 170, place: l.name });
-    else if (l.place === 'cafe') add({ type: 'friend', x: l.x + 210, npc: CAFE_REGULAR, pri: 4 });
-    else if (l.place === 'foster') add({ type: 'friend', x: l.x + 200, npc: FOSTER_VOLUNTEER, pri: 4 });
+    else if (l.place === 'cafe') {
+      // the café keeps a water bowl out front for thirsty dogs, and its regular is usually about
+      addFixed({ lm: 'cafe_water', type: 'water', x: l.x - 40 });
+      addFixed({ lm: l.place, type: 'friend', x: l.x + 210, npc: CAFE_REGULAR, cafe: true });
+    }
+    else if (l.place === 'foster') addFixed({ lm: l.place, type: 'friend', x: l.x + 200, npc: FOSTER_VOLUNTEER });
     // treat tosses come from a visible person at the door: the dog stops a little before it
-    else if (l.place === 'bakery') add({ type: 'gift', x: l.x + DOOR_X.bakery - 250, door: l.x + DOOR_X.bakery, who: 'baker', item: 'treat', n: 2, text: 'Two biscuits for a good pup!', pri: 4 });
-    else if (l.place === 'beach') add({ type: 'find', x: l.x + 170, item: has('shell') ? 'shell' : pickFind('beach', r), pri: 4 });
-    else if (l.place === 'shop') add({ type: 'gift', x: l.x + DOOR_X.shop - 250, door: l.x + DOOR_X.shop, who: 'bramble', market: true, item: 'treat', n: 1, text: 'One for the road, sweetie!', pri: 4 });
+    else if (l.place === 'bakery') addFixed({ lm: l.place, type: 'gift', x: l.x + DOOR_X.bakery - 250, door: l.x + DOOR_X.bakery, who: 'baker', item: 'treat', n: 2, text: 'Two biscuits for a good pup!' });
+    else if (l.place === 'beach') addFixed({ lm: l.place, type: 'find', x: l.x + 170, item: has('shell') ? 'shell' : pickFind('beach', r) });
+    else if (l.place === 'shop') addFixed({ lm: l.place, type: 'gift', x: l.x + DOOR_X.shop - 250, door: l.x + DOOR_X.shop, who: 'bramble', market: true, item: 'treat', n: 1, text: 'One for the road, sweetie!' });
   }
   // sparkle-paw spots on the streets we walk. Never dropped: a spot near either end is pulled inside the walk.
   const usedHere = new Set();
@@ -90,24 +97,34 @@ export function buildTrack(route, spots, used, stage, seed, opts = {}) {
     for (const [t, w] of opts) { if ((v -= w) < 0) return t; }
     return null;
   };
-  // keep events apart, preferring important ones; nothing right at the start or end
-  events = events.filter(e => e.x >= lo && e.x <= hi).sort((a, b) => b.pri - a.pri || a.x - b.x);
+  // keep events apart, preferring important ones; nothing right at the start or end.
+  // Landmark moments are placed first and are never dropped: they may slide a little (a gift stays near
+  // its door), and if the walk starts/ends right at the landmark they are pulled just inside the walk.
+  for (const e of events) if (e.fixed) {
+    const lo2 = e.door != null ? Math.max(lo, e.door - 340) : lo, hi2 = e.door != null ? Math.min(hi, e.door - 120) : hi;
+    e.x = clampX(e.x, Math.min(lo2, hi2), Math.max(lo2, hi2));
+  }
+  events = events.filter(e => e.fixed || (e.x >= lo && e.x <= hi)).sort((a, b) => b.pri - a.pri || a.x - b.x);
   const kept = [];
   const big = (e) => e.type === 'friend' || e.type === 'park' || e.type === 'bench';
-  const gapOf = (e, o) => { const amb = e.type === 'ambient' || o.type === 'ambient', b = big(e) || big(o); return amb ? (b ? 300 : 200) : (b ? 460 : 280); };
+  const gapOf = (e, o) => {
+    if (e.fixed && o.fixed) return 200; // two landmarks side by side (café → bakery): they happen one after the other anyway
+    const amb = e.type === 'ambient' || o.type === 'ambient', b = big(e) || big(o); return amb ? (b ? 300 : 200) : (b ? 460 : 280);
+  };
   const near = prior.filter(e => e.x > lo - 600);
   for (const e of events) {
-    const fixed = (PRIORITY[e.type] >= 4 || e.pri >= 4) && !e.spotId && e.type !== 'poop';
-    const tries = fixed ? [0] : e.spotId ? [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, 6, 7].map(k => k * 130) : e.kind === 'lamp' ? [0] : [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, 6].map(k => k * 240);
+    const fixed = e.fixed || ((PRIORITY[e.type] >= 4 || e.pri >= 4) && !e.spotId && e.type !== 'poop');
+    const tries = e.fixed ? [0, 1, -1, 2, -2, 3, -3].map(k => k * 50) : fixed ? [0] : e.spotId ? [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, 6, 7].map(k => k * 130) : e.kind === 'lamp' ? [0] : [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, 6].map(k => k * 240);
     let placed = false;
     for (const off of tries) {
       const x = e.x + off;
       if (x < lo || x > hi) continue;
+      if (e.door != null && (x > e.door - 120 || x < e.door - 360)) continue;
       if (kept.concat(near).some(k => Math.abs(k.x - x) < gapOf(e, k))) continue;
       e.x = x; kept.push(e); placed = true; break;
     }
-    // a promised spot is never silently dropped: squeeze it in after its neighbour
-    if (!placed && e.spotId) kept.push(e);
+    // a landmark or a promised spot is never silently dropped: squeeze it in after its neighbour
+    if (!placed && (e.spotId || e.fixed)) kept.push(e);
   }
   // fill the quiet stretches between them with little moments
   const makeEv = (t, x, th) => {

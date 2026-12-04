@@ -1,4 +1,9 @@
-// Dog vocal synthesis (original, pure WebAudio; no recordings: no CC0 dog recording could be verified).
+// Dog voices. Barks and yips use REAL recordings (CC0 dog clips, see dogsamples.js and
+// game/sounds/LICENSES.md), picked per dog and pitch/rate-shifted to its voice; they load on audio unlock.
+// Until they are decoded (or if decoding fails) every sound falls back to the synthesis below. Whine,
+// whimper, howl, pant, growl, yawn, sniff, sneeze and snore are synthesized (no verifiable CC0 recording
+// of those was reachable).
+// Synthesis (original, pure WebAudio):
 // A source-filter model of a dog's voice, layered with generated "sampled" noise to avoid an electronic feel:
 //   glottal pulse source (band-limited PeriodicWave with a natural spectral tilt, jittered pitch
 //   contour, optional sub-harmonic for rough big-dog voices) + pitch-synchronous breath noise
@@ -32,6 +37,7 @@ export function voiceOf(o = {}) {
     breath: lerp(0.18, 0.42, r()),                                   // breathiness
     tilt: lerp(1.25, 1.75, s) + lerp(-0.12, 0.12, r()),              // spectral tilt (dark vs bright)
     nasal: lerp(0.15, 0.5, r()),
+    key: String(o.voice ?? 'default'),
   };
   if (voiceCache.size > 200) voiceCache.clear();
   voiceCache.set(key, v);
@@ -92,6 +98,7 @@ function layers(c) {
   return L;
 }
 function play(c, buf, t, dur, { loop = false, rate = 1, offset } = {}) {
+  t = Math.max(t, c.currentTime || 0, 0); // never schedule in the past (RangeError right after context start)
   const s = c.createBufferSource(); s.buffer = buf; s.loop = loop; s.playbackRate.value = rate;
   s.start(t, offset ?? (loop ? Math.random() * Math.max(0, buf.duration - 0.2) : 0)); if (dur != null) s.stop(t + dur + 0.05);
   return s;
@@ -143,6 +150,7 @@ export const CONTOURS = {
 // One voiced vocalisation. p: { f0, dur, contour (fn or name), v, open (mouth-open amount 0..1),
 // rough, breath, formK, tilt, onset (breath before), tail (exhale after), vib, am }
 export function vocal(c, out, t, p) {
+  t = Math.max(t, (c.currentTime || 0) + 0.03); // room for the breath onset / throat catch before the voice
   const dur = p.dur, f0 = p.f0;
   const v = (p.v ?? 0.5) * clamp(Math.sqrt(260 / f0), 0.5, 1.1); // small high voices resonate louder: even out
   const shape = typeof p.contour === 'function' ? p.contour : (CONTOURS[p.contour] || CONTOURS.woof);
@@ -219,6 +227,7 @@ export function vocal(c, out, t, p) {
 
 // Filtered breath noise burst. dir: 'up' (inhale-ish brighten) | 'down' (exhale darken)
 export function breath(c, out, t, dur, v, f, dir = 'down', q = 0.9) {
+  t = Math.max(t, c.currentTime || 0, 0); // callers schedule onsets slightly before "now": clamp (RangeError otherwise)
   const n = play(c, layers(c).breathB, t, dur, { loop: true, rate: rnd(0.85, 1.15) }); v *= 1.6; // pink buffer is quieter than white
   const bp = filt(c, 'bandpass', f, q); const g = gain(c, 0);
   bp.frequency.setValueAtTime(dir === 'up' ? f * 0.7 : f * 1.2, t); bp.frequency.exponentialRampToValueAtTime(dir === 'up' ? f * 1.3 : f * 0.6, t + dur);
@@ -229,8 +238,68 @@ export function breath(c, out, t, dur, v, f, dir = 'down', q = 0.9) {
 // ---- vocalisations ----
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
+// ---- recorded samples (barks, yips) ----
+const bankCache = new WeakMap(); // context -> { small, medium, large, yip: [AudioBuffer] } once decoded
+let samplesPromise = null;
+function b64ToBuf(b64) { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
+function decode(c, ab) { return new Promise((res, rej) => { try { const p = c.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); } catch (e) { rej(e); } }); }
+// Decode the recorded dog clips for this context (call once after unlock). Resolves to true when ready.
+export function loadSamples(c) {
+  if (bankCache.has(c)) return Promise.resolve(true);
+  if (samplesPromise) return samplesPromise;
+  samplesPromise = import('./dogsamples.js').then(async ({ DOG_SAMPLES }) => {
+    const bank = {};
+    for (const [g, list] of Object.entries(DOG_SAMPLES)) {
+      bank[g] = (await Promise.all(list.map(([, b64]) => decode(c, b64ToBuf(b64)).catch(() => null)))).filter(Boolean);
+    }
+    if (!bank.small.length && !bank.medium.length && !bank.large.length) return false;
+    bankCache.set(c, bank); return true;
+  }).catch(e => { console.warn('dog samples unavailable, using synthesis', e); samplesPromise = null; return false; });
+  return samplesPromise;
+}
+export function samplesReady(c) { return bankCache.has(c); }
+
+// One recorded clip -> out, at playback rate `rate`, with a voice-coloring EQ. Returns its length (s).
+function clip(c, out, t, buf, rate, v, V) {
+  t = Math.max(t, c.currentTime || 0);
+  const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
+  const g = gain(c, v);
+  const body = filt(c, 'lowshelf', 260, 0.7); body.gain.value = lerp(-3, 4, V.size);   // chestier big dogs
+  const air = filt(c, 'highshelf', 4200, 0.7); air.gain.value = lerp(2, -4, V.size);    // brighter little dogs
+  const nasal = filt(c, 'peaking', 1100 * V.formK, 1.4); nasal.gain.value = lerp(-2.5, 2.5, V.nasal); // per-dog timbre
+  s.connect(body).connect(air).connect(nasal).connect(g).connect(out);
+  s.start(t); s.stop(t + buf.duration / rate + 0.05);
+  return buf.duration / rate;
+}
+function groupOf(size) { return size < 0.34 ? 'small' : size < 0.67 ? 'medium' : 'large'; }
+// Per-dog base playback rate: smaller dogs within a size group sound a little higher.
+function rateOf(V, group) {
+  const s = V.size, k = group === 'small' ? s / 0.34 : group === 'medium' ? (s - 0.34) / 0.33 : (s - 0.67) / 0.33;
+  const span = group === 'small' ? [1.14, 0.95] : group === 'medium' ? [1.1, 0.93] : [1.06, 0.86];
+  const seed = rng(hash((V.key || '') + 'rate'))();
+  return lerp(span[0], span[1], clamp(k, 0, 1)) * lerp(0.94, 1.06, seed);
+}
+// A dog favours "its" clip (stable per voice) but sometimes uses another, so repeats never sound copied.
+function pickClip(list, V, salt = '') {
+  const fav = Math.floor(rng(hash((V.key || '') + salt))() * list.length);
+  return list[Math.random() < 0.65 ? fav : Math.floor(Math.random() * list.length)];
+}
+function sampleBark(c, out, t, o, V, bank) {
+  const wantYip = o.variant === 'yip' && bank.yip.length;
+  const g = wantYip ? 'yip' : groupOf(V.size), list = bank[g].length ? bank[g] : (bank.medium.length ? bank.medium : bank.small);
+  const count = o.count || (Math.random() < 0.3 ? 2 : 1), vol = 0.62 * (o.vol ?? 1);
+  const base = (wantYip ? lerp(1.12, 0.9, V.size) : rateOf(V, g)) * (o.pitch || 1);
+  let tt = t;
+  for (let i = 0; i < count; i++) {
+    const len = clip(c, out, tt, pickClip(list, V, g + i), base * rnd(0.97, 1.03) * (i ? 0.97 : 1), vol * (i ? 0.85 : 1), V);
+    tt += len * 0.92 + lerp(0.06, 0.16, V.size) * rnd(0.8, 1.3);
+  }
+}
+
 export function bark(c, out, t, o) {
   const V = voiceOf(o), s = V.size;
+  const bank = bankCache.get(c);
+  if (bank && o.synth !== true) return sampleBark(c, out, t, o, V, bank);
   const count = o.count || (Math.random() < 0.3 ? 2 : 1);
   const variant = o.variant || pick(s < 0.3 ? ['yip', 'arf', 'arf'] : s > 0.7 ? ['woof', 'woof', 'ruff'] : ['woof', 'arf', 'ruff']);
   const vol = 0.5 * (o.vol ?? 1);
@@ -248,6 +317,12 @@ export function bark(c, out, t, o) {
 }
 
 export function yip(c, out, t, o) {
+  const bank = bankCache.get(c);
+  if (bank && bank.yip.length && o.synth !== true) {
+    const V = voiceOf(o);
+    clip(c, out, t, pickClip(bank.yip, V, 'yip'), lerp(1.15, 0.92, V.size) * rnd(0.97, 1.04) * (o.pitch || 1), 0.55 * (o.vol ?? 1), V);
+    return;
+  }
   const V = voiceOf({ ...o, size: Math.min(0.3, o.size ?? 0.15) });
   vocal(c, out, t, { f0: V.f0 * 1.15 * rnd(0.95, 1.06), dur: rnd(0.12, 0.17), contour: 'yip', v: 0.42 * (o.vol ?? 1), rough: 0.02, breath: V.breath, formK: V.formK * 1.1, tilt: V.tilt - 0.15, onset: 0.02, tail: 0.05 });
 }

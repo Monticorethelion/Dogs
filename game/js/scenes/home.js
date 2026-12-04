@@ -10,11 +10,11 @@ import { audio } from '../audio.js';
 import { activeDog, clamp, useItem, hasItem, simHooks } from '../state.js';
 import { TRICKS } from '../data/tricks.js';
 import { ITEMS } from '../data/items.js';
-import { drawDog, dogHitTest, dogBounds } from '../dog/render.js';
+import { drawDog, dogHitTest, dogBounds, dogAnchors } from '../dog/render.js';
 import { DogActor } from '../dog/actor.js';
 import { roomLayout, depthScale, drawRoomBack, drawBed, drawBowl, drawBasket, drawLighting, drawToy, drawLamp } from '../room.js';
 import { createFx } from '../home/fx.js';
-import { homeBrain, poopDelay, releaseLocks, goNap, randomSpot, spotFor, foodColor } from '../home/brain.js';
+import { homeBrain, poopDelay, releaseLocks, goNap, randomSpot, spotFor, foodColor, hideSpot } from '../home/brain.js';
 import { createPetting } from '../home/petting.js';
 import { drawHud, actionIcon, HUD_H, hitZone } from '../home/hud.js';
 import { createThrow, createTug } from '../home/toys.js';
@@ -33,11 +33,23 @@ simHooks.push((state, now, dtH) => {
   for (let i = 0; i < n; i++) { const p = randomSpot(L, 20, { others: state.home.poops }); state.home.poops.push({ x: clamp(p.x, 40, W - 40), y: p.y, at: now, seed: Math.random() }); }
   state.home.neglect = { at: now, hours: Math.round(dtH) };
 });
+// Neglect end point (dogs are never deleted): a dog left hungry or thirsty for many hours hides in the
+// corner and won't play until it has been fed, watered and gently coaxed out (see coaxTap / onPetUnit).
+simHooks.push((state, now, dtH) => {
+  for (const d of state.dogs || []) {
+    const n = d.needs; if (!n) continue;
+    if (Math.min(n.hunger, n.thirst) < 12) d.lowH = (d.lowH || 0) + dtH; else d.lowH = Math.max(0, (d.lowH || 0) - dtH * 2);
+    if (!d.hiding && d.lowH >= HIDE_AFTER_H) d.hiding = { at: now, coax: 0 };
+  }
+});
+const HIDE_AFTER_H = 10;
+const easeOutBack = k => { const c = 1.6; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
+const easeInOut = k => k * k * (3 - 2 * k);
 
 export const home = {
   actors: new Map(), list: [], mode: 'room', ctrl: null, pour: null, treat: null, press: null, finger: null, rings: [],
   L: null, fx: null, locks: { food: null, water: null, bed: null }, cu: null, menu: null,
-  cam: { s: 1, tx: 0, ty: 0 }, trail: null, maxOverlap: 0,
+  cam: { s: 1, tx: 0, ty: 0 }, trail: null, maxOverlap: 0, near: null,
 
   enter(params = {}) {
     const st = game.state;
@@ -48,7 +60,7 @@ export const home = {
     this.actors = new Map(); this.list = [];
     this.locks = { food: null, water: null, bed: null };
     this.mode = 'room'; this.ctrl = null; this.pour = null; this.treat = null; this.press = null; this.finger = null; this.rings = []; this.menu = null; this.cu = null;
-    this.cam = { s: 1, tx: 0, ty: 0 }; this.trail = null; this.maxOverlap = 0; this.fingerScreen = null;
+    this.cam = { s: 1, tx: 0, ty: 0 }; this.trail = null; this.maxOverlap = 0; this.fingerScreen = null; this.near = null; this.fetchOverlap = 0;
     this.pet = createPetting(this.env());
     this.syncActors(true);
     if (params.mode) this.setMode(params.mode, params.arg);
@@ -73,6 +85,9 @@ export const home = {
       L: () => self.L, fx: self.fx, sfx: n => audio.play(n), now: () => game.now(), time: () => game.time,
       actors: () => self.list, active: () => self.activeActor(), toast: (m, ic) => ui.toast(m, { icon: ic }), save: () => game.save(),
       home: () => game.state.home, world: () => self.world, pr: () => game.pixelRatio || 2,
+      // close-up hooks for toys/care: bring a dog right up to the camera / send it back
+      nearUp: (a, o) => self.summon(a, { ...o, keep: true }), nearDown: (a, quick) => { if (self.near && (!a || self.near.actor === a)) self.dismissNear(quick); },
+      onPetUnit: (a, info) => self.onPetUnit(a, info), onRough: (a) => self.onRough(a),
     };
   },
   ownedToys() { const inv = game.state.inventory; return Object.keys(inv).filter(id => ITEMS[id] && ITEMS[id].kind === 'toy' && inv[id] > 0); },
@@ -119,7 +134,9 @@ export const home = {
   selectDog(id) {
     const st = game.state; const was = st.activeDogId;
     st.activeDogId = id; const a = this.actors.get(id);
-    if (a && was !== id) {
+    if (this.near && this.near.actor !== a) this.dismissNear(false);
+    if (a && was !== id && a.dog.hiding) { this.mariNote(a.dog); game.save(); }
+    else if (a && was !== id) {
       audio.play('yip'); a.emote('heart', 1.5);
       if (!a.isDoing('nap') && !a.isDoing('held') && !a.isDoing('bath') && !a.isDoing('eat') && !a.isDoing('drink') && this.mode === 'room') {
         // the chosen dog trots up to the front of the room so you can see it properly
@@ -134,9 +151,11 @@ export const home = {
   },
   callDogs() {
     audio.play('whistle');
+    this.dismissNear(true);
     const n = this.list.length;
     this.list.forEach((a, i) => {
       if (a.isDoing('bath') || a.isDoing('held')) return;
+      if (a.dog.hiding) { a.emote('?', 1.5); return; } // too scared to come
       const x = W / 2 + (i - (n - 1) / 2) * 140, y = this.L.walkY1 - 26 - (i % 2) * 18;
       const wasAsleep = a.pose === 'sleep';
       const delay = (wasAsleep ? 0.9 : 0.15) + i * 0.15;
@@ -151,6 +170,8 @@ export const home = {
   setMode(mode, arg) {
     const prev = this.mode, a = this.activeActor();
     this.menu = null;
+    if (mode !== 'room' && mode !== prev && ['throw', 'tug', 'brush', 'bath', 'closeup'].includes(mode) && this.hidingBlock()) return;
+    if (mode !== 'room' && mode !== 'throw' && this.near) { const na = this.near.actor; this.dismissNear(true); this.near.k = 0; this.updateNear(0); if (na && (mode !== 'tug')) na.release(); }
     if (prev === 'closeup' && this.pet.active) this.pet.end(true);
     if (prev === 'closeup' && a && mode !== 'closeup') { a.release(); this.pet.rolled = false; }
     if ((prev === 'brush' || prev === 'bath' || prev === 'tug' || prev === 'throw') && a && mode !== prev) {
@@ -191,8 +212,8 @@ export const home = {
   // goto targets are moved off other dogs, and any overlap left is pushed apart (hard cap: never deep).
   steer(dt, area, hidden) {
     const now = game.now(), L = this.L, poops = game.state.home.poops;
-    const PIN = new Set(['held', 'touch', 'eat', 'drink', 'trick', 'tug', 'treat']);
-    const pinned = a => (a.cur && a.cur.type === 'pose' && PIN.has(a.cur.tag)) || a.pose === 'sleep' || a.isDoing('held') || a.isDoing('touch');
+    const PIN = new Set(['held', 'touch', 'eat', 'drink', 'trick', 'tug', 'treat', 'near', 'hide']);
+    const pinned = a => (a.cur && a.cur.type === 'pose' && PIN.has(a.cur.tag)) || a.pose === 'sleep' || a.isDoing('held') || a.isDoing('touch') || (a.memo.near && a.memo.near.phase !== 'come');
     const free = a => a !== hidden && !a.lift && a.z < 1 && !pinned(a) && !(this.mode === 'tug' && a.isDoing('tug'));
     const list = this.list.filter(a => a !== hidden);
     const sel = this.list.length > 1 ? this.activeActor() : null; // nobody walks or parks in front of the selected dog
@@ -284,22 +305,170 @@ export const home = {
       }
       a.y = clamp(a.y, area.y0, area.y1);
       // whole body on screen
-      const b = fp.get(a).b, m = 6;
+      const b = fp.get(a).b, m = 6 + Math.max(0, this.cam.s - 1) * W * 0.7;
       if (b.x < m) a.x += Math.min(m - b.x, 300 * dt + 1);
       else if (b.x + b.w > W - m) a.x -= Math.min(b.x + b.w - (W - m), 300 * dt + 1);
     }
+  },
+
+  // ------------------------------------------------------------ close-up in the room
+  // Touch a dog: it trots to the front of the room, turns to face you and comes right up to the
+  // camera (actor.zoom + a gentle camera push), so petting is big and responsive. It stays close while
+  // you play with it and wanders back into the room after a few quiet seconds.
+  //   summon(a, { speedMul, expression, keep, x, onArrive })   dismissNear(quick)
+  summon(a, { speedMul = 1, expression = 'excited', keep = false, x: fx, onArrive = null, coax = false } = {}) {
+    if (!a) return;
+    if (this.near && this.near.actor !== a) this.dismissNear(true);
+    const L = this.L, x = fx ?? clamp(a.x, W / 2 - 60, W / 2 + 60), y = L.walkY1 - 2;
+    const n = this.near && this.near.actor === a ? this.near : { actor: a, k: 0, Z: 1, t: 0 };
+    Object.assign(n, { phase: 'come', idle: 0, keep, coax, onArrive, look: () => this.nearLook(a) });
+    this.near = n; a.memo.near = n;
+    const self = this;
+    a.plan([
+      { type: 'goto', x, y, run: speedMul >= 1, speedMul, stop: 5, tag: 'near', ignoreFinger: true, noAvoid: true, expression, tailWag: coax ? 0.2 : 1,
+        onStart: x => { if (!coax) { x.emote('!', 0.9); x.squashImpulse(0.2); } } },
+      { type: 'do', tag: 'near', fn: x => self.arriveNear(x) },
+    ]);
+  },
+  arriveNear(a) {
+    const n = this.near; if (!n || n.actor !== a) return;
+    const L = this.L, now = game.now();
+    const o = { ...a.opts(now), view: 'front', pose: 'sit', scale: a.baseScale * a.scaleAt(a.y) };
+    const b = dogBounds(a.dog, o);
+    const Ht = (L.bottom - HUD_H) * 0.6, Wt = W * 0.8;
+    n.Z = clamp(Math.min(Ht / Math.max(1, b.h), Wt / Math.max(1, b.w)), 1, 3.8);
+    n.phase = 'close'; n.idle = 0; n.t = 0;
+    a.speed = 0; a.squashImpulse(0.3);
+    audio.play(n.coax ? 'whine' : 'pant');
+    a.hold('sit', { tag: 'near', ignoreFinger: true, expression: n.coax ? 'sad' : 'happy', tailWag: n.coax ? 0.3 : 1, lookAt: n.look });
+    if (n.onArrive) { const f = n.onArrive; n.onArrive = null; f(a); }
+  },
+  // where a close-up dog looks: your finger, otherwise straight out of the screen at you
+  nearLook(a) {
+    if (this.finger && this.press) return this.finger;
+    const h = a.head(game.now()); return { x: a.x + Math.sin(game.time * 0.7) * 20, y: h.y + 90 };
+  },
+  dismissNear(quick = false) {
+    const n = this.near; if (!n) return;
+    if (n.phase === 'leave') { if (quick) n.quick = true; return; }
+    n.phase = 'leave'; n.quick = quick;
+    if (this.pet.active && this.pet.actor === n.actor) { this.pet.end(true); n.actor.release(); }
+  },
+  updateNear(dt) {
+    const n = this.near; if (!n) return;
+    const a = n.actor;
+    if (!this.list.includes(a)) { this.near = null; return; }
+    n.t += dt;
+    if (n.phase === 'come') {
+      if (!a.isDoing('near')) { this.near = null; a.memo.near = null; a.zoom = 1; a.turn = 0; return; } // interrupted on the way
+      n.k = Math.max(0, n.k - dt / 0.3);
+    } else if (n.phase === 'close') {
+      n.k = Math.min(1, n.k + dt / 0.5);
+      const busy = (this.pet.active && this.pet.actor === a) || (this.press && this.press.actor === a) || a.carry;
+      n.idle = busy || n.keep ? 0 : n.idle + dt;
+      if (a.moving) { this.dismissNear(true); }                  // something sent it off (a call, a bowl, a chase)
+      else if (n.idle > (n.coax ? 10 : 7)) this.dismissNear(false);
+    } else if (n.phase === 'leave') {
+      n.k = Math.max(0, n.k - dt / (n.quick ? 0.22 : 0.45));
+      if (n.k <= 0) {
+        this.near = null; a.memo.near = null; a.zoom = 1; a.turn = 0; a.petting = null;
+        if (!n.quick && !a.moving) {
+          if (a.dog.hiding) this.goHide(a);
+          else a.plan([{ type: 'pose', pose: 'stand', dur: 0.3, expression: 'happy', tailWag: 0.9 }, { type: 'goto', ...spotFor(a, this.makeWorld(), true), stop: 6 },
+            { type: 'pose', pose: 'sit', dur: 2, expression: 'happy', tailWag: 0.8 }]);
+        }
+        return;
+      }
+    }
+    const k = n.k, grow = n.phase === 'leave' ? easeInOut(k) : easeOutBack(k);
+    a.zoom = Math.max(0.6, 1 + (n.Z - 1) * grow);
+    a.turn = n.phase === 'come' ? 0 : clamp(k * 1.6, 0, 1);
+  },
+  isNear(a) { const n = this.near; return !!(n && n.actor === a && n.phase === 'close' && n.k > 0.6); },
+  // Petting regions on a dog facing you: you see its chest, not its belly (until it rolls over).
+  nearRegion(a, q) {
+    const r = a.hit(q, game.now());
+    if (r === 'belly' && a.turn >= 0.999 && !this.pet.rolled) return 'chest';
+    return r;
+  },
+  // The petting hand is sized to the dog it's touching: never bigger than the dog.
+  handScale(a) { if (!a) return 1; const b = a.bounds(game.now()); return clamp(b.h / 200, 0.45, 1.3); },
+  // Screen point near the active dog's head, for the HUD's "+N Fun" pop-ups.
+  tickAnchor() {
+    const a = this.activeActor(); if (!a) return null;
+    const now = game.now();
+    try {
+      if (this.mode === 'closeup') { const o = this.cuOpts(now); return o ? dogAnchors(a.dog, o).head : null; }
+      if ((this.mode === 'brush' || this.mode === 'bath') && this.ctrl && this.ctrl.opts) return dogAnchors(a.dog, this.ctrl.opts()).head;
+    } catch (e) { return null; }
+    return this.toScreen(a.head(now));
+  },
+
+  // ------------------------------------------------------------ neglect: hiding and coaxing
+  goHide(a, { first = false } = {}) {
+    const sp = hideSpot(this.L, this.list.indexOf(a));
+    a.plan([
+      { type: 'goto', x: sp.x, y: sp.y, speedMul: 0.6, stop: 6, tag: 'hide', noAvoid: true, expression: 'sad', tailWag: 0.05, ignoreFinger: true },
+      { type: 'pose', pose: 'lie', dur: 8, tag: 'hide', face: 1, expression: 'sad', tailWag: 0, ignoreFinger: true, lookAt: x => ({ x: x.x + 90, y: x.y + 10 }),
+        onStart: x => { x.facing = 1; if (first) { audio.play('whine'); x.emote('?', 1.5); } },
+        onTick: (x, dt, t) => { x.wiggle = Math.max(x.wiggle, 0.05); t.w = (t.w || 0) - dt; if (t.w <= 0) { t.w = R(4, 8); if (Math.random() < 0.5) audio.play('whine'); } } },
+    ]);
+  },
+  hidingReady(d) { const n = d.needs; return n.hunger >= 50 && n.thirst >= 50; },
+  mariNote(d) {
+    if (this.hidingReady(d)) ui.toast(`Mari: ${d.name} has eaten. Now sit close and coax them out with slow, gentle strokes.`, { icon: 'heart', important: true });
+    else ui.toast(`Mari: ${d.name} was left hungry too long and is hiding, scared. Fill the food and water bowls first, then coax them out gently.`, { icon: 'heart', important: true });
+  },
+  coaxTap(a) {
+    const d = a.dog;
+    game.state.activeDogId = d.id;
+    if (!this.hidingReady(d)) { a.emote(d.needs.hunger < d.needs.thirst ? 'food' : 'water', 2.2); a.wiggle = 0.25; audio.play('whine'); this.mariNote(d); return; }
+    this.summon(a, { speedMul: 0.45, expression: 'sad', coax: true });
+    ui.toast(`Slowly... ${d.name} is creeping out. Stroke gently.`, { icon: 'heart' });
+  },
+  // refuse play while hiding
+  hidingBlock() {
+    const a = this.activeActor(); if (!a || !a.dog.hiding) return false;
+    a.emote('?', 1.5); audio.play('whine'); this.mariNote(a.dog); return true;
+  },
+  onPetUnit(a, { speed }) {
+    const h = a.dog.hiding; if (!h) return;
+    if (!this.hidingReady(a.dog)) return;
+    if (speed > 650) { if (game.time - (this._slowT || 0) > 1.5) { this._slowT = game.time; const hd = a.head(game.now()); this.fx.text(hd.x, hd.y - 40, 'Slower...', '#6a7fb0', 24); } return; }
+    h.coax = Math.min(1, (h.coax || 0) + 0.125);
+    if (h.coax >= 1) {
+      a.dog.hiding = null; a.dog.lowH = 0; a.dog.bond = clamp(a.dog.bond + 3);
+      const hd = a.head(game.now());
+      this.fx.hearts(hd.x, hd.y - 20, 8, true); this.fx.burst('sparkle', hd.x, hd.y, 14, { speed: [80, 260], size: 26 });
+      this.fx.text(hd.x, hd.y - 80, 'Trust regained!', '#c8644a', 32);
+      audio.play('success'); audio.play('yip'); a.hop(90);
+      if (this.near && this.near.actor === a) this.near.coax = false;
+      ui.toast(`Mari: Well done. ${a.dog.name} feels safe again. Keep those bowls full!`, { icon: 'heart', important: true });
+      game.save();
+    }
+  },
+  onRough(a) {
+    if (!a.dog.hiding) return false;
+    a.dog.hiding.coax = Math.max(0, (a.dog.hiding.coax || 0) - 0.3);
+    audio.play('whine'); a.emote('angry', 1.4);
+    ui.toast(`Too rough! ${a.dog.name} scurried back to the corner.`);
+    this.dismissNear(false); // shrinks back, then goHide (updateNear)
+    return true;
   },
 
   // ------------------------------------------------------------ camera
   // A gentle camera: during an interaction with the selected dog (touch, petting, eating, drinking,
   // treats, tricks) it eases in (up to 1.3x) and frames the dog; the room always fills the view.
   camGoal() {
+    const n = this.near;
+    if (n && n.k > 0.02 && (this.mode === 'room' || this.mode === 'throw')) { // push in on the dog at the glass
+      const b = n.actor.bounds(game.now());
+      return { x: n.actor.x, y: b.y + b.h * 0.5, s: 1 + 0.07 * n.k };
+    }
     if (this.mode !== 'room') return null;
     const a = this.activeActor(); if (!a) return null;
     const now = game.now();
     if (this.pour && !this.pour.done) { const b = this.pour.kind === 'water' ? this.L.water : this.L.food; return { x: b.x, y: b.y - 70, s: 1.2 }; }
-    const touching = (this.pet.active && this.pet.actor === a) || a.isDoing('touch') || a.isDoing('held');
-    if (touching && this.fingerScreen) return { anchor: true, s: 1.22 };
     const eating = a.cur && a.cur.type === 'pose' && (a.cur.tag === 'eat' || a.cur.tag === 'drink');
     if (eating || (a.isDoing('treat') && !a.moving) || a.isDoing('trick')) {
       const b = a.bounds(now); return { x: b.x + b.w / 2, y: b.y + b.h * 0.55, s: eating ? 1.3 : 1.2 };
@@ -396,6 +565,7 @@ export const home = {
     o.expression = v.expression || 'happy'; o.tailWag = v.tailWag ?? 0.8;
     o.lookAt = v.lookAt || this.finger || { x: W / 2, y: this.L.bottom + 200 };
     o.dirty = clamp((72 - a.dog.needs.clean) / 62, 0, 1);
+    if (this.pet.active && this.finger) o.petting = { x: this.finger.x, y: this.finger.y, region: this.pet.region };
     return o;
   },
   // Close-up regions: from the front you see the chest, not the belly (until the dog rolls over).
@@ -413,7 +583,7 @@ export const home = {
     this.syncActors();
     const act0 = this.activeActor();
     const staged = act0 && ['tug', 'brush', 'bath', 'closeup'].includes(this.mode);
-    if (staged) this.L.avoid = this.mode === 'tug' ? { x: W / 2, y: this.L.bottom - 70, rx: 280, ry: 110 } : { x: act0.x, y: act0.y, rx: 160, ry: 80 };
+    if (staged) this.L.avoid = this.mode === 'tug' ? { x: W / 2, y: this.L.walkY1 - 80, rx: 290, ry: 120 } : { x: act0.x, y: act0.y, rx: 160, ry: 80 };
     const world = this.makeWorld();
     world.stage = staged ? { actor: act0 } : null;
     releaseLocks(this.locks);
@@ -431,8 +601,27 @@ export const home = {
       }
       a.update(dt, world);
     }
+    this.updateNear(dt);
+    for (const a of this.list) { // zoom back to normal size unless up close (or tugging: the tug dog plays big)
+      if (a.memo.near) continue;
+      let zt = 1;
+      if (this.mode === 'tug' && a === act0 && this.ctrl && !this.ctrl.over && a.isDoing('tug')) {
+        a.memo.tugZ ??= clamp(210 / Math.max(1, a.bounds(game.now()).h / a.zoom), 1.3, 2.4); zt = a.memo.tugZ;
+      } else a.memo.tugZ = null;
+      a.zoom += (zt - a.zoom) * Math.min(1, dt * 5); if (Math.abs(a.zoom - zt) < 0.002) a.zoom = zt;
+      a.turn = Math.max(0, a.turn - dt * 4);
+    }
     this.steer(dt, area, staged ? act0 : null);
+    if (this.mode === 'throw') this.fetchOverlap = Math.max(this.fetchOverlap, this.overlapNow || 0);
     this.updateCam(dt);
+    // a dog that has just tipped over into hiding (live, while you watch) slinks off to the corner
+    for (const a of this.list) {
+      if (a.dog.hiding && !a.memo.hid && !a.memo.near && !a.isDoing('eat') && !a.isDoing('drink') && this.mode === 'room') {
+        a.memo.hid = true; this.goHide(a, { first: true });
+        if (!this._toldHide) { this._toldHide = true; this.mariNote(a.dog); }
+      }
+      if (!a.dog.hiding) a.memo.hid = false;
+    }
     // came back after a long time away: the dogs let you know
     if (st.home.neglect && st.dogs.length) {
       const nm = st.dogs.slice(0, 3).map(d => d.name);
@@ -454,8 +643,16 @@ export const home = {
         audio.play('yip');
       }
     }
+    // a finger still resting on a dog that has just come up close: start petting straight away
+    const nr = this.near;
+    if (pr && pr.kind === 'dog' && !pr.petting && nr && nr.actor === pr.actor && this.isNear(pr.actor) && this.finger && !this.pet.active && pr.actor.hit(this.finger, game.now())) {
+      this.pet.begin(pr.actor, this.finger, q => this.nearRegion(pr.actor, q)); pr.petting = true;
+    }
     this.pet.update(dt);
-    if (this.pet.active && this.mode === 'room' && !this.pet.actor.isDoing('held')) this.pet.active = false; // interrupted
+    if (this.pet.active && (this.mode === 'room' || this.mode === 'throw') && !this.pet.actor.isDoing('held')) this.pet.active = false; // interrupted
+    // renderer petting response (head pushes into the hand, eyes close, blurred wag) while a finger is on the dog
+    for (const a of this.list) a.petting = null;
+    if (this.pet.active && this.finger && this.pet.actor && this.mode !== 'closeup') this.pet.actor.petting = { x: this.finger.x, y: this.finger.y, region: this.pet.region };
     this.fx.update(dt);
     if (this.ctrl && this.ctrl.update) this.ctrl.update(dt);
     if (this.pour) { this.pour.update(dt); if (this.pour.done && this.pour.t > this.pour.dur + 0.1) this.pour = null; }
@@ -498,7 +695,19 @@ export const home = {
       const region = d.hit(p, now);
       if (region) {
         this.press = { kind: 'dog', actor: d, p0: { x: p.x, y: p.y }, t0: game.time, region };
-        if (this.mode === 'room' && d.pose !== 'sleep' && !['bath', 'held', 'fetch', 'tug', 'eat', 'drink'].some(t => d.isDoing(t))) this.touchHold(d, p);
+        if (this.mode !== 'room' && this.mode !== 'throw') return;
+        if (this.isNear(d) && !d.isDoing('fetch')) { // up close: petting starts the moment you touch
+          game.state.activeDogId = d.dog.id;
+          this.pet.begin(d, p, q => this.nearRegion(d, q)); this.press.petting = true;
+          return;
+        }
+        if (this.mode !== 'room') return;
+        if (d.dog.hiding) { this.press.coax = true; this.coaxTap(d); return; }
+        if (d.pose !== 'sleep' && !['bath', 'held', 'fetch', 'tug', 'eat', 'drink', 'treat'].some(t => d.isDoing(t)) && !(this.near && this.near.actor === d)) {
+          // anywhere in the room: the dog trots right up to the glass to see you
+          if (game.state.activeDogId !== d.dog.id) { game.state.activeDogId = d.dog.id; audio.play('yip'); }
+          this.summon(d); this.press.summoned = true;
+        }
         return;
       }
     }
@@ -524,16 +733,7 @@ export const home = {
     if (pr.kind === 'tug') { this.ctrl.move(p); return; }
     if (pr.kind === 'brush') { this.ctrl.pmove(p); return; }
     if (pr.kind === 'bath') { this.ctrl.pmove(p); return; }
-    if (pr.kind === 'dog') {
-      const a = pr.actor;
-      if (!this.pet.active && !pr.petting && Math.hypot(p.x - pr.p0.x, p.y - pr.p0.y) > 10 && !a.isDoing('bath')) {
-        if (this.mode !== 'room') return;
-        if (game.state.activeDogId !== a.dog.id) game.state.activeDogId = a.dog.id;
-        this.pet.begin(a, pr.p0, q => a.hit(q, game.now()));
-        pr.petting = true;
-      }
-      if (this.pet.active) this.pet.move(p);
-    }
+    if (pr.kind === 'dog') { if (this.pet.active && pr.petting) this.pet.move(p); }
   },
   onUp(p) {
     const pr = this.press; this.press = null;
@@ -551,12 +751,10 @@ export const home = {
     if (pr.kind === 'dog') {
       if (pr.petting) { if (this.pet.active) this.pet.end(); return; }
       const a = pr.actor;
+      if (pr.summoned || pr.coax || this.mode !== 'room') return;
       if (game.state.activeDogId !== a.dog.id) { this.selectDog(a.dog.id); return; }
-      // tap the active dog: it perks up and gives you its attention
-      if (a.isDoing('bath') || a.isDoing('held')) return;
       if (a.pose === 'sleep') { a.emote('sleep', 1.5); a.look({ x: p.x, y: p.y }, 1); audio.play('pant'); return; }
-      a.plan([{ type: 'do', fn: x => { x.hop(110); audio.play('bark'); } }, { type: 'pose', pose: 'sit', dur: 2.5, expression: 'excited', tailWag: 1, lookAt: { x: a.x, y: a.y + 400 } }]);
-      a.emote('heart', 1.3);
+      if (this.isNear(a)) { a.hop(90); audio.play('bark'); a.emote('heart', 1.3); } // a tap up close: a happy bounce
       return;
     }
     if (pr.kind === 'floor') {
@@ -627,8 +825,7 @@ export const home = {
     if (!staged) this.drawMarker(ctx, now);
     if (!staged) this.fx.draw(ctx);
     for (const a of this.list) if (!(staged && a === act)) a.drawBubble(ctx, now);
-    const touching = this.press && this.press.kind === 'dog' && this.press.actor.isDoing('touch');
-    if ((this.pet.active || touching) && this.mode === 'room' && this.finger) drawHand(ctx, this.finger.x, this.finger.y, 1.1, -0.35 + (this.pet.active ? Math.sin(t * 9) * 0.08 : 0));
+    if (this.pet.active && (this.mode === 'room' || this.mode === 'throw') && this.finger) drawHand(ctx, this.finger.x, this.finger.y, this.handScale(this.pet.actor), -0.35 + Math.sin(t * 9) * 0.08);
     drawLighting(ctx, L, now, t);
     ctx.restore();
     if (this.trail && this.mode === 'room') this.drawTrail(ctx, t);
@@ -650,7 +847,15 @@ export const home = {
       ctx.strokeStyle = PAL.butter; ctx.lineWidth = 4; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -game.time * 20;
       ctx.beginPath(); ctx.ellipse(a.x, a.y + 2, b.w * 0.36, 11 * a.scale, 0, 0, 7); ctx.stroke(); ctx.restore();
     }
+    const hid = a.dog.hiding && !a.memo.near;
+    if (hid) { // a gloomy shadowed corner around a hiding dog
+      const b = a.bounds(now), cx = a.x, cy = a.y - b.h * 0.35, r = b.w * 0.75 + 50;
+      const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, r);
+      g.addColorStop(0, 'rgba(40,40,70,0.34)'); g.addColorStop(1, 'rgba(40,40,70,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+    }
     a.draw(ctx, now);
+    if (hid) drawRainCloud(ctx, a, now, game.time, this.hidingReady(a.dog));
     if (a.carry && !(this.ctrl && this.ctrl.carrier === a) && !(a.carry === 'rope' && this.mode === 'tug' && this.ctrl && !this.ctrl.over)) {
       const m = a.mouth(now); drawToy(ctx, a.carry, m.x + a.facing * 4, m.y + 4, a.scale, a.facing * 0.2);
     }
@@ -659,7 +864,7 @@ export const home = {
   // A small bobbing marker above the selected dog's head. Drawn on top of the room, but only where it
   // sits over the selected dog: if a dog in front covers that spot, it's hidden (the ground ring stays).
   drawMarker(ctx, now) {
-    const a = this.activeActor(); if (!a || this.list.length < 2 || a.bubble || a.pose === 'sleep') return;
+    const a = this.activeActor(); if (!a || this.list.length < 2 || a.bubble || a.pose === 'sleep' || a.memo.near) return;
     if (this.pet.active && this.pet.actor === a) return;
     if (a.isDoing('touch') || a.isDoing('trick')) return;
     const h = a.head(now), b = a.bounds(now), x = h.x, y = b.y - 10 + Math.sin(game.time * 4) * 3;
@@ -702,7 +907,8 @@ export const home = {
     ctx.translate(o.x, o.y); ctx.scale(s * (1 + a.sq * 0.3), s * (1 - a.sq * 0.5));
     const wig = this.pet.view && this.pet.view.wiggle ? Math.sin(t * 40) * this.pet.view.wiggle : 0;
     ctx.rotate(wig * 0.1 + this.cu.lean);
-    drawDog(ctx, a.dog, { ...o, x: 0, y: 0, lookAt: o.lookAt ? { x: o.lookAt.x - o.x, y: o.lookAt.y - o.y } : null });
+    drawDog(ctx, a.dog, { ...o, x: 0, y: 0, lookAt: o.lookAt ? { x: o.lookAt.x - o.x, y: o.lookAt.y - o.y } : null,
+      petting: o.petting ? { ...o.petting, x: (o.petting.x - o.x) / s, y: (o.petting.y - o.y) / s } : undefined });
     ctx.restore();
     // title + hint under the HUD
     panel(ctx, 40, HUD_H + 44, W - 80, 64, { fill: 'rgba(255,246,234,0.95)', r: 20, shadow: false });
@@ -719,9 +925,9 @@ export const home = {
     const c = this.ctrl;
     const hint = () => {
       switch (this.mode) {
-        case 'throw': return c && c.state === 'hand' ? `Flick the ${ITEMS[c.id]?.name || 'toy'} into the room!` : 'Fetch!';
+        case 'throw': return c && c.offering ? `Take the ${ITEMS[c.id]?.name || 'toy'} from ${c.offering.dog.name}'s mouth!` : c && c.state === 'hand' ? `Flick the ${ITEMS[c.id]?.name || 'toy'} into the room!` : 'Fetch!';
         case 'tug': return c && c.over ? (c.winner === 'you' ? 'You won the tug!' : 'Rematch soon!') : c && c.ready && c.ready() ? (c.started ? (c.m < -0.4 ? 'Nearly! Keep pulling!' : c.m > 0.4 ? 'Hold on tight! Pull!' : 'Pull away from the dog!') : 'Grab the knot and pull. Tug, tug!') : 'Get ready...';
-        case 'brush': return !c ? '' : c.done ? 'So fluffy!' : `Brush out the tangles!  ${Math.round(Math.min(1, c.progress / 0.86) * 100)}%`;
+        case 'brush': return !c ? '' : c.done ? 'So fluffy!' : `${['Brush the chest and ears', 'Now brush the back', 'Brush the tummy'][c.si || 0]}  ${Math.round(c.pct * 100)}%`;
         case 'bath': return !c ? '' : c.phase === 'scrub' ? `Scrub with the sponge! ${Math.round(c.progress * 100)}%` : c.phase === 'rinseReady' ? 'All soapy! Time to rinse.' : c.phase === 'enter' ? 'Into the tub...' : c.phase === 'rinse' ? `Shower off the suds! ${Math.round(c.progress * 100)}%` : c.phase === 'towel' ? `Rub dry with the towel! ${Math.round(c.progress * 100)}%` : c.phase === 'sparkle' || c.phase === 'out' ? 'Squeaky clean!' : 'Shake shake!';
         case 'closeup': return 'Pet with your finger. Hearts = happy!';
       }
@@ -732,7 +938,7 @@ export const home = {
       const rinseBtn = this.mode === 'bath' && c && c.phase === 'rinseReady';
       text(ctx, rinseBtn ? 'All soapy!' : hint(), 30, y0 + h / 2 + 1, { size: 20, align: 'left', color: PAL.ink, maxWidth: rinseBtn ? W - 340 : W - 210 });
       if (this.mode === 'brush' || this.mode === 'bath') {
-        const pg = !this.ctrl ? 0 : this.mode === 'brush' ? Math.min(1, this.ctrl.progress / 0.86) : this.ctrl.progress;
+        const pg = !this.ctrl ? 0 : this.mode === 'brush' ? this.ctrl.pct : this.ctrl.progress;
         ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, 30, y0 + h - 34, W - 230, 10, 5); ctx.fill();
         ctx.fillStyle = this.mode === 'bath' ? '#8fd0f2' : PAL.coral; roundRect(ctx, 30, y0 + h - 34, Math.max(10, (W - 230) * pg), 10, 5); ctx.fill();
       }
@@ -869,6 +1075,19 @@ function badge(ctx, x, y, n) {
   ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = PAL.white; ctx.stroke();
   text(ctx, String(n), x, y + 1, { size: 13, color: PAL.white });
+}
+
+// A little grey rain cloud over a dog hiding from neglect (it brightens once the dog has eaten and drunk).
+function drawRainCloud(ctx, a, now, t, ready) {
+  const b = a.bounds(now), x = a.x, y = b.y - 30 + Math.sin(t * 1.6) * 3;
+  ctx.save();
+  ctx.fillStyle = ready ? 'rgba(200,210,230,0.95)' : 'rgba(130,140,165,0.95)'; ctx.strokeStyle = 'rgba(70,75,100,0.9)'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(x - 20, y, 14, Math.PI * 0.5, Math.PI * 1.5); ctx.arc(x - 4, y - 10, 16, Math.PI, Math.PI * 1.9); ctx.arc(x + 16, y - 2, 13, Math.PI * 1.3, Math.PI * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  if (!ready) {
+    ctx.strokeStyle = '#7fb0e0'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    for (let i = 0; i < 4; i++) { const u = (t * 1.4 + i * 0.27) % 1, dx = -20 + i * 12; ctx.globalAlpha = 1 - u; ctx.beginPath(); ctx.moveTo(x + dx, y + 16 + u * 30); ctx.lineTo(x + dx - 2, y + 24 + u * 30); ctx.stroke(); }
+  } else { ctx.globalAlpha = 0.6 + 0.4 * Math.sin(t * 3); icon(ctx, 'heart', x + 30, y - 18, 16, PAL.coral); }
+  ctx.restore();
 }
 
 // A cute little swirl with wavy stink lines and a buzzing fly.

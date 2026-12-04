@@ -5,7 +5,7 @@ import { clamp, useItem } from '../state.js';
 import { ITEMS } from '../data/items.js';
 import { defaultCoat } from '../data/breeds.js';
 import { PAL, roundRect, icon } from '../ui.js';
-import { dogBounds, dogHitTest, dogAnchors } from '../dog/render.js';
+import { drawDog, dogBounds, dogHitTest, dogAnchors } from '../dog/render.js';
 import { closeupOpts, coverGrid, drawCoat, drawBackdrop } from './closeup.js';
 import { HUD_H } from './hud.js';
 import { foodColor, goEat, goDrink } from './brain.js';
@@ -144,14 +144,27 @@ export function createBrush(env) {
   const b = {
     kind: 'brush', progress: 0, cursor: null, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean, t: 0,
     cells: null, lean: 0, bliss: 0, kick: 0, kickT: 0, shook: false,
+    // three sides of the coat: the dog turns side-on, then rolls belly-up, so you brush every area
+    stages: [
+      { view: 'front', pose: 'sit', facing: 1, label: 'Chest and ears' },
+      { view: 'side', pose: 'stand', facing: 1, label: 'Now the back!' },
+      { view: 'front', pose: 'belly', facing: 1, label: 'Belly up!' },
+    ],
+    si: 0, sp: 0, turnT: 9, STAGE_DONE: 0.8,
+    get pct() { return this.done ? 1 : (this.si + Math.min(1, this.sp / this.STAGE_DONE)) / this.stages.length; },
     start() {
       a.hold('sit', { tag: 'groom', ignoreFinger: true, expression: 'happy', tailWag: 0.8 });
       env.sfx('pant');
     },
-    ready() { return this.t > 0.35 && !this.done; },
-    opts(settled = false) {
+    ready() { return this.t > 0.35 && !this.done && this.turnT > 0.7; },
+    stageOpts(st) {
       const L2 = env.L();
-      const o = closeupOpts(a.dog, L2, { pose: 'sit', now: env.now(), t: a.t, groundY: L2.bottom - 40 });
+      return closeupOpts(a.dog, L2, { pose: st.pose, view: st.view, facing: st.facing, now: env.now(), t: a.t, groundY: L2.bottom - 40, widthFrac: st.view === 'side' ? 0.92 : st.pose === 'belly' ? 0.86 : 0.6 });
+    },
+    opts(settled = false) {
+      // mid-turn (card flip): the first half still shows the old side
+      const st = this.stages[!settled && this.turnT < 0.35 && this.si > 0 ? this.si - 1 : this.si];
+      const o = this.stageOpts(st);
       const pop = settled ? 1 : ease(this.t / 0.35);
       o.scale *= 0.75 + 0.25 * pop;
       o.x += this.lean * 18;
@@ -161,8 +174,20 @@ export function createBrush(env) {
       });
     },
     grid() {
-      if (!this.cells) { const o = this.opts(true), hy = dogAnchors(a.dog, o).head.y; this.cells = coverGrid(a.dog, o, 26, (r, x, y) => r !== 'chin' && (r !== 'head' || y < hy + 6)); if (!this.cells.length) this.cells = [{ x: W / 2, y: L.bottom - 200, v: 0 }]; }
+      if (!this.cells) {
+        const o = this.opts(true), hy = dogAnchors(a.dog, o).head.y, st = this.stages[this.si];
+        this.cells = coverGrid(a.dog, o, 26, st.view === 'front' && st.pose === 'sit' ? (r, x, y) => r !== 'chin' && (r !== 'head' || y < hy + 6) : (r) => r !== 'chin' && r !== 'head' && r !== 'ears');
+        if (!this.cells.length) this.cells = [{ x: W / 2, y: L.bottom - 200, v: 0 }];
+      }
       return this.cells;
+    },
+    nextStage() {
+      this.si++; this.sp = 0; this.cells = null; this.turnT = 0; this.kick = 0; this.bliss = 0;
+      const st = this.stages[this.si];
+      a.hop(this.si === 2 ? 40 : 90); a.squashImpulse(0.35); env.sfx(this.si === 2 ? 'yip' : 'pant');
+      const bb = dogBounds(a.dog, this.opts(true));
+      env.fx.burst('sparkle', bb.x + bb.w / 2, bb.y + bb.h * 0.4, 10, { speed: [80, 220], size: 22, jitter: 40 });
+      env.fx.spawn('text', W / 2, bb.y - 20, { text: st.label, vy: -40, life: 1.4, size: 32, color: '#c8644a' });
     },
     pdown(p) { this.down = true; this.cursor = { x: p.x, y: p.y }; this.last = { x: p.x, y: p.y }; },
     pmove(p) {
@@ -174,12 +199,15 @@ export function createBrush(env) {
       const o = this.opts();
       const region = dogHitTest(a.dog, o, p);
       if (!region) return;
-      // the sweet spots (back, chest) set off the happy back-leg kick
-      if ((region === 'back' || region === 'chest' || region === 'body') && this.bliss > 0.45) this.kick = Math.min(1, this.kick + d / 160);
+      // the sweet spots (back, chest, belly) set off the happy back-leg kick
+      if ((region === 'back' || region === 'chest' || region === 'body' || region === 'belly') && this.bliss > 0.45 && this.si !== 1) this.kick = Math.min(1, this.kick + d / 160);
       let gained = 0;
-      sweep(this.grid(), prev, p, 40, (c, w) => { const nv = Math.min(1.2, c.v + w * d / 55); if (c.v < 1) gained += Math.min(1, nv) - c.v; c.v = nv; });
+      // the brush gets broader as a side nears done, so the last stray tufts don't need endless zigzags
+      const rad = 42 + 58 * clamp((this.sp - 0.45) / 0.35, 0, 1);
+      sweep(this.grid(), prev, p, rad, (c, w) => { const nv = Math.min(1.2, c.v + Math.max(w, 0.35) * d / 50); if (c.v < 1) gained += Math.min(1, nv) - c.v; c.v = nv; });
       const cells = this.cells;
-      this.progress = cells.reduce((s, c) => s + Math.min(1, c.v), 0) / cells.length;
+      this.sp = cells.reduce((s, c) => s + Math.min(1, c.v), 0) / cells.length;
+      this.progress = this.pct;
       a.dog.needs.clean = clamp(Math.max(a.dog.needs.clean, this.startClean + (Math.min(100, this.startClean + 30) - this.startClean) * this.progress));
       this.bliss = Math.min(1, this.bliss + d / 220);
       this.lean += ((p.x > o.x ? 1 : -1) * 0.8 - this.lean) * Math.min(1, d / 200);
@@ -191,7 +219,7 @@ export function createBrush(env) {
       if (Math.random() < d / 500) a.squashImpulse(0.05);
       if (Math.random() < d / 600) { const h = dogAnchors(a.dog, o).head; env.fx.hearts(h.x + R(-40, 40), h.y - 20, 2, true); }
       if (Math.random() < d / 2600) { env.sfx('pant'); const m = dogAnchors(a.dog, o).mouth; env.fx.spawn('text', m.x + 70, m.y - 30, { text: ['Ahh...', 'So nice!', '*happy sigh*'][Math.floor(Math.random() * 3)], vy: -40, life: 1.2, size: 24, color: '#c8644a' }); }
-      if (this.progress >= 0.86) this.finish();
+      if (this.sp >= this.STAGE_DONE) { if (this.si < this.stages.length - 1) this.nextStage(); else this.finish(); }
     },
     pup() { this.down = false; },
     finish() {
@@ -207,7 +235,7 @@ export function createBrush(env) {
       env.save();
     },
     update(dt) {
-      this.t += dt;
+      this.t += dt; this.turnT += dt;
       if (this.done) {
         this.finishT += dt;
         if (!this.shook && this.finishT > 0.75) { // full-body happy shake with a cloud of fluff
@@ -239,8 +267,11 @@ export function createBrush(env) {
       const cells = this.grid(), s = o.scale;
       ctx.save();
       const wig = a.wiggle > 0.01 ? Math.sin(a.t * 40) * a.wiggle : 0;
-      ctx.translate(o.x, o.y); ctx.rotate(wig * 0.08 + this.lean * 0.05); ctx.scale(1 + a.sq * 0.4, 1 - a.sq * 0.6); ctx.translate(-o.x, -o.y);
+      const flip = this.turnT < 0.7 && this.si > 0 ? Math.max(0.06, Math.abs(Math.cos(this.turnT / 0.7 * Math.PI))) : 1; // turning round / rolling over
+      ctx.translate(o.x, o.y); ctx.rotate(wig * 0.08 + this.lean * 0.05); ctx.scale((1 + a.sq * 0.4) * flip, 1 - a.sq * 0.6); ctx.translate(-o.x, -o.y);
+      const turning = this.turnT < 0.7 && this.si > 0;
       drawCoat(ctx, a.dog, o, c => {
+        if (turning) return;
         c.lineCap = 'round';
         for (const cell of cells) {
           const k = 1 - Math.min(1, cell.v);
@@ -334,7 +365,7 @@ export function createBath(env) {
   const geo = () => { const L = env.L(); const rimY = L.bottom - 168; return { L, rimY, cx: W / 2, rx: 238, groundY: rimY + 50 }; };
   const bath = {
     kind: 'bath', phase: 'enter', t: 0, progress: 0, rinseP: 0, lather: [], cells: null, done: false, startClean: a.dog.needs.clean,
-    last: null, down: false, snd: 0, nozzle: null, idleT: 0, total: 0, shakeT: 0, drop: 0,
+    last: null, down: false, snd: 0, nozzle: null, idleT: 0, total: 0, shakeT: 0, drop: 0, splats: [],
     get tub() { const g = geo(); return { x: g.cx, y: g.rimY }; },
     start() {
       a.hold('sit', { tag: 'bath', ignoreFinger: true, expression: shy ? 'sad' : 'curious', tailWag: shy ? 0.2 : 0.7 });
@@ -343,6 +374,7 @@ export function createBath(env) {
     opts(settled = false) {
       const g = geo();
       const o = closeupOpts(a.dog, g.L, { pose: 'sit', now: env.now(), t: a.t, groundY: g.groundY, maxH: g.groundY - HUD_H - 40, widthFrac: 0.62 });
+      if (!settled && this.phase === 'shake') o.pose = 'stand'; // stands up to shake off
       // drop into the tub at the start
       const k = settled ? 1 : clamp(this.t / 0.55, 0, 1); o.y -= (1 - k * k) * 360;
       let expression = shy ? (this.progress > 0.6 ? 'neutral' : 'sad') : (this.down && this.phase === 'scrub' ? 'blissful' : 'happy');
@@ -419,6 +451,7 @@ export function createBath(env) {
       this.t += dt;
       const g = geo();
       for (const l of this.lather) l.r0 = Math.min(1, l.r0 + dt * 6);
+      for (const sp of this.splats) sp.t += dt; this.splats = this.splats.filter(sp => sp.t < sp.life);
       if (this.t > 0.55 && !this.landed) { this.landed = true; env.sfx('splash'); a.squashImpulse(0.4); env.fx.burst('drop', W / 2, g.rimY - 10, 26, { angle: -Math.PI / 2, spread: 2.6, speed: [200, 480], g: 1200, floor: g.rimY + 60, life: 1, size: 18, color: '#8fd0f2' }); }
       if (this.phase === 'enter' && this.t > 0.8) { this.phase = 'scrub'; if (shy) a.emote('?', 1.6); }
       if (this.phase === 'rinse') {
@@ -440,12 +473,21 @@ export function createBath(env) {
         if (this.rinseP >= 0.97 || this.rinseT > 14) this.shakeOff();
       }
       if (this.phase === 'shake') {
-        this.shakeT += dt; a.wiggle = Math.max(a.wiggle, 1 - this.shakeT / 1.6);
-        if (this.shakeT < 1.2 && Math.random() < dt * 30) {
-          const o = this.opts(), bb = dogBounds(a.dog, o);
-          for (let i = 0; i < 4; i++) { const ang = R(0, Math.PI * 2), sp = R(250, 650); env.fx.spawn('drop', W / 2 + R(-bb.w * 0.4, bb.w * 0.4), bb.y + bb.h * R(0.15, 0.7), { vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 150, g: 1100, floor: g.L.bottom - R(0, 30), life: 1.3, size: R(14, 24), color: '#8fd0f2' }); }
+        this.shakeT += dt;
+        const A = this.shakeAmp(), sw = this.shakeOsc();
+        if (A > 0.15) { // water flies off tangentially from the twisting coat, in sheets
+          const o = this.opts(), bb = dogBounds(a.dog, o), cx = o.x, cy = bb.y + bb.h * 0.5, n = Math.round(dt * 160 * A);
+          const spin = Math.sign(Math.cos(this.shakeT * Math.PI * 2 * 6.5)) || 1;
+          for (let i = 0; i < n; i++) {
+            const ang = R(0, Math.PI * 2), rx = bb.w * 0.48, ry = bb.h * 0.42, px = cx + Math.cos(ang) * rx, py = cy + Math.sin(ang) * ry;
+            const sp = R(380, 820) * A, tx = -Math.sin(ang) * spin, ty = Math.cos(ang) * spin;
+            env.fx.spawn('drop', px, py, { vx: (tx * 0.8 + Math.cos(ang) * 0.6) * sp, vy: (ty * 0.8 + Math.sin(ang) * 0.6) * sp - 120, g: 1200, floor: g.L.bottom - R(0, 40), life: 1.2, size: R(12, 24), color: Math.random() < 0.3 ? '#ffffff' : '#8fd0f2' });
+          }
+          if (Math.random() < dt * 9 * A && this.splats.length < 14) this.splats.push({ x: R(30, W - 30), y: R(HUD_H + 20, g.rimY), r: R(14, 34), t: 0, life: R(1.6, 2.6) }); // drops hit the screen
+          if (Math.random() < dt * 5) env.sfx('splash');
         }
-        if (this.shakeT > 1.9) { // on to the towel
+        a.wiggle = 0;
+        if (this.shakeT > 2.1) { // on to the towel
           this.phase = 'towel'; this.progress = 0; this.idleT = 0; this.towelT = 0; for (const c of this.grid()) c.v = 0;
           env.fx.spawn('text', W / 2, g.rimY - 330, { text: 'Towel time!', vy: -30, life: 1.3, size: 32, color: '#c8644a' });
         }
@@ -465,8 +507,11 @@ export function createBath(env) {
         if (this.sparkleT > 1.8) { this.phase = 'out'; this.done = true; }
       }
     },
+    // full-body shake: head first, the body follows; amplitude builds, peaks and settles over ~1.8s
+    shakeAmp() { const k = this.shakeT / 1.8; return k >= 1 ? 0 : Math.sin(Math.min(1, k * 1.25) * Math.PI) * (k < 0.15 ? k / 0.15 : 1); },
+    shakeOsc(lag = 0) { return Math.sin((this.shakeT - lag) * Math.PI * 2 * 6.5); },
     shakeOff() {
-      this.phase = 'shake'; this.shakeT = 0; this.lather = []; this.nozzle = null;
+      this.phase = 'shake'; this.shakeT = 0; this.lather = []; this.nozzle = null; a.squashImpulse(0.3);
       const n = a.dog;
       n.needs.clean = 100; n.stats.baths = (n.stats.baths || 0) + 1; n.bond = clamp(n.bond + 3 * (1 - n.bond / 130)); n.needs.fun = clamp(n.needs.fun + (shy ? 0 : 4));
       env.sfx('splash'); env.sfx('sparkle');
@@ -486,8 +531,15 @@ export function createBath(env) {
       const cells = this.grid(), wig = a.wiggle > 0.01 ? Math.sin(a.t * 44) * a.wiggle : 0;
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, W, g.rimY + 6 + ty); ctx.clip(); // body below the waterline is hidden
-      ctx.translate(o.x, o.y); ctx.rotate(wig * 0.14); ctx.scale(1 + a.sq * 0.4, 1 - a.sq * 0.6); ctx.translate(-o.x, -o.y);
       const wet = this.phase === 'rinse' || this.phase === 'shake' ? 1 : this.phase === 'towel' ? Math.max(0, 1 - this.progress * 1.1) : 0;
+      const shaking = this.phase === 'shake' && this.shakeAmp() > 0.02;
+      const bbS = shaking ? dogBounds(a.dog, o) : null, pivY = bbS ? bbS.y + bbS.h * 0.55 : o.y;
+      const twist = (A, osc) => { ctx.translate(o.x, pivY); ctx.rotate(osc * 0.3 * A); ctx.scale(1 + 0.1 * A * Math.abs(osc), 1 - 0.05 * A); ctx.translate(-o.x, -pivY); };
+      if (shaking) { // motion-blur ghosts at both ends of the twist
+        const A = this.shakeAmp();
+        for (const side of [-1, 1]) { ctx.save(); ctx.globalAlpha = 0.28 * A; twist(A, side); drawDog(ctx, a.dog, { ...o, expression: 'excited' }); ctx.restore(); }
+        twist(A, this.shakeOsc());
+      } else { ctx.translate(o.x, o.y); ctx.rotate(wig * 0.14); ctx.scale(1 + a.sq * 0.4, 1 - a.sq * 0.6); ctx.translate(-o.x, -o.y); }
       drawCoat(ctx, a.dog, o, c => {
         if (this.phase === 'sparkle' || this.phase === 'out') sheen(c, dogBounds(a.dog, o), this.sparkleT || 0);
         if (wet) { c.globalAlpha = wet; c.fillStyle = 'rgba(60,110,160,0.12)'; c.fillRect(0, 0, W, g.L.H); c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 3; for (let i = 0; i < 14; i++) { const x = o.x - 140 + i * 21, y0 = g.rimY - 260 + ((t * 120 + i * 37) % 240); c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y0 + 14); c.stroke(); } } c.globalAlpha = 1;
@@ -518,6 +570,23 @@ export function createBath(env) {
         drawSponge(ctx, sx, sy, this.down ? Math.sin(t * 30) * 0.12 : 0.2, idle ? 0 : 1, t);
       }
       if (this.phase === 'rinse' && this.nozzle) drawShower(ctx, this.nozzle, g, t);
+      if (this.phase === 'shake' && this.shakeAmp() > 0.05) { // whoosh arcs either side of the shaking dog
+        const A = this.shakeAmp(), bb = dogBounds(a.dog, o), cy = bb.y + bb.h * 0.5;
+        ctx.save(); ctx.strokeStyle = `rgba(255,255,255,${0.85 * A})`; ctx.lineWidth = 5; ctx.lineCap = 'round';
+        for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) {
+          const r = bb.w * 0.55 + i * 18, a0 = sd > 0 ? -0.5 : Math.PI - 0.5;
+          ctx.beginPath(); ctx.arc(o.x, cy, r, a0 + this.shakeOsc(i * 0.02) * 0.2, a0 + 1 + this.shakeOsc(i * 0.02) * 0.2); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      for (const sp of this.splats) { // water drops on the glass
+        const k = Math.min(1, sp.t * 8) * Math.max(0, 1 - sp.t / sp.life), y = sp.y + sp.t * sp.t * 14;
+        ctx.save(); ctx.globalAlpha = k * 0.75;
+        ctx.fillStyle = 'rgba(190,230,250,0.45)'; ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(sp.x, y, sp.r, sp.r * 1.1, 0, 0, 7); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.ellipse(sp.x - sp.r * 0.35, y - sp.r * 0.4, sp.r * 0.25, sp.r * 0.18, -0.5, 0, 7); ctx.fill();
+        ctx.restore();
+      }
       if (this.phase === 'towel') {
         const bb = dogBounds(a.dog, o), tw = this.towel || { x: W / 2 + 150 + Math.sin(t * 2) * 8, y: g.rimY - 60 };
         drawBathTowel(ctx, tw.x, tw.y, this.down ? Math.sin(t * 18) * 0.12 : -0.2, t);

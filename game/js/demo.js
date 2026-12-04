@@ -4,6 +4,7 @@
 // 'ready'  : basic, but Maple (shiba foster) is ready for a forever home with 3 families waiting.
 //            scene=foster&... see the hub; game.go('foster',{view:'apply'}) shows applicants.
 // 'alumni' : 2 dogs at home, 3 foster offers (one special-needs dog in glasses), 6 alumni (incl. senior Duke and Pip in a wheel cart) with letters + photos.
+// 'away'   : basic, but you were away 3 days: a "Biscuit missed you" card with Mari's tips pops up on home/foster.
 // 'growup' : Biscuit just turned into a young dog: a "Grew up!" card pops up on home/foster.
 import { makeDog } from './state.js';
 import { MS_PER_DOG_MONTH } from './config.js';
@@ -21,9 +22,12 @@ function addAlumni(state, now, list) {
   state.foster.homed = state.alumni.length;
 }
 // Offers one at a time so names never repeat (each sees the ones before it).
+// Seeded, so a demo shows the same offers (names, breeds, coats) on every reload.
+function seeded(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function addOffers(state, now, kinds) {
   state.foster.offers = [];
-  kinds.forEach(([kind, h]) => state.foster.offers.push(makeOffer(state, now - h * HOUR, Math.random, kind)));
+  const rnd = seeded(20261204);
+  kinds.forEach(([kind, h], i) => { const o = makeOffer(state, now - h * HOUR, rnd, kind); o.id = 'o_demo' + i; o.dogId = 'd_demo_offer' + i; state.foster.offers.push(o); });
 }
 const PAST = [
   { seed: { name: 'Pickle', breed: 'lab', sex: 'boy', ageMonths: 1.5, personality: { energy: 0.7, cuddly: 0.9, smart: 0.4, shy: 0.1 } }, fam: 'kimura', days: 40, match: 93, tricks: { sit: 80, shake: 70 } },
@@ -31,7 +35,18 @@ const PAST = [
   { seed: { name: 'Rufus', breed: 'collie', sex: 'boy', ageMonths: 30, personality: { energy: 0.9, cuddly: 0.5, smart: 0.9, shy: 0.2 } }, fam: 'mcbride', days: 4, match: 95, tricks: { sit: 100, spin: 90, jump: 60 } },
 ];
 
+// Needs snapshot for the "missed you" card (foster-sim.js), so {"hours":N} right after load works.
+function snapNeeds(state) {
+  state.foster.needSnap = {};
+  for (const d of state.dogs) state.foster.needSnap[d.id] = { hunger: d.needs.hunger, thirst: d.needs.thirst, clean: d.needs.clean, fun: d.needs.fun, bond: d.bond };
+}
 export function applyDemo(state, name, now) {
+  applyDemoInner(state, name, now);
+  snapNeeds(state);
+  // 'away': you left three days ago with full bowls; the next sim tick replays the gap and the card pops up
+  if (name === 'away') state.lastSim = now - 72 * HOUR;
+}
+function applyDemoInner(state, name, now) {
   state.flags.introDone = true;
   state.playerName ||= 'Sam';
   state.money = 1200; state.pawPoints = 140;
@@ -49,7 +64,7 @@ export function applyDemo(state, name, now) {
   const f = ensureFoster(state);
   for (const d of state.dogs) ensureDog(d, now);
   state.dogs[2].adoptedAt = now - 20 * DAY;
-  if (name === 'basic' || name === 'neglect') return;
+  if (name === 'basic' || name === 'neglect' || name === 'away') return;
 
   if (name === 'ready') {
     const maple = state.dogs[1];

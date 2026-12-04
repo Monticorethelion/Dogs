@@ -312,42 +312,89 @@ function drawButterfly(ctx, f, tt) {
 }
 
 // ---- logo ----
+// Die-cut sticker lettering: "Dog" (coral) + "Game" (butter), each glyph bouncing in on its own, a cream
+// sticker margin with a cocoa cut line around the whole word, a paw print in the "o" and a bone underline. Everything sits on one shared sticker backing.
+const DOG_C = ['#f39a7b', '#e0704f'], GAME_C = ['#ffd77e', '#f2a93b'];
+function boneShape(ctx, x0, x1, y, r) { // bone from x0 to x1 (knob radius r), gentle smile curve
+  const mid = (x0 + x1) / 2, sag = 4;
+  ctx.beginPath();
+  ctx.moveTo(x0 + r * 0.9, y - r * 0.55); ctx.quadraticCurveTo(mid, y - r * 0.55 + sag, x1 - r * 0.9, y - r * 0.55);
+  ctx.arc(x1 - r * 0.5, y - r * 0.75, r * 0.78, Math.PI * 0.85, Math.PI * 2.25);
+  ctx.arc(x1 - r * 0.5, y + r * 0.75, r * 0.78, Math.PI * 1.75, Math.PI * 3.15);
+  ctx.quadraticCurveTo(mid, y + r * 0.55 + sag, x0 + r * 0.9, y + r * 0.55);
+  ctx.arc(x0 + r * 0.5, y + r * 0.75, r * 0.78, -Math.PI * 0.15, Math.PI * 1.25);
+  ctx.arc(x0 + r * 0.5, y - r * 0.75, r * 0.78, Math.PI * 0.75, Math.PI * 2.15);
+  ctx.closePath();
+}
 function drawLogo(ctx, t, tt) {
   const cx = W / 2, cy = logoY();
   ctx.save();
-  ctx.font = `800 110px ${DISPLAY_FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  const widths = [...LOGO].map(ch => ctx.measureText(ch).width);
-  const kern = -4, total = widths.reduce((a, b) => a + b, 0) + kern * (LOGO.length - 1);
-  // paw-print badge behind
-  const bk = easeOutBack(clamp01(t / 0.7));
-  ctx.save(); ctx.translate(cx, cy - 34); ctx.scale(bk, bk); ctx.rotate(-0.06);
-  ctx.fillStyle = 'rgba(255,255,255,0.55)'; roundRect(ctx, -total / 2 - 30, -78, total + 60, 132, 60); ctx.fill();
-  ctx.restore();
+  let fs = 112; ctx.font = `800 ${fs}px ${DISPLAY_FONT}`;
+  const kern = -3, gapDG = 6;
+  let widths = [...LOGO].map(ch => ctx.measureText(ch).width);
+  let total = widths.reduce((a, b) => a + b, 0) + kern * (LOGO.length - 2) + gapDG;
+  if (total > W - 90) { fs = Math.floor(fs * (W - 90) / total); ctx.font = `800 ${fs}px ${DISPLAY_FONT}`; widths = [...LOGO].map(ch => ctx.measureText(ch).width); total = widths.reduce((a, b) => a + b, 0) + kern * (LOGO.length - 2) + gapDG; }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  // per-glyph placement (bounce in, gentle wave)
   let x = cx - total / 2;
-  [...LOGO].forEach((ch, i) => {
-    const k = clamp01((t - 0.08 * i) / 0.55), e = easeOutBack(k);
-    const wave = Math.sin(tt * 2.4 - i * 0.55) * 5;
-    const y = cy + wave - (1 - e) * 90, rot = Math.sin(tt * 1.6 - i * 0.7) * 0.05 + (i % 2 ? 0.04 : -0.04);
-    const w = widths[i];
-    ctx.save(); ctx.translate(x + w / 2, y); ctx.rotate(rot); ctx.scale(e, e); ctx.globalAlpha = Math.min(1, k * 4);
-    ctx.lineJoin = 'round';
-    // drop shadow
-    ctx.fillStyle = 'rgba(59,42,34,0.25)'; ctx.fillText(ch, -w / 2 + 3, 9);
-    ctx.lineWidth = 16; ctx.strokeStyle = PAL.cocoa; ctx.strokeText(ch, -w / 2, 0);
-    const g = ctx.createLinearGradient(0, -78, 0, 6); g.addColorStop(0, shade(LETTER_COLORS[i], 0.35)); g.addColorStop(1, LETTER_COLORS[i]);
-    ctx.fillStyle = g; ctx.fillText(ch, -w / 2, 0);
-    // glossy highlight clipped to the glyph's top
-    ctx.save(); ctx.beginPath(); ctx.rect(-w / 2 - 4, -80, w + 8, 34); ctx.clip();
-    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillText(ch, -w / 2, 0); ctx.restore();
-    ctx.restore();
-    x += w + kern;
+  const G = [...LOGO].map((ch, i) => {
+    const k = clamp01((t - 0.08 * i) / 0.55), e = easeOutBack(k), w = widths[i];
+    const big = i < 3; // "Dog" sits a touch higher and bigger
+    const g = { ch, i, w, x: x + w / 2, y: cy + Math.sin(tt * 2.4 - i * 0.55) * 4 - (1 - e) * 90 - (big ? 4 : 0),
+      rot: Math.sin(tt * 1.6 - i * 0.7) * 0.04 + (i % 2 ? 0.035 : -0.035), sc: e * (big ? 1.04 : 0.97), a: Math.min(1, k * 4), col: big ? DOG_C : GAME_C };
+    x += w + (i === 2 ? gapDG : kern);
+    return g;
   });
-  // little paw stamp and heart accents
-  const pk = easeOutBack(clamp01((t - 0.7) / 0.4));
-  ctx.save(); ctx.translate(cx + total / 2 - 2, cy + 6); ctx.rotate(0.35 + Math.sin(tt * 2) * 0.1); ctx.scale(pk, pk);
-  icon(ctx, 'paw', 0, 0, 38, PAL.terracotta); ctx.restore();
-  ctx.save(); ctx.translate(cx - total / 2 - 2, cy - 86 + Math.sin(tt * 2.2) * 4); ctx.rotate(-0.3); ctx.scale(pk, pk);
-  icon(ctx, 'heart', 0, 0, 30, PAL.rose); ctx.restore();
+  const at = (g, fn) => { ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(g.rot); ctx.scale(g.sc, g.sc); ctx.globalAlpha = g.a; fn(); ctx.restore(); };
+  // the "o" of Dog is drawn as a ring holding a paw print (the logo's "paw dot")
+  const oR = fs * 0.255, oY = -fs * 0.25, oIn = fs * 0.165;
+  const glyph = (g, mode) => at(g, () => {
+    if (g.i === 1) { ctx.beginPath(); ctx.arc(0, oY, oR, 0, Math.PI * 2); if (mode === 'fill') ctx.fill(); else { ctx.fillStyle = ctx.strokeStyle; ctx.fill(); ctx.stroke(); } return; }
+    mode === 'fill' ? ctx.fillText(g.ch, -g.w / 2, 0) : ctx.strokeText(g.ch, -g.w / 2, 0);
+  });
+  // bone underline geometry (pops in after the letters)
+  const bk = easeOutBack(clamp01((t - 0.65) / 0.45));
+  const bx0 = cx - total * 0.34, bx1 = cx + total * 0.34, by = cy + 24, br = 18;
+  const bone = (lw, col, fill) => {
+    if (bk <= 0) return;
+    ctx.save(); ctx.translate(cx, by); ctx.rotate(-0.015); ctx.scale(bk, bk); ctx.translate(-cx, -by);
+    boneShape(ctx, bx0, bx1, by, br);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (lw) { ctx.lineWidth = lw; ctx.strokeStyle = col; ctx.stroke(); }
+    ctx.restore();
+  };
+  // 1) soft shadow of the whole sticker
+  ctx.save(); ctx.translate(3, 8); ctx.font = `800 ${fs}px ${DISPLAY_FONT}`;
+  ctx.lineWidth = 36; ctx.strokeStyle = 'rgba(59,42,34,0.22)'; ctx.fillStyle = 'rgba(59,42,34,0.22)';
+  for (const g of G) glyph(g, 'stroke'); bone(20, 'rgba(59,42,34,0.22)', 'rgba(59,42,34,0.22)');
+  ctx.restore();
+  // 2) sticker cut line + cream margin around everything
+  ctx.lineWidth = 36; ctx.strokeStyle = PAL.cocoa; for (const g of G) glyph(g, 'stroke'); bone(20, PAL.cocoa, PAL.cocoa);
+  ctx.lineWidth = 30; ctx.strokeStyle = '#fffaf0'; for (const g of G) glyph(g, 'stroke'); bone(14, '#fffaf0', '#fffaf0');
+  // 3) bone underline face
+  bone(0, null, '#fff0d6'); bone(3.5, PAL.cocoa, null);
+  if (bk > 0) { ctx.save(); ctx.globalAlpha = 0.6 * Math.min(1, bk); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(bx0 + 30, by - 6); ctx.quadraticCurveTo(cx, by, bx1 - 30, by - 6); ctx.stroke(); ctx.restore(); }
+  // 4) letters with their own ink outline, gradient fill and gloss
+  for (const g of G) at(g, () => {
+    const gr = ctx.createLinearGradient(0, -fs * 0.72, 0, 4); gr.addColorStop(0, g.col[0]); gr.addColorStop(1, g.col[1]);
+    if (g.i === 1) { // paw ring
+      ctx.beginPath(); ctx.arc(0, oY, oR, 0, Math.PI * 2); ctx.fillStyle = gr; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, oY, oR * 0.98, Math.PI * 1.05, Math.PI * 1.6); ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, oY, oIn, 0, Math.PI * 2); ctx.fillStyle = '#fffaf0'; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+      icon(ctx, 'paw', 0, oY + 1, oIn * 1.75, PAL.terracotta);
+      return;
+    }
+    ctx.lineWidth = 10; ctx.strokeStyle = PAL.cocoa; ctx.strokeText(g.ch, -g.w / 2, 0);
+    ctx.fillStyle = gr; ctx.fillText(g.ch, -g.w / 2, 0);
+    ctx.save(); ctx.beginPath(); ctx.rect(-g.w / 2 - 4, -fs * 0.75, g.w + 8, fs * 0.3); ctx.clip();
+    ctx.fillStyle = 'rgba(255,255,255,0.32)'; ctx.fillText(g.ch, -g.w / 2, 0); ctx.restore();
+  });
+  // sparkle accents
+  const pk = easeOutBack(clamp01((t - 0.8) / 0.4));
+  for (const [sx, sy, ss, ph] of [[cx - total / 2 - 18, cy - fs * 0.78, 26, 0], [cx + total / 2 + 10, cy - fs * 0.86, 20, 1.7], [cx + total / 2 - 30, cy - fs * 1.02, 14, 3.1]]) {
+    const tw = 0.75 + Math.sin(tt * 3 + ph) * 0.25;
+    ctx.save(); ctx.translate(sx, sy); ctx.scale(pk * tw, pk * tw); icon(ctx, 'sparkle', 0, 0, ss, '#ffffff'); ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -364,8 +411,7 @@ function drawRibbon(ctx, cx, cy, w, k) {
   }
   ctx.fillStyle = PAL.coral; roundRect(ctx, -w / 2, -h / 2, w, h, 12); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
   ctx.setLineDash([5, 5]); ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(255,255,255,0.7)'; roundRect(ctx, -w / 2 + 6, -h / 2 + 6, w - 12, h - 12, 8); ctx.stroke(); ctx.setLineDash([]);
-  ctx.font = font(20, 800); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = PAL.white; ctx.fillText(TAGLINE, 0, 1, w - 30);
+  text(ctx, TAGLINE, 0, 1, { size: 20, weight: 800, color: PAL.white, maxWidth: w - 30 });
   ctx.restore();
 }
 

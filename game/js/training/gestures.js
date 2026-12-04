@@ -1,7 +1,7 @@
 // Touch gesture ("trick sign") recogniser + canonical shapes for hints and glyphs.
 // recognizeGesture(points) -> { id, score, reason, ... }   points: [{x, y}] in logical px.
 // Ids match data/tricks.js gesture field: swipe-down, swipe-down-long, swipe-up, swipe-up-long,
-// circle, loop, zigzag, swipe-down-up, tap-paw. id = null when nothing matched (reason says why).
+// circle, loop, zigzag, swipe-down-up, tap-paw, swipe-right, swipe-left (check and wave are glyph-only ideas). id = null when nothing matched (reason says why).
 // Tolerant by design: smoothing + resampling, hysteresis on direction changes, generous angles.
 //
 // Personal signs (each dog learns the player's own shapes): see the "Personal signs" section below.
@@ -126,7 +126,8 @@ export function recognizeGesture(raw, dog) {
     const id = f.dy > 0 ? (long ? 'swipe-down-long' : 'swipe-down') : (long ? 'swipe-up-long' : 'swipe-up');
     return { ...base, id, score: Math.min(1, f.straight * 1.1) * Math.min(1, ady / (adx + ady) * 1.2) };
   }
-  if (f.straight > 0.6 && adx > 1.15 * ady) return { ...base, id: null, reason: 'sideways' };
+  if (f.straight > 0.6 && adx > 1.15 * ady && f.xLegs.length <= 1)
+    return { ...base, id: f.dx > 0 ? 'swipe-right' : 'swipe-left', score: Math.min(1, f.straight * 1.1) * Math.min(1, adx / (adx + ady) * 1.2) };
   return { ...base, id: null, reason: 'messy' };
 }
 
@@ -156,6 +157,10 @@ SHAPES['loop'] = Array.from({ length: 41 }, (_, i) => { const t = -Math.PI + i /
 SHAPES['zigzag'] = [[-0.8, -0.7], [0.8, -0.35], [-0.8, 0.05], [0.8, 0.45]];
 SHAPES['swipe-down-up'] = [[-0.5, -0.7], [0, 0.7], [0.5, -0.7]];
 SHAPES['tap-paw'] = [[0, 0]];
+SHAPES['swipe-right'] = [[-0.45, 0], [0.45, 0]];
+SHAPES['swipe-left'] = [[0.45, 0], [-0.45, 0]];
+SHAPES['check'] = [[-0.7, -0.05], [-0.25, 0.55], [0.75, -0.7]];
+SHAPES['wave'] = Array.from({ length: 33 }, (_, i) => { const u = i / 32; return [-0.85 + 1.7 * u, -Math.sin(u * Math.PI * 3) * 0.35]; });
 export function gestureShape(id) { return SHAPES[id] || SHAPES['swipe-down']; }
 
 // Point at fraction u (0..1) along a shape polyline.
@@ -266,7 +271,7 @@ export function signsDistance(a, b) {
 }
 
 // Template for a catalogue gesture (for dogs that learnt a trick before personal signs existed).
-const DEF_SIZE = { 'swipe-down': 90, 'swipe-up': 90, 'swipe-down-long': 230, 'swipe-up-long': 230 };
+const DEF_SIZE = { 'swipe-down': 90, 'swipe-up': 90, 'swipe-down-long': 230, 'swipe-up-long': 230, 'swipe-right': 90, 'swipe-left': 90 };
 const defCache = {};
 export function defaultSign(gestureId) {
   if (defCache[gestureId]) return defCache[gestureId];

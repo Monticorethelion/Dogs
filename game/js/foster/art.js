@@ -3,7 +3,7 @@ import { PAL, font, text, roundRect, icon, wrapText } from '../ui.js';
 import { drawDog, dogBounds, dogAnchors } from '../dog/render.js';
 import { stageOf } from '../state.js';
 import { STAGES, MS_PER_DOG_MONTH } from '../config.js';
-import { drawHome, drawPerson } from './people.js';
+import { drawHome, drawPerson, drawPet } from './people.js';
 
 // Scale so a dog (at time `now`) fits a box of w x h. Pass a reference dog/now to share scale between two drawings.
 export function fitScale(dog, now, w, h, pose = 'stand', o = {}) {
@@ -100,6 +100,13 @@ export function drawNeedGear(ctx, dog, o, layer = 'front') {
       ctx.strokeStyle = '#5ec2e8'; ctx.lineWidth = lw * 1.4; ctx.stroke();
       wheel(ctx, wx, wy, r, lw, o.t || 0);
     }
+  } else if (need === 'cart' && layer === 'back') {
+    // lying down: the cart is unbuckled and parked right behind her, ready to go (never just gone)
+    const r = Math.max(6, R * 0.6), px = a.tail.x - F * r * 1.7, py = o.y - r;
+    wheel(ctx, px - F * r * 0.5, py - r * 0.1, r * 0.92, lw, 0, true);
+    ctx.strokeStyle = '#3b2a22'; ctx.lineWidth = lw * 2.4; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + F * r * 1.6, py - r * 0.9); ctx.stroke();
+    ctx.strokeStyle = '#5ec2e8'; ctx.lineWidth = lw * 1.4; ctx.stroke();
+    wheel(ctx, px, py, r, lw, 0);
   }
   ctx.restore();
 }
@@ -149,7 +156,114 @@ export class Particles {
 export const CONFETTI = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose, PAL.lilac];
 
 // ---------- photo backgrounds ----------
-export function sceneBg(ctx, scene, x, y, w, h, t = 0) {
+// ---------- per-family rooms (so every home's photos look like that home) ----------
+function shadeHex(hex, k) {
+  const n = parseInt(hex.slice(1), 16); const r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  const f = v => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)));
+  return '#' + [f(r), f(g), f(b)].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+export const ROOMS = {
+  house: { wall: ['#f8e2c4', '#f1cfa6'], paper: 'stripes', floor: '#d6a878', sofa: '#7fb0a8', throw: '#f2c14e', pillow: '#f4a6b4', rug: ['#e98f7a', '#f6c36a'], deco: 'picture' },
+  flat: { wall: ['#ece6f6', '#dcd2ee'], paper: 'dots', floor: '#c9a27a', sofa: '#e9846f', throw: '#9fc5e8', pillow: '#ffe08a', rug: ['#b9a6e0', '#f3eefc'], deco: 'city' },
+  loft: { wall: ['#d98c6a', '#c97a5a'], paper: 'brick', floor: '#a98b6b', sofa: '#8b90aa', throw: '#f2c14e', pillow: '#7cc0a0', rug: ['#3f4a66', '#e9a23b'], deco: 'bigwindow' },
+  cottage: { wall: ['#eaf4fa', '#d5e8f3'], paper: 'bluestripes', floor: '#e3c9a2', sofa: '#5f86b3', throw: '#ffffff', pillow: '#f2c14e', rug: ['#6cb7e6', '#ffffff'], deco: 'sea' },
+  boat: { wall: ['#d9a777', '#c58f5f'], paper: 'planks', floor: '#8a5a34', sofa: '#c8644a', throw: '#f2c14e', pillow: '#5f86b3', rug: ['#5f86b3', '#f2c14e'], deco: 'porthole' },
+  farm: { wall: ['#f6e6c8', '#ecd3a8'], paper: 'beams', floor: '#b5824f', sofa: '#9c6b4a', throw: '#d84a3a', pillow: '#f3ece2', rug: ['#6b8f3a', '#e6c25c'], deco: 'hills' },
+  bungalow: { wall: ['#fdeee0', '#f7dcc6'], paper: 'floral', floor: '#d6a878', sofa: '#e5b94e', throw: '#9cc5a1', pillow: '#e77fa6', rug: ['#9cc5a1', '#fbe3c6'], deco: 'flowers' },
+};
+// 'house:garcia' -> that family's own room: every family in a plain house still gets its own sofa, walls and view
+const HOUSE_VARIANTS = [
+  { sofa: '#7fb0a8' }, { sofa: '#c8644a', wall: ['#fbe8d0', '#f3d3ae'], paper: 'floral', deco: 'flowers', rug: ['#3f6f9e', '#f2c14e'] },
+  { sofa: '#5f86b3', wall: ['#eef3e6', '#dfe8d0'], paper: 'dots', deco: 'hills', throw: '#e9846f' }, { sofa: '#a780c9', wall: ['#fff4e2', '#f8e2c4'], paper: 'bluestripes', deco: 'picture', rug: ['#9cc5a1', '#fbe3c6'] },
+  { sofa: '#e5b94e', wall: ['#f3eaf6', '#e3d6ec'], paper: 'stripes', deco: 'flowers', pillow: '#5f86b3' }, { sofa: '#6b8f3a', wall: ['#fdf0dc', '#f2dcb8'], paper: 'beams', deco: 'picture', throw: '#f4a6b4' },
+];
+const roomCache = new Map();
+function roomFor(home = 'house') {
+  if (roomCache.has(home)) return roomCache.get(home);
+  const [kind, id] = String(home).split(':');
+  let R = ROOMS[kind] || ROOMS.house;
+  if (id && kind === 'house') { let hsh = 0; for (const ch of id) hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0; R = { ...R, ...HOUSE_VARIANTS[hsh % HOUSE_VARIANTS.length] }; }
+  roomCache.set(home, R); return R;
+}
+function wallpaper(ctx, kind, x, y, w, h, u) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  if (kind === 'stripes') { ctx.fillStyle = 'rgba(255,255,255,0.22)'; for (let i = 0; i < 10; i++) ctx.fillRect(x + i * w / 10, y, w / 20, h); }
+  else if (kind === 'bluestripes') { ctx.fillStyle = 'rgba(95,134,179,0.16)'; for (let i = 0; i < 12; i++) ctx.fillRect(x + i * w / 12, y, w / 30, h); }
+  else if (kind === 'dots') { ctx.fillStyle = 'rgba(150,120,200,0.18)'; for (let r = 0; r < 12; r++) for (let c = 0; c < 12; c++) { ctx.beginPath(); ctx.arc(x + (c + (r % 2) * 0.5) * w / 10, y + r * h / 9, u * 0.008, 0, 7); ctx.fill(); } }
+  else if (kind === 'brick') {
+    const bh = Math.max(5, h / 12), bw = bh * 2.6; ctx.strokeStyle = 'rgba(255,235,220,0.45)'; ctx.lineWidth = Math.max(1, bh * 0.12);
+    for (let r = 0; r * bh < h; r++) { const yy = y + r * bh; ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke();
+      for (let xx = x + (r % 2) * bw / 2; xx < x + w; xx += bw) { ctx.beginPath(); ctx.moveTo(xx, yy); ctx.lineTo(xx, yy + bh); ctx.stroke(); } }
+    ctx.fillStyle = 'rgba(120,50,30,0.12)'; for (let i = 0; i < 14; i++) ctx.fillRect(x + (i * 0.37 % 1) * w, y + (i * 0.61 % 1) * h, bw * 0.9, bh * 0.85);
+  } else if (kind === 'planks') { ctx.strokeStyle = 'rgba(90,50,30,0.25)'; ctx.lineWidth = Math.max(1, u * 0.004); for (let i = 1; i < 14; i++) { ctx.beginPath(); ctx.moveTo(x + i * w / 14, y); ctx.lineTo(x + i * w / 14, y + h); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(90,50,30,0.35)'; for (let i = 0; i < 14; i++) { ctx.beginPath(); ctx.arc(x + (i + 0.5) * w / 14, y + ((i * 0.37) % 1) * h, u * 0.004, 0, 7); ctx.fill(); } }
+  else if (kind === 'beams') { ctx.fillStyle = '#8a5a34'; ctx.fillRect(x, y, w, h * 0.06); for (const f of [0.04, 0.5, 0.96]) ctx.fillRect(x + f * w - w * 0.02, y, w * 0.04, h); ctx.fillStyle = 'rgba(90,50,30,0.15)'; ctx.fillRect(x, y + h * 0.06, w, h * 0.02); }
+  else if (kind === 'floral') { for (let r = 0; r < 7; r++) for (let c = 0; c < 8; c++) { const fx = x + (c + (r % 2) * 0.5) * w / 7, fy = y + (r + 0.5) * h / 6.5; ctx.fillStyle = 'rgba(231,127,166,0.22)'; for (let k = 0; k < 5; k++) { const a = k * 1.256; ctx.beginPath(); ctx.arc(fx + Math.cos(a) * u * 0.012, fy + Math.sin(a) * u * 0.012, u * 0.009, 0, 7); ctx.fill(); } ctx.fillStyle = 'rgba(242,193,78,0.4)'; ctx.beginPath(); ctx.arc(fx, fy, u * 0.007, 0, 7); ctx.fill(); } }
+  ctx.restore();
+}
+// The thing on the wall behind the sofa: a picture, or a window with that home's own view.
+function roomDeco(ctx, deco, x, y, w, h, u, t) {
+  const lw = Math.max(1.5, u * 0.008);
+  ctx.save(); ctx.lineWidth = lw; ctx.strokeStyle = PAL.cocoa;
+  if (deco === 'picture') {
+    const fw = w * 0.2, fh = h * 0.17, fx = x + w * 0.66, fyy = y + h * 0.08;
+    ctx.fillStyle = '#b07a4a'; roundRect(ctx, fx, fyy, fw, fh, 4); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.rect(fx + fw * 0.12, fyy + fh * 0.14, fw * 0.76, fh * 0.72); ctx.clip();
+    ctx.fillStyle = '#bfe3f7'; ctx.fillRect(fx, fyy, fw, fh); ctx.fillStyle = '#9fd08a'; ctx.beginPath(); ctx.arc(fx + fw * 0.4, fyy + fh * 1.05, fw * 0.5, 0, 7); ctx.fill();
+    ctx.fillStyle = PAL.butter; ctx.beginPath(); ctx.arc(fx + fw * 0.72, fyy + fh * 0.35, fh * 0.12, 0, 7); ctx.fill();
+    ctx.restore(); return;
+  }
+  if (deco === 'porthole') {
+    for (const px of [0.42, 0.72]) {
+      const cx = x + w * px, cy = y + h * 0.18, r = h * 0.1;
+      ctx.fillStyle = '#d9a640'; ctx.beginPath(); ctx.arc(cx, cy, r * 1.25, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip();
+      ctx.fillStyle = '#bfe3f7'; ctx.fillRect(cx - r, cy - r, r * 2, r * 2); ctx.fillStyle = '#5f9fbf'; ctx.fillRect(cx - r, cy + r * 0.1 + Math.sin(t * 1.5 + px * 9) * r * 0.08, r * 2, r);
+      ctx.fillStyle = '#9cc5a1'; ctx.fillRect(cx - r, cy - r * 0.05, r * 2, r * 0.18); ctx.restore();
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
+      ctx.fillStyle = PAL.cocoa; for (let k = 0; k < 6; k++) { const a = k * 1.047; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * r * 1.12, cy + Math.sin(a) * r * 1.12, r * 0.06, 0, 7); ctx.fill(); }
+    }
+    // a coil of rope + life ring
+    const lx = x + w * 0.9, ly = y + h * 0.22, lr = h * 0.08;
+    ctx.lineWidth = lr * 0.55; ctx.strokeStyle = '#ffffff'; ctx.beginPath(); ctx.arc(lx, ly, lr, 0, 7); ctx.stroke();
+    ctx.strokeStyle = '#e4573a'; ctx.setLineDash([lr * 0.7, lr * 0.7]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.restore(); return;
+  }
+  // windows with a view
+  const big = deco === 'bigwindow';
+  const ww = big ? w * 0.5 : w * 0.3, wh = big ? h * 0.38 : h * 0.24, wx = big ? x + w * 0.46 : x + w * 0.6, wy = y + h * 0.05;
+  ctx.fillStyle = '#ffffff'; roundRect(ctx, wx - 4, wy - 4, ww + 8, wh + 8, 4); ctx.fill(); ctx.stroke();
+  ctx.save(); ctx.beginPath(); ctx.rect(wx, wy, ww, wh); ctx.clip();
+  const sk = ctx.createLinearGradient(0, wy, 0, wy + wh); sk.addColorStop(0, '#a9d6f0'); sk.addColorStop(1, '#eaf6fb'); ctx.fillStyle = sk; ctx.fillRect(wx, wy, ww, wh);
+  if (deco === 'city' || big) {
+    const cols = ['#8ea0bf', '#a7b3cc', '#7b8db0', '#b9c3d8'];
+    for (let i = 0; i < 8; i++) { const bx = wx + i * ww / 7 - ww * 0.04, bh = wh * (0.35 + ((i * 37) % 5) * 0.1); ctx.fillStyle = cols[i % 4]; ctx.fillRect(bx, wy + wh - bh, ww / 7.5, bh);
+      ctx.fillStyle = 'rgba(255,240,180,0.8)'; for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) if ((i + r + c) % 3) ctx.fillRect(bx + ww * 0.02 + c * ww * 0.05, wy + wh - bh + wh * 0.06 + r * wh * 0.1, ww * 0.02, wh * 0.04); }
+  } else if (deco === 'sea') {
+    ctx.fillStyle = '#5fa8d8'; ctx.fillRect(wx, wy + wh * 0.55, ww, wh); ctx.fillStyle = 'rgba(255,255,255,0.7)'; for (let i = 0; i < 4; i++) ctx.fillRect(wx + ((i * 0.27 + t * 0.02) % 1) * ww, wy + wh * (0.65 + i * 0.08), ww * 0.12, 1.5);
+    const bx = wx + ww * (0.3 + Math.sin(t * 0.3) * 0.05), by = wy + wh * 0.55; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(bx, by - wh * 0.32); ctx.lineTo(bx, by - wh * 0.04); ctx.lineTo(bx + ww * 0.14, by - wh * 0.04); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#c8644a'; ctx.fillRect(bx - ww * 0.06, by - wh * 0.04, ww * 0.24, wh * 0.06);
+  } else if (deco === 'hills') {
+    ctx.fillStyle = '#9fd08a'; ctx.beginPath(); ctx.moveTo(wx, wy + wh * 0.6); ctx.quadraticCurveTo(wx + ww * 0.4, wy + wh * 0.3, wx + ww, wy + wh * 0.55); ctx.lineTo(wx + ww, wy + wh); ctx.lineTo(wx, wy + wh); ctx.fill();
+    ctx.fillStyle = '#ffffff'; for (const [sx, sy] of [[0.3, 0.72], [0.62, 0.66], [0.8, 0.8]]) { ctx.beginPath(); ctx.ellipse(wx + sx * ww, wy + sy * wh, ww * 0.06, wh * 0.06, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#3b2a22'; ctx.beginPath(); ctx.arc(wx + sx * ww + ww * 0.05, wy + sy * wh - wh * 0.02, wh * 0.025, 0, 7); ctx.fill(); ctx.fillStyle = '#ffffff'; }
+  } else if (deco === 'flowers') {
+    ctx.fillStyle = '#9fd08a'; ctx.fillRect(wx, wy + wh * 0.62, ww, wh);
+    for (let i = 0; i < 9; i++) { const fx = wx + (i + 0.5) * ww / 9, fy = wy + wh * (0.6 + (i % 3) * 0.08); ctx.strokeStyle = '#5a9a50'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(fx, wy + wh); ctx.lineTo(fx, fy); ctx.stroke();
+      ctx.fillStyle = [PAL.rose, PAL.butter, PAL.lilac, PAL.coral][i % 4]; ctx.beginPath(); ctx.arc(fx, fy, wh * 0.06, 0, 7); ctx.fill(); }
+  }
+  ctx.restore();
+  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = lw; ctx.strokeRect(wx, wy, ww, wh);
+  ctx.lineWidth = lw * 1.5; ctx.strokeStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(wx + ww / 2, wy); ctx.lineTo(wx + ww / 2, wy + wh); if (big) { ctx.moveTo(wx + ww / 4, wy); ctx.lineTo(wx + ww / 4, wy + wh); ctx.moveTo(wx + ww * 0.75, wy); ctx.lineTo(wx + ww * 0.75, wy + wh); } ctx.moveTo(wx, wy + wh / 2); ctx.lineTo(wx + ww, wy + wh / 2); ctx.stroke();
+  // curtains (not on the loft's factory window)
+  if (!big) { ctx.fillStyle = deco === 'sea' ? '#f3f8fb' : deco === 'hills' ? '#d84a3a' : deco === 'flowers' ? '#f4b6c8' : '#ffd97a'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = lw * 0.8;
+    for (const sx of [0, 1]) { const cx0 = sx ? wx + ww - ww * 0.12 : wx - ww * 0.06; ctx.beginPath(); ctx.moveTo(cx0, wy - 6); ctx.lineTo(cx0 + ww * 0.18, wy - 6); ctx.quadraticCurveTo(cx0 + ww * (sx ? 0.05 : 0.14), wy + wh * 0.6, cx0 + ww * 0.12, wy + wh + 6); ctx.lineTo(cx0, wy + wh + 6); ctx.closePath(); ctx.fill(); ctx.stroke(); } }
+  else { // a big leafy plant
+    const px = x + w * 0.36, py = y + h * 0.78; ctx.fillStyle = '#c8644a'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(px - w * 0.04, py - h * 0.1); ctx.lineTo(px + w * 0.04, py - h * 0.1); ctx.lineTo(px + w * 0.03, py); ctx.lineTo(px - w * 0.03, py); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#5a9a50'; for (let k = 0; k < 6; k++) { const a = -Math.PI / 2 + (k - 2.5) * 0.4; ctx.beginPath(); ctx.ellipse(px + Math.cos(a) * h * 0.1, py - h * 0.12 + Math.sin(a) * h * 0.1, h * 0.03, h * 0.08, a + Math.PI / 2, 0, 7); ctx.fill(); ctx.stroke(); } }
+  ctx.restore();
+}
+
+export function sceneBg(ctx, scene, x, y, w, h, t = 0, home = 'house') {
   ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
   const g = (c1, c2, y1 = y, y2 = y + h) => { const gr = ctx.createLinearGradient(0, y1, 0, y2); gr.addColorStop(0, c1); gr.addColorStop(1, c2); return gr; };
   const hz = y + h * 0.62;
@@ -185,20 +299,16 @@ export function sceneBg(ctx, scene, x, y, w, h, t = 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.95)'; for (let i = 0; i < 22; i++) { ctx.beginPath(); ctx.arc(x + (i * 0.618 % 1) * w, y + ((i * 0.37 + t * 0.06) % 1) * h, 1.5 + (i % 3), 0, 7); ctx.fill(); }
       break; }
     case 'sofa': {
-      // cosy living room: striped wallpaper, a framed picture, a floor lamp, a soft sofa with a throw and a pillow, a round rug
-      ctx.fillStyle = g('#f8e2c4', '#f1cfa6'); ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = 'rgba(255,255,255,0.22)'; for (let i = 0; i < 10; i++) ctx.fillRect(x + i * w / 10, y, w / 20, h * 0.75);
+      // cosy living room, themed per family home: wallpaper, the view from the window, sofa colour, rug
+      const R = roomFor(home);
+      ctx.fillStyle = g(R.wall[0], R.wall[1]); ctx.fillRect(x, y, w, h);
       const fy = y + h * 0.8, u = Math.min(w, h * 1.3);
-      ctx.fillStyle = '#c99a6b'; ctx.fillRect(x, fy - 5, w, 6);
-      ctx.fillStyle = '#d6a878'; ctx.fillRect(x, fy, w, h);
+      wallpaper(ctx, R.paper, x, y, w, fy - y, u);
+      ctx.fillStyle = shadeHex(R.floor, -0.12); ctx.fillRect(x, fy - 5, w, 6);
+      ctx.fillStyle = R.floor; ctx.fillRect(x, fy, w, h);
       ctx.strokeStyle = 'rgba(90,61,49,0.13)'; ctx.lineWidth = 1.5; for (let yy = fy + 10; yy < y + h; yy += 12) { ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + w, yy); ctx.stroke(); }
       ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = Math.max(1.5, u * 0.008); ctx.lineJoin = 'round';
-      // framed picture
-      const fw = w * 0.2, fh = h * 0.17, fx = x + w * 0.66, fyy = y + h * 0.08;
-      ctx.fillStyle = '#b07a4a'; roundRect(ctx, fx, fyy, fw, fh, 4); ctx.fill(); ctx.stroke();
-      ctx.save(); ctx.beginPath(); ctx.rect(fx + fw * 0.12, fyy + fh * 0.14, fw * 0.76, fh * 0.72); ctx.clip();
-      ctx.fillStyle = '#bfe3f7'; ctx.fillRect(fx, fyy, fw, fh); ctx.fillStyle = '#9fd08a'; ctx.beginPath(); ctx.arc(fx + fw * 0.4, fyy + fh * 1.05, fw * 0.5, 0, 7); ctx.fill();
-      ctx.fillStyle = PAL.butter; ctx.beginPath(); ctx.arc(fx + fw * 0.72, fyy + fh * 0.35, fh * 0.12, 0, 7); ctx.fill(); ctx.restore();
+      roomDeco(ctx, R.deco, x, y, w, h, u, t);
       // floor lamp
       const lx = x + w * 0.1;
       ctx.strokeStyle = '#7a5a3a'; ctx.lineWidth = Math.max(2, u * 0.012); ctx.beginPath(); ctx.moveTo(lx, fy); ctx.lineTo(lx, y + h * 0.2); ctx.stroke();
@@ -208,7 +318,7 @@ export function sceneBg(ctx, scene, x, y, w, h, t = 0) {
       ctx.fillStyle = lg; ctx.fillRect(x, y, w, h);
       // sofa
       const sx0 = x + w * 0.06, sx1 = x + w * 0.94, sw = sx1 - sx0, sb = fy - h * 0.03;
-      const body = '#7fb0a8', dark = '#679a92', light = '#9cc7bf';
+      const body = R.sofa, dark = shadeHex(R.sofa, -0.14), light = shadeHex(R.sofa, 0.2);
       ctx.fillStyle = '#7a5a3a'; for (const lx2 of [sx0 + sw * 0.06, sx1 - sw * 0.06]) roundRect(ctx, lx2 - 4, sb - 2, 8, h * 0.045, 2), ctx.fill();
       ctx.fillStyle = body; roundRect(ctx, sx0 + sw * 0.06, y + h * 0.36, sw * 0.88, h * 0.3, h * 0.06); ctx.fill(); ctx.stroke(); // back
       ctx.fillStyle = light; for (let i = 0; i < 2; i++) { roundRect(ctx, sx0 + sw * (0.12 + i * 0.39), y + h * 0.4, sw * 0.37, h * 0.22, h * 0.05); ctx.fill(); ctx.stroke(); }
@@ -219,19 +329,19 @@ export function sceneBg(ctx, scene, x, y, w, h, t = 0) {
       for (const ax of [sx0, sx1 - sw * 0.11]) { ctx.fillStyle = body; roundRect(ctx, ax, y + h * 0.47, sw * 0.11, sb - (y + h * 0.47), sw * 0.05); ctx.fill(); ctx.stroke();
         ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(ctx, ax + sw * 0.02, y + h * 0.49, sw * 0.07, h * 0.04, 6); ctx.fill(); }
       // knitted throw over the right arm
-      ctx.fillStyle = '#f2c14e'; ctx.beginPath(); ctx.moveTo(sx1 - sw * 0.13, y + h * 0.46); ctx.quadraticCurveTo(sx1 - sw * 0.02, y + h * 0.43, sx1 + sw * 0.01, y + h * 0.5);
+      ctx.fillStyle = R.throw; ctx.beginPath(); ctx.moveTo(sx1 - sw * 0.13, y + h * 0.46); ctx.quadraticCurveTo(sx1 - sw * 0.02, y + h * 0.43, sx1 + sw * 0.01, y + h * 0.5);
       ctx.lineTo(sx1 - sw * 0.01, y + h * 0.72); ctx.lineTo(sx1 - sw * 0.12, y + h * 0.7); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.strokeStyle = 'rgba(160,110,30,0.45)'; for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(sx1 - sw * (0.125 - k * 0.03), y + h * 0.47); ctx.lineTo(sx1 - sw * (0.12 - k * 0.03), y + h * 0.71); ctx.stroke(); }
       ctx.strokeStyle = PAL.cocoa;
       // pillow with a heart
       ctx.save(); ctx.translate(sx0 + sw * 0.2, y + h * 0.5); ctx.rotate(-0.2);
       const pw2 = sw * 0.15;
-      ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.moveTo(-pw2 / 2, -pw2 / 2); ctx.quadraticCurveTo(0, -pw2 * 0.38, pw2 / 2, -pw2 / 2); ctx.quadraticCurveTo(pw2 * 0.38, 0, pw2 / 2, pw2 / 2);
+      ctx.fillStyle = R.pillow; ctx.beginPath(); ctx.moveTo(-pw2 / 2, -pw2 / 2); ctx.quadraticCurveTo(0, -pw2 * 0.38, pw2 / 2, -pw2 / 2); ctx.quadraticCurveTo(pw2 * 0.38, 0, pw2 / 2, pw2 / 2);
       ctx.quadraticCurveTo(0, pw2 * 0.38, -pw2 / 2, pw2 / 2); ctx.quadraticCurveTo(-pw2 * 0.38, 0, -pw2 / 2, -pw2 / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
       icon(ctx, 'heart', 0, 0, pw2 * 0.45, '#fff5f0'); ctx.restore();
       // round rug
-      ctx.fillStyle = '#e98f7a'; ctx.beginPath(); ctx.ellipse(x + w / 2, fy + h * 0.1, w * 0.4, h * 0.06, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = '#f6c36a'; ctx.beginPath(); ctx.ellipse(x + w / 2, fy + h * 0.1, w * 0.3, h * 0.042, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = R.rug[0]; ctx.beginPath(); ctx.ellipse(x + w / 2, fy + h * 0.1, w * 0.4, h * 0.06, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = R.rug[1]; ctx.beginPath(); ctx.ellipse(x + w / 2, fy + h * 0.1, w * 0.3, h * 0.042, 0, 0, 7); ctx.fill();
       break; }
     case 'kennel': { // the rescue's cosy meeting room: paw wallpaper, skirting, a plaid blanket on the floor
       ctx.fillStyle = g('#fbe3c6', '#f5d2aa', y, y + h * 0.7); ctx.fillRect(x, y, w, h);
@@ -297,25 +407,36 @@ export function polaroid(ctx, cx, cy, w, h, angle, drawInner, caption, o = {}) {
 const OUTDOOR = new Set(['garden', 'park', 'field', 'beach', 'canal', 'snow']);
 export const DOG_PER_PERSON = 0.6; // dog scale relative to person scale (adult retriever ~ hip height)
 export function dogPhoto(ctx, dog, at, scene, pose, x, y, w, h, t = 0, o = {}) {
-  sceneBg(ctx, scene, x, y, w, h, t);
+  sceneBg(ctx, scene, x, y, w, h, t, o.fam ? o.fam.home + ':' + o.fam.id : 'house');
   const fam = o.framing === 'family' || !o.framing ? o.fam : null;
   const exp = o.expression || (pose === 'sleep' ? 'sleepy' : stageOf(dog, at).id === 'senior' ? 'blissful' : 'happy');
   if (!fam) {
     if (o.framing === 'close') { // close-up portrait: the dog fills the frame, face to the camera when the pose allows
       const fv = FRONT_POSES.has(pose) && pose !== 'sleep';
       drawDogFit(ctx, dog, x - w * 0.02, y + h * 0.06, w * 1.04, h * 1.0, { now: at, pose, t, expression: exp, tailWag: 0.9, view: fv ? 'front' : 'side', facing: o.facing ?? -1, key: o.key, blend: false, fill: 1.0, footPad: -h * 0.04 });
-    } else drawDogFit(ctx, dog, x + w * 0.06, y + h * 0.08, w * 0.88, h * 0.86, { now: at, pose, t, expression: exp, tailWag: 0.9, facing: o.facing ?? 1, key: o.key, blend: false });
+    } else {
+      drawDogFit(ctx, dog, x + w * 0.06, y + h * 0.08, w * 0.88, h * 0.86, { now: at, pose, t, expression: exp, tailWag: 0.9, facing: o.facing ?? 1, key: o.key, blend: false });
+      // the family's other pets photobomb the solo shots
+      const pets = o.fam?.pets || [];
+      pets.slice(0, 2).forEach((pk, i) => drawPet(ctx, pk, x + w * (0.86 - i * 0.12), y + h * 0.97, Math.min(w, h) / 150, t + i));
+    }
     return;
   }
-  const ps = Math.min(h * 0.8 / 165, w / 260);
-  if (OUTDOOR.has(scene)) drawHome(ctx, fam.home, x + w * 0.2, y + h * 0.6, h * 0.3 / 29);
-  const ms = [...new Set((o.members || [0]).map(i => i % fam.members.length))].map(i => fam.members[i]).filter(Boolean);
-  const feet = y + h * 0.95;
-  ms.forEach((m, i) => drawPerson(ctx, m, x + w * (ms.length > 1 ? 0.66 + i * 0.2 : 0.76), feet - 6 - i * 4, ps, t + i, { wave: i === 0 }));
-  const k = ps * DOG_PER_PERSON;
+  // family portrait: everyone in the photo (o.members, or the whole family with o.members === 'all'),
+  // people at a fixed size so a puppy visibly grows; the dog in front, the family pets at its side
+  const idx = o.members === 'all' ? fam.members.map((m, i) => i) : (o.members || [0]);
+  const ms = [...new Set(idx.map(i => i % fam.members.length))].map(i => fam.members[i]).filter(Boolean);
+  const n = ms.length, pets = fam.pets || [];
+  const ps = Math.min(h * 0.78 / 165, w / (n * 50 + 150));
+  if (OUTDOOR.has(scene)) drawHome(ctx, fam.home, x + w * 0.16, y + h * 0.6, h * 0.3 / 29);
+  const feet = y + h * 0.93;
+  const span = Math.min(w * 0.6, (n - 1) * 48 * ps), px0 = x + w * (n > 1 ? 0.64 : 0.74) - span / 2;
+  ms.forEach((m, i) => drawPerson(ctx, m, n > 1 ? px0 + i * span / (n - 1) : px0, feet - (i % 2) * 5 * ps, ps, t + i, { wave: i === 0 }));
+  const k = ps * DOG_PER_PERSON * 1.2 * (o.dogScale || 1); // a touch larger than life: the dog is the star of every photo
   const b = dogBounds(dog, { x: 0, y: 0, scale: k, now: at, pose, facing: 1, t: 0, blend: false });
-  const dx = x + w * (ms.length > 1 ? 0.34 : 0.4) - (b.x + b.w / 2);
-  drawDogG(ctx, dog, { x: Math.max(x + 6 - b.x, dx), y: feet, scale: k, now: at, pose, t, expression: exp, tailWag: 0.9, facing: 1, key: o.key, blend: false });
+  const dx = x + w * (n > 2 ? 0.3 : 0.36) - (b.x + b.w / 2), dyy = y + h * 0.99;
+  pets.slice(0, 2).forEach((pk, i) => drawPet(ctx, pk, Math.min(x + w - 14, dx + b.x + b.w + (20 + i * 30) * ps), dyy - 2, ps * 0.9, t + i));
+  drawDogG(ctx, dog, { x: Math.max(x + 6 - b.x, dx), y: dyy, scale: k, now: at, pose, t, expression: exp, tailWag: 0.9, facing: 1, key: o.key, blend: false });
 }
 
 // Progress ring with centered label.

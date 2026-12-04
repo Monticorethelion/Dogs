@@ -3,12 +3,14 @@
 // care tracking, readiness + family applicants, growth milestones ("Grew up!" cards),
 // new foster offers, letters from alumni. Pending cards pop up as dialogs on main scenes.
 import { simHooks, stageOf } from './state.js';
-import { STAGES } from './config.js';
+import { STAGES, DECAY_PER_HOUR } from './config.js';
 import { game } from './game.js';
 import { ui, PAL, text, wrapText } from './ui.js';
 import { ensureFoster, ensureDog, careNow, readiness, pickApplicants, makeOffer, nextOfferDelay, addMail, deliverLetters, DAY, findDog, pruneMail } from './foster/logic.js';
 import { audio } from './audio.js';
-import { drawGrewUp, Particles, CONFETTI } from './foster/art.js';
+import { drawGrewUp, Particles, CONFETTI, drawDogFit, sceneBg } from './foster/art.js';
+import { drawCoordinator } from './foster/people.js';
+import { panel, roundRect, icon } from './ui.js';
 import { RESCUE } from './data/names.js';
 
 const stageIndex = id => STAGES.findIndex(s => s.id === id);
@@ -36,8 +38,96 @@ function drainNotices() {
 }
 if (typeof window !== 'undefined') setInterval(drainNotices, 500);
 
+// ---- "Biscuit missed you" card: after a long absence, once, on the next main scene ----
+// Each tick keeps a snapshot of the needs; a long gap is replayed against it to work out how many hours
+// each dog spent with an empty bowl (hours below 15 = hungry/thirsty).
+export const AWAY_HOURS = 8;
+function trackAbsence(state, now, dtH) {
+  const f = state.foster; f.needSnap ??= {};
+  if (dtH >= AWAY_HOURS && state.flags.introDone) {
+    const rows = [];
+    for (const d of state.dogs) {
+      const snap = f.needSnap[d.id]; if (!snap) continue;
+      const below = k => { const r = DECAY_PER_HOUR[k]; if (!(r > 0)) return 0; return Math.max(0, Math.min(dtH, dtH - Math.max(0, ((snap[k] ?? 80) - 15) / r))); };
+      const row = { id: d.id, name: d.name, hungry: below('hunger'), thirsty: below('thirst'), dirty: d.needs.clean < 25, bored: d.needs.fun < 20,
+        bondLost: Math.max(0, Math.round((snap.bond ?? d.bond) - d.bond)) };
+      if (row.hungry >= 2 || row.thirsty >= 2 || row.bondLost >= 2) rows.push(row);
+    }
+    if (rows.length) state.flags.missedCard = { at: now, awayH: dtH, rows };
+  }
+  const keep = {};
+  for (const d of state.dogs) keep[d.id] = { hunger: d.needs.hunger, thirst: d.needs.thirst, clean: d.needs.clean, fun: d.needs.fun, bond: d.bond };
+  f.needSnap = keep;
+}
+const span = h => h < 1.5 ? 'an hour' : h < 24 ? `${Math.round(h)} hours` : `${Math.round(h / 24)} day${Math.round(h / 24) === 1 ? '' : 's'}`;
+export function missedLine(r) {
+  const parts = [];
+  if (r.hungry >= 2) parts.push(`${span(r.hungry)} hungry`);
+  if (r.thirsty >= 2) parts.push(`${span(r.thirsty)} thirsty`);
+  if (!parts.length && r.dirty) parts.push('muddy and itchy');
+  if (!parts.length) parts.push('lonely');
+  return parts.join(', ');
+}
+function maybeShowMissed(state) {
+  const mc = state.flags.missedCard;
+  if (!mc || !game.ui || !CARD_SCENES.has(game.sceneName)) return false;
+  if (ui.dialogStack.length || (game.scene && game.scene.busy)) return false;
+  delete state.flags.missedCard; game.save();
+  const rows = mc.rows.filter(r => state.dogs.some(d => d.id === r.id)).slice(0, 3);
+  if (!rows.length) return false;
+  const first = state.dogs.find(d => d.id === rows[0].id);
+  audio.play('whine', { vol: 0.6 });
+  const tips = [
+    'Fill the food and water bowls first, before anything else.',
+    'Then sit with them: slow, gentle strokes rebuild trust.',
+    'Popping in once a day keeps bowls full and hearts happy.',
+  ];
+  ui.dialog({
+    w: 500, h: 92 + 170 + 14 + rows.length * 46 + 6 + 168 + 118, title: '',
+    draw(ctx, x, y, w, h) {
+      const t = game.time;
+      text(ctx, rows.length > 1 ? 'Your dogs missed you' : `${first.name} missed you`, x + w / 2, y + 42, { size: 30, color: PAL.terracotta, maxWidth: w - 40 });
+      text(ctx, `You were away for ${span(mc.awayH)}`, x + w / 2, y + 74, { size: 15, color: PAL.cocoa, weight: 700 });
+      // the dog waiting by an empty bowl, ears down
+      const px = x + 24, py = y + 92, pw = w - 48, ph = 170;
+      ctx.save(); ctx.beginPath(); roundRect(ctx, px, py, pw, ph, 16); ctx.clip();
+      sceneBg(ctx, 'sofa', px, py, pw, ph / 0.78, t);
+      ctx.fillStyle = 'rgba(70,80,120,0.18)'; ctx.fillRect(px, py, pw, ph);
+      drawDogFit(ctx, first, px + pw * 0.28, py + 18, pw * 0.44, ph - 26, { now: game.now(), pose: 'lie', t, expression: 'sad', tailWag: 0.05, facing: 1, key: 'missed', fill: 0.95 });
+      // empty bowl
+      const bx = px + pw * 0.83, by = py + ph - 22;
+      ctx.fillStyle = '#9fc5e8'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(bx - 34, by - 18); ctx.lineTo(bx + 34, by - 18); ctx.lineTo(bx + 26, by); ctx.lineTo(bx - 26, by); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e9eef3'; ctx.beginPath(); ctx.ellipse(bx, by - 18, 32, 6, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; roundRect(ctx, px, py, pw, ph, 16); ctx.stroke();
+      // one line per dog
+      rows.forEach((r, i) => {
+        const yy = py + ph + 14 + i * 46;
+        panel(ctx, px, yy, pw, 40, { fill: '#fff1ec', r: 14, shadow: false });
+        icon(ctx, r.hungry >= 2 ? 'bowl' : r.thirsty >= 2 ? 'water' : 'heart', px + 24, yy + 20, 24);
+        text(ctx, `${r.name}: ${missedLine(r)}`, px + 44, yy + 21, { size: 17, align: 'left', color: PAL.ink, maxWidth: pw - 60 });
+      });
+      // Mari's help
+      const ty = py + ph + 14 + rows.length * 46 + 6;
+      panel(ctx, px, ty, pw, 168, { fill: '#eef7ef', r: 16, shadow: false });
+      ctx.save(); ctx.beginPath(); roundRect(ctx, px, ty, pw, 168, 16); ctx.clip();
+      drawCoordinator(ctx, px + 56, ty + 196, 0.4, t, { talking: Math.sin(t * 0.8) > 0.2 });
+      ctx.restore();
+      text(ctx, 'Mari says:', px + 110, ty + 22, { size: 16, align: 'left', color: '#3f8f5f' });
+      tips.forEach((tp, i) => wrapText(ctx, `${i + 1}. ${tp}`, px + 110, ty + 40 + i * 42, pw - 124, { size: 14, lineH: 1.2, color: PAL.ink, weight: 700 }));
+    },
+    buttons: [
+      { id: 'missed_later', label: 'Later', style: 'secondary' },
+      { id: 'missed_feed', label: `Go to ${rows.length > 1 ? 'them' : first.name}`, onTap: () => { state.activeDogId = first.id; game.save(); if (game.sceneName !== 'home') game.go('home'); } },
+    ],
+  });
+  return true;
+}
+
 export function fosterTick(state, now, dtH) {
   const f = ensureFoster(state);
+  trackAbsence(state, now, dtH);
   for (const dog of state.dogs) {
     ensureDog(dog, now);
     // care score: slow moving average of how well needs are met (tau ~ 10 h)
@@ -93,7 +183,7 @@ export function fosterTick(state, now, dtH) {
   const got = deliverLetters(state, now);
   if (got.length) notify('letters', '', 'heart', got.map(g => g.alum.dog.name));
   pruneMail(state);
-  maybeShowCard(state);
+  if (!maybeShowMissed(state)) maybeShowCard(state);
 }
 
 // ---- "Grew up!" cards: shown next time the player is on a main scene ----

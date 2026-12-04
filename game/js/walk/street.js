@@ -1,7 +1,11 @@
 // Side-scrolling street scene for walks: sky, parallax hills and tree line, house fronts and landmark
 // buildings for each place on the route, pavement, kerb and road. Everything is procedural.
 import { PAL, roundRect, text } from '../ui.js';
-import { W } from '../config.js';
+import { W as SCREEN_W } from '../config.js';
+
+// Drawing width: the screen, or wider while the walk camera zooms out (Clover Park's off-leash field).
+let W = SCREEN_W, VIEW_TOP = 0, VIEW_BOTTOM = null;
+export function setViewWidth(v, top = 0, bottom = null) { W = v || SCREEN_W; VIEW_TOP = top; VIEW_BOTTOM = bottom; }
 import { hash01 } from './town.js';
 import { drawFacade, bunting } from '../shop/street.js';
 
@@ -11,8 +15,11 @@ const NATURE = new Set(['park', 'pond', 'hill', 'beach', 'garden']);
 // Vertical layout from the live screen height.
 export function layout(H) {
   // The street sits a little high so the road band below the kerb can be the leash/control zone.
-  const base = Math.round(H * 0.595), curb = Math.round(H * 0.725);
-  return { horizon: Math.round(H * 0.44), base, ground: Math.round(H * 0.665), curb, lane: Math.round((curb - base) * 0.36), pad: curb + 18 };
+  // The pad keeps a fixed, comfortable height (prompt, meter, mini-map, choice buttons); on tall phones
+  // the extra height goes to the street, not to empty pad.
+  const padH = Math.max(200, Math.min(215, H * 0.2)), curb = Math.round(Math.max(H * 0.725, H - padH - 22)), dy = curb - Math.round(H * 0.725);
+  const base = Math.round(H * 0.595) + dy;
+  return { horizon: Math.round(H * 0.44) + dy, base, ground: Math.round(H * 0.665) + dy, curb, lane: Math.round((curb - base) * 0.36), pad: curb + 18 };
 }
 
 export function timeOfDay(now) {
@@ -223,9 +230,9 @@ function landmark(ctx, l, x, by, t, night) {
 // ---------- scene layers ----------
 function sky(ctx, tod, L, t, camX) {
   const c = SKY[tod];
-  const g = ctx.createLinearGradient(0, 0, 0, L.horizon + 40);
+  const g = ctx.createLinearGradient(0, VIEW_TOP, 0, L.horizon + 40);
   g.addColorStop(0, c[0]); g.addColorStop(0.6, c[1]); g.addColorStop(1, c[2]);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, L.base);
+  ctx.fillStyle = g; ctx.fillRect(0, VIEW_TOP, W, L.base - VIEW_TOP);
   if (tod === 'night') {
     for (let i = 0; i < 50; i++) { const x = hash01(i) * W, y = hash01(i + 99) * L.horizon * 0.85; ctx.fillStyle = `rgba(255,255,230,${0.4 + 0.5 * Math.abs(Math.sin(t * 1.5 + i))})`; ctx.fillRect(x, y, 2.4, 2.4); }
     ctx.fillStyle = '#fff6d6'; ctx.beginPath(); ctx.arc(W - 90, 170, 30, 0, 7); ctx.fill();
@@ -444,7 +451,7 @@ export function drawStreetFront(ctx, street, camX, t, tod, H) {
   const L = layout(H), night = tod === 'night';
   ctx.fillStyle = night ? '#6f6c7c' : '#cbbfb2'; ctx.fillRect(0, L.curb, W, 14);
   ctx.fillStyle = 'rgba(59,42,34,0.25)'; ctx.fillRect(0, L.curb + 14, W, 4);
-  ctx.fillStyle = night ? '#4a4858' : '#8f8794'; ctx.fillRect(0, L.curb + 18, W, H - L.curb - 18);
+  ctx.fillStyle = night ? '#4a4858' : '#8f8794'; ctx.fillRect(0, L.curb + 18, W, (VIEW_BOTTOM ?? H) - L.curb - 18);
   // road texture and dashes (closer to camera: faster parallax)
   const pf = 1.25, ry = L.curb + 18 + (H - L.curb - 18) * 0.42;
   ctx.fillStyle = night ? '#dcd5a8' : '#fff4cf';
@@ -460,7 +467,7 @@ export function drawStreetFront(ctx, street, camX, t, tod, H) {
     ctx.stroke();
     if (r > 0.8) { ctx.fillStyle = [PAL.butter, PAL.rose, '#fff'][k & 1 ? 0 : 1]; ctx.beginPath(); ctx.arc(x, y - 18, 4.5, 0, 7); ctx.fill(); }
   }
-  if (night) { ctx.fillStyle = 'rgba(20,30,70,0.18)'; ctx.fillRect(0, 0, W, H); }
+  if (night) { ctx.fillStyle = 'rgba(20,30,70,0.18)'; ctx.fillRect(0, VIEW_TOP, W, (VIEW_BOTTOM ?? H) - VIEW_TOP); }
 }
 
 // Bench prop (drawn at the pavement's back edge).

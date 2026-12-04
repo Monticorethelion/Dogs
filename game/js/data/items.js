@@ -8,15 +8,18 @@
 //   art, c1, c2   : how the shop draws the item (see js/shop/art.js).
 // Accessories: slot 'neck' | 'head', style 'collar' | 'bandana' | 'bow' | 'sweater' | 'hat',
 //   color (main), color2 (trim), pattern 'solid' | 'gingham' | 'dots' | 'stripes' | 'stars' | 'floral',
-//   hat: 'beanie' | 'party' | 'straw' | 'crown' (only for style 'hat'). Equip = dog.accessory = itemId.
+//   hat: 'beanie' | 'party' | 'straw' | 'crown' (only for style 'hat').
+//   Equip: neck items -> dog.accessory, head items -> dog.headwear (see wearSlot). A dog can wear one of each.
 // Decor: slot 'wallpaper' | 'floor' | 'rug' | 'bed', decor = the id stored in state.decor[slot].
 //   starter: true = owned by everyone from the start (the default home look).
 // Found (walk finds): sell = coins Mags pays at the Swap & Sell cart.
 // Rare (rare: true): never sold in a shop. Mags swaps one for walk finds (swap: { findId: count }),
-//   a different one each day (see shop/economy.js swapOffers). price = what it is worth (Mags pays half).
+//   a different one each day (see shop/economy.js swapOffers). price = what it is worth on display.
+//   Selling one back is a "keepsake" sale: Mags pays only what the finds were worth (no arbitrage).
+// firstPrice: price while you own none of it yet (the first Flying Disc is half price for new players).
 export const ITEMS = {
   // ---------- Bramble's Pantry: food ----------
-  kibble:       { name: 'Crunchy Kibble', kind: 'food', price: 20, fill: 35, desc: 'Everyday dry food.', art: 'bag', c1: '#e7a34a', c2: '#fff3da' },
+  kibble:       { name: 'Crunchy Kibble', kind: 'food', price: 15, fill: 35, desc: 'Everyday dry food.', art: 'bag', c1: '#e7a34a', c2: '#fff3da' },
   premium_food: { name: 'Salmon Supper', kind: 'food', price: 60, fill: 60, happy: 10, desc: 'A fancy wet food.', art: 'can', c1: '#ef8a6a', c2: '#bfe3f2' },
   puppy_food:   { name: 'Puppy Mash', kind: 'food', price: 30, fill: 45, desc: 'Soft food for little teeth.', art: 'bag', c1: '#f4a7b9', c2: '#fff6ea' },
   chicken_stew: { name: 'Chicken & Pea Stew', kind: 'food', price: 40, fill: 50, happy: 4, desc: 'Chunky, gravy-soaked and gone in seconds.', art: 'can', c1: '#9cc5a1', c2: '#ffe9a8' },
@@ -40,7 +43,7 @@ export const ITEMS = {
   cologne:      { name: 'Puppy Spritz', kind: 'grooming', price: 55, unlock: 120, desc: 'Smells like fresh grass and biscuits.', art: 'spray', c1: '#f4a7b9' },
   // ---------- toys ----------
   ball:         { name: 'Tennis Ball', kind: 'toy', price: 30, reusable: true, desc: 'Throw and fetch.', art: 'ball', c1: '#d6e85a' },
-  disc:         { name: 'Flying Disc', kind: 'toy', price: 50, reusable: true, desc: 'Needed for disc contests.', art: 'disc', c1: '#ef8a6a' },
+  disc:         { name: 'Flying Disc', kind: 'toy', price: 50, firstPrice: 25, reusable: true, desc: 'Needed for Disc Dash contests. Your first one is half price!', art: 'disc', c1: '#ef8a6a' },
   rope:         { name: 'Tug Rope', kind: 'toy', price: 35, reusable: true, desc: 'Tug of war!', art: 'rope', c1: '#e05d5d', c2: '#f3ece2' },
   squeaky:      { name: 'Squeaky Duck', kind: 'toy', price: 45, reusable: true, desc: 'Squeak squeak.', art: 'duck', c1: '#ffd34d' },
   chew_ring:    { name: 'Chew Ring', kind: 'toy', price: 25, reusable: true, desc: 'Bouncy rubber ring for teething pups.', art: 'ring', c1: '#6cc4a4' },
@@ -139,8 +142,20 @@ export function decorItemId(slot, decorId) {
   return Object.keys(ITEMS).find(k => ITEMS[k].kind === 'decor' && ITEMS[k].slot === slot && ITEMS[k].decor === decorId) || null;
 }
 // Coins the Swap & Sell cart pays for one: found items at full `sell`, anything else half price.
+// Rare swap items ("keepsakes") pay at most what the walk finds traded for them were worth.
 export function sellValue(id) {
   const it = ITEMS[id]; if (!it || it.starter) return 0;
   if (it.kind === 'found') return it.sell ?? it.price;
+  if (it.rare && it.swap) return Math.min(Math.floor((it.price || 0) / 2), swapWorth(id));
   return Math.floor((it.price || 0) / 2);
 }
+// Coins the walk finds Mags asks for a rare swap would fetch if sold.
+export function swapWorth(id) {
+  const sw = ITEMS[id]?.swap || {};
+  return Object.entries(sw).reduce((a, [fid, n]) => a + (ITEMS[fid]?.sell ?? 0) * n, 0);
+}
+// Which dog field an accessory is worn in: head items -> 'headwear', everything else -> 'accessory' (neck).
+export function wearSlot(id) { const it = ITEMS[id]; return it && it.kind === 'accessory' && it.slot === 'head' ? 'headwear' : 'accessory'; }
+// The accessories a dog has on, head first: [headwearId?, accessoryId?] (valid ids only).
+export function wornIds(dog) { return [dog && dog.headwear, dog && dog.accessory].filter(id => id && ITEMS[id] && ITEMS[id].kind === 'accessory'); }
+export function isWearing(dog, id) { return !!dog && (dog.headwear === id || dog.accessory === id); }

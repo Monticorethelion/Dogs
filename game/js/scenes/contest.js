@@ -9,7 +9,7 @@ import { audio } from '../audio.js';
 import { hasItem, stageOf, clamp } from '../state.js';
 import { CONTESTS, CONTEST_TYPES, CLASS_SHORT, ENTRIES_PER_DAY, ENTRY_ENERGY, PRIZE_MONEY, PRIZE_PAW } from '../contest/data.js';
 import {
-  ensureContestState, entriesLeft, entriesUsed, useEntry, classProgress, PROMOTE_PODIUMS, entryClass, dogClass, isPuppy, makeField, settleContest, ordinal,
+  ensureContestState, entriesLeft, entriesUsed, useEntry, classProgress, PROMOTE_PODIUMS, entryClass, dogClass, isPuppy, makeField, settleContest, ordinal, rivalLine,
   Particles, drawTrophy, drawRosette, drawPerson, venueIcon, drawBunting, DISPLAY_FONT, makeRng, star, drawCrowd,
   dogSkills, skillOf, gainSkill, practiceFullLeft, PRACTICE_FULL,
 } from '../contest/common.js';
@@ -108,7 +108,7 @@ function tryEnter(type, practice = false) {
   }
   if (type === 'disc' && !hasItem(s, 'disc')) {
     ui.dialog({ title: 'You need a disc', h: 1,
-      body: 'Disc Dash needs a Flying Disc. You can pick one up at the Shop (Pet Supplies, 50 coins).',
+      body: 'Disc Dash needs a Flying Disc. You can pick one up at the Shop (Pet Supplies, 25 coins for your first).',
       buttons: [{ label: 'Later' }, { label: 'Go to Shop', onTap: () => game.go('shop') }] });
     return;
   }
@@ -612,7 +612,7 @@ function drawResults(ctx) {
   // signature rival's reaction
   if (rv && T > 2.0) {
     const k = easeOut(Math.min(1, (T - 2.0) * 4));
-    const line = sm.rivalPlace < sm.place ? rv.beat : rv.lost;
+    const line = rivalLine(rv, sm.rivalPlace, sm.place);
     ctx.save(); ctx.globalAlpha = k;
     panel(ctx, 20, quoteY, W - 40, quoteH, { fill: '#fff', r: 18, shadow: false, border: C.dark });
     star(ctx, 44, quoteY + quoteH / 2, 12, PAL.butter);

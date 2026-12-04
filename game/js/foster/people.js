@@ -1,6 +1,6 @@
 // Procedural people for fostering: family members, the rescue coordinator (Mari), little pets, home icons.
 // All original, soft rounded "hand-drawn" style using the shared palette.
-import { PAL, roundRect } from '../ui.js';
+import { PAL, roundRect, font } from '../ui.js';
 
 const INK = PAL.cocoa;
 function shade(hex, k) { // k<0 darker, k>0 lighter
@@ -181,13 +181,16 @@ export function drawCoordinator(ctx, x, y, s = 1, t = 0, o = {}) {
   ctx.fillStyle = PAL.terracotta; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(-8 * s, (-44 + i * 18) * s, 4.5 * s, 0, 7); ctx.fill(); ctx.stroke(); }
   ctx.strokeStyle = 'rgba(90,61,49,0.22)'; ctx.lineWidth = 2 * s;
   for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.moveTo((-100 + i * 6) * s, (-10 - i * 18) * s); ctx.lineTo((-60 + i * 4) * s, (-6 - i * 18) * s); ctx.stroke(); }
-  // name badge with paw
+  // name badge with paw (game font, sized to fit the name)
   ctx.strokeStyle = INK; ctx.lineWidth = lw * 0.8;
-  ctx.fillStyle = PAL.white; roundRect(ctx, 34 * s, -110 * s, 52 * s, 30 * s, 8 * s); ctx.fill(); ctx.stroke();
+  ctx.font = font(12 * s); const nw = ctx.measureText('MARI').width;
+  const bw = 30 * s + nw, bx = 30 * s, by = -112 * s;
+  ctx.fillStyle = PAL.white; roundRect(ctx, bx, by, bw, 30 * s, 8 * s); ctx.fill(); ctx.stroke();
   ctx.fillStyle = PAL.coral;
-  ctx.beginPath(); ctx.ellipse(48 * s, -92 * s, 6 * s, 5 * s, 0, 0, 7); ctx.fill();
-  for (const [px, py] of [[-6, -6], [-2, -10], [3, -10], [7, -6]]) { ctx.beginPath(); ctx.arc((48 + px) * s, (-92 + py * 0.6) * s - 2 * s, 2.2 * s, 0, 7); ctx.fill(); }
-  ctx.fillStyle = PAL.ink; ctx.font = `800 ${11 * s}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('MARI', 57 * s, -95 * s);
+  const pcx = bx + 12 * s, pcy = by + 18 * s;
+  ctx.beginPath(); ctx.ellipse(pcx, pcy, 5.5 * s, 4.5 * s, 0, 0, 7); ctx.fill();
+  for (const [px, py] of [[-5.5, -6], [-2, -9], [2, -9], [5.5, -6]]) { ctx.beginPath(); ctx.arc(pcx + px * s, pcy + py * s, 2 * s, 0, 7); ctx.fill(); }
+  ctx.fillStyle = PAL.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('MARI', bx + 22 * s, by + 16 * s);
   // clipboard arm
   if (!o.wave) {
     ctx.save(); ctx.translate(-70 * s, -40 * s); ctx.rotate(-0.12);

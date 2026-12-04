@@ -1,15 +1,16 @@
 // Bottom navigation bar shared by the main scenes. Call drawNav(ctx, 'home') at the end of draw().
 // Tabs register themselves in the ui button registry (ids 'nav_<scene>'), so taps, pressButton and
 // dialogs behave exactly like ui.button. A red dot appears on Foster when there is unread mail or a
-// waiting foster offer. A gear "Settings" button sits at the bar's right end on every main scene and opens
-// openSettings(): sound on/off, music and effects volume (audio.js), vibration and text size (ui.prefs),
-// replay intro, credits (font and sound licences) and save info.
+// waiting foster offer. "Settings" is the last tab, styled exactly like the others (id 'nav_settings'), and
+// opens openSettings(): sound on/off, music and effects volume (audio.js), vibration and text size (ui.prefs),
+// replay intro, credits (font and sound licences), save info, Back up save (copy a code), Restore save
+// (paste a code) and Reset game (double confirm; the old save is kept as a local backup copy).
 import { game } from './game.js';
 import { ui, PAL, text, icon, roundRect, shade } from './ui.js';
 import { W, H } from './config.js';
+import { migrate, newGame, simulateTime } from './state.js';
 
 export const NAV_H = 104;
-const GEAR_W = 60; // right-hand column of the bar for the Settings button
 const ITEMS = [
   { id: 'home', label: 'Home', icon: 'house', color: PAL.peach },
   { id: 'walk', label: 'Walk', icon: 'paw', color: PAL.sage },
@@ -17,6 +18,7 @@ const ITEMS = [
   { id: 'contest', label: 'Contests', icon: 'trophy', color: PAL.sky },
   { id: 'shop', label: 'Shop', icon: 'bag', color: PAL.rose },
   { id: 'foster', label: 'Foster', icon: 'heart', color: PAL.lilac },
+  { id: 'settings', label: 'Settings', icon: 'gear', color: PAL.cream, action: () => openSettings() },
 ];
 const anim = {}; // id -> selection amount 0..1 (smooth)
 
@@ -43,16 +45,16 @@ export function drawNav(ctx, current) {
   ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(90,61,49,0.25)';
   ctx.beginPath(); ctx.moveTo(10, top + 16); ctx.lineTo(W - 10, top + 16); ctx.stroke(); ctx.setLineDash([]);
 
-  const bw = (W - GEAR_W) / ITEMS.length, badgeN = fosterBadge();
+  const bw = W / ITEMS.length, badgeN = fosterBadge();
   ITEMS.forEach((it, i) => {
     const sel = it.id === current;
     const cx = i * bw + bw / 2;
     const a = anim[it.id] = (anim[it.id] ?? (sel ? 1 : 0)) + ((sel ? 1 : 0) - (anim[it.id] ?? 0)) * 0.25;
-    const b = { id: 'nav_' + it.id, x: i * bw + 3, y: top + 6, w: bw - 6, h: NAV_H - 8, label: it.label, onTap: () => { if (!sel) game.go(it.id); } };
+    const b = { id: 'nav_' + it.id, x: i * bw + 3, y: top + 6, w: bw - 6, h: NAV_H - 8, label: it.label, onTap: it.action || (() => { if (!sel) game.go(it.id); }) };
     ui._frame.push(b);
     const down = ui.pressed && ui.pressed.id === b.id && ui.pressedInside;
     const cy = top + 44 - a * 14 + (down ? 3 : 0);
-    const r = 25 + a * 6 - (down ? 2 : 0);
+    const r = 24 + a * 6 - (down ? 2 : 0);
     // bubble
     ctx.fillStyle = 'rgba(59,42,34,0.16)'; ctx.beginPath(); ctx.arc(cx, cy + 4, r, 0, Math.PI * 2); ctx.fill();
     const bg = ctx.createLinearGradient(0, cy - r, 0, cy + r);
@@ -65,7 +67,12 @@ export function drawNav(ctx, current) {
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(wob);
     icon(ctx, it.icon, 0, 0, 28 + a * 6);
     ctx.restore();
-    text(ctx, it.label, cx, H - 15, { size: sel ? 16 : 15, color: sel ? PAL.terracotta : PAL.cocoa, weight: sel ? 900 : 800, maxWidth: bw - 4 });
+    text(ctx, it.label, cx, H - 15, { size: 15, color: sel ? PAL.terracotta : PAL.cocoa, weight: sel ? 900 : 800, maxWidth: bw - 4 });
+    if (it.id === 'settings' && game.audio && game.audio.muted) { // small muted mark
+      const bx = cx + r * 0.72, by = cy - r * 0.72;
+      ctx.beginPath(); ctx.arc(bx, by, 11, 0, Math.PI * 2); ctx.fillStyle = PAL.cream; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+      icon(ctx, 'soundOff', bx, by, 15);
+    }
     if (it.id === 'foster' && badgeN > 0) {
       const bx = cx + r * 0.72, by = cy - r * 0.72, p = 1 + Math.sin(t * 5) * 0.1;
       ctx.beginPath(); ctx.arc(bx, by, 11 * p, 0, Math.PI * 2); ctx.fillStyle = '#e8563f'; ctx.fill();
@@ -73,13 +80,6 @@ export function drawNav(ctx, current) {
       text(ctx, badgeN > 9 ? '9+' : String(badgeN), bx, by + 1, { size: 13, color: PAL.white, weight: 900 });
     }
   });
-  // Settings button (right end of the bar): a gear, labelled "Settings"; a small muted mark when sound is off
-  const gx = W - GEAR_W + 7, gy = top + 26;
-  ctx.fillStyle = 'rgba(90,61,49,0.18)'; ctx.fillRect(W - GEAR_W - 1, top + 26, 2, NAV_H - 44);
-  const au = game.audio;
-  ui.button(ctx, { id: 'nav_settings', x: gx, y: gy, w: 44, h: 44, style: 'round', icon: 'gear', color: PAL.cream, onTap: () => openSettings() });
-  if (au && au.muted) { ctx.save(); ctx.beginPath(); ctx.arc(gx + 40, gy + 6, 11, 0, Math.PI * 2); ctx.fillStyle = PAL.cream; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke(); icon(ctx, 'soundOff', gx + 40, gy + 6, 15); ctx.restore(); }
-  text(ctx, 'Settings', gx + 22, H - 15, { size: 13, color: PAL.cocoa, weight: 800, maxWidth: GEAR_W - 4 });
   ctx.restore();
 }
 
@@ -141,8 +141,11 @@ function rowLabel(ctx, ic, label, x, y, color) {
   text(ctx, label, x + 38, y + 1, { size: 20, align: 'left', weight: 900, color: PAL.ink });
 }
 
-const CREDITS = 'Fonts: Nunito (The Nunito Project Authors) and Baloo 2 (The Baloo 2 Project Authors, Ek Type), both under the SIL Open Font License 1.1.\n\n' +
-  'Sounds and music: every bark, whine, chime and tune is made live by the game itself with Web Audio (no recordings). Original to DogGame.\n\n' +
+const CREDITS = 'Fonts: Nunito (The Nunito Project Authors) and Baloo 2 (The Baloo 2 Project Authors, Ek Type), SIL Open Font License 1.1.\n\n' +
+  'Dog barks: real recordings dedicated to the public domain (CC0) on Freesound by nfrae, LittleBigSounds, fabiopx, magnus589, ' +
+  'UnderlinedDesigns, felix.blume, esperri, ahill86, davidmenke, zeshoog, MisterTood and Mewsel, via the ESC-50 dataset ' +
+  '(K. J. Piczak, CC BY 3.0). Sources and links: sounds/LICENSES.md.\n\n' +
+  'Music and all other sounds are made live by the game with Web Audio. Original to DogGame.\n\n' +
   'Art: every dog, room and icon is drawn by code. Thank you for fostering!';
 
 function ago(ms) {
@@ -162,14 +165,15 @@ function saveInfoText() {
     `Dogs at home: ${dogs}\n` +
     `Fostering for: ${days} day${days === 1 ? '' : 's'}\n` +
     `Save: ${kb} KB, format v${st.version || 1}\n\n` +
-    `App updates keep your dogs and progress (older saves upgrade automatically). Uninstalling or clearing the app's data deletes it.`;
+    `App updates install over the top and keep your dogs and progress (older saves upgrade automatically). ` +
+    `Uninstalling or clearing the app's data deletes it, so use Back up to keep a copy.`;
 }
 
 export function openSettings() {
   const au = game.audio;
   au && au.unlock && au.unlock();
   ui.dialog({
-    title: 'Settings', icon: 'gear', w: 480, h: 652, dismissable: true,
+    title: 'Settings', icon: 'gear', w: 480, h: 690, dismissable: true,
     buttons: [{ id: 'settings_done', label: 'Done' }],
     draw(ctx, x, y, w, h) {
       const lx = x + 30, rx = x + w - 30, rw = w - 60;
@@ -210,6 +214,14 @@ export function openSettings() {
         ['settings_save', 'Save', 'check', () => ui.dialog({ title: 'Your save', icon: 'house', body: saveInfoText(), w: 470, buttons: [{ id: 'saveinfo_ok', label: 'OK' }], dismissable: true })],
       ];
       pages.forEach(([id, label, ic, fn], i) => ui.button(ctx, { id, x: lx + i * (bw + 10), y: ry, w: bw, h: bh, label, icon: ic, style: 'secondary', size: 18, onTap: fn }));
+      ry += bh + 12;
+      const saves = [
+        ['settings_backup', 'Back up', 'mail', () => backupSave()],
+        ['settings_restore', 'Restore', 'gift', () => restoreSave()],
+        ['settings_reset', 'Reset', 'close', () => confirmReset()],
+      ];
+      saves.forEach(([id, label, ic, fn], i) => ui.button(ctx, { id, x: lx + i * (bw + 10), y: ry, w: bw, h: bh, label, icon: ic, style: 'secondary', size: 18,
+        color: id === 'settings_reset' ? '#f6d6cf' : undefined, iconColor: id === 'settings_reset' ? PAL.terracotta : undefined, onTap: fn }));
     },
   });
 }
@@ -226,4 +238,93 @@ function confirmReplayIntro() {
         game.go('intro', { replay: true });
       } }],
   });
+}
+
+// ---- Save backup / restore / reset ----
+const SAVE_PREFIX = 'DOGGAME-SAVE-1:';
+const LOCAL_KEY = 'doggame.save.v1';
+export function saveCode(state = game.state) {
+  const json = JSON.stringify(state);
+  return SAVE_PREFIX + btoa(unescape(encodeURIComponent(json)));
+}
+export function parseSaveCode(code) {
+  code = String(code || '').trim();
+  let json = code;
+  if (code.startsWith(SAVE_PREFIX)) json = decodeURIComponent(escape(atob(code.slice(SAVE_PREFIX.length).replace(/\s+/g, ''))));
+  const s = JSON.parse(json);
+  if (!s || typeof s !== 'object' || !Array.isArray(s.dogs)) throw new Error('not a DogGame save');
+  return s;
+}
+function keepLocalCopy() { try { localStorage.setItem(LOCAL_KEY + '.backup.' + Date.now(), JSON.stringify(game.state)); } catch { } }
+function closeAllDialogs() { ui.dialogStack.length = 0; ui.pressed = null; }
+
+// A small DOM sheet over the canvas: canvas text cannot be selected, copied or pasted into.
+function domSheet({ title, note, value = '', placeholder = '', readOnly = false, buttons }) {
+  const old = document.getElementById('dg-sheet'); if (old) old.remove();
+  const wrap = document.createElement('div'); wrap.id = 'dg-sheet'; wrap.className = 'dg-sheet';
+  const card = document.createElement('div'); card.className = 'dg-card';
+  const h = document.createElement('h2'); h.textContent = title; card.appendChild(h);
+  if (note) { const p = document.createElement('p'); p.textContent = note; card.appendChild(p); }
+  const ta = document.createElement('textarea'); ta.value = value; ta.placeholder = placeholder; ta.readOnly = readOnly; ta.spellcheck = false; ta.rows = 7;
+  card.appendChild(ta);
+  const row = document.createElement('div'); row.className = 'dg-row';
+  const close = () => { wrap.remove(); };
+  for (const b of buttons) {
+    const el = document.createElement('button'); el.textContent = b.label; if (b.primary) el.className = 'primary';
+    el.onclick = () => { game.audio && game.audio.play(b.sound || 'tap'); if (b.onTap(ta, close) !== false) close(); };
+    row.appendChild(el);
+  }
+  card.appendChild(row); wrap.appendChild(card);
+  wrap.addEventListener('pointerdown', e => e.stopPropagation());
+  document.body.appendChild(wrap);
+  if (readOnly) { ta.focus(); ta.select(); } else ta.focus();
+  return { wrap, ta, close };
+}
+async function copyText(str, ta) {
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(str); return true; } } catch { }
+  try { if (ta) { ta.focus(); ta.select(); return document.execCommand('copy'); } } catch { }
+  return false;
+}
+export function backupSave() {
+  game.save();
+  const code = saveCode();
+  const sheet = domSheet({ title: 'Back up your save', readOnly: true, value: code,
+    note: 'This code is your whole game. Keep it somewhere safe (a note or an email to yourself). Paste it into Restore on any phone to get your dogs back.',
+    buttons: [{ label: 'Copy code', primary: true, onTap: (ta) => { copyText(code, ta).then(ok => ui.toast(ok ? 'Save code copied!' : 'Select the code and copy it', { icon: 'check' })); } },
+      { label: 'Done', sound: 'close', onTap: () => { } }] });
+  copyText(code, sheet.ta).then(ok => { if (ok) ui.toast('Save code copied!', { icon: 'check' }); });
+}
+export function restoreSave() {
+  domSheet({ title: 'Restore a save', placeholder: 'Paste your backup code here', note: 'Paste the code you saved with Back up.',
+    buttons: [{ label: 'Cancel', sound: 'close', onTap: () => { } },
+      { label: 'Restore', primary: true, onTap: (ta) => {
+        let s; try { s = parseSaveCode(ta.value); } catch { ui.toast("That code doesn't look like a DogGame save", { icon: 'info', important: true }); game.audio && game.audio.play('buzz'); return false; }
+        const names = s.dogs.map(d => d && d.name).filter(Boolean).slice(0, 3).join(', ');
+        ui.dialog({ title: 'Restore this save?', icon: 'gift', w: 470, dismissable: true,
+          body: `Found ${s.dogs.length} dog${s.dogs.length === 1 ? '' : 's'}${names ? ' (' + names + ')' : ''} and ${s.money ?? 0} coins. Your current game will be replaced (a copy of it is kept on this phone).`,
+          buttons: [{ id: 'restore_no', label: 'Cancel' }, { id: 'restore_yes', label: 'Restore', icon: 'check', onTap: () => applySave(s) }] });
+      } }] });
+}
+function applySave(s) {
+  keepLocalCopy();
+  const now = game.now();
+  game.state = migrate(s, now);
+  try { simulateTime(game.state, now); } catch { }
+  game.save(); closeAllDialogs();
+  game.go('title');
+  ui.toast('Save restored. Welcome back!', { icon: 'heart', important: true });
+}
+export function confirmReset() {
+  ui.dialog({ title: 'Reset the whole game?', icon: 'info', w: 470, dismissable: true,
+    body: 'This starts over from the very beginning: your dogs, coins and progress on this phone will be gone. Back up first if you might want them again.',
+    buttons: [{ id: 'reset_no', label: 'Cancel' }, { id: 'reset_next', label: 'Reset...', color: '#f6d6cf', onTap: () => {
+      ui.dialog({ title: 'Are you really sure?', icon: 'heart', w: 470, dismissable: true,
+        body: 'Last check: this cannot be undone in the game. Tap "Yes, reset" to start a brand-new game.',
+        // swapped order on purpose: a double tap lands on "Keep my game"
+        buttons: [{ id: 'reset_yes', label: 'Yes, reset', style: 'secondary', color: '#f6d6cf', onTap: () => {
+          keepLocalCopy();
+          game.state = newGame(game.now()); game.save(); closeAllDialogs(); game.go('title');
+          ui.toast('A fresh start!', { icon: 'sparkle' });
+        } }, { id: 'reset_keep', label: 'Keep my game', style: 'primary' }] });
+    } }] });
 }

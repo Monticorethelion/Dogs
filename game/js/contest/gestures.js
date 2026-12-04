@@ -71,6 +71,10 @@ export function gesturePath(name) {
     case 'loop': for (let i = 0; i <= 40; i++) { const u = i / 40, a = Math.PI / 2 - u * Math.PI * 2; P.push({ x: -0.9 + 1.8 * u + Math.cos(a) * 0.45 * 1, y: 0.2 - Math.sin(a) * 0.55 + 0.35 }); } break;
     case 'zigzag': line(-0.8, -0.6, 0.8, -0.2, 8); line(0.8, -0.2, -0.8, 0.2, 8); line(-0.8, 0.2, 0.8, 0.6, 8); break;
     case 'swipe-down-up': line(-0.5, -0.7, 0, 0.7, 10); line(0, 0.7, 0.5, -0.7, 10); break;
+    case 'swipe-right': line(-0.6, 0, 0.6, 0); break;
+    case 'swipe-left': line(0.6, 0, -0.6, 0); break;
+    case 'check': line(-0.6, 0, -0.2, 0.5, 6); line(-0.2, 0.5, 0.7, -0.6, 12); break;
+    case 'wave': for (let i = 0; i <= 40; i++) { const u = i / 40; P.push({ x: -0.9 + 1.8 * u, y: Math.sin(u * Math.PI * 4) * 0.35 }); } break;
     default: line(-0.6, 0, 0.6, 0);
   }
   return P;
@@ -79,4 +83,5 @@ export function gesturePath(name) {
 export const GESTURE_LABEL = {
   'tap-paw': 'Tap once', 'swipe-down': 'Short swipe down', 'swipe-down-long': 'Long swipe down', 'swipe-up': 'Short swipe up',
   'swipe-up-long': 'Long swipe up', circle: 'Draw a circle', loop: 'Draw a loop-de-loop', zigzag: 'Draw a zigzag', 'swipe-down-up': 'Draw a V',
+  'swipe-right': 'Swipe right', 'swipe-left': 'Swipe left', check: 'Draw a tick', wave: 'Draw a wave',
 };

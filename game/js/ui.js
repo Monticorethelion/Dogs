@@ -16,12 +16,16 @@
 // ui.button extras: iconColor (tint the icon), center: true (icon + label centred as one group, hero buttons).
 // ui.toast(msg, { icon, color, important }): extra toasts wait in a queue (never dropped); important ones jump it.
 //   Long messages wrap onto two lines.
-// ui.header: long titles shrink, then wrap to two lines; optional { icon } badge before the title.
-// ui.dialog titles wrap to two lines (custom draw() content is shifted down to match).
-// ui.haptic(ms | pattern): short vibration if the player's Vibration setting is on (audio.play calls it on
-//   key moments; button taps give a 6 ms tick). ui.prefs { vibrate, textSize }, ui.setPref(k, v).
-// Text size: font()/text()/wrapText() scale body text (<= 24px) by ui.textScale ('large' = 1.14); headline
-//   sizes stay put. tpx(px) gives the scaled pixel size if you need it for line spacing.
+// ui.header: ONE title style everywhere: fixed size and top line (scene overrides of size / y are ignored),
+//   the wallet always anchored top-right; long titles wrap to two lines at the same size (never shrink).
+//   x is honoured (to clear a back button); optional { icon } badge before the title.
+// ui.dialog titles keep one size for every line and wrap to two lines (custom draw() content shifts down).
+// text() / button labels never squash text horizontally: with maxWidth they shrink (to 14px at least),
+//   then wrap onto more lines. ui.haptic(ms | pattern): short vibration if the Vibration setting is on.
+//   ui.prefs { vibrate, textSize }, ui.setPref(k, v).
+// Text size: Settings > Text size 'large' scales EVERY font()/text()/wrapText()/header size by 1.3
+//   (ui.textScale). tpx(px) gives the scaled pixel size for line spacing.
+// Toasts are drawn beneath a dialog's dim layer, so floating messages never sit on top of a dialog.
 // PAL.primary is the default primary-button fill (white label passes WCAG AA, 5.4:1).
 import { W, H } from './config.js';
 
@@ -33,9 +37,9 @@ export const PAL = {
 // Nunito and Baloo 2 are bundled in game/fonts (OFL) and loaded by index.html before boot.
 export const FONT = '"Nunito", "Varela Round", "Quicksand", "Trebuchet MS", system-ui, sans-serif';
 export const DISPLAY_FONT = '"Baloo 2", "Nunito", "Trebuchet MS", system-ui, sans-serif';
-// Text size setting (Settings > Text size): body-sized text (<= 24px) grows fully, headline sizes (>= 34px)
-// stay as designed, so big titles never collide. Applies to font(), so measuring and drawing always agree.
-export const tpx = (px) => textScale === 1 ? px : px * (1 + (textScale - 1) * Math.max(0, Math.min(1, (34 - px) / 10)));
+// Text size setting (Settings > Text size): every size scales by the same ratio (1.3 for 'large'). Applies to
+// font(), so measuring and drawing always agree; text() shrinks / wraps anything that would overflow.
+export const tpx = (px) => textScale === 1 ? px : Math.round(px * textScale * 2) / 2;
 export const font = (px, weight = 800) => `${weight} ${tpx(px)}px ${FONT}`;
 export const displayFont = (px) => `800 ${px}px ${DISPLAY_FONT}`;
 
@@ -60,18 +64,49 @@ export function roundRect(ctx, x, y, w, h, r) {
 // ---- Player display prefs (persisted on the device, separate from the save) ----
 const PREF_KEY = 'doggame.prefs.v1';
 const prefs = (() => { let p = {}; try { p = JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { } return { vibrate: true, textSize: 'normal', ...p }; })();
-const TEXT_SCALES = { normal: 1, large: 1.14 };
+const TEXT_SCALES = { normal: 1, large: 1.3 };
 let textScale = TEXT_SCALES[prefs.textSize] || 1;
 
+const MIN_TEXT = 14; // smallest size text() will shrink to before wrapping
+const fitCache = new Map();
+// Fit str into maxWidth: shrink the font (down to 14px), then wrap. Never condenses glyphs horizontally,
+// except a single unbreakable word that is wider than maxWidth even at 14px.
+function fitText(ctx, str, px, weight, mw) {
+  const key = px + '|' + weight + '|' + mw + '|' + str;
+  let r = fitCache.get(key); if (r) return r;
+  ctx.font = `${weight} ${px}px ${FONT}`;
+  const w = ctx.measureText(str).width, floor = Math.min(px, MIN_TEXT);
+  if (w <= mw) r = { px, lines: [str] };
+  else {
+    const fit = Math.floor(px * mw / w * 2) / 2;
+    if (fit >= floor) r = { px: fit, lines: [str] };
+    else { // wrap: largest size (>= 14) at which it fits on two lines; else 14px on as many lines as needed
+      for (let p = Math.min(px, Math.floor(fit * 2)); p >= floor; p -= 0.5) {
+        ctx.font = `${weight} ${p}px ${FONT}`; const ls = splitLines(ctx, str, mw);
+        if (ls.length <= 2 && ls.every(l => ctx.measureText(l).width <= mw)) { r = { px: p, lines: ls }; break; }
+      }
+      if (!r) { ctx.font = `${weight} ${floor}px ${FONT}`; r = { px: floor, lines: splitLines(ctx, str, mw) }; }
+    }
+  }
+  if (fitCache.size > 600) fitCache.clear();
+  fitCache.set(key, r); return r;
+}
 export function text(ctx, str, x, y, { size = 22, color = PAL.ink, align = 'center', baseline = 'middle', weight = 800, maxWidth, stroke } = {}) {
   str = String(str ?? '');
-  ctx.font = font(size, weight); ctx.textAlign = align; ctx.textBaseline = baseline;
-  const mw = maxWidth > 0 ? maxWidth : undefined;
-  if (stroke) {
-    ctx.lineJoin = 'round'; ctx.lineWidth = stroke.width || 5; ctx.strokeStyle = stroke.color || PAL.white;
-    mw ? ctx.strokeText(str, x, y, mw) : ctx.strokeText(str, x, y);
-  }
-  ctx.fillStyle = color; mw ? ctx.fillText(str, x, y, mw) : ctx.fillText(str, x, y);
+  let px = tpx(size), lines = [str];
+  if (maxWidth > 0) ({ px, lines } = fitText(ctx, str, px, weight, maxWidth));
+  ctx.font = `${weight} ${px}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = baseline;
+  const lh = px * 1.08, n = lines.length;
+  const y0 = n === 1 ? y : baseline === 'top' || baseline === 'hanging' ? y : baseline === 'middle' ? y - (n - 1) * lh / 2 : y - (n - 1) * lh;
+  lines.forEach((l, i) => {
+    const ly = y0 + i * lh;
+    const squash = maxWidth > 0 && ctx.measureText(l).width > maxWidth ? maxWidth : undefined; // single over-long word only
+    if (stroke) {
+      ctx.lineJoin = 'round'; ctx.lineWidth = stroke.width || 5; ctx.strokeStyle = stroke.color || PAL.white;
+      squash ? ctx.strokeText(l, x, ly, squash) : ctx.strokeText(l, x, ly);
+    }
+    ctx.fillStyle = color; squash ? ctx.fillText(l, x, ly, squash) : ctx.fillText(l, x, ly);
+  });
 }
 
 // Word-wrap text into lines within maxWidth. Returns the height used.
@@ -465,13 +500,16 @@ export const ui = {
   },
   fmt(n) { n = Math.round(+n || 0); return (n < 0 ? '-' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); },
 
-  // Scene title in the shared style. Returns the y just below the header.
-  // Long titles shrink to fit (down to ~70%), then wrap onto two lines; the subtitle shrinks to one line.
-  // Optional: icon (name of a ui icon drawn in a small badge before the title).
-  header(ctx, title, { subtitle, x = 20, y = 14, color = PAL.terracotta, size = 34, wallet, maxWidth, icon: hic } = {}) {
+  // Scene title in the shared style: ONE size and top line for every scene (size / y options are ignored so
+  // all headers line up), wallet always anchored at the top-right corner. Long titles wrap to two lines at
+  // the same size. x is honoured (scenes with a back button start the title after it). Returns the y below.
+  HEADER_SIZE: 34, HEADER_Y: 14, WALLET_Y: 18,
+  header(ctx, title, { subtitle, x = 20, color = PAL.terracotta, wallet, maxWidth, icon: hic } = {}) {
     title = String(title ?? '');
+    const y = this.HEADER_Y, size = Math.min(40, tpx(this.HEADER_SIZE));
+    x = Math.max(14, x);
     let ww = 0;
-    if (wallet) ww = this.wallet(ctx, W - 14, y + 4, { ...wallet, align: 'right' }).w + 12;
+    if (wallet) ww = this.wallet(ctx, W - 14, this.WALLET_Y, { ...wallet, align: 'right' }).w + 12;
     ctx.save();
     let tx = x;
     if (hic) { // round badge with the scene icon
@@ -482,28 +520,29 @@ export const ui = {
       icon(ctx, hic, cx, cy, r * 1.25);
       tx = x + r * 2 + 10;
     }
-    const mw = Math.max(120, maxWidth || (W - tx - 14 - ww));
+    const mw = Math.max(120, Math.min(maxWidth || 9999, W - tx - 14 - ww));
     let fs = size;
     ctx.font = displayFont(fs);
-    while (fs > size * 0.72 && ctx.measureText(title).width > mw) { fs -= 1; ctx.font = displayFont(fs); }
-    let lines = [title];
-    if (ctx.measureText(title).width > mw) { lines = splitLines(ctx, title, mw); if (lines.length > 2) lines = [lines[0], lines.slice(1).join(' ')]; }
+    let lines = ctx.measureText(title).width > mw ? splitLines(ctx, title, mw) : [title];
+    if (lines.length > 2) lines = [lines[0], lines.slice(1).join(' ')];
+    // only an unbreakable word that cannot fit even on its own line makes the title smaller
+    while (fs > 22 && lines.some(l => ctx.measureText(l).width > mw)) { fs -= 1; ctx.font = displayFont(fs); }
     ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
     const lh = fs * 1.0;
     lines.forEach((l, i) => {
-      const ly = y + (size - fs) * 0.5 * (lines.length === 1 ? 1 : 0) + i * lh;
-      ctx.fillStyle = 'rgba(90,61,49,0.28)'; ctx.fillText(l, tx + 1, ly + 3, mw);          // soft drop shadow
-      ctx.lineWidth = Math.max(5, fs * 0.2); ctx.strokeStyle = PAL.cream; ctx.strokeText(l, tx, ly, mw);
-      ctx.fillStyle = color; ctx.fillText(l, tx, ly, mw);
+      const ly = y + i * lh;
+      ctx.fillStyle = 'rgba(90,61,49,0.28)'; ctx.fillText(l, tx + 1, ly + 3);          // soft drop shadow
+      ctx.lineWidth = Math.max(5, fs * 0.2); ctx.strokeStyle = PAL.cream; ctx.strokeText(l, tx, ly);
+      ctx.fillStyle = color; ctx.fillText(l, tx, ly);
     });
-    let by = y + Math.max(size * 1.05, (lines.length - 1) * lh + fs * 1.05);
+    let by = y + (lines.length - 1) * lh + size * 1.05;
     if (subtitle) {
-      let ss = 16; ctx.font = font(ss, 800);
-      while (ss > 13 && ctx.measureText(subtitle).width > mw) { ss -= 0.5; ctx.font = font(ss, 800); }
-      text(ctx, subtitle, tx + 2, by + 2, { size: ss, weight: 800, color: PAL.cocoa, align: 'left', baseline: 'top', maxWidth: mw });
-      by += 6 + tpx(ss) * 1.1;
+      text(ctx, subtitle, tx + 2, by + 2, { size: 16, weight: 800, color: PAL.cocoa, align: 'left', baseline: 'top', maxWidth: mw });
+      const fitted = fitText(ctx, String(subtitle), tpx(16), 800, mw);
+      by += 6 + fitted.px * 1.08 * fitted.lines.length;
     }
     ctx.restore();
+    this._headerBottom = by + 6;
     return by + 6;
   },
 
@@ -546,61 +585,7 @@ export const ui = {
   },
 
   drawOverlay(ctx) {
-    // dialogs are drawn after the scene so their buttons sit on top
-    if (this.dialogStack.length) {
-      // only the top dialog's buttons are active
-      this._frame = [];
-      const d = this.dialogStack[this.dialogStack.length - 1];
-      const age = d._t || 0, k = Math.min(1, age / 0.28);
-      ctx.save();
-      ctx.fillStyle = `rgba(40,25,18,${0.5 * Math.min(1, age / 0.18)})`; ctx.fillRect(0, 0, W, H);
-      const w = d.w || 460;
-      // titles wrap onto two lines instead of being squashed
-      let tl = [], tfs = 30;
-      if (d.title) {
-        ctx.font = font(tfs); tl = [String(d.title)];
-        if (ctx.measureText(tl[0]).width > w - 48) { tfs = 27; ctx.font = font(tfs); tl = splitLines(ctx, d.title, w - 48); if (tl.length > 2) tl = [tl[0], tl.slice(1).join(' ')]; }
-      }
-      const tlh = tpx(tfs) * 1.12, extraT = Math.max(0, tl.length - 1) * tlh;
-      const top = (d.icon ? 36 : 0) + (d.title ? 80 + extraT : 30);
-      d._top = top;
-      let h = d.h || 360;
-      if (d.body && !d.draw) { // fit height to the text (never a big empty band); d.h acts as a minimum
-        const fit = top + (d.icon ? 6 : 0) + measureWrap(ctx, d.body, w - 60, 21) + 22 + 88;
-        h = Math.min(H - 80, d.h ? Math.max(d.h, fit) : Math.max(220, fit));
-      } else if (!d.body && !d.draw && !d.h) h = top + 100;
-      else if (d.draw) h = Math.min(H - 40, h + extraT); // custom content is shifted below a wrapped title
-      const x = (W - w) / 2, y = Math.max(20, (H - h) / 2);
-      d._rect = { x, y, w, h };
-      const sc = 0.82 + 0.18 * easeOutBack(k);
-      ctx.translate(W / 2, y + h / 2); ctx.scale(sc, sc); ctx.translate(-W / 2, -(y + h / 2));
-      ctx.globalAlpha = Math.min(1, age / 0.12);
-      panel(ctx, x, y, w, h, { fill: PAL.cream, r: 28 });
-      // scalloped header band
-      ctx.save(); roundRect(ctx, x, y, w, h, 28); ctx.clip();
-      ctx.fillStyle = 'rgba(247,185,139,0.28)'; ctx.fillRect(x, y, w, 14);
-      for (let i = 0; i < w / 28 + 1; i++) { ctx.beginPath(); ctx.arc(x + 14 + i * 28, y + 14, 14, 0, Math.PI); ctx.fill(); }
-      ctx.restore();
-      let ty = y + 46;
-      if (d.icon) {
-        const bob = Math.sin(this.time * 3) * 2;
-        ctx.beginPath(); ctx.arc(W / 2, y + 2 + bob, 34, 0, Math.PI * 2); ctx.fillStyle = PAL.butter; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
-        icon(ctx, d.icon, W / 2, y + 2 + bob, 40);
-        ty += 30;
-      }
-      tl.forEach((l, i) => text(ctx, l, W / 2, ty + i * tlh, { size: tfs, color: PAL.terracotta, maxWidth: w - 40 }));
-      if (d.draw) d.draw(ctx, x, y + extraT, w, h - extraT);
-      if (d.body) wrapText(ctx, d.body, x + 30, y + top + (d.icon ? 6 : 0), w - 60, { size: 21 });
-      const bs = d.buttons || [{ label: 'OK' }];
-      const bw = Math.min(200, (w - 40 - (bs.length - 1) * 14) / bs.length);
-      bs.forEach((bb, i) => {
-        const bx = W / 2 - (bs.length * bw + (bs.length - 1) * 14) / 2 + i * (bw + 14);
-        this.button(ctx, { id: 'dlg_' + (bb.id || bb.label), x: bx, y: y + h - 88, w: bw, h: 62, label: bb.label, icon: bb.icon, center: !!bb.icon, iconColor: bb.iconColor, disabled: bb.disabled, color: bb.color,
-          style: bb.style || (i === bs.length - 1 ? 'primary' : 'secondary'),
-          onTap: () => { this.closeDialog(); bb.onTap && bb.onTap(); } });
-      });
-      ctx.restore();
-    }
+    // toasts first: a dialog's dim layer then covers them (floating messages never sit on top of a dialog)
     // toasts sit low (above the bottom nav and action row), newest at the bottom; older ones slide up
     const baseY = this.toastY ?? (H - 104 - 132);
     // measure first (long messages wrap to two lines), then stack upwards from the newest
@@ -639,6 +624,62 @@ export const ui = {
       t._lines.forEach((l, k) => text(ctx, l, tx, yy + 1 + (k - (n - 1) / 2) * lh, { size: t._fs, maxWidth: mw }));
       ctx.restore();
     });
+    // dialogs are drawn after the scene so their buttons sit on top
+    if (this.dialogStack.length) {
+      // only the top dialog's buttons are active
+      this._frame = [];
+      const d = this.dialogStack[this.dialogStack.length - 1];
+      const age = d._t || 0, k = Math.min(1, age / 0.28);
+      ctx.save();
+      ctx.fillStyle = `rgba(40,25,18,${0.5 * Math.min(1, age / 0.18)})`; ctx.fillRect(0, 0, W, H);
+      const w = d.w || 460;
+      // titles wrap onto two lines instead of being squashed
+      let tl = [], tfs = 30;
+      if (d.title) { // every title line uses the same size: wrap first, shrink all lines together only if needed
+        const tw = w - 48;
+        ctx.font = font(tfs); tl = splitLines(ctx, String(d.title), tw);
+        while (tfs > 20 && (tl.length > 2 || tl.some(l => ctx.measureText(l).width > tw))) { tfs -= 1; ctx.font = font(tfs); tl = splitLines(ctx, String(d.title), tw); }
+      }
+      const tlh = tpx(tfs) * 1.12, extraT = Math.max(0, tl.length - 1) * tlh;
+      const top = (d.icon ? 36 : 0) + (d.title ? 80 + extraT : 30);
+      d._top = top;
+      let h = d.h || 360;
+      if (d.body && !d.draw) { // fit height to the text (never a big empty band); d.h acts as a minimum
+        const fit = top + (d.icon ? 6 : 0) + measureWrap(ctx, d.body, w - 60, 21) + 22 + 88;
+        h = Math.min(H - 80, d.h ? Math.max(d.h, fit) : Math.max(220, fit));
+      } else if (!d.body && !d.draw && !d.h) h = top + 100;
+      else if (d.draw) h = Math.min(H - 40, h + extraT); // custom content is shifted below a wrapped title
+      const x = (W - w) / 2, y = Math.max(20, (H - h) / 2);
+      d._rect = { x, y, w, h };
+      const sc = 0.82 + 0.18 * easeOutBack(k);
+      ctx.translate(W / 2, y + h / 2); ctx.scale(sc, sc); ctx.translate(-W / 2, -(y + h / 2));
+      ctx.globalAlpha = Math.min(1, age / 0.12);
+      panel(ctx, x, y, w, h, { fill: PAL.cream, r: 28 });
+      // scalloped header band
+      ctx.save(); roundRect(ctx, x, y, w, h, 28); ctx.clip();
+      ctx.fillStyle = 'rgba(247,185,139,0.28)'; ctx.fillRect(x, y, w, 14);
+      for (let i = 0; i < w / 28 + 1; i++) { ctx.beginPath(); ctx.arc(x + 14 + i * 28, y + 14, 14, 0, Math.PI); ctx.fill(); }
+      ctx.restore();
+      let ty = y + 46;
+      if (d.icon) {
+        const bob = Math.sin(this.time * 3) * 2;
+        ctx.beginPath(); ctx.arc(W / 2, y + 2 + bob, 34, 0, Math.PI * 2); ctx.fillStyle = PAL.butter; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+        icon(ctx, d.icon, W / 2, y + 2 + bob, 40);
+        ty += 30;
+      }
+      tl.forEach((l, i) => text(ctx, l, W / 2, ty + i * tlh, { size: tfs, color: PAL.terracotta }));
+      if (d.draw) d.draw(ctx, x, y + extraT, w, h - extraT);
+      if (d.body) wrapText(ctx, d.body, x + 30, y + top + (d.icon ? 6 : 0), w - 60, { size: 21 });
+      const bs = d.buttons || [{ label: 'OK' }];
+      const bw = Math.min(200, (w - 40 - (bs.length - 1) * 14) / bs.length);
+      bs.forEach((bb, i) => {
+        const bx = W / 2 - (bs.length * bw + (bs.length - 1) * 14) / 2 + i * (bw + 14);
+        this.button(ctx, { id: 'dlg_' + (bb.id || bb.label), x: bx, y: y + h - 88, w: bw, h: 62, label: bb.label, icon: bb.icon, center: !!bb.icon, iconColor: bb.iconColor, disabled: bb.disabled, color: bb.color,
+          style: bb.style || (i === bs.length - 1 ? 'primary' : 'secondary'),
+          onTap: () => { this.closeDialog(); bb.onTap && bb.onTap(); } });
+      });
+      ctx.restore();
+    }
   },
 };
 

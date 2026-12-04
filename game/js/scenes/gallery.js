@@ -4,6 +4,10 @@
 // Scripted control (for screenshots):  g.scenes.gallery.setPage(n)  |  g.scenes.gallery.find('Poses')
 //   g.scenes.gallery.freeze = 1.25   (freeze animation time at t=1.25s; null = live)
 //   g.scenes.gallery.pageNames()      (list of page titles)
+//   g.scenes.gallery.custom([['lab', 30, { view: 'three4', pose: 'sit' }, 'label'], ...], cols, rows, zoom)  ad-hoc page
+// Fix-loop-3 pages (find by title): 'Turn: side > 3/4 > front', 'lookAt turns head AND body', 'Petting: pushes up',
+//   'Mood silhouettes', 'Idle faces vary', 'Seniors move older', 'On its back: tongue flops', 'Gallop: spine flex',
+//   'Two slots: headwear + neck', 'Front neck items sit under the jaw'.
 import { game } from '../game.js';
 import { ui, PAL, text, panel } from '../ui.js';
 import { W, H, MS_PER_DOG_MONTH } from '../config.js';
@@ -169,6 +173,88 @@ function buildPages() {
     { dog: fake('shiba', 8), o: { view: 'front', pose: 'sit', blend: false }, label: 'front sit' },
   ] });
   pages.push({ title: 'Perf: 3 dogs running (fps)', perf: true, cells: [] });
+  // ---------------- fix loop 3: responsive, alive dogs ----------------
+  const turnSweep = (o, t) => { o.turn = 0.5 - 0.5 * Math.cos(t * 0.9); };
+  pages.push({ title: 'Turn: side > 3/4 > front (opts.turn)', cols: 2, rows: 4, scale: 'fit', zoom: 1.5, cells: [
+    ...[0, 0.25, 0.5, 0.65, 0.85, 1].map(tu => ({ dog: fake('lab', 30), o: { pose: 'stand', turn: tu, expression: 'happy' }, label: 'turn ' + tu + (tu === 0.5 ? " (view:'three4')" : '') })),
+    { dog: fake('corgi', 3), o: { pose: 'sit' }, anim: turnSweep, label: 'corgi pup: turn sweep (live)' },
+    { dog: fake('husky', 30), o: { pose: 'stand' }, anim: turnSweep, label: 'husky: turn sweep (live)' },
+  ] });
+  const orbit = (o, t, cx, cy, cw, chh) => { o.lookAt = { x: cx + cw / 2 + Math.cos(t * 1.1) * cw * 0.42, y: cy + chh * 0.5 + Math.sin(t * 1.1) * chh * 0.4 }; };
+  pages.push({ title: 'lookAt turns head AND body (3/4, front)', cols: 2, rows: 3, scale: 'fit', zoom: 1.6, cells: [
+    { dog: fake('lab', 30), o: { view: 'three4', pose: 'sit', expression: 'curious' }, anim: orbit, label: '3/4 sit, follows the dot' },
+    { dog: fake('beagle', 3), o: { view: 'front', pose: 'sit', expression: 'happy' }, anim: orbit, label: 'front sit, follows the dot' },
+    { dog: fake('shiba', 8), o: { view: 'three4', pose: 'stand', expression: 'happy' }, anim: orbit, label: '3/4 stand' },
+    { dog: fake('husky', 30), o: { view: 'front', pose: 'stand', expression: 'curious' }, anim: orbit, label: 'front stand' },
+    { dog: fake('corgi', 3), o: { view: 'three4', pose: 'lie', expression: 'happy' }, anim: orbit, label: '3/4 lie' },
+    { dog: fake('pug', 30), o: { view: 'front', pose: 'sit', expression: 'excited' }, anim: orbit, label: 'front sit (pug)' },
+  ] });
+  const pet = (region, toggle) => (o, t, cx, cy, cw, chh, dog) => {
+    if (toggle && Math.floor(t / 1.6) % 2) { o.petting = null; return; }
+    const a = dogAnchors(dog, { ...o, petting: null, blend: false });
+    const s = o.scale || 1;
+    const p = region === 'chin' ? { x: a.mouth.x, y: a.mouth.y + 10 * s } : region === 'belly' ? (a.belly || a.back) : region === 'back' ? a.back : { x: a.head.x + Math.sin(t * 3) * 8 * s, y: a.head.y - 4 * s };
+    o.petting = { x: p.x, y: p.y, region };
+  };
+  pages.push({ title: 'Petting: pushes up into the hand (opts.petting)', cols: 2, rows: 4, scale: 'fit', zoom: 1.7, cells: [
+    { dog: fake('beagle', 3), o: { view: 'front', pose: 'sit' }, anim: pet('head'), label: 'front: head rub' },
+    { dog: fake('lab', 30), o: { view: 'front', pose: 'sit' }, anim: pet('chin'), label: 'front: chin scratch' },
+    { dog: fake('lab', 30), o: { pose: 'stand' }, anim: pet('head'), label: 'side: head pat' },
+    { dog: fake('shiba', 8), o: { view: 'three4', pose: 'sit' }, anim: pet('head'), label: '3/4: head pat' },
+    { dog: fake('corgi', 3), o: { view: 'front', pose: 'belly' }, anim: pet('belly'), label: 'belly rub: legs paddle' },
+    { dog: fake('husky', 30), o: { pose: 'stand' }, anim: pet('back'), label: 'side: back stroke' },
+    { dog: fake('beagle', 30), o: { view: 'front', pose: 'sit', expression: 'happy' }, anim: pet('head', true), label: 'on / off every 1.6 s' },
+    { dog: fake('mutt', 30), o: { pose: 'sit', expression: 'happy' }, anim: pet('head', true), label: 'side on / off' },
+  ] });
+  pages.push({ title: 'Mood silhouettes: happy / excited / sad', cols: 3, rows: 4, scale: 'fit', zoom: 1.3, cells: [
+    ...['happy', 'excited', 'sad'].map(e => ({ dog: fake('lab', 30), o: { pose: 'stand', expression: e, key: 'ms1' + e }, label: 'lab ' + e })),
+    ...['happy', 'excited', 'sad'].map(e => ({ dog: fake('corgi', 3), o: { pose: 'stand', expression: e, key: 'ms2' + e }, label: 'corgi ' + e })),
+    ...['happy', 'excited', 'sad'].map(e => ({ dog: fake('husky', 30), o: { pose: 'sit', expression: e, key: 'ms3' + e }, label: 'husky sit ' + e })),
+    ...['happy', 'excited', 'sad'].map(e => ({ dog: fake('shiba', 8), o: { view: 'three4', pose: 'stand', expression: e, key: 'ms4' + e }, label: '3/4 ' + e })),
+  ] });
+  const persona = (b, m, pers, tag) => { const d = fake(b, m, 0, 'pers' + tag); d.personality = pers; return d; };
+  pages.push({ title: 'Idle faces vary (personality, panting)', cols: 2, rows: 4, scale: 'fit', zoom: 2.2, cells: [
+    { dog: persona('lab', 30, { energy: 0.05, cuddly: 0.8, shy: 0.2 }, 'a'), o: { view: 'front', pose: 'sit' }, label: 'calm: closed smile' },
+    { dog: persona('lab', 30, { energy: 0.95, cuddly: 0.5, shy: 0.1 }, 'b'), o: { view: 'front', pose: 'sit' }, label: 'bouncy: pants in bouts' },
+    { dog: persona('beagle', 30, { energy: 0.3, cuddly: 0.3, shy: 0.9 }, 'c'), o: { view: 'front', pose: 'sit' }, label: 'shy: small smile' },
+    { dog: persona('beagle', 30, { energy: 0.3, cuddly: 0.9, shy: 0.1 }, 'd'), o: { view: 'front', pose: 'sit', panting: 1 }, label: 'panting: 1 (warm)' },
+    { dog: persona('husky', 30, { energy: 0.2, cuddly: 0.5, shy: 0.3 }, 'e'), o: { pose: 'sit' }, label: 'side calm' },
+    { dog: persona('husky', 30, { energy: 0.2, cuddly: 0.5, shy: 0.3 }, 'f'), o: { pose: 'sit', panting: 1 }, label: 'side after a run' },
+    { dog: persona('pug', 30, { energy: 0.5, cuddly: 0.5, shy: 0.5 }, 'g'), o: { view: 'front', pose: 'sit', expression: 'neutral' }, label: 'neutral' },
+    { dog: persona('shiba', 30, { energy: 0.5, cuddly: 0.5, shy: 0.5 }, 'h'), o: { view: 'three4', pose: 'sit', expression: 'happy' }, label: '3/4 happy' },
+  ] });
+  pages.push({ title: 'Seniors move older', cols: 2, rows: 4, scale: 'fitAll', cells: [
+    { dog: fake('lab', 30), o: { pose: 'walk', tailWag: 0.8 }, label: 'adult walk + wag' },
+    { dog: fake('lab', 130), o: { pose: 'walk', tailWag: 0.8 }, label: 'senior: low head, short stride' },
+    { dog: fake('beagle', 30), o: { pose: 'stand', tailWag: 1 }, label: 'adult wag' },
+    { dog: fake('beagle', 130), o: { pose: 'stand', tailWag: 1 }, label: 'senior: thin slow wag' },
+    { dog: fake('pug', 30), o: { view: 'front', pose: 'sit' }, label: 'pug adult' },
+    { dog: fake('pug', 130), o: { view: 'front', pose: 'sit' }, label: 'pug senior: frosted muzzle' },
+    { dog: fake('pug', 130), o: { pose: 'stand' }, label: 'pug senior side' },
+    { dog: fake('husky', 130), o: { view: 'three4', pose: 'sit' }, label: 'husky senior: cloudy eyes' },
+  ] });
+  pages.push({ title: 'On its back: tongue flops, play dead, roll', cols: 2, rows: 4, scale: 'fit', zoom: 1.7, cells: [
+    { dog: fake('lab', 30), o: { pose: 'belly', fixedT: 1.5 }, label: 'belly: tongue lolls down' },
+    { dog: fake('husky', 8), o: { view: 'front', pose: 'belly', expression: 'blissful' }, label: 'front belly' },
+    { dog: fake('lab', 30), o: { pose: 'playdead' }, label: 'play dead: 4 legs up' },
+    { dog: fake('corgi', 3), o: { pose: 'playdead' }, label: 'corgi pup play dead' },
+    ...[0.75, 1.3, 1.6, 2.0].map(tt => ({ dog: fake('lab', 30), o: { pose: 'roll', fixedT: tt, blend: false }, label: 'roll t=' + tt })),
+  ] });
+  pages.push({ title: 'Gallop: spine flex, ear flap, tongue bounce', cols: 2, rows: 3, scale: 'fitAll', cells:
+    [0, 0.08, 0.16, 0.24, 0.32, 0.4].map(tt => ({ dog: fake('beagle', 30), o: { pose: 'run', fixedT: tt, blend: false }, label: 'gallop t=' + tt })) });
+  const wear = (b, m, acc, hw, view, pose, tag) => ({ dog: fake(b, m, 0, 'wear' + tag), o: { view, pose, accessory: acc, headwear: hw }, label: (acc || '-') + ' + ' + (hw || '-') });
+  pages.push({ title: 'Two slots: headwear + neck, rare charms', cols: 2, rows: 4, scale: 'fit', zoom: 2, cells: [
+    wear('husky', 30, 'bandana_blue', 'rare_fossil_crown', 'front', 'sit', 1),
+    wear('husky', 30, 'rare_shell_collar', 'rare_fossil_crown', 'side', 'stand', 2),
+    wear('pug', 30, 'rare_moon_bandana', 'rare_key_bow', 'front', 'sit', 3),
+    wear('lab', 30, 'rare_seaglass_knit', 'rare_jay_hat', 'side', 'sit', 4),
+    wear('corgi', 3, 'collar_star', 'rare_acorn_beanie', 'front', 'sit', 5),
+    wear('shiba', 8, 'rare_shell_collar', 'hat_party', 'three4', 'sit', 6),
+    wear('beagle', 30, 'rare_shell_collar', 'bow_pink', 'front', 'sit', 7),
+    wear('poodle', 30, 'collar_leather', 'hat_crown', 'side', 'stand', 8),
+  ] });
+  pages.push({ title: 'Front neck items sit under the jaw', cols: 2, rows: 5, scale: 'fit', zoom: 1.5, cells:
+    BREED_IDS.map((b, i) => ({ dog: fake(b, i % 3 ? 30 : 3, 0, 'nf'), o: { view: 'front', pose: i % 4 === 3 ? 'stand' : 'sit', accessory: ['collar_red', 'bandana_picnic', 'collar_leather', 'bow_tie', 'rare_shell_collar'][i % 5] }, label: b + ' ' + ['collar', 'bandana', 'leather', 'bow tie', 'shell charm'][i % 5] })) });
   return pages;
 }
 
@@ -185,6 +271,13 @@ export const gallery = {
     const cells = [];
     for (let i = 0; i < 10; i++) cells.push({ dog: fake(breed, months), o: Object.assign({ view, pose, blend: false, fixedT: i * dt }, extra), label: pose + ' t=' + (i * dt).toFixed(2) });
     this.pages.push({ title: 'Strip: ' + breed + ' ' + pose, cols: 2, rows: 5, cells, scale: 'fitAll' });
+    this.page = this.pages.length - 1;
+    return this.page;
+  },
+  // Ad-hoc page: g.scenes.gallery.custom([['lab', 30, { view: 'three4', pose: 'sit' }, 'label'], ...], cols, rows, zoom)
+  custom(list, cols = 2, rows = 3, zoom = 2) {
+    this.pages ??= buildPages();
+    this.pages.push({ title: 'Custom', cols, rows, scale: 'fit', zoom, cells: list.map(([b, m, o, l], i) => ({ dog: fake(b, m, 0, 'cu' + i), o: { key: 'cu' + i, ...o }, label: l || '' })) });
     this.page = this.pages.length - 1;
     return this.page;
   },
@@ -253,11 +346,16 @@ export const gallery = {
           o.x -= (b.x + b.w / 2 - o.x) * s; // centre the dog's real bounds in the cell
         }
         o.scale = c.o.scale ?? s;
+        if (c.anim) c.anim(o, t, cx, cy, cw, chh, c.dog);
         if (o.view !== 'front' && (o.pose === 'jump')) o.y -= 0;
         ctx.save(); ctx.beginPath(); ctx.rect(cx + 6, cy + 4, cw - 12, chh - 10); ctx.clip();
         const bowlAt = (o.pose === 'eat' || o.pose === 'drink') && o.view !== 'front' ? bowl(ctx, o, c.dog, o.pose) : null;
         if (o.lookAt) { ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(o.lookAt.x, o.lookAt.y, 6, 0, 7); ctx.fill(); }
         drawDog(ctx, c.dog, o);
+        if (o.petting) { // fingertip marker
+          ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.strokeStyle = PAL.coral; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(o.petting.x, o.petting.y, 13, 0, 7); ctx.fill(); ctx.stroke();
+        }
         if (bowlAt) bowlFront(ctx, bowlAt);
         if (pg.hit) hitMap(ctx, c.dog, o, cx + 6, cy + 4, cw - 12, chh - 10);
         ctx.restore();

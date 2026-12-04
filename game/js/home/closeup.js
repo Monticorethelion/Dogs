@@ -9,9 +9,9 @@ import { clamp } from '../state.js';
 import { PAL } from '../ui.js';
 import { HUD_H } from './hud.js';
 
-export function closeupOpts(dog, L, { pose = 'sit', now, t = 0, groundY, widthFrac = 0.6, maxH } = {}) {
+export function closeupOpts(dog, L, { pose = 'sit', now, t = 0, groundY, widthFrac = 0.6, maxH, view = 'front', facing = 1 } = {}) {
   const gy = groundY ?? L.bottom - 26;
-  const base = { x: W / 2, y: gy, scale: 1, view: 'front', pose, t, now, shadow: false };
+  const base = { x: W / 2, y: gy, scale: 1, view, facing, pose, t, now, shadow: false };
   const b = dogBounds(dog, { ...base, pose: 'sit' });
   const availH = maxH ?? (gy - HUD_H - 120);
   const byH = availH * 0.9 / Math.max(1, b.h), byW = W * widthFrac / Math.max(1, b.w);

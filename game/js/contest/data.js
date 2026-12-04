@@ -49,17 +49,19 @@ export const ENTRY_ENERGY = 12;
 
 // Rival handlers and their dogs (original), one field per class so a dog meets new faces as it climbs.
 // sig: a signature rival with a one-line personality (shown on the start card and on the podium).
+// Podium reaction by the rival's actual placing: win (rival 1st), beat (ahead of you, not 1st),
+// lost (behind you), youWon (optional: behind you and you won). See rivalLine() in common.js.
 // skill: 0..1 within its class (the class itself sets the bar, see rivalResult).
 export const RIVAL_TIERS = [
   [ // Beginner: neighbours and first-timers
-    { dog: 'Waffles', owner: 'Priya', breed: 'pug', skill: 0.45, sig: true, line: 'Waffles has never once sat on cue. We are here for the snacks.', beat: 'Waffles did a thing! I am crying!', lost: 'Next time, Waffles. Next time.' },
+    { dog: 'Waffles', owner: 'Priya', breed: 'pug', skill: 0.45, sig: true, line: 'Waffles has never once sat on cue. We are here for the snacks.', win: 'First place?! Waffles WON? I am crying!', beat: 'Waffles did a thing! I am crying!', lost: 'Next time, Waffles. Next time.' },
     { dog: 'Pretzel', owner: 'Aunt Lou', breed: 'dachshund', skill: 0.4 },
     { dog: 'Bramble', owner: 'Theo', breed: 'beagle', skill: 0.5 },
     { dog: 'Mochi', owner: 'Hana', breed: 'pug', skill: 0.35 },
     { dog: 'Fig', owner: 'Oskar', breed: 'beagle', skill: 0.45 },
     { dog: 'Biscotti', owner: 'Nell', breed: 'corgi', skill: 0.55 },
     { dog: 'Tater', owner: 'Ruben', breed: 'mutt', skill: 0.3 },
-    { dog: 'Noodle', owner: 'Ada', breed: 'dachshund', skill: 0.6, sig: true, line: 'Ada brought a clipboard. And a backup clipboard.', beat: 'Exactly as planned. Noted.', lost: 'Unplanned. I will update the clipboard.' },
+    { dog: 'Noodle', owner: 'Ada', breed: 'dachshund', skill: 0.6, sig: true, line: 'Ada brought a clipboard. And a backup clipboard.', win: 'First place. Exactly as planned. Noted.', beat: 'Ahead of you, as planned. Noted.', lost: 'Unplanned. I will update the clipboard.' },
   ],
   [ // Novice
     { dog: 'Dumpling', owner: 'Mei', breed: 'shiba', skill: 0.55 },
@@ -69,7 +71,7 @@ export const RIVAL_TIERS = [
     { dog: 'Clover', owner: 'Jun', breed: 'poodle', skill: 0.45 },
     { dog: 'Sprocket', owner: 'Delia', breed: 'beagle', skill: 0.65 },
     { dog: 'Hopper', owner: 'Wes', breed: 'lab', skill: 0.5 },
-    { dog: 'Pickles', owner: 'Grandma Bea', breed: 'pug', skill: 0.7, sig: true, line: 'Grandma Bea has knitted Pickles a lucky sweater for every class.', beat: 'It was the sweater, dear. Always the sweater.', lost: 'Lovely run! Would your dog like a sweater?' },
+    { dog: 'Pickles', owner: 'Grandma Bea', breed: 'pug', skill: 0.7, sig: true, line: 'Grandma Bea has knitted Pickles a lucky sweater for every class.', win: 'A first! It was the sweater, dear. Always the sweater.', beat: 'Ahead of you! It was the sweater, dear.', lost: 'Lovely run! Would your dog like a sweater?' },
   ],
   [ // Open
     { dog: 'Captain', owner: 'Grandpa Ike', breed: 'lab', skill: 0.6 },
@@ -79,7 +81,7 @@ export const RIVAL_TIERS = [
     { dog: 'Juno', owner: 'Farah', breed: 'collie', skill: 0.65 },
     { dog: 'Bisque', owner: 'Lorenzo', breed: 'shiba', skill: 0.45 },
     { dog: 'Ranger', owner: 'Cole', breed: 'husky', skill: 0.55 },
-    { dog: 'Sorrel', owner: 'Felix', breed: 'collie', skill: 0.75, sig: true, line: 'Felix talks to Sorrel in a whisper. Sorrel always listens.', beat: 'Good girl. Quietly brilliant.', lost: 'You two have something special.' },
+    { dog: 'Sorrel', owner: 'Felix', breed: 'collie', skill: 0.75, sig: true, line: 'Felix talks to Sorrel in a whisper. Sorrel always listens.', win: 'First. Good girl. Quietly brilliant.', beat: 'Not first, but she listened. Quietly proud.', lost: 'You two have something special.' },
   ],
   [ // Expert
     { dog: 'Juniper', owner: 'Mateo', breed: 'collie', skill: 0.65 },
@@ -89,17 +91,17 @@ export const RIVAL_TIERS = [
     { dog: 'Atlas', owner: 'Hendrik', breed: 'lab', skill: 0.6 },
     { dog: 'Kestrel', owner: 'Maren', breed: 'collie', skill: 0.7 },
     { dog: 'Pepper', owner: 'Luz', breed: 'beagle', skill: 0.5 },
-    { dog: 'Blitz', owner: 'Coach Dana', breed: 'husky', skill: 0.8, sig: true, line: 'Coach Dana times everything. Even the walk to the start line.', beat: 'Personal best. Write it down!', lost: 'Hmph. Rematch. Same time tomorrow.' },
+    { dog: 'Blitz', owner: 'Coach Dana', breed: 'husky', skill: 0.8, sig: true, line: 'Coach Dana times everything. Even the walk to the start line.', win: 'Gold and a personal best. Write it down!', beat: 'Beat you, missed gold. Again, from the top!', lost: 'Hmph. Rematch. Same time tomorrow.' },
   ],
   [ // Championship: the best in the valley
     { dog: 'Duchess', owner: 'Lady Pemberton', breed: 'poodle', skill: 0.6 },
     { dog: 'Thunder', owner: 'Rafa', breed: 'husky', skill: 0.65 },
-    { dog: 'Opal', owner: 'Celeste', breed: 'collie', skill: 0.7 },
+    { dog: 'Opal', owner: 'Celeste', breed: 'collie', skill: 0.7, coat: 1, wear: 'bow_tie' },
     { dog: 'Banjo', owner: 'Old Tom', breed: 'beagle', skill: 0.55 },
     { dog: 'Echo', owner: 'Sana', breed: 'shiba', skill: 0.6 },
     { dog: 'Valiant', owner: 'Mr. Okoro', breed: 'lab', skill: 0.65 },
-    { dog: 'Whisper', owner: 'Ivy', breed: 'collie', skill: 0.55 },
-    { dog: 'Aurora', owner: 'Magnus', breed: 'husky', skill: 0.85, sig: true, line: 'Aurora has won the Crown three years running. Magnus has a speech ready.', beat: 'Four in a row! Thank you, thank you.', lost: 'A new champion! Aurora wants to sniff your dog.' },
+    { dog: 'Whisper', owner: 'Ivy', breed: 'collie', skill: 0.55, coat: 0, wear: 'bandana_meadow' },
+    { dog: 'Aurora', owner: 'Magnus', breed: 'husky', skill: 0.85, sig: true, line: 'Aurora has won the Crown three years running. Magnus has a speech ready.', win: 'Four in a row! Thank you, thank you.', beat: 'No crown this year. Magnus is rewriting the speech.', lost: 'Ahead of Aurora? Magnus needs to sit down.', youWon: 'A new champion! Aurora wants to sniff your dog.' },
   ],
 ];
 export const RIVALS = RIVAL_TIERS.flat();

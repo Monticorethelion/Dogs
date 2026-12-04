@@ -249,7 +249,7 @@ export function makeOffer(state, now, rnd = Math.random, forceKind, extraTaken) 
 // Build a dog object from an offer seed so it can be drawn (preview) or accepted.
 export function dogFromSeed(seed, now) {
   const d = makeDog({ ...seed, ageMonths: seed.ageMonths + (now - (seed.offeredAt || now)) / MS_PER_DOG_MONTH }, now);
-  d.id = seed.dogId || (seed.dogId = uid('d'));
+  d.id = seed.dogId || (seed.dogId = 'd_' + (seed.id || uid('x'))); // stable across reloads (renderer seeds look from the id)
   d.tags = seed.tags || [];
   d.kind = seed.kind;
   if (seed.need) d.need = seed.need;

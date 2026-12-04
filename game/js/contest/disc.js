@@ -13,7 +13,7 @@ import { CONTESTS } from './data.js';
 import { dogAbility, skillMul, skillOf, Particles, drawDisc, drawPerson, drawSky, drawCrowd, drawBunting, makeRng, DISPLAY_FONT, star } from './common.js';
 
 const M = 16;                 // pixels per metre
-const LOFT = 1.8;             // vertical exaggeration: higher, floatier arcs with the same range and hang time
+const LOFT = 3.0;             // vertical exaggeration: taller arcs (fills the portrait sky) with the same range and hang time
 const THROWS = 3;
 const X0 = 90;                // handler position (world)
 const S_MIN = -0.35;          // softest lob (strength), so even a puppy has catchable throws
@@ -26,7 +26,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   const skill = skillOf(dog, 'disc');
   const dogSpeed = 285 * ab.speed * skillMul(dog, 'disc', 0.66, 1.18);
   const maxJump = (55 + 75 * Math.min(1.2, ab.jump)) * skillMul(dog, 'disc', 0.72, 1.15);
-  const reach = 24 + 16 * skill / 100;   // how close the disc must pass the mouth
+  const reach = 26 + 14 * skill / 100;   // how close the disc must pass the mouth (logical px, world scale)
   const S = {
     phase: 'intro', t: 0, throwN: 0, total: 0, scores: [],
     wind: 0, camX: 0, aim: null, msg: null, msgT: 0, zoom: 1.7,
@@ -38,7 +38,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   const AIM_ANG = 32;          // the "typical" throw angle the reach band is measured with
   const HOME_X = X0 + 82;      // where the dog waits / drops the disc
 
-  const gy = () => Math.round(H * 0.72);
+  const gy = () => Math.round(H * 0.63);   // ground line: less empty sky, room for the field + cards below
   const VW = () => W / S.zoom;  // visible world width
   const dogScale = () => 0.58;
 
@@ -50,7 +50,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     S.ring = cls >= 2 ? { x: X0 + (14 + rng() * 16) * M, y: gy() - (210 + rng() * 110), r: 32 - cls * 2, hit: false } : null;
     S.gust = cls >= 3 ? { at: 0.5 + rng() * 0.8, dur: 0.9, push: (rng() < 0.5 ? -1 : 1) * (2.2 + rng() * 1.5), t: -1 } : null;
     S.dg = { x: HOME_X, vx: 0, jumpT: -1, jumpY: 0, facing: -1, mode: 'wait', holding: false, react: 0, leaps: 0 };
-    S.result = null; S.hurry = false; S.preview = null; S.msg = null;
+    S.result = null; S.hurry = false; S.preview = null; S.msg = null; S.idleArc = null;
     computeReach();
     S.phase = 'ready'; S.t = 0;
   }
@@ -58,29 +58,53 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   function simThrow(strength, angDeg) {
     const ang = angDeg * Math.PI / 180, sp = 140 + 230 * strength;
     const dc = { x: X0 + 18, y: gy() - 95, vx: sp * Math.cos(ang), vy: -sp * Math.sin(ang) * LOFT, spin: 0, sim: true };
-    const mh = S.mouthH || 40, dt = 1 / 60;
-    let land = null, tt = 0;
-    for (let i = 0; i < 900; i++) { stepDisc(dc, dt); tt += dt; if (dc.vy > 0 && dc.y > gy() - mh) { land = { x: dc.x, t: tt }; break; } }
-    if (!land) land = { x: dc.x, t: 15 };
+    const land = landingOf(dc);
     // dog: same chase rules as the live update
-    let x = HOME_X, vx = 0; const target = land.x - 8;
-    for (let k = 0, t = 0; t < land.t; k++, t += dt) {
-      if (t < reactTime()) continue;
-      const diff = target - x, want = Math.sign(diff) * Math.min(dogSpeed, Math.abs(diff) * 4);
-      vx += (want - vx) * Math.min(1, dt * 5); x += vx * dt;
-    }
-    return { x: land.x, m: Math.max(0, (land.x - X0) / M), ok: Math.abs(x - target) < 26 + reach * 0.4 };
+    const dd = { x: HOME_X, vx: 0 }, target = land.x - S.mouthDX, dt = 1 / 60;
+    for (let t = 0; t < land.t; t += dt) { if (t >= reactTime()) chase(dd, target, dt); }
+    return { x: land.x, m: Math.max(0, (land.x - X0) / M), ok: Math.abs(dd.x - target) < reach * 0.8 };
+  }
+  // The flight path of a throw (no gusts), sampled for the dotted aim arc.
+  function arcPoints(strength, angDeg) {
+    const ang = angDeg * Math.PI / 180, sp = 140 + 230 * strength, out = [];
+    const dc = { x: X0 + 18, y: gy() - 95, vx: sp * Math.cos(ang), vy: -sp * Math.sin(ang) * LOFT, spin: 0, sim: true };
+    let apex = 0;
+    for (let i = 0; i < 900 && !(dc.vy > 0 && dc.y > gy() - 6); i++) { stepDisc(dc, 1 / 60); apex = Math.max(apex, gy() - dc.y); if (i % 4 === 0) out.push({ x: dc.x, y: dc.y }); }
+    out.apex = apex; return out;
+  }
+  // Where (and when) a disc comes down to the standing dog's mouth height.
+  function landingOf(dc0) {
+    const dc = { ...dc0, sim: true }, dt = 1 / 60;
+    for (let i = 0; i < 900; i++) { stepDisc(dc, dt); if (dc.vy > 0 && dc.y > gy() - S.mouthH) return { x: dc.x, t: (i + 1) * dt }; }
+    return { x: dc.x, t: 15 };
+  }
+  // Sprint to the target and brake smoothly so the dog stops on the spot (no creeping up short).
+  const DECEL = 1100;
+  function chase(d, target, dt) {
+    const diff = target - d.x, dist = Math.abs(diff);
+    const want = Math.sign(diff) * Math.min(dogSpeed, Math.sqrt(2 * DECEL * dist), dist / dt * 0.5);
+    d.vx += (want - d.vx) * Math.min(1, dt * 10);
+    d.x += d.vx * dt;
+    if (dist < 1.5 && Math.abs(d.vx) < 40) { d.x = target; d.vx = 0; }
+  }
+  // Catch geometry from the renderer: the standing dog's mouth, relative to its feet (facing right).
+  function catchGeom() {
+    try {
+      const o = { x: 0, y: gy(), scale: dogScale(), facing: 1, now: game.now(), pose: 'stand', t: 0, blend: false };
+      const m = mouthAt(o); S.mouthDX = m.x; S.mouthH = gy() - m.y;
+    } catch { S.mouthDX = 30; S.mouthH = 40; }
+    if (!isFinite(S.mouthDX) || !isFinite(S.mouthH) || S.mouthH < 8) { S.mouthDX = 30; S.mouthH = 40; }
   }
   // The dog's reach for this throw (shown as a band on the field), and the swipe power scale so that
   // a normal swipe lands near it and a full-length swipe overshoots it by about a third.
   function computeReach() {
-    try { const d = S.dg, o = { x: d.x, y: gy(), scale: dogScale(), facing: 1, now: game.now(), pose: 'stand', t: 0, blend: false }; S.mouthH = gy() - mouthAt(o).y; } catch { S.mouthH = 40; }
+    catchGeom();
     let best = 3, bestS = S_MIN + 0.2, far = 0, sims = [];
     for (let st = S_MIN; st <= 1.0001; st += 0.025) {
       const r = simThrow(st, AIM_ANG); sims.push([st, r.m, r.ok]); far = Math.max(far, r.m);
       if (r.ok && r.m > best) { best = r.m; bestS = st; }
     }
-    S.reachM = Math.round(best); S._sims = sims;
+    S.reachM = Math.round(best); S._sims = sims; S.reachStrength = bestS;
     const want = Math.min(far, best * 1.35);
     const hit = sims.find(([, m]) => m >= want);
     S.powerMax = Math.max(Math.min(1, bestS + 0.1), hit ? hit[0] : 1);
@@ -111,15 +135,6 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     return { x: o.x + o.facing * b.w * 0.42, y: b.y + b.h * 0.3 };
   }
 
-  // Predict where the disc reaches catch height (from current state).
-  function predictLanding(dc) {
-    const sim = { ...dc, sim: true }; const mh = gy() - mouth().y;
-    for (let i = 0; i < 900; i++) {
-      stepDisc(sim, 1 / 60);
-      if (sim.vy > 0 && sim.y > gy() - mh) return { x: sim.x, t: i / 60 };
-    }
-    return { x: sim.x, t: 15 };
-  }
   function stepDisc(dc, dt) {
     const g = S.gust && S.gust.t >= 0 && S.gust.t < S.gust.dur && !dc.sim ? S.gust.push : 0;
     dc.vx += (S.wind + g) * 18 * dt; dc.vx *= (1 - 0.16 * dt); dc.vy -= g * 6 * dt * Math.sign(g);
@@ -222,21 +237,31 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         // dog
         if (d.mode === 'react') { d.react -= dt; if (d.react <= 0) { d.mode = 'run'; d.facing = 1; } }
         if (d.mode === 'run' || d.mode === 'settle') {
-          const target = predictLanding(dc).x - 8;
+          // aim the mouth (not the body) at the spot where the disc comes down to mouth height
+          const target = (dc.vy > 0 && gy() - dc.y < S.mouthH) ? d.x : landingOf(dc).x - S.mouthDX;
           const diff = target - d.x;
-          const want = Math.sign(diff) * Math.min(dogSpeed, Math.abs(diff) * 4);
-          d.vx += (want - d.vx) * Math.min(1, dt * 5);
-          d.x += d.vx * dt;
+          chase(d, target, dt);
           if (Math.abs(d.vx) > 60) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 10) S.fx.dust(d.x - d.facing * 20, gy(), 1); }
-          else if (Math.abs(diff) < 30) { d.mode = 'settle'; d.facing = dc.x < d.x ? -1 : 1; }
+          else if (Math.abs(diff) < 30) { d.mode = 'settle'; d.facing = 1; }
         }
-        // catch test
+        // catch test: the disc passes close to the mouth (a leap raises the mouth to meet it); a disc
+        // that drops past the mouth in reach is scooped up before it touches the grass
         const mo = mouth();
-        const dist = Math.hypot(dc.x - mo.x, dc.y - mo.y);
+        const ddx = dc.x - mo.x, ddy = dc.y - mo.y;
+        const near = (ddx / reach) ** 2 + (ddy / (reach * 1.15)) ** 2 < 1;
+        const scoop = d.jumpY <= 6 && dc.vy > 0 && ddy > 0 && Math.abs(ddx) < reach && dc.y < gy() - 4;
+        // in the air the mouth sweeps up through every height below it: a disc inside that sweep is snapped
+        const sweep = d.jumpY > 6 && Math.abs(ddx) < reach && ddy > -reach * 0.5 && dc.y < gy() - S.mouthH + reach * 0.6;
+        const dist = near || scoop || sweep ? 0 : Infinity;
+        const caughtH = gy() - S.mouthH - dc.y;   // how far above the standing mouth the disc was met
         S.tapHintT = (dc.vy > 0 && Math.abs(dc.x - d.x) < 220 && d.jumpT < 0 && d.leaps === 0) ? S.tapHintT + dt : 0;
         if (S.auto && d.leaps === 0 && dc.vy > 0 && Math.abs(dc.x - d.x) < 70 && gy() - dc.y < maxJump + 70 && gy() - dc.y > maxJump * 0.6 + 30) leap(); // test autopilot
-        if (S.t > 0.35 && dc.x > X0 + 50 && dist < reach + (d.jumpY > 6 ? 10 : 0)) {
-          if (d.jumpY > 6) catchIt(d.jumpY > maxJump * 0.7 ? 'Sky-high catch!' : 'Leaping catch!', d.jumpY > maxJump * 0.7 ? 1.7 : 1.5);
+        if (S.t > 0.35 && dc.x > X0 + 50 && dist < 1) {
+          if (d.jumpY > 6) {
+            if (caughtH > maxJump * 0.6) catchIt('Sky-high catch!', 1.7);
+            else if (caughtH > maxJump * 0.25) catchIt('Leaping catch!', 1.5);
+            else catchIt('Hop catch!', 1.25);
+          }
           else if (Math.abs(d.vx) > 80) catchIt('Running catch!', 1.25);
           else catchIt('Nice catch!', 1.0);
         } else if (dc.y >= gy() - 6) { dc.y = gy() - 6; miss(); }
@@ -257,7 +282,9 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         // (handled above)
       } else if (S.phase === 'ready' || S.phase === 'intro') {
         const far = Math.max(S.reachM * M, S.preview ? S.preview.x - X0 : 0);
-        fitZoom(dt, 150, Math.max(300, far + 150), 0.95);
+        S.idleArc ??= arcPoints(S.reachStrength ?? 0.4, AIM_ANG);
+        const apex = S.preview && S.preview.arc ? S.preview.arc.apex : S.idleArc.apex;
+        fitZoom(dt, apex, Math.max(300, far + 110), 0.8);
         S.camX += (0 - S.camX) * Math.min(1, dt * 4);
         if (S.phase === 'intro' && S.t > 1.6) { S.phase = 'ready'; S.t = 0; }
         if (S.auto && S.phase === 'ready' && S.t > 0.4 && !S.disc) launch(175, -105);
@@ -311,9 +338,10 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       ctx.restore();
       // field
       const g = ctx.createLinearGradient(0, gY - 40, 0, H); g.addColorStop(0, '#9ed27f'); g.addColorStop(1, '#6fb05c');
-      ctx.fillStyle = g; ctx.fillRect(0, gY - 40, W, H - gY + 40);
+      const FW = W / Math.min(1, Z) + 60;
+      ctx.fillStyle = g; ctx.fillRect(-30, gY - 40, FW, (H - gY) / Math.min(1, Z) + 40);
       ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      for (let x = -((cam) % 120); x < W; x += 120) ctx.fillRect(x, gY - 40, 60, H);
+      for (let x = -((cam) % 120); x < FW; x += 120) ctx.fillRect(x, gY - 40, 60, H);
       // metre markers
       for (let m = 5; m <= 70; m += 5) {
         const x = X0 + m * M - cam; if (x < -40 || x > W + 40) continue;
@@ -358,6 +386,17 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         ctx.fillStyle = ok ? 'rgba(95,174,110,0.3)' : 'rgba(239,138,106,0.3)'; ctx.fill();
         ctx.restore();
         text(ctx, `${pv.m.toFixed(0)} m`, px, gY - 26, { size: 18, color: c, stroke: { color: '#fff', width: 5 } });
+      }
+      // the flight path: dotted arc for the current swipe, or a faint one to the reach flag while waiting
+      if (S.phase === 'ready' || S.phase === 'intro') {
+        const arc = S.aim && S.preview ? S.preview.arc : S.idleArc, live = !!(S.aim && S.preview);
+        if (arc && arc.length > 2) {
+          ctx.save(); ctx.lineCap = 'round';
+          ctx.setLineDash(live ? [2, 14] : [2, 18]); ctx.lineDashOffset = -t * 30;
+          ctx.strokeStyle = live ? (S.preview.ok ? 'rgba(47,122,69,0.75)' : 'rgba(239,138,106,0.8)') : 'rgba(255,255,255,0.7)';
+          ctx.lineWidth = live ? 7 : 5; ctx.beginPath(); arc.forEach((p, i) => i ? ctx.lineTo(p.x - cam, p.y) : ctx.moveTo(p.x - cam, p.y)); ctx.stroke();
+          ctx.restore();
+        }
       }
       // windsock
       windsock(ctx, X0 + 34 * M - cam * 1, gY - 40, S.wind, t);
@@ -463,6 +502,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       S.aim.x1 = p.x; S.aim.y1 = p.y; S.aim.len = Math.hypot(p.x - S.aim.x0, p.y - S.aim.y0);
       const dx = p.x - S.aim.x0, dy = p.y - S.aim.y0;
       S.preview = S.aim.len >= 40 && dx >= 4 && dy <= -4 ? simThrow(strengthOf(S.aim.len), angleOf(dx, dy)) : null;
+      if (S.preview) S.preview.arc = arcPoints(strengthOf(S.aim.len), angleOf(dx, dy));
     },
     onUp(p) {
       if (!S.aim) return;
@@ -470,9 +510,40 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       launch(a.x1 - a.x0, a.y1 - a.y0);
     },
     state: S,
+    // test hooks: start a fresh throw; ability numbers; landing of a disc state
+    _reset: () => resetThrow(), _dbg: () => ({ maxJump, reach, dogSpeed, mouthDX: S.mouthDX, mouthH: S.mouthH }), _mouth: () => mouth(), _leap: () => leap(),
   };
 
-  function windLabel() { return S.wind === 0 ? 'Calm air' : `Wind ${S.wind > 0 ? 'behind you' : 'in your face'} (${Math.abs(S.wind).toFixed(1)})`; }
+  // Wind in words (no numbers): strength band + direction. The HUD shows it as a windsock + arrows.
+  const windLevel = () => { const a = Math.abs(S.wind); return a < 0.15 ? 0 : a < 1 ? 1 : a < 2 ? 2 : 3; };
+  function windLabel() {
+    const l = windLevel(); if (!l) return 'Calm air';
+    return `${['', 'Light', 'Steady', 'Strong'][l]} ${S.wind > 0 ? 'tailwind' : 'headwind'}`;
+  }
+  // HUD wind badge: a little windsock that fills and points with the wind, plus 1-3 chevrons.
+  function windBadge(ctx, x, y, t) {
+    const l = windLevel(), dir = S.wind >= 0 ? 1 : -1;
+    ctx.save(); ctx.translate(x, y);
+    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 14); ctx.lineTo(0, -14); ctx.stroke();
+    ctx.translate(0, -12); ctx.scale(dir, 1); ctx.rotate((1 - l / 3) * 1.25 + Math.sin(t * (3 + l * 2)) * 0.07 * (l ? 1 : 0.3));
+    for (let i = 0; i < 4; i++) {
+      const w0 = 7 - i * 1.1, w1 = 7 - (i + 1) * 1.1;
+      ctx.fillStyle = i % 2 ? '#fff' : PAL.coral; ctx.beginPath();
+      ctx.moveTo(i * 9, -w0); ctx.lineTo(i * 9 + 9, -w1); ctx.lineTo(i * 9 + 9, w1); ctx.lineTo(i * 9, w0); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    ctx.restore();
+    // chevrons: how strong, pointing downfield (tailwind) or back at you (headwind)
+    const cx = x + 52;
+    if (!l) text(ctx, 'Calm', cx + 4, y - 2, { size: 14, color: PAL.cocoa, align: 'left' });
+    for (let i = 0; i < l; i++) {
+      const px = cx + i * 13 + ((t * 18 * dir) % 13 + 13) % 13 * 0.35;
+      ctx.save(); ctx.translate(px, y - 2); ctx.scale(dir, 1);
+      ctx.strokeStyle = S.wind > 0 ? '#3f7fa6' : PAL.coral; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(-4, -7); ctx.lineTo(3, 0); ctx.lineTo(-4, 7); ctx.stroke(); ctx.restore();
+    }
+  }
 
   function hud(ctx) {
     panel(ctx, 14, 14, W - 28, 92, { fill: PAL.cream, r: 22 });
@@ -487,7 +558,8 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       ctx.beginPath(); ctx.arc(x, 44, 13, 0, 7); ctx.fill(); ctx.stroke();
       if (s) text(ctx, s.pts ? '✓' : '×', x, 45, { size: 16 });
     }
-    text(ctx, windLabel(), 320, 78, { size: 14, color: PAL.cocoa });
+    windBadge(ctx, 236, 82, game.time);
+    if (windLevel()) text(ctx, S.wind > 0 ? 'Tailwind' : 'Headwind', 334, 80, { size: 14, color: PAL.cocoa, align: 'left', maxWidth: W - 128 - 334 });
     text(ctx, S.total.toFixed(1), W - 66, 46, { size: 32, color: PAL.terracotta });
     text(ctx, 'points', W - 66, 77, { size: 14, color: PAL.cocoa });
   }
