@@ -59,11 +59,11 @@ export class Petting {
     if (headish > 0.001) {
       // lean the whole head (and a little of the body) into the hand, rubbing against it
       // lean (tilt) into the hand rather than turning the face away from the person
-      P.headY += (yawTo * 0.22 + 0.1 * nuz) * headish;
+      P.headY += (yawTo * 0.22 + 0.16 * nuz) * headish;
       P.neckY += yawTo * 0.1 * headish;
       P.headP += (0.16 + pitchTo * 0.35) * headish;
       const sd = clamp(dx / (0.12 * h), -1, 1) * 0.6 + side * 0.4; // tilt toward the hand (gently when it is centred)
-      P.headR += (sd * 0.36 + 0.1 * nuz) * headish;
+      P.headR += (sd * 0.36 + 0.16 * nuz) * headish;
       P.neckP += 0.08 * headish;
       P.headPush += 0.04 * h * headish;
       P.roll += side * 0.05 * headish; P.px += side * 0.012 * h * headish;

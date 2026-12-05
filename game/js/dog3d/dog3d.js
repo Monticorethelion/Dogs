@@ -131,6 +131,8 @@ function floorMeasure(F, rig) {
 
 // Calm-motion tuning: tail wag speed cap, slow hip sway, body smoothing time constant.
 const WAG_HZ_MAX = 4.2, SWAY_HZ = 1.1, BODY_TAU = 0.075;
+// lighter smoothing where liveliness matters: head/neck (petting nuzzles) and the gait bob (stays in step with the legs)
+const BODY_TAU_CH = { headY: 0.04, headP: 0.04, headR: 0.04, neckY: 0.045, neckP: 0.045, py: 0.025, pitch: 0.03 };
 const BODY_CH = ['pitch', 'roll', 'yaw', 'px', 'py', 'pz', 'bend', 'arch', 'headY', 'headP', 'headR', 'neckY', 'neckP'];
 const ANG_CH = new Set(['roll', 'yaw']);
 
@@ -329,8 +331,10 @@ export function createDog3D(dog, opts = {}) {
       const amp = (0.08 + 0.6 * wag) * (1 + 0.45 * pw) * (1 - 0.5 * curly) * (I.D.tailType === 'stub' ? 0.6 : 1);
       // happy whole-body wiggle with the wag (strong while petted, reads from play distance)
       // A slow, gentle hip sway on its own clock (not locked to the tail), so the body never buzzes with the wag.
-      const wig = wag * wag * (0.5 + 0.5 * pw);
-      P.bend += 0.07 * wig * Math.sin(st.swayPh + Math.PI); P.yaw += 0.025 * wig * Math.sin(st.swayPh + Math.PI); P.roll += 0.012 * wig * Math.sin(st.swayPh);
+      // Hips go with the tail, but at half the wag rate (about 1-2 Hz) and only gently, so the dog reads as one happy
+      // animal without the old buzz.
+      const wig = wag * wag * (0.6 + 0.5 * pw), hip = Math.sin(st.wagPh * 0.5);
+      P.bend += 0.06 * wig * hip; P.roll += 0.03 * wig * hip; P.yaw += 0.03 * wig * Math.sin(st.swayPh + Math.PI);
       // Low-pass the body channels so nothing can shake at high frequency (fast stroking, hand jitter, spring kicks).
       this._smoothBody(dt, P);
       // secondary motion
@@ -346,8 +350,8 @@ export function createDog3D(dog, opts = {}) {
 
     _smoothBody(dt, P) {
       const F = st.bodyF || (st.bodyF = {});
-      const a = 1 - Math.exp(-dt / BODY_TAU);
       for (const k of BODY_CH) {
+        const a = 1 - Math.exp(-dt / (BODY_TAU_CH[k] || BODY_TAU));
         const v = P[k]; if (typeof v !== 'number' || !isFinite(v)) continue;
         if (F[k] === undefined || st.bodyReset) { F[k] = v; continue; }
         let d = v - F[k];

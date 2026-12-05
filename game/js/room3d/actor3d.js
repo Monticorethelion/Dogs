@@ -83,7 +83,7 @@ export class Actor3D {
   update(dt, world = {}) {
     this.t += dt;
     const now = world.now || Date.now();
-    this.vsq += (-140 * this.sq - 20 * this.vsq) * dt; // near-critically damped: one soft squash, no wobble this.sq += this.vsq * dt;
+    this.vsq += (-140 * this.sq - 20 * this.vsq) * dt; this.sq += this.vsq * dt; // near-critically damped: one soft squash, no wobble
     if (this.y > 0 || this.vy > 0) { this.vy -= 9.8 * dt; this.y += this.vy * dt; if (this.y <= 0) { this.y = 0; this.vy = 0; this.squashImpulse(0.3); } }
     this.base += (this.baseT - this.base) * Math.min(1, dt * 8);
     this.wiggle *= Math.exp(-2.5 * dt);
