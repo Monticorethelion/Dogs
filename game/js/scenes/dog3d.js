@@ -1,3 +1,260 @@
 // Dev scene: 3D dog gallery / turntable (?demo=basic&scene=dog3d). Owned by the dog piece.
+// Drag empty space = orbit camera, pinch = zoom, drag ON the dog = pet it (region under the finger).
+// Buttons: breed, age stage, action, expression, gait speed, view mode (one / breeds lineup / ages), accessory.
+// Debug helpers (harness: {"eval":"g.scenes.dog3d.show({...})"}):
+//   show({ breed, months, coat, action, expression, yaw, pitch, dist, pet: region|null, speed, wag, panting, dirty,
+//          accessory, headwear, mode: 'one'|'breeds'|'ages', lod, look: 'camera'|null, t: seconds to simulate, freeze })
+//   step(seconds)  simulate deterministically (60 Hz) e.g. before a screenshot; freeze(true|false) stops real time
+//   info()         { tris, calls, buildMs, height, length, ... } for the current dog(s)
 import { game } from '../game.js';
-export const dog3d = { enter() {}, update() {}, draw(ctx) { ctx.fillStyle = '#fbe8d3'; ctx.fillRect(0, 0, game.W, 200); } };
+import { gfx, THREE } from '../gfx/gfx.js';
+import { createCameraRig } from '../gfx/camera.js';
+import { createDog3D, ACTIONS, EXPRESSIONS } from '../dog3d/dog3d.js';
+import { BREED_IDS, BREEDS } from '../data/breeds.js';
+import { MS_PER_DOG_MONTH } from '../config.js';
+import { ui, text, PAL } from '../ui.js';
+
+const STAGE_MONTHS = { puppy: 2.5, young: 8, adult: 30, senior: 118 };
+const SPEEDS = [0, 'walk', 'trot', 'gallop'];
+const ACCS = [[null, null], ['collar_red', null], ['bandana_picnic', 'bow_pink'], ['sweater_stripe', 'hat_beanie'], ['rare_shell_collar', 'hat_party'], ['bow_tie', 'hat_straw'], ['collar_star', 'hat_crown'], ['rare_moon_bandana', 'rare_jay_hat']];
+
+function fakeDog(breed, months, coat = 0, i = 0) {
+  const b = BREEDS[breed] || BREEDS.mutt;
+  return {
+    id: 'g_' + breed + i, name: b.name, breed, birthAt: game.now() - months * MS_PER_DOG_MONTH,
+    coat: b.coats[coat % b.coats.length], personality: { energy: 0.6, cuddly: 0.7, shy: 0.2, smart: 0.5 },
+    needs: { clean: 100, hunger: 80, thirst: 80, energy: 80, fun: 70 }, accessory: null, headwear: null,
+  };
+}
+
+let floorTex = null;
+function makeFloorTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#efd9bd'; x.fillRect(0, 0, 128, 128);
+  x.fillStyle = '#e6caa6'; x.fillRect(0, 0, 64, 64); x.fillRect(64, 64, 64, 64);
+  x.fillStyle = 'rgba(255,255,255,0.18)'; x.fillRect(0, 0, 128, 3);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.repeat.set(12, 12);
+  return t;
+}
+
+export const dog3d = {
+  s: null,
+  enter(params = {}) {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf4e3cc);
+    scene.fog = new THREE.Fog(0xf4e3cc, 7, 16);
+    const hemi = new THREE.HemisphereLight(0xfff4e6, 0x9a7a5c, 1.25);
+    const sun = new THREE.DirectionalLight(0xfff0dc, 2.1);
+    sun.position.set(-1.6, 3.2, 2.4); sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+    const sc = sun.shadow.camera; sc.left = -2.2; sc.right = 2.2; sc.top = 2.2; sc.bottom = -2.2; sc.near = 0.5; sc.far = 8;
+    const fill = new THREE.DirectionalLight(0xd8e6ff, 0.45); fill.position.set(2, 1.2, -1.5);
+    scene.add(hemi, sun, sun.target, fill);
+    floorTex = floorTex || makeFloorTex();
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 48), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.95 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+    const rig = createCameraRig({ target: [0, 0.25, 0], yaw: 0.75, pitch: 0.3, dist: 1.6, fov: 38, minDist: 0.35, maxDist: 9, minPitch: -0.05, maxPitch: 1.5 });
+    this.s = {
+      scene, rig, sun, floor, dogs: [], mode: params.mode || 'one', breed: params.breed || 'corgi', stage: 'puppy', months: null, coat: 0,
+      action: 0, expr: 0, speed: 0, acc: 0, petRegion: null, finger: null, fingerHit: null, paused: false, spin: false, lod: 0, look: 'camera',
+      scroll: 0, extra: {},
+    };
+    this.rebuild();
+    gfx.use({ scene, camera: rig.camera, update: (dt) => { if (!this.s.paused) this.tick(dt); rig.update(dt); } });
+  },
+  exit() {
+    const s = this.s; if (!s) return;
+    for (const d of s.dogs) d.dispose();
+    s.floor.geometry.dispose(); s.floor.material.dispose();
+    this.s = null;
+  },
+
+  monthsNow() { const s = this.s; return s.months ?? STAGE_MONTHS[s.stage]; },
+  rebuild() {
+    const s = this.s;
+    for (const d of s.dogs) d.dispose();
+    s.dogs = [];
+    const [acc, head] = ACCS[s.acc];
+    const add = (breed, months, x, z = 0, rot = 0) => {
+      const dog = fakeDog(breed, months, s.coat, s.dogs.length);
+      dog.accessory = s.extra.accessory !== undefined ? s.extra.accessory : acc;
+      dog.headwear = s.extra.headwear !== undefined ? s.extra.headwear : head;
+      const d = createDog3D(dog, { now: game.now(), lod: s.lod, idle: s.mode === 'one' && !s.extra.noIdle });
+      d.root.position.set(x, 0, z); d.root.rotation.y = rot;
+      s.scene.add(d.root); s.dogs.push(d);
+      d.setAction(ACTIONS[s.action]); d.setExpression(EXPRESSIONS[s.expr]);
+      return d;
+    };
+    if (s.mode === 'breeds') {
+      BREED_IDS.forEach((b, i) => { const col = i % 3, row = Math.floor(i / 3); add(b, this.monthsNow(), (col - 1) * 0.85 + (row % 2) * 0.2, row * -0.95 + 1.2, 0.55); });
+      s.rig.focus({ target: [0, 0.2, -0.2], dist: 5.6, pitch: 0.42, yaw: 0.3 }, 0);
+    } else if (s.mode === 'ages') {
+      const sz = (BREEDS[s.breed] || BREEDS.mutt).size;
+      // 2x2 grid suits the portrait viewport: puppy/young in front, adult/senior behind
+      const gx = 0.27 * sz + 0.05, gz = 0.45 * sz + 0.1;
+      [['puppy', -gx, gz], ['young', gx, gz], ['adult', -gx, -gz], ['senior', gx, -gz]].forEach(([st, x, z]) => add(s.breed, STAGE_MONTHS[st], x, z, 0.4));
+      s.rig.focus({ target: [0, 0.18 * sz, 0], dist: 4.4 * sz + 1.1, pitch: 0.4, yaw: 0.0 }, 0);
+    } else {
+      add(s.breed, this.monthsNow(), 0, 0, 0);
+      const d = s.dogs[0];
+      s.rig.goal.target.set(0, d.height * 0.65, 0.05);
+    }
+    s.rig.snap && s.rig.snap();
+  },
+
+  tick(dt) {
+    const s = this.s;
+    const sp = this.speedValue();
+    s.scroll += sp * dt;
+    // the floor scrolls under a running dog so planted feet can be checked against the grid
+    if (floorTex) floorTex.offset.y = -s.scroll * 12 / 18 * (s.dogs[0] ? Math.cos(s.dogs[0].root.rotation.y) : 1) / 1;
+    const cam = s.rig.camera.position;
+    for (const d of s.dogs) {
+      d.setSpeed(sp);
+      if (s.look === 'camera' && !s.petRegion && !s.finger) d.lookAt(cam); else if (!s.finger && !s.petRegion) d.lookAt(null);
+      if (s.petRegion) d.pet({ point: this.regionPoint(d, s.petRegion), region: s.petRegion });
+      d.update(dt, game.now());
+    }
+    if (s.spin) s.rig.goal.yaw += dt * 0.5;
+    if (s.mode === 'one' && s.dogs[0] && !s.lockCam) { const d = s.dogs[0]; s.rig.goal.target.y += (d.height * 0.62 - s.rig.goal.target.y) * Math.min(1, dt * 2); }
+  },
+  speedValue() {
+    const s = this.s, d = s.dogs[0]; if (!d) return 0;
+    const v = SPEEDS[s.speed]; if (typeof v === 'number') return v;
+    const lg = d.height * 0.8;
+    const fr = Math.sqrt(9.8 * lg);
+    return { walk: 0.32, trot: 0.9, gallop: 1.9 }[v] * fr;
+  },
+  regionPoint(d, region) {
+    const v = new THREE.Vector3();
+    const h = d.height;
+    if (region === 'head' || region === 'ears') { d.anchor('head', v); if (region === 'ears') v.x += h * 0.18; v.y += h * 0.02; }
+    else if (region === 'chin') { d.anchor('mouth', v); v.y -= h * 0.08; v.z -= h * 0.06; }
+    else if (region === 'back') { d.anchor('back', v); v.y += h * 0.02; }
+    else if (region === 'belly') { d.anchor('back', v); v.y -= h * 0.5; v.x += h * 0.15; }
+    else if (region === 'chest') { d.anchor('collar', v); v.z += h * 0.05; v.y -= h * 0.1; }
+    else if (region === 'tail') d.anchor('tail', v);
+    else { d.anchor('back', v); v.x += h * 0.3; v.y -= h * 0.25; }
+    return v;
+  },
+
+  // ---------- debug helpers ----------
+  show(o = {}) {
+    const s = this.s; if (!s) return 'not in scene';
+    let re = false;
+    if (o.breed && o.breed !== s.breed) { s.breed = o.breed; re = true; }
+    if (o.months !== undefined) { s.months = o.months; re = true; }
+    if (o.stage) { s.stage = o.stage; s.months = null; re = true; }
+    if (o.coat !== undefined) { s.coat = o.coat; re = true; }
+    if (o.mode && o.mode !== s.mode) { s.mode = o.mode; re = true; }
+    if (o.lod !== undefined) { s.lod = o.lod; re = true; }
+    if (o.acc !== undefined) { s.acc = o.acc; re = true; }
+    if ('accessory' in o) { s.extra.accessory = o.accessory; re = true; }
+    if ('headwear' in o) { s.extra.headwear = o.headwear; re = true; }
+    if ('idle' in o) { s.extra.noIdle = !o.idle; re = true; }
+    if (re) this.rebuild();
+    for (const d of s.dogs) {
+      if (o.action) d.setAction(o.action, { loop: o.loop ?? true, hold: !!o.hold });
+      if (o.expression) d.setExpression(o.expression);
+      if (o.wag !== undefined) d.setWag(o.wag);
+      if (o.panting !== undefined) d.setPanting(o.panting);
+      if (o.dirty !== undefined) d.setDirty(o.dirty);
+      if (o.bark) d.bark(); if (o.yawn) d.yawn(); if (o.sneeze) d.sneeze();
+    }
+    if (o.action) s.action = Math.max(0, ACTIONS.indexOf(o.action));
+    if (o.expression) s.expr = Math.max(0, EXPRESSIONS.indexOf(o.expression));
+    if (o.speed !== undefined) s.speed = typeof o.speed === 'number' ? (SPEEDS.indexOf(o.speed) >= 0 ? SPEEDS.indexOf(o.speed) : 0) : Math.max(0, SPEEDS.indexOf(o.speed));
+    if ('pet' in o) { s.petRegion = o.pet || null; if (!o.pet) for (const d of s.dogs) d.pet(null); }
+    if ('look' in o) s.look = o.look;
+    const f = {};
+    if (o.yaw !== undefined) f.yaw = o.yaw; if (o.pitch !== undefined) f.pitch = o.pitch; if (o.dist !== undefined) f.dist = o.dist;
+    if (o.target) f.target = o.target;
+    if (o.target) s.lockCam = true;
+    if (o.frame && s.dogs[0]) { const d = s.dogs[0]; f.target = [0, d.height * 0.62, d.length * 0.08]; f.dist = (o.frame === true ? 1 : o.frame) * Math.max(d.height * 3.4, d.length * 3.1); s.lockCam = true; }
+    if (Object.keys(f).length) { s.rig.focus(f, 0); s.rig.snap(); }
+    if (o.spin !== undefined) s.spin = !!o.spin;
+    if ('bind' in o) for (const d of s.dogs) d._bind = !!o.bind;
+    if (o.t) this.step(o.t);
+    if (o.freeze !== undefined) s.paused = !!o.freeze;
+    return this.info();
+  },
+  step(sec) { const s = this.s; const n = Math.round(sec * 60); for (let i = 0; i < n; i++) { this.tick(1 / 60); s.rig.update(1 / 60); } return true; },
+  freeze(b = true) { this.s.paused = b; return b; },
+  info() {
+    const s = this.s, d = s.dogs[0];
+    return { mode: s.mode, breed: s.breed, months: this.monthsNow(), action: d && d.action, expr: d && d.expression, dogs: s.dogs.length,
+      tris: s.dogs.reduce((a, x) => a + x.info.tris, 0), calls: gfx.stats.calls, frameTris: gfx.stats.tris, buildMs: d && d.info.buildMs, modelMs: d && d.info.modelMs,
+      height: d && +d.height.toFixed(3), length: d && +d.length.toFixed(3), petting: d && +d.petting.toFixed(2) };
+  },
+
+  // ---------- input ----------
+  onDown(p) {
+    const s = this.s;
+    const hits = gfx.pick(p, s.dogs.flatMap(d => d.hitMeshes));
+    if (hits.length) {
+      const h = hits[0]; const d = s.dogs.find(x => x.hitMeshes.includes(h.object));
+      s.finger = { d, id: p.id }; s.petRegion = null;
+      d.pet({ point: h.point, region: d.regionAt(h) }); s.fingerHit = { p: { x: p.x, y: p.y }, region: d.regionAt(h) }; s.lastRegion = s.fingerHit.region;
+      return;
+    }
+    s.rig.gesture.down(p);
+  },
+  onMove(p) {
+    const s = this.s;
+    if (s.finger) {
+      const d = s.finger.d;
+      const hits = gfx.pick(p, d.hitMeshes);
+      if (hits.length) { const r = d.regionAt(hits[0]); d.pet({ point: hits[0].point, region: r }); s.fingerHit = { p: { x: p.x, y: p.y }, region: r }; s.lastRegion = r; }
+      d.lookAt(hits.length ? hits[0].point : null);
+      return;
+    }
+    s.rig.gesture.move(p);
+  },
+  onUp(p) {
+    const s = this.s;
+    if (s.finger) { s.finger.d.pet(null); s.finger = null; s.fingerHit = null; return; }
+    s.rig.gesture.up(p);
+  },
+
+  draw(ctx) {
+    const s = this.s; if (!s) return;
+    const W = game.W, H = game.H || 960;
+    const d = s.dogs[0];
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,250,242,0.82)'; ctx.fillRect(0, 0, W, 64);
+    const name = s.mode === 'breeds' ? 'All breeds' : (BREEDS[s.breed] || BREEDS.mutt).name;
+    text(ctx, `${name} · ${s.mode === 'ages' ? 'puppy → senior' : s.months != null ? s.months + ' mo' : s.stage}`, W / 2, 22, { size: 22, color: PAL.ink });
+    const inf = d ? `${ACTIONS[s.action]} · ${EXPRESSIONS[s.expr]} · ${SPEEDS[s.speed] || 'idle'} · ${s.dogs.reduce((a, x) => a + x.info.tris, 0)} tris · ${gfx.stats.calls} calls` : '';
+    text(ctx, inf, W / 2, 48, { size: 15, color: PAL.cocoa || '#6b4a3a', weight: 700 });
+    if (s.fingerHit) {
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.strokeStyle = 'rgba(90,61,49,0.6)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(s.fingerHit.p.x, s.fingerHit.p.y, 18, 0, 7); ctx.fill(); ctx.stroke();
+      text(ctx, s.fingerHit.region, s.fingerHit.p.x, s.fingerHit.p.y - 32, { size: 15 });
+    }
+    if (s.petRegion && d) {
+      const v = this.regionPoint(d, s.petRegion); const q = gfx.toLogical(v);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.strokeStyle = 'rgba(90,61,49,0.55)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(q.x, q.y, 20, 15, 0, 0, 7); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+    // controls
+    const bw = 124, bh = 46, gap = 8, y0 = H - 2 * (bh + gap) - 14;
+    const row = (y, items) => { const tw = items.length * bw + (items.length - 1) * gap; let x = (W - tw) / 2; for (const it of items) { ui.button(ctx, { id: 'd3_' + it.id, x, y, w: bw, h: bh, label: it.label, style: it.style || 'secondary', size: 17, onTap: it.onTap, sound: false }); x += bw + gap; } };
+    const S = this;
+    row(y0, [
+      { id: 'breed', label: s.mode === 'breeds' ? 'Lineup' : (BREEDS[s.breed] || {}).name?.split(' ')[0] || s.breed, onTap() { const i = BREED_IDS.indexOf(s.breed); s.breed = BREED_IDS[(i + 1) % BREED_IDS.length]; s.coat = 0; S.rebuild(); } },
+      { id: 'age', label: s.mode === 'ages' ? 'All ages' : s.stage, onTap() { const k = Object.keys(STAGE_MONTHS); s.stage = k[(k.indexOf(s.stage) + 1) % k.length]; s.months = null; S.rebuild(); } },
+      { id: 'act', label: ACTIONS[s.action], onTap() { s.action = (s.action + 1) % ACTIONS.length; s.dogs.forEach(d => d.setAction(ACTIONS[s.action])); } },
+      { id: 'expr', label: EXPRESSIONS[s.expr], onTap() { s.expr = (s.expr + 1) % EXPRESSIONS.length; s.dogs.forEach(d => d.setExpression(EXPRESSIONS[s.expr])); } },
+    ]);
+    row(y0 + bh + gap, [
+      { id: 'speed', label: SPEEDS[s.speed] || 'idle', onTap() { s.speed = (s.speed + 1) % SPEEDS.length; } },
+      { id: 'mode', label: s.mode, onTap() { const m = ['one', 'breeds', 'ages']; s.mode = m[(m.indexOf(s.mode) + 1) % 3]; S.rebuild(); } },
+      { id: 'acc', label: s.acc ? 'outfit ' + s.acc : 'no outfit', onTap() { s.acc = (s.acc + 1) % ACCS.length; s.extra = {}; S.rebuild(); } },
+      { id: 'coat', label: 'coat ' + (s.coat + 1), onTap() { s.coat++; S.rebuild(); } },
+    ]);
+  },
+  onBack() { game.go('home'); return true; },
+};

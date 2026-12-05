@@ -1,5 +1,5 @@
 // 3D dog: model, rig, animation, petting reactions, growth. CONTRACT (other scenes code against this;
-// keep signatures stable). PLACEHOLDER implementation until the dog piece replaces the body of this file.
+// keep signatures stable).
 //
 //   import { createDog3D, ACTIONS } from '../dog3d/dog3d.js';
 //   const d3 = createDog3D(dog, { now: game.now() });   // dog = save object from state.js
@@ -29,39 +29,337 @@
 // d3.dispose()
 //
 // Scale: 1 unit = 1 m. Adult retriever ~0.58 m at the shoulder; a corgi puppy ~0.15 m.
+//
+// ADDITIONS (optional, backwards compatible):
+//   createDog3D(dog, { now, lod = 0 | 1, idle = true, accessory, headwear, shadows = true })
+//      lod 1 = lighter mesh (~60% triangles) for crowds / far dogs. accessory/headwear override the dog's worn items
+//      (null = none). idle = personality-driven idle fidgets while standing still (glance, sniff, sit, scratch, yawn...).
+//   d3.setIdle(bool)               turn idle fidgets on/off (e.g. during scripted moments)
+//   d3.setLod(0|1)                 rebuild at another detail level
+//   d3.chew(0..1)                  jaw chewing amount (eating from the hand)
+//   d3.meshes                      visible meshes (body, eyes, highlights, accessories) e.g. for outlines/layers
+//   d3.info                        { tris, buildMs, bones, lod } for debugging budgets
+//   d3.expression, d3.petting      current expression name; current pet weight 0..1 (eased)
+//   d3.headLocal(outVec3)          head position in dog (root) space
+//   ACTIONS, EXPRESSIONS, REGIONS  lists
+// Files: params.js (breed + age -> dimensions/palette), sdf.js (smooth body surface), model.js (geometry + skeleton),
+// rig.js (FK/IK), anim.js (actions, gaits, blending), face.js (expressions), petting.js, accessories.js, materials.js.
 import { THREE } from '../gfx/gfx.js';
-import { growthOf, stageOf } from '../state.js';
-import { BREEDS } from '../data/breeds.js';
-import { coatOf } from '../dog/proportions.js';
+import { params3 } from './params.js';
+import { buildModel, makeBones } from './model.js';
+import { Rig } from './rig.js';
+import { Animator, ONE_SHOTS } from './anim.js';
+import { Face, EXPR } from './face.js';
+import { Petting, REGIONS } from './petting.js';
+import { buildAccessories } from './accessories.js';
+import { makeFurMaterial, eyeMaterial, highlightMaterial, proxyMaterial } from './materials.js';
 
 export const ACTIONS = ['stand', 'sit', 'lie', 'sleep', 'beg', 'roll', 'belly', 'jump', 'eat', 'drink', 'shake', 'spin',
   'playdead', 'bow', 'dig', 'sniff', 'scratch', 'shakeoff', 'paw'];
 export const EXPRESSIONS = ['happy', 'neutral', 'sad', 'excited', 'sleepy', 'curious', 'blissful'];
+export { REGIONS };
 
-export function createDog3D(dog, { now = Date.now() } = {}) {
-  const breed = BREEDS[dog.breed] || BREEDS.mutt;
-  const g = growthOf(dog, now);
-  const size = breed.size * (0.38 + 0.62 * g);
-  const coat = coatOf(dog);
-  const mat = new THREE.MeshStandardMaterial({ color: coat.base, roughness: 0.9 });
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+// ---------- geometry cache (shared between dogs with the same look; ref-counted) ----------
+const cache = new Map();
+function getModel(D) {
+  let e = cache.get(D.key);
+  if (!e) { e = { m: buildModel(D), refs: 0 }; cache.set(D.key, e); }
+  e.refs++;
+  return e;
+}
+function releaseModel(e) {
+  if (--e.refs > 0) return;
+  // keep a few unused models around (gallery flips back and forth)
+  e.idle = performance.now();
+  const unused = [...cache.entries()].filter(([, v]) => v.refs <= 0).sort((a, b) => a[1].idle - b[1].idle);
+  while (unused.length > 6) { const [k, v] = unused.shift(); v.m.geo.dispose(); v.m.eyeGeo.dispose(); v.m.hlGeo.dispose(); cache.delete(k); }
+}
+
+let proxyGeo = null;
+function proxySphere() { if (!proxyGeo) proxyGeo = new THREE.SphereGeometry(1, 10, 8); return proxyGeo; }
+
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
+
+export function createDog3D(dog, opts = {}) {
   const root = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.14 * size, 0.3 * size, 4, 12), mat);
-  body.rotation.x = Math.PI / 2; body.position.y = 0.4 * size; body.castShadow = true;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14 * size, 16, 12), mat);
-  head.position.set(0, 0.58 * size, 0.28 * size); head.castShadow = true;
-  root.add(body, head);
-  body.userData.region = 'back'; head.userData.region = 'head';
-  const d3 = {
-    root, dog, height: 0.55 * size, length: 0.6 * size, action: 'stand', actionDone: true, hitMeshes: [body, head],
-    _speed: 0, _t: 0,
-    update(dt) { this._t += dt; body.position.y = 0.4 * size + Math.abs(Math.sin(this._t * 10)) * 0.02 * Math.min(1, this._speed); },
-    setSpeed(v) { this._speed = v; }, setTurn() {},
-    setAction(n) { this.action = n; this.actionDone = true; },
-    lookAt() {}, setExpression() {}, setWag() {}, setPanting() {}, setDirty() {}, pet() {}, bark() {}, yawn() {}, sneeze() {},
-    regionAt(hit) { return hit && hit.object && hit.object.userData.region || 'body'; },
-    anchor(name, out = new THREE.Vector3()) { return (name === 'tail' ? body : head).getWorldPosition(out); },
-    holdItem() {},
-    dispose() { body.geometry.dispose(); head.geometry.dispose(); mat.dispose(); },
+  root.name = 'dog3d';
+  const furMat = makeFurMaterial();
+  const st = {
+    lod: opts.lod || 0, idle: opts.idle !== false, now: opts.now ?? Date.now(),
+    speed: 0, turn: 0, wagSet: null, dirtSet: null, look: null, lookV: new THREE.Vector3(), held: null, chew: 0,
+    headY: 0, headP: 0, wagPh: Math.random() * 6, checkT: 0, acc: opts,
+    glance: null, idleT: 2 + Math.random() * 3,
   };
+  let inst = null;
+  const anim0 = { pers: dog.personality };
+  let animator = null, face = null;
+  const pet = new Petting();
+  const sec = { ear: [{ x: 0, z: 0, vx: 0, vz: 0 }, { x: 0, z: 0, vx: 0, vz: 0 }], tail: [], hp: null, hv: new THREE.Vector3(), ha: new THREE.Vector3(),
+    pp: null, pv: new THREE.Vector3(), pa: new THREE.Vector3() };
+
+  function wornKey() { return String(opts.headwear !== undefined ? opts.headwear : dog.headwear) + '|' + String(opts.accessory !== undefined ? opts.accessory : dog.accessory); }
+
+  function build(now) {
+    const t0 = performance.now();
+    const D = params3(dog, now, st.lod);
+    const entry = getModel(D);
+    const M = entry.m;
+    const bones = makeBones(M);
+    const body = new THREE.SkinnedMesh(M.geo, furMat);
+    body.add(bones[0]);
+    body.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(bones);
+    body.bind(skeleton, new THREE.Matrix4());
+    body.castShadow = opts.shadows !== false; body.receiveShadow = false; body.frustumCulled = false;
+    body.userData.region = 'body';
+    const eyeM = eyeMaterial(D.eyeColor, D.sen);
+    const eyes = new THREE.SkinnedMesh(M.eyeGeo, eyeM.material); eyes.bind(skeleton, body.bindMatrix); eyes.frustumCulled = false;
+    const hl = new THREE.SkinnedMesh(M.hlGeo, highlightMaterial()); hl.bind(skeleton, body.bindMatrix); hl.frustumCulled = false;
+    root.add(body, eyes, hl);
+    furMat.userData.u.uScale.value = D.sc;
+    const rig = new Rig(M, bones);
+    // picking proxies (invisible, cheap)
+    const L = M.L, rest = M.rest, B = M.B;
+    const proxies = [];
+    const prox = (boneName, c, r, kind, region) => {
+      const m = new THREE.Mesh(proxySphere(), proxyMaterial());
+      m.visible = false; m.scale.set(r[0], r[1], r[2]);
+      const rp = rest[boneName]; m.position.set(c[0] - rp[0], c[1] - rp[1], c[2] - rp[2]);
+      m.userData = { kind, region };
+      bones[B[boneName]].add(m); proxies.push(m); return m;
+    };
+    const hR = L.hR;
+    prox('head', L.Hc, [hR * 1.05, hR * 1.0, hR * 1.05], 'head', 'head');
+    prox('head', [(L.Mb[0] + L.Mt[0]) / 2, (L.Mb[1] + L.Mt[1]) / 2 - L.sR * 0.3, (L.Mb[2] + L.Mt[2]) / 2], [L.sR * 1.25, L.sR * 1.2, Math.max(L.sR, (L.Mt[2] - L.Mb[2]) / 2 + L.sR)], 'muzzle', 'head');
+    for (const [i, e] of L.ears.entries()) { const mid = e.pts[Math.floor(e.pts.length / 2)]; prox('ear' + e.n + '0', mid, [hR * 0.35, hR * 0.45, hR * 0.35], 'ear', 'ears'); void i; }
+    prox('ribs', [0, L.yc, L.zC], [L.cRx * 1.08, L.cRy * 1.08, L.cRz * 1.15], 'torso', 'back');
+    prox('pelvis', [0, L.yR, (L.zR + L.zC) / 2 - (L.zC - L.zR) * 0.2], [L.rRx * 1.08, L.rRy * 1.08, (L.zC - L.zR) * 0.5 + L.rRz * 0.4], 'torso', 'back');
+    prox('neck1', L.collar.c, [L.collar.r * 1.15, L.collar.r * 1.15, L.collar.r * 1.4], 'neck', 'chest');
+    const tm = Math.floor(L.NT / 2);
+    prox('tail' + tm, rest['tail' + tm], [L.tLen * 0.3 + 0.02, L.tLen * 0.3 + 0.02, L.tLen * 0.3 + 0.02], 'tail', 'tail');
+    for (const s of ['L', 'R']) {
+      prox('fore' + s, rest['fore' + s], [L.hR * 0.35, (rest['fore' + s][1] - rest['paw' + s][1]) * 0.6 + 0.01, L.hR * 0.35], 'leg', 'body');
+      prox('shin' + s, rest['shin' + s], [L.hR * 0.38, (rest['shin' + s][1] - rest['pawH' + s][1]) * 0.6 + 0.01, L.hR * 0.38], 'leg', 'body');
+    }
+    // anchors
+    const anchors = {};
+    const anc = (name, boneName, p) => { const o = new THREE.Object3D(); const rp = rest[boneName]; o.position.set(p[0] - rp[0], p[1] - rp[1], p[2] - rp[2]); bones[B[boneName]].add(o); anchors[name] = o; };
+    anc('head', 'head', L.headTop);
+    anc('mouth', 'jaw', [0, L.chin[1] + L.chinR[1] * 0.9, L.Mt[2] - L.sR * 0.05]);
+    anc('nose', 'nose', L.noseTip);
+    const tl = 'tail' + (L.NT - 1); const tr = rest[tl];
+    anc('tail', tl, [tr[0] + L.tailDir[0] * L.tLen / L.NT, tr[1] + L.tailDir[1] * L.tLen / L.NT, tr[2] + L.tailDir[2] * L.tLen / L.NT]);
+    anc('back', 'spine2', [0, L.yc + L.cRy * 0.98, (L.zC + L.zR) / 2]);
+    anc('collar', 'neck1', [L.collar.c[0] - L.collar.front[0] * L.collar.r, L.collar.c[1] - L.collar.front[1] * L.collar.r, L.collar.c[2] - L.collar.front[2] * L.collar.r]);
+    anc('pawL', 'pawL', L.front[0].Pc); anc('pawR', 'pawR', L.front[1].Pc);
+    anc('pawHL', 'pawHL', L.hind[0].Pc); anc('pawHR', 'pawHR', L.hind[1].Pc);
+    // accessories
+    const acc = buildAccessories(dog, M, bones, skeleton, body.bindMatrix, { accessory: opts.accessory, headwear: opts.headwear, parent: root });
+    inst = { D, entry, M, bones, skeleton, body, eyes, hl, eyeM, rig, proxies, anchors, acc, worn: wornKey(), coatKey: D.key };
+    if (!animator) { animator = new Animator(D, L, rest, dog.personality); face = new Face(animator.pers, D); }
+    else { animator.setLayout(D, L, rest); face.D = D; }
+    for (let i = sec.tail.length; i < L.NT; i++) sec.tail.push({ x: 0, y: 0, vx: 0, vy: 0 });
+    d3.height = L.withers * (1 - 0.04 * D.sen); d3.length = L.length;
+    d3.hitMeshes.length = 0; d3.hitMeshes.push(...proxies);
+    d3.meshes = [body, eyes, hl, ...acc.meshes];
+    d3.info = { tris: L.tris, buildMs: Math.round((performance.now() - t0) * 10) / 10, modelMs: Math.round(L.buildMs * 10) / 10, bones: bones.length, lod: st.lod, key: D.key };
+    if (st.held) anchors.mouth.add(st.held);
+    rig.fk();
+  }
+  function teardown() {
+    if (!inst) return;
+    if (st.held && st.held.parent) st.held.parent.remove(st.held);
+    inst.acc.dispose();
+    root.remove(inst.body, inst.eyes, inst.hl);
+    inst.skeleton.dispose();
+    inst.eyeM.release();
+    releaseModel(inst.entry);
+    inst = null;
+  }
+
+  const d3 = {
+    root, dog, height: 0, length: 0, hitMeshes: [], meshes: [], info: null,
+    get action() { return animator.action; },
+    get actionDone() { return animator.done; },
+    get expression() { return face.expr; },
+    get petting() { return pet.w; },
+
+    update(dt, now) {
+      dt = Math.min(0.1, Math.max(0, dt || 0));
+      if (now !== undefined) st.now = now;
+      st.checkT -= dt;
+      if (st.checkT <= 0) {
+        st.checkT = 1;
+        const D = params3(dog, st.now, st.lod);
+        if (D.key !== inst.coatKey || wornKey() !== inst.worn) { teardown(); build(st.now); }
+      }
+      const I = inst, L = I.M.L, rig = I.rig;
+      // dirt: explicit, or from the coat cleanliness need
+      const dirt = st.dirtSet ?? (dog.needs ? clamp((62 - dog.needs.clean) / 50, 0, 1) : 0);
+      furMat.userData.u.uDirt.value += (dirt - furMat.userData.u.uDirt.value) * Math.min(1, dt * 4);
+      // idle personality
+      if (this._bind) return; // debug: show the bind pose
+      this._idle(dt);
+      const P = animator.update(dt, st.speed, st.turn);
+      // look target (scene lookAt, or idle glance)
+      const hp = rig.modelPos(I.M.B.head, _v2);
+      let ty = 0, tp = 0, has = false;
+      if (st.look) {
+        _v.copy(st.look); root.worldToLocal(_v); _v.sub(hp);
+        ty = Math.atan2(_v.x, _v.z) - P.yaw; tp = Math.atan2(_v.y, Math.hypot(_v.x, _v.z)); has = true;
+        ty = Math.atan2(Math.sin(ty), Math.cos(ty));
+        if (Math.abs(ty) > 2.3) ty = Math.sign(ty) * 1.2;
+      } else if (st.glance) { ty = st.glance.y; tp = st.glance.p; has = true; }
+      const lookW = has ? (animator.eff === 'sleep' || animator.eff === 'playdead' ? 0 : animator.eff === 'belly' || animator.eff === 'roll' ? 0.3 : 1) : 0;
+      const kh = 1 - Math.exp(-dt * 5);
+      const wantY = clamp(ty, -1.25, 1.25) * lookW, wantP = clamp(tp, -0.6, 0.65) * lookW;
+      st.headY += (wantY - st.headY) * kh; st.headP += (wantP - st.headP) * kh;
+      P.neckY += st.headY * 0.4; P.headY += st.headY * 0.6;
+      P.neckP += st.headP * 0.35; P.headP += st.headP * 0.65;
+      // petting
+      const pw = pet.update(dt, P, animator, { T: animator.T, L, rest: I.M.rest, headPos: [hp.x, hp.y, hp.z] }) || 0;
+      // face
+      face.update(dt, P, { T: animator.T, petW: pw, eyeYaw: has ? clamp((wantY - st.headY) * 1.3, -0.5, 0.5) : 0, eyePitch: has ? clamp((wantP - st.headP) * 1.3, -0.35, 0.4) : 0, chew: st.chew * (0.2 + 0.2 * Math.sin(animator.T * TAU * 2.5)) });
+      if (st.held) P.jaw = Math.max(P.jaw, 0.28);
+      // senior: lower head carriage
+      const sen = I.D.sen;
+      if (sen) { P.neckP -= 0.12 * sen; P.arch -= 0.04 * sen; }
+      // wag
+      let wag = Math.max(st.wagSet ?? 0, face.wagExpr || 0, pw * 0.95);
+      if (P.wag <= 0) wag *= 0.05; else wag = Math.max(wag, P.wag > 0.35 ? P.wag : 0);
+      const wagHz = (1.6 + 4.2 * wag) * (P.wagHz > 2.3 ? P.wagHz / 2.3 : 1) * (1 - 0.25 * sen);
+      st.wagPh += wagHz * TAU * dt;
+      const curly = Math.min(1, Math.abs(P.tailCurl) / 3);
+      const amp = (0.08 + 0.6 * wag) * (1 - 0.5 * curly) * (I.D.tailType === 'stub' ? 0.6 : 1);
+      P.bend += 0.1 * wag * wag * Math.sin(st.wagPh + Math.PI); P.px += 0.004 * wag * wag * L.withers * Math.sin(st.wagPh);
+      // secondary motion
+      this._secondary(dt, P, amp);
+      rig.apply(P, sec);
+      // charms
+      I.acc.update(dt, sec.na);
+    },
+
+    _secondary(dt, P, amp) {
+      const I = inst, rig = I.rig, B = I.M.B;
+      if (dt <= 0) return;
+      root.updateWorldMatrix(true, false);
+      // head acceleration (world) -> head local
+      const hw = rig.modelPos(B.head, _v).applyMatrix4(root.matrixWorld);
+      if (!sec.hp) { sec.hp = hw.clone(); }
+      const v = hw.clone().sub(sec.hp).divideScalar(dt); sec.hp.copy(hw);
+      const a = v.clone().sub(sec.hv).divideScalar(dt); sec.hv.copy(v);
+      sec.ha.lerp(a.clampLength(0, 60), 0.35);
+      rig.modelQuat(B.head, _q);
+      const qInv = root.getWorldQuaternion(new THREE.Quaternion()).multiply(_q).invert();
+      const al = sec.ha.clone().applyQuaternion(qInv);
+      sec.na = al;
+      const hang = !(I.D.earType === 'prick' || I.D.earType === 'tipped');
+      const k = hang ? 380 : 1300, c = hang ? 7.5 : 24, g = hang ? 0.045 : 0.012;
+      for (let e = 0; e < 2; e++) {
+        const s = sec.ear[e], side = e ? -1 : 1;
+        s.vx += (-k * s.x - c * s.vx + al.z * g * 1.0) * dt;
+        s.vz += (-k * s.z - c * s.vz + (-al.y * g * 0.9 - side * al.x * g * 0.7)) * dt;
+        s.x = clamp(s.x + s.vx * dt, -0.8, 0.8); s.z = clamp(s.z + s.vz * dt, -0.6, 0.9);
+      }
+      // pelvis acceleration drives the tail; wag is a travelling wave down the chain
+      const pw = rig.modelPos(B.pelvis, _v).applyMatrix4(root.matrixWorld);
+      if (!sec.pp) sec.pp = pw.clone();
+      const pv = pw.clone().sub(sec.pp).divideScalar(dt); sec.pp.copy(pw);
+      const pa = pv.clone().sub(sec.pv).divideScalar(dt); sec.pv.copy(pv);
+      sec.pa.lerp(pa.clampLength(0, 60), 0.3);
+      const n = sec.tail.length;
+      for (let i = 0; i < n; i++) {
+        const s = sec.tail[i];
+        s.vx += (-300 * s.x - 9 * s.vx - sec.pa.y * 0.03 * (i ? 0.5 : 1)) * dt;
+        s.x = clamp(s.x + s.vx * dt, -0.6, 0.6);
+        s.y = amp * Math.sin(st.wagPh - i * 0.75) * (i === 0 ? 1 : 0.42);
+      }
+    },
+
+    _idle(dt) {
+      const A = animator;
+      const still = st.idle && st.speed < 0.05 && A.action === 'stand' && pet.w < 0.05 && !st.held && (!A.override || A.override.idle);
+      if (st.glance) { st.glance.t -= dt; if (st.glance.t <= 0) st.glance = null; }
+      if (!still) { if (A.override && A.override.idle) A.setOverride(null); st.idleT = Math.max(st.idleT, 1.5); return; }
+      if (A.override) return;
+      st.idleT -= dt;
+      if (st.idleT > 0) return;
+      const p = A.pers, en = p.energy ?? 0.5, shy = p.shy ?? 0.3, cud = p.cuddly ?? 0.5;
+      st.idleT = (2.5 + Math.random() * 4.5) * (1.25 - 0.5 * en);
+      const opts = [
+        ['glance', 3 + 3 * shy], ['sniff', 1.5 + en], ['sit', 1.2 + 1.5 * (1 - en)], ['lie', 0.4 * (1 - en)], ['scratch', 0.6],
+        ['yawn', 0.6 + 0.8 * (1 - en)], ['shakeoff', 0.25], ['bow', 0.7 * en], ['tilt', 1 + cud * 0.5], ['spin', 0.3 * en * en],
+      ];
+      let tot = opts.reduce((s, o) => s + o[1], 0), r = Math.random() * tot, pick = 'glance';
+      for (const [n, w] of opts) { r -= w; if (r <= 0) { pick = n; break; } }
+      const setO = (n, dur) => { A.setOverride(n, dur); if (A.override) A.override.idle = true; };
+      switch (pick) {
+        case 'glance': st.glance = { y: (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random() * 0.7) * (1 + 0.3 * shy), p: (Math.random() - 0.5) * 0.4 - 0.2 * shy, t: 1 + Math.random() * 1.6 }; break;
+        case 'sniff': setO('sniff', 2 + Math.random() * 1.5); break;
+        case 'sit': setO('sit', 4 + Math.random() * 5 * (1.3 - en)); st.idleT += 2; break;
+        case 'lie': setO('lie', 6 + Math.random() * 6); st.idleT += 4; break;
+        case 'scratch': setO('scratch', ONE_SHOTS.scratch); break;
+        case 'shakeoff': setO('shakeoff', ONE_SHOTS.shakeoff); break;
+        case 'spin': setO('spin', ONE_SHOTS.spin); break;
+        case 'bow': setO('bow', 1.6); break;
+        case 'yawn': face.play('yawn'); break;
+        case 'tilt': st.glance = { y: 0.1, p: 0.1, t: 1.4 }; face.play('tilt'); break;
+      }
+    },
+
+    setSpeed(v) { st.speed = Math.abs(v) < 1e-4 ? 0 : v; },
+    setTurn(w) { st.turn = w || 0; },
+    setAction(name, o = {}) { if (animator.override) animator.setOverride(null); animator.setAction(ACTIONS.includes(name) ? name : 'stand', o); },
+    lookAt(p) { if (p) { st.lookV.copy(p); st.look = st.lookV; } else st.look = null; },
+    setExpression(n) { face.setExpression(EXPR[n] ? n : 'happy'); },
+    setWag(w) { st.wagSet = w == null ? null : clamp(w, 0, 1); },
+    setPanting(p) { face.pantSet = clamp(p || 0, 0, 1); },
+    setDirty(d) { st.dirtSet = d == null ? null : clamp(d, 0, 1); },
+    setIdle(b) { st.idle = !!b; if (!b && animator.override && animator.override.idle) animator.setOverride(null); },
+    setLod(l) { l = l ? 1 : 0; if (l !== st.lod) { st.lod = l; teardown(); build(st.now); } },
+    chew(v) { st.chew = clamp(v || 0, 0, 1); },
+    pet(hit) {
+      if (!hit || !hit.point) { pet.set(null); return; }
+      _v.copy(hit.point); root.worldToLocal(_v);
+      pet.set(_v, hit.region || 'body');
+    },
+    bark() { face.play('bark'); },
+    yawn() { face.play('yawn'); },
+    sneeze() { face.play('sneeze'); },
+    regionAt(hit) {
+      if (!hit || !hit.object) return 'body';
+      const o = hit.object, k = o.userData.kind;
+      if (!k) return o.userData.region || 'body';
+      _v.copy(hit.point); o.worldToLocal(_v); // unit-sphere coords
+      if (k === 'torso') {
+        if (_v.y < -0.4) return 'belly';
+        if (o.userData.region === 'back' && _v.z > 0.45 && _v.y < 0.25 && o.parent && o.parent.name === 'ribs') return 'chest';
+        if (_v.y > 0.3) return 'back';
+        return 'body';
+      }
+      if (k === 'head') return _v.y < -0.35 && _v.z > 0.1 ? 'chin' : 'head';
+      if (k === 'muzzle') return _v.y < -0.15 ? 'chin' : 'head';
+      if (k === 'neck') return _v.y < 0 ? 'chin' : 'chest';
+      return o.userData.region || 'body';
+    },
+    anchor(name, out = new THREE.Vector3()) {
+      const a = inst.anchors[name] || inst.anchors.head;
+      a.updateWorldMatrix(true, false);
+      return out.setFromMatrixPosition(a.matrixWorld);
+    },
+    _rig() { return inst.rig; },
+    headLocal(out = new THREE.Vector3()) { return inst.rig.modelPos(inst.M.B.head, out); },
+    holdItem(obj) {
+      if (st.held && st.held !== obj && st.held.parent === inst.anchors.mouth) inst.anchors.mouth.remove(st.held);
+      st.held = obj || null;
+      if (obj) { inst.anchors.mouth.add(obj); obj.position.set(0, 0, 0); }
+    },
+    dispose() { teardown(); furMat.dispose(); if (root.parent) root.parent.remove(root); },
+  };
+  build(st.now);
+  void anim0;
   return d3;
 }

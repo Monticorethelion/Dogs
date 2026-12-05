@@ -1,0 +1,219 @@
+// Skeleton driver: applies a pose (channels from anim.js) to the bones. Spine/neck/head/tail/ears by forward
+// kinematics, legs by analytic 2-bone IK toward paw targets in dog space (root bone space), so feet stay planted.
+// All bones have identity rest rotation, so channel angles are model-axis rotations.
+import { THREE } from '../gfx/gfx.js';
+
+const V = () => new THREE.Vector3();
+const Q = () => new THREE.Quaternion();
+const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
+const _q = Q(), _q2 = Q(), _q3 = Q();
+const _a = V(), _b = V(), _c = V(), _d = V(), _t = V(), _h = V(), _p = V(), _x = V(), _y = V();
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+
+export const LEGS = ['L', 'R', 'L', 'R']; // FL FR HL HR
+
+export class Rig {
+  constructor(model, bones) {
+    this.bones = bones; this.B = model.B; this.rest = model.rest; this.L = model.L;
+    const n = this.bones.length;
+    this.mm = Array.from({ length: n }, () => new THREE.Matrix4());   // model matrices
+    this.parent = this.bones.map(b => b.parent && b.parent.isBone ? this.bones.indexOf(b.parent) : -1);
+    this.restPos = this.bones.map(b => b.position.clone());
+    const r = (k) => new THREE.Vector3(...this.rest[k]);
+    // leg rest data
+    this.legs = [0, 1, 2, 3].map(i => {
+      const s = LEGS[i], front = i < 2;
+      const names = front ? ['arm' + s, 'fore' + s, 'paw' + s] : ['thigh' + s, 'shin' + s, 'meta' + s, 'pawH' + s];
+      const P = names.map(r);
+      const d0 = names.slice(0, -1).map((_, k) => P[k + 1].clone().sub(P[k]).normalize());
+      const l = names.slice(0, -1).map((_, k) => P[k + 1].distanceTo(P[k]));
+      return { front, names, idx: names.map(k => this.B[k]), P, d0, l, side: s === 'L' ? 1 : -1 };
+    });
+    this.hinge0 = X.clone();
+    this.ear = ['L', 'R'].map(s => ({ i0: this.B['ear' + s + '0'], i1: this.B['ear' + s + '1'], side: s === 'L' ? 1 : -1 }));
+    this.tail = []; for (let i = 0; i < model.L.NT; i++) this.tail.push(this.B['tail' + i]);
+    this.eyes = ['L', 'R'].map((s, i) => ({ eye: this.B['eye' + s], up: this.B['lidU' + s], dn: this.B['lidD' + s], brow: this.B['brow' + s], e: model.L.eyes[i] }));
+    this._qs = this.bones.map(() => new THREE.Quaternion());
+  }
+
+  setRot(name, x, y, z) { const b = this.bones[this.B[name]]; _e.set(x, y, z, 'YXZ'); b.quaternion.setFromEuler(_e); return b; }
+
+  // model matrices for all bones (parents first: creation order)
+  fk() {
+    const bs = this.bones, mm = this.mm;
+    for (let i = 0; i < bs.length; i++) {
+      const b = bs[i];
+      _m.compose(b.position, b.quaternion, b.scale);
+      const p = this.parent[i];
+      if (p < 0) mm[i].copy(_m); else mm[i].multiplyMatrices(mm[p], _m);
+    }
+  }
+  modelPos(i, out) { return out.setFromMatrixPosition(this.mm[i]); }
+  modelQuat(i, out) { _m2.extractRotation(this.mm[i]); return out.setFromRotationMatrix(_m2); }
+
+  // ---------------- apply a pose ----------------
+  apply(P, S) {
+    const bs = this.bones, B = this.B, rp = this.restPos;
+    // pelvis
+    const pel = bs[B.pelvis];
+    pel.position.copy(rp[B.pelvis]).add(_t.set(P.px, P.py, P.pz));
+    _e.set(-P.pitch, P.yaw, P.roll, 'YXZ'); pel.quaternion.setFromEuler(_e);
+    // spine: arch (+ = hump), bend (+ = curve left), twist
+    const sp = [[B.spine1, 0.3], [B.spine2, 0.35], [B.spine3, 0.35]];
+    for (const [i, w] of sp) { _e.set(P.arch * w, P.bend * w, P.twist * w, 'YXZ'); bs[i].quaternion.setFromEuler(_e); }
+    // breathing (leaf bones)
+    const br = P.breath;
+    bs[B.ribs].scale.set(1 + br * 0.035, 1 + br * 0.05, 1 + br * 0.02);
+    bs[B.belly].scale.set(1 + br * 0.03, 1 + br * 0.035, 1);
+    // neck + head
+    _e.set(-P.neckP * 0.5, P.neckY * 0.5, 0, 'YXZ'); bs[B.neck1].quaternion.setFromEuler(_e);
+    _e.set(-P.neckP * 0.5, P.neckY * 0.5, 0, 'YXZ'); bs[B.neck2].quaternion.setFromEuler(_e);
+    bs[B.head].position.copy(rp[B.head]).addScaledVector(_t.set(0, 0, 1), P.headPush || 0);
+    _e.set(-P.headP, P.headY, P.headR, 'YXZ'); bs[B.head].quaternion.setFromEuler(_e);
+    // jaw + tongue + nose
+    _e.set(P.jaw * 0.62, 0, 0, 'YXZ'); bs[B.jaw].quaternion.setFromEuler(_e);
+    const T = this.L.tongue;
+    bs[B.tongue0].position.copy(rp[B.tongue0]).add(_t.set(0, 0, T.tl * 0.52 * P.tongue));
+    _e.set(P.tongue * 0.12 + P.lap * 0.3, 0, 0, 'YXZ'); bs[B.tongue0].quaternion.setFromEuler(_e);
+    _e.set(P.tongue * 0.75 * P.droop - P.lap * 0.6, 0, 0, 'YXZ'); bs[B.tongue1].quaternion.setFromEuler(_e);
+    const ns = 1 + P.sniff * 0.08; bs[B.nose].scale.set(ns, 1 - P.sniff * 0.04, 1);
+    // scapulae (gait reach)
+    for (const s of ['L', 'R']) {
+      const sw = s === 'L' ? P.scapL : P.scapR;
+      _e.set(sw, 0, 0, 'YXZ'); bs[B['scap' + s]].quaternion.setFromEuler(_e);
+    }
+    // face
+    for (const [k, E] of this.eyes.entries()) {
+      const e = E.e, side = k ? -1 : 1;
+      // gaze: yaw about up, pitch about the eye's x axis
+      _q.setFromAxisAngle(Y, P.eyeY); _q2.setFromAxisAngle(e.x ? _x.fromArray(e.x) : X, -P.eyeP);
+      bs[E.eye].quaternion.multiplyQuaternions(_q, _q2);
+      const ax = _x.fromArray(e.x);
+      const lu = (k ? P.lidUR : P.lidUL), ld = (k ? P.lidDR : P.lidDL);
+      bs[E.up].quaternion.setFromAxisAngle(ax, -0.34 + lu * (1.48 - 0.35 * ld));
+      bs[E.dn].quaternion.setFromAxisAngle(ax, -ld * 0.75);
+      const bu = k ? P.browR : P.browL;
+      bs[E.brow].position.copy(rp[E.brow]).add(_t.set(0, bu * this.L.re * 0.32, 0));
+      bs[E.brow].quaternion.setFromAxisAngle(_y.fromArray(e.f), -side * P.browIn * 0.42);
+    }
+    // ears
+    this.applyEars(P, S);
+    // tail
+    this.applyTail(P, S);
+    // legs (IK) need the body chain's model matrices
+    this.fk();
+    for (let i = 0; i < 4; i++) this.solveLeg(i, P.legs[i], P);
+  }
+
+  applyEars(P, S) {
+    const bs = this.bones, t = this.L.earType;
+    const hang = !(t === 'prick' || t === 'tipped');
+    for (let k = 0; k < 2; k++) {
+      const E = this.ear[k], s = E.side;
+      const up = P.earUp + (k ? P.earR : P.earL);
+      const sx = S ? S.ear[k].x : 0, sz = S ? S.ear[k].z : 0;
+      let rx, rz, fold;
+      if (hang) {
+        // perk: lift outward/up + forward; down/back: tuck back against the head
+        rx = (up > 0 ? -up * 0.35 : -up * 0.55) + sx;
+        rz = s * (up > 0 ? up * 0.55 : up * 0.12) + sz * s;
+        fold = 0;
+      } else {
+        rx = (up > 0 ? up * 0.25 : up * 0.9) + sx;   // forward / pinned back
+        rz = s * (up < 0 ? up * 0.55 : 0) + sz * s * 0.5;
+        fold = P.earFold;
+      }
+      _e.set(rx, 0, rz, 'YXZ'); bs[E.i0].quaternion.setFromEuler(_e);
+      _e.set((hang ? sx * 0.8 : fold), 0, hang ? sz * s * 0.8 : -s * fold * 0.15, 'YXZ'); bs[E.i1].quaternion.setFromEuler(_e);
+    }
+  }
+
+  applyTail(P, S) {
+    const bs = this.bones, n = this.tail.length;
+    for (let i = 0; i < n; i++) {
+      const sx = S ? S.tail[i].x : 0, sy = S ? S.tail[i].y : 0;
+      let rx, ry, rz = 0;
+      if (i === 0) { rx = P.tailUp + sx; ry = sy; }
+      else { rx = P.tailCurl / (n - 1) + sx; ry = P.tailSide / (n - 1) + sy; }
+      _e.set(rx, ry, rz, 'XYZ'); bs[this.tail[i]].quaternion.setFromEuler(_e);
+    }
+  }
+
+  // Analytic IK. target = wrist / ankle position in dog space. Front: arm->fore (elbow points back);
+  // hind: thigh->shin to the hock (knee points forward), metatarsal set by leg.hk.
+  solveLeg(i, leg, P) {
+    const R = this.legs[i], bs = this.bones, mm = this.mm;
+    const rootIdx = R.idx[0];
+    const parentIdx = this.parent[rootIdx];
+    const A = this.modelPos(rootIdx, _a);
+    const T = _t.set(leg.x, leg.y, leg.z);
+    // body frame (yaw/pitch/roll of the parent) for poles and hinge
+    const pq = this.modelQuat(parentIdx, _q3);
+    const pole = _p.set(0, -0.25, R.front ? -1 : 1).applyQuaternion(pq);
+    let hockT = null;
+    if (!R.front) {
+      // hock position: ankle + rest metatarsal vector rotated by hk about the body side axis
+      _c.copy(R.P[2]).sub(R.P[3]); // ankle -> hock (rest)
+      _q.setFromAxisAngle(X, -(leg.hk || 0));
+      _c.applyQuaternion(_q).applyQuaternion(pq);
+      hockT = _d.copy(T).add(_c);
+    }
+    const goal = R.front ? T : hockT;
+    const l1 = R.l[0], l2 = R.l[1];
+    const AT = _b.copy(goal).sub(A);
+    let dist = AT.length();
+    const dmax = (l1 + l2) * 0.999, dmin = Math.abs(l1 - l2) * 1.05 + 1e-4;
+    if (dist > dmax) { AT.multiplyScalar(dmax / dist); dist = dmax; }
+    if (dist < dmin) { AT.multiplyScalar(dmin / Math.max(dist, 1e-6)); dist = dmin; }
+    const dir = AT.clone().normalize();
+    const ca = Math.max(-1, Math.min(1, (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)));
+    const sa = Math.sqrt(1 - ca * ca);
+    const pperp = pole.clone().addScaledVector(dir, -pole.dot(dir));
+    if (pperp.lengthSq() < 1e-8) pperp.set(0, 0, R.front ? -1 : 1);
+    pperp.normalize();
+    const K = A.clone().addScaledVector(dir, l1 * ca).addScaledVector(pperp, l1 * sa);
+    const G = A.clone().add(AT);
+    R.err = G.distanceTo(goal);
+    const d1 = K.clone().sub(A).normalize(), d2 = G.clone().sub(K).normalize();
+    // hinge: perpendicular to the leg plane, oriented like the body x axis
+    const hinge = _h.crossVectors(pperp, dir).normalize();
+    const bodyX = _x.set(1, 0, 0).applyQuaternion(pq);
+    if (hinge.dot(bodyX) < 0) hinge.negate();
+    // segment rotations in model space -> local
+    const segQ = (k, d) => basisRot(R.d0[k], X, d, hinge, Q());
+    const q1 = segQ(0, d1), q2 = segQ(1, d2);
+    bs[R.idx[0]].quaternion.copy(pq).invert().multiply(q1);
+    bs[R.idx[1]].quaternion.copy(q1).invert().multiply(q2);
+    let qlast = q2;
+    if (!R.front) {
+      const d3 = T.clone().sub(G).normalize();
+      const q3 = basisRot(R.d0[2], X, d3, hinge, Q());
+      bs[R.idx[2]].quaternion.copy(q2).invert().multiply(q3);
+      qlast = q3;
+    }
+    // paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
+    const pawB = bs[R.idx[R.idx.length - 1]];
+    _q.setFromAxisAngle(Y, P.yaw);
+    _q2.copy(qlast);
+    _q.slerp(_q2, 1 - (leg.flat ?? 1));
+    _q2.setFromAxisAngle(X, leg.pt || 0);
+    _q.multiply(_q2);
+    pawB.quaternion.copy(qlast).invert().multiply(_q);
+  }
+}
+
+// rotation taking rest basis (d0, h0) to (d, h): R = M1 * M0^T
+const _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();
+const _u0 = V(), _u1 = V(), _w0 = V(), _w1 = V(), _hh = V();
+function basisRot(d0, h0, d, h, out) {
+  _hh.copy(h0).addScaledVector(d0, -h0.dot(d0)).normalize();
+  _w0.crossVectors(_hh, d0);
+  _m0.makeBasis(_hh, d0, _w0);
+  _u1.copy(h).addScaledVector(d, -h.dot(d)).normalize();
+  _w1.crossVectors(_u1, d);
+  _m1.makeBasis(_u1, d, _w1);
+  _m0.transpose();
+  _m1.multiply(_m0);
+  return out.setFromRotationMatrix(_m1);
+}

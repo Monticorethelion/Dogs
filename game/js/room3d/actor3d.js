@@ -1,0 +1,252 @@
+// Actor3D: a dog that lives on the 3D room floor (metres). It owns a Dog3D (dog3d.js contract) inside a
+// holder group, and runs the same small TASK queue the 2D DogActor had, so home brains stay simple.
+//
+//   const a = new Actor3D(dog, { x, z, heading, brain, now, parent });   parent: group for loose carried toys
+//   each frame: a.update(dt, world)   world: { now, actors, finger:{x,z}|null, camPos: Vector3, ... }
+//   a.plan([...]) a.queue(...) a.hold(pose, opts) a.release() a.hop(px) a.squashImpulse(v) a.emote(kind, s) a.look(vec3, s)
+//   a.head(out) a.mouth(out) (world)  a.headScreen() (logical px)  a.pick(p) -> { point, region } | null
+// Tasks:
+//   { type:'goto', x, z, run, stop = 0.06, speedMul, face }           face: angle | {x,z} | 'camera' (on arrival)
+//   { type:'follow', target: () => ({x,z}) | null, dur, run, stop }
+//   { type:'pose', pose, dur, expression, tailWag, lookAt, face, wiggle, onTick(a,dt,task) }
+//   { type:'do', fn(a) }      every task: tag, onStart, onEnd, until(a), ignoreFinger
+// lookAt: Vector3 | {x,y,z} | (a) => ... | 'camera'
+import { THREE, gfx } from '../gfx/gfx.js';
+import { createDog3D } from '../dog3d/dog3d.js';
+import { moodOf, stageOf } from '../state.js';
+import { PAL } from '../ui.js';
+import { drawBubbleIcon } from '../dog/actor.js';
+import { ROOM } from './layout.js';
+import { toyMesh } from './props.js';
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrap = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+const ONESHOT = new Set(['roll', 'spin', 'jump', 'shakeoff', 'scratch']);
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+
+export class Actor3D {
+  constructor(dog, { x = 0, z = 0, heading = 0, brain, now = Date.now(), parent = null } = {}) {
+    this.dog = dog; this.d3 = createDog3D(dog, { now });
+    this.holder = new THREE.Group(); this.holder.rotation.order = 'YXZ'; this.holder.add(this.d3.root);
+    this.holder.name = 'dog_' + dog.id;
+    this.parent = parent;
+    this.x = x; this.z = z; this.heading = heading; this.y = 0; this.vy = 0; this.base = 0; this.baseT = 0;
+    this.brain = brain || (() => null);
+    this.pose = 'stand'; this.expression = 'happy'; this.tailWag = 0.5; this.lookAt = null;
+    this.t = Math.random() * 10; this.tasks = []; this.cur = null; this.memo = {};
+    this.sq = 0; this.vsq = 0; this.wiggle = 0; this.lean = 0; this.leanT = 0;
+    this.bubble = null; this.idleFor = 0; this.moving = false; this.speed = 0; this.turnRate = 0;
+    this.lookOverride = null; this.lookOverrideT = 0;
+    this.carry = null; this.carryMesh = null; this.carryLoose = false;
+    this._act = null; this._expr = null; this._wag = -1; this._dirty = -1; this.lastLook = null;
+    this.noFloorClamp = false;
+    this.sync(0);
+  }
+  get h() { return this.d3.height || 0.3; }
+  get len() { return this.d3.length || this.h * 1.4; }
+  get rad() { return Math.max(0.1, this.len * 0.42); }
+  get walkSpeed() { return 0.3 + 0.55 * this.h; }
+  stage(now) { return stageOf(this.dog, now).id; }
+
+  // ---------------------------------------------------------- task API (same shape as DogActor)
+  plan(tasks) { this._end(); this.tasks = [...tasks]; this.cur = null; return this; }
+  queue(...tasks) { this.tasks.push(...tasks); return this; }
+  busy() { return !!this.cur || this.tasks.length > 0; }
+  isDoing(tag) { return (this.cur && this.cur.tag === tag) || this.tasks.some(t => t.tag === tag); }
+  hold(pose = 'stand', opts = {}) { const t = { type: 'pose', pose, dur: Infinity, ...opts }; this.plan([t]); this._start(t); this.cur = t; this.tasks.shift(); return t; }
+  release() { this.plan([]); }
+  hop(px = 100) { if (this.y <= 0.001) { const hm = px * 0.0011 * clamp(this.h / 0.35, 0.6, 1.3); this.vy = Math.sqrt(2 * 9.8 * hm); } }
+  squashImpulse(v = 0.3) { this.vsq += v * 12; }
+  emote(kind, dur = 2.2) { this.bubble = { kind, t: 0, dur }; }
+  look(p, secs = 1.2) { this.lookOverride = p; this.lookOverrideT = secs; }
+  _start(t) { t.age = 0; if (t.onStart) t.onStart(this, t); if (t.type === 'pose' && ONESHOT.has(t.pose)) this._act = null; }
+  _end() { const c = this.cur; this.cur = null; if (c && c.onEnd) c.onEnd(this, c); }
+
+  faceAngle(f, world) {
+    if (f == null) return null;
+    if (typeof f === 'number') return f;
+    if (f === 'camera') { const c = world && world.camPos; return c ? Math.atan2(c.x - this.x, c.z - this.z) : null; }
+    if (typeof f === 'function') return this.faceAngle(f(this), world);
+    return Math.atan2(f.x - this.x, f.z - this.z);
+  }
+  resolveLook(l, world) {
+    if (!l) return null;
+    if (typeof l === 'function') l = l(this);
+    if (!l) return null;
+    if (l === 'camera') return world && world.camPos ? _v2.copy(world.camPos) : null;
+    if (l.isVector3) return l;
+    return _v2.set(l.x, l.y ?? this.h, l.z);
+  }
+
+  // ---------------------------------------------------------- per frame
+  update(dt, world = {}) {
+    this.t += dt;
+    const now = world.now || Date.now();
+    this.vsq += (-140 * this.sq - 11 * this.vsq) * dt; this.sq += this.vsq * dt;
+    if (this.y > 0 || this.vy > 0) { this.vy -= 9.8 * dt; this.y += this.vy * dt; if (this.y <= 0) { this.y = 0; this.vy = 0; this.squashImpulse(0.3); } }
+    this.base += (this.baseT - this.base) * Math.min(1, dt * 8);
+    this.wiggle *= Math.exp(-2.5 * dt);
+    this.lean += (this.leanT - this.lean) * Math.min(1, dt * 8); this.leanT *= Math.exp(-2.5 * dt);
+    if (this.bubble) { this.bubble.t += dt; if (this.bubble.t > this.bubble.dur) this.bubble = null; }
+    if (this.lookOverrideT > 0) { this.lookOverrideT -= dt; if (this.lookOverrideT <= 0) this.lookOverride = null; }
+
+    if (!this.cur) {
+      if (!this.tasks.length) { const more = this.brain(this, world); if (more && more.length) this.tasks.push(...more); }
+      if (this.tasks.length) { this.cur = this.tasks.shift(); this._start(this.cur); }
+    }
+    this.moving = false;
+    const mood = moodOf(this.dog), n = this.dog.needs;
+    let expression = n.energy < 22 ? 'sleepy' : mood < 32 ? 'sad' : mood > 70 ? 'happy' : 'neutral';
+    let tailWag = clamp(mood / 100, 0.05, 1) * (mood < 32 ? 0.3 : 1);
+    this.droop = mood < 32;
+    let pose = 'stand', lookAt = null, faceT = null;
+    const t = this.cur, h0 = this.heading;
+    if (t) {
+      t.age += dt;
+      if (t.type === 'goto' || t.type === 'follow') {
+        let tx = t.x, tz = t.z;
+        if (t.type === 'follow') { const p = t.target && t.target(this); if (p) { tx = p.x; tz = p.z; } else t.done = true; }
+        if (!t.free) { const w = ROOM.walk; tx = clamp(tx, w.x0 - 0.15, w.x1 + 0.15); tz = clamp(tz, w.z0 - 0.15, w.z1 + 0.15); }
+        const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
+        const run = typeof t.run === 'function' ? t.run(this) : t.run;
+        const sp = this.walkSpeed * (run ? 2.6 : 1) * (t.speedMul || 1) * (n.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
+        const stop = typeof t.stop === 'function' ? t.stop(this) : (t.stop ?? 0.06);
+        if (d > stop) {
+          const want = Math.atan2(dx, dz), diff = wrap(want - this.heading);
+          this.heading += clamp(diff, -7 * dt, 7 * dt);
+          const align = Math.max(0.15, Math.cos(diff));
+          this.speed = Math.min(sp, this.speed + sp * 3 * dt, Math.max(0.15, d * 3));
+          const step = Math.min(d, this.speed * align * dt);
+          this.x += dx / d * step; this.z += dz / d * step;
+          this.moving = true;
+          if (t.type === 'goto' && t.age > 12) t.done = true;
+        } else {
+          this.speed = 0;
+          if (t.type === 'goto') t.done = true;
+          else pose = t.waitPose || 'stand';
+          if (t.face != null) faceT = this.faceAngle(t.face, world);
+          if (t.onReach && !t.reached) { t.reached = true; t.onReach(this, t); }
+        }
+        if (t.type === 'goto' && t.done && t.face != null) this.memo.faceAfter = this.faceAngle(t.face, world);
+        if (t.type === 'follow' && t.dur != null && t.age >= t.dur) t.done = true;
+        if (t.expression) expression = t.expression;
+        if (t.tailWag != null) tailWag = t.tailWag;
+        if (t.lookAt) lookAt = t.lookAt;
+      } else if (t.type === 'pose') {
+        pose = t.pose || 'stand';
+        if (t.expression) expression = t.expression;
+        if (t.tailWag != null) tailWag = t.tailWag;
+        if (t.lookAt) lookAt = t.lookAt;
+        if (t.face != null) faceT = this.faceAngle(t.face, world);
+        if (t.wiggle) this.wiggle = Math.max(this.wiggle, t.wiggle);
+        if (t.onTick && t.onTick(this, dt, t)) t.done = true;
+        if (t.age >= (t.dur ?? 1)) t.done = true;
+        this.speed = 0;
+      } else if (t.type === 'do') { t.fn && t.fn(this); t.done = true; }
+      if (t.until && t.until(this)) t.done = true;
+      if (t.done) this._end();
+    }
+    if (faceT == null && !this.moving && this.memo.faceAfter != null) faceT = this.memo.faceAfter;
+    if (this.moving) this.memo.faceAfter = null;
+    if (faceT != null && pose !== 'sleep') this.heading += clamp(wrap(faceT - this.heading), -5 * dt, 5 * dt);
+    if (this.memo.faceAfter != null && Math.abs(wrap(this.memo.faceAfter - this.heading)) < 0.03) this.memo.faceAfter = null;
+    if (pose !== 'sleep') {
+      if (this.lookOverride) lookAt = this.lookOverride;
+      else if (!lookAt && world.finger && !(t && t.ignoreFinger)) lookAt = { x: world.finger.x, y: 0.05, z: world.finger.z };
+      if (!lookAt && this.droop && !this.moving) lookAt = { x: this.x + Math.sin(this.heading) * 0.5, y: 0, z: this.z + Math.cos(this.heading) * 0.5 };
+      // turn round to face something behind us when standing still
+      if (lookAt && !this.moving && faceT == null && (pose === 'stand' || pose === 'sit') && !(t && t.noTurn)) {
+        const L = this.resolveLook(lookAt, world);
+        if (L) { const fa = Math.atan2(L.x - this.x, L.z - this.z), df = wrap(fa - this.heading); if (Math.abs(df) > 1.5 && Math.hypot(L.x - this.x, L.z - this.z) > this.rad) this.heading += clamp(df, -4 * dt, 4 * dt); }
+      }
+    } else { expression = 'sleepy'; lookAt = null; tailWag = 0; }
+    this.heading = wrap(this.heading);
+    this.turnRate = dt > 0 ? wrap(this.heading - h0) / dt : 0;
+    if (pose !== this.pose) { if (['sit', 'lie', 'sleep', 'beg', 'bow', 'belly', 'roll'].includes(pose)) this.squashImpulse(0.15); this.pose = pose; }
+    this.expression = expression; this.tailWag = tailWag; this.lookAt = lookAt;
+    if (this.cur || this.moving) this.idleFor = 0; else this.idleFor += dt;
+    if (!this.noFloorClamp) { const w = ROOM.walk; this.x = clamp(this.x, w.x0 - 0.2, w.x1 + 0.2); this.z = clamp(this.z, w.z0 - 0.2, w.z1 + 0.2); }
+    this.sync(dt, world, now);
+  }
+
+  // push the simulation state into the 3D dog
+  sync(dt, world = {}, now) {
+    const d3 = this.d3, H = this.holder;
+    H.position.set(this.x, this.base + this.y, this.z);
+    H.rotation.y = this.heading;
+    const wig = this.wiggle > 0.01 ? Math.sin(this.t * 42) * this.wiggle : 0;
+    H.rotation.x = this.lean; H.rotation.z = wig * 0.12;
+    const sq = clamp(this.sq, -0.5, 0.5);
+    H.scale.set(1 + sq * 0.22, 1 - sq * 0.32, 1 + sq * 0.22);
+    if (!dt && dt !== 0) return;
+    const act = this.moving ? 'stand' : this.pose;
+    if (act !== this._act) { this._act = act; d3.setAction(act, { loop: !ONESHOT.has(act) }); }
+    d3.setSpeed(this.moving ? this.speed : 0);
+    d3.setTurn && d3.setTurn(this.turnRate);
+    if (this.expression !== this._expr) { this._expr = this.expression; d3.setExpression(this.expression); }
+    if (Math.abs(this.tailWag - this._wag) > 0.02) { this._wag = this.tailWag; d3.setWag(this.tailWag); }
+    const dirty = clamp((72 - this.dog.needs.clean) / 62, 0, 1);
+    if (Math.abs(dirty - this._dirty) > 0.01) { this._dirty = dirty; d3.setDirty && d3.setDirty(dirty); }
+    d3.setPanting && d3.setPanting(this.moving && this.speed > this.walkSpeed * 1.5 ? 1 : this.expression === 'excited' ? 0.6 : 0);
+    const L = this.resolveLook(this.lookAt, world);
+    this.lastLook = L ? (this.lastLook || new THREE.Vector3()).copy(L) : null;
+    d3.lookAt(this.lastLook);
+    if (dt > 0) d3.update(dt, now);
+    if (this.carryMesh && this.carryLoose) this.mouth(this.carryMesh.position);
+  }
+
+  // ---------------------------------------------------------- carried toys
+  setCarry(id, mesh = null) {
+    if (this.carryMesh) {
+      if (!this.carryLoose) this.d3.holdItem(null);
+      if (this.carryMesh.parent) this.carryMesh.parent.remove(this.carryMesh);
+      if (this.carryOwned) disposeObj(this.carryMesh);
+    }
+    this.carry = id || null; this.carryMesh = null; this.carryLoose = false; this.carryOwned = false;
+    if (!id) return null;
+    const m = mesh || toyMesh(id); this.carryOwned = !mesh;
+    this.d3.holdItem(m);
+    if (!m.parent && this.parent) { this.parent.add(m); this.carryLoose = true; this.mouth(m.position); }
+    this.carryMesh = m;
+    return m;
+  }
+  // detach the carried mesh without disposing it (handing it to someone else)
+  dropCarry() { const m = this.carryMesh; if (m) { if (!this.carryLoose) this.d3.holdItem(null); if (m.parent) m.parent.remove(m); } this.carry = null; this.carryMesh = null; this.carryLoose = false; return m; }
+
+  // ---------------------------------------------------------- geometry
+  head(out = new THREE.Vector3()) { return this.d3.anchor('head', out); }
+  mouth(out = new THREE.Vector3()) { return this.d3.anchor('mouth', out); }
+  // horizontal distance from the paws' centre to the mouth (how far ahead of the body the muzzle reaches)
+  reach() { this.mouth(_v); const r = Math.hypot(_v.x - this.x, _v.z - this.z); return r > 0.01 && r < 1 ? r : this.len * 0.5; }
+  anchor(n, out = new THREE.Vector3()) { return this.d3.anchor(n, out); }
+  chest(out = new THREE.Vector3()) { return out.set(this.x + Math.sin(this.heading) * this.len * 0.2, this.base + this.h * 0.75, this.z + Math.cos(this.heading) * this.len * 0.2); }
+  headScreen() { this.head(_v); const q = gfx.toLogical(_v); return { x: q.x, y: q.y, behind: q.behind }; }
+  pick(p) {
+    const hits = gfx.pick(p, this.d3.hitMeshes);
+    if (!hits.length) return null;
+    const h = hits[0];
+    return { point: h.point.clone(), region: this.d3.regionAt(h) || 'body', dist: h.distance, normal: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : null, hit: h };
+  }
+  drawBubble(ctx) {
+    if (!this.bubble) return;
+    const b = this.bubble, k = Math.min(1, b.t * 5, (b.dur - b.t) * 4);
+    if (k <= 0) return;
+    this.head(_v); _v.y += Math.max(0.12, this.h * 0.55);
+    const q = gfx.toLogical(_v); if (q.behind) return;
+    ctx.save(); ctx.globalAlpha = k; ctx.translate(q.x + 18, q.y - 20 + Math.sin(b.t * 3) * 3); ctx.scale(0.55 + 0.35 * k, 0.55 + 0.35 * k);
+    ctx.fillStyle = 'rgba(59,42,34,0.15)'; ctx.beginPath(); ctx.ellipse(2, 4, 34, 27, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
+    ctx.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; ctx.moveTo(Math.cos(a) * 24 + 10, Math.sin(a) * 17); ctx.arc(Math.cos(a) * 24, Math.sin(a) * 17, 10, 0, 7); } ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, 0, 30, 22, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(-20, 28, 6, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(-30, 40, 3.5, 0, 7); ctx.fill(); ctx.stroke();
+    drawBubbleIcon(ctx, b.kind, b.t);
+    ctx.restore();
+  }
+  dispose() {
+    this.setCarry(null);
+    if (this.holder.parent) this.holder.parent.remove(this.holder);
+    this.d3.dispose();
+  }
+}
+function disposeObj(o) { o.traverse(c => { if (c.geometry) c.geometry.dispose(); const ms = Array.isArray(c.material) ? c.material : c.material ? [c.material] : []; for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); } }); }
