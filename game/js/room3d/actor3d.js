@@ -83,7 +83,7 @@ export class Actor3D {
   update(dt, world = {}) {
     this.t += dt;
     const now = world.now || Date.now();
-    this.vsq += (-140 * this.sq - 11 * this.vsq) * dt; this.sq += this.vsq * dt;
+    this.vsq += (-140 * this.sq - 20 * this.vsq) * dt; // near-critically damped: one soft squash, no wobble this.sq += this.vsq * dt;
     if (this.y > 0 || this.vy > 0) { this.vy -= 9.8 * dt; this.y += this.vy * dt; if (this.y <= 0) { this.y = 0; this.vy = 0; this.squashImpulse(0.3); } }
     this.base += (this.baseT - this.base) * Math.min(1, dt * 8);
     this.wiggle *= Math.exp(-2.5 * dt);
@@ -175,10 +175,11 @@ export class Actor3D {
     const d3 = this.d3, H = this.holder;
     H.position.set(this.x, this.base + this.y, this.z);
     H.rotation.y = this.heading;
-    const wig = this.wiggle > 0.01 ? Math.sin(this.t * 42) * this.wiggle : 0;
-    H.rotation.x = this.lean; H.rotation.z = wig * 0.12;
+    // happy wiggle: a slow, small side-to-side sway (it used to buzz at ~7 Hz and read as vibrating)
+    const wig = this.wiggle > 0.01 ? Math.sin(this.t * 2 * Math.PI * 1.6) * Math.min(this.wiggle, 0.25) : 0;
+    H.rotation.x = this.lean; H.rotation.z = wig * 0.08;
     const sq = clamp(this.sq, -0.5, 0.5);
-    H.scale.set(1 + sq * 0.22, 1 - sq * 0.32, 1 + sq * 0.22);
+    H.scale.set(1 + sq * 0.12, 1 - sq * 0.18, 1 + sq * 0.12);
     if (!dt && dt !== 0) return;
     const act = this.moving ? 'stand' : this.pose;
     if (act !== this._act) { this._act = act; d3.setAction(act, { loop: !ONESHOT.has(act) }); }

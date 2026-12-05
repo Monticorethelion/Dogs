@@ -45,7 +45,9 @@ export class Petting {
     else if (A.override && A.override.name === 'belly') { this.bellyHold -= dt; if (this.bellyHold <= 0) A.setOverride(null); }
     if (this.w < 0.002) return 0;
     const T = ctx.T, h = ctx.L.withers, rw = this.rw, w = this.w;
-    const side = this.p[0] >= 0 ? 1 : -1;
+    // smoothed hand side (-1..1) so stroking across the middle doesn't flip the lean from one frame to the next
+    this.sideS = (this.sideS ?? 0) + (clamp(this.p[0] / (0.06 * ctx.L.withers), -1, 1) - (this.sideS ?? 0)) * (1 - Math.exp(-dt * 4));
+    const side = this.sideS;
     // direction from head to the hand -> yaw/pitch
     const hp = ctx.headPos;
     const dx = this.p[0] - hp[0], dy = this.p[1] - hp[1], dz = this.p[2] - hp[2];
@@ -76,7 +78,7 @@ export class Petting {
     if (rw.back > 0.001) {
       const b = rw.back;
       P.arch += 0.22 * b; P.py += 0.018 * h * b; P.pitch -= 0.05 * b; P.roll += side * 0.07 * b;
-      P.px += this.vel[2] * 0.02 * b; P.bend += side * 0.18 * b;
+      P.px += clamp(this.vel[2], -0.5, 0.5) * 0.01 * b; P.bend += side * 0.18 * b;
       P.headY += side * 0.18 * b; P.neckY += side * 0.12 * b; P.tailUp += 0.35 * b; P.earUp -= 0.35 * b;
     }
     if (rw.body > 0.001 || rw.chest > 0.001) {
@@ -90,7 +92,7 @@ export class Petting {
       const b = rw.belly;
       // scratch-reflex kick of the hind leg nearest the hand
       const li = side > 0 ? 2 : 3;
-      const kick = Math.max(0, Math.sin(T * TAU * 4.2)) * (0.6 + 0.4 * Math.sin(T * 1.3));
+      const kick = Math.max(0, Math.sin(T * TAU * 2.6)) * (0.6 + 0.4 * Math.sin(T * 1.3));
       const l = P.legs[li];
       l.z += 0.18 * h * kick * b; l.y += 0.08 * h * kick * b; l.pt -= 0.6 * kick * b;
       P.jaw = Math.max(P.jaw, 0.35 * b); P.tongue = Math.max(P.tongue, 0.7 * b);

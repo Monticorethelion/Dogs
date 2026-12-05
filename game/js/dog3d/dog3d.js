@@ -129,6 +129,11 @@ function floorMeasure(F, rig) {
   return R;
 }
 
+// Calm-motion tuning: tail wag speed cap, slow hip sway, body smoothing time constant.
+const WAG_HZ_MAX = 4.2, SWAY_HZ = 1.1, BODY_TAU = 0.075;
+const BODY_CH = ['pitch', 'roll', 'yaw', 'px', 'py', 'pz', 'bend', 'arch', 'headY', 'headP', 'headR', 'neckY', 'neckP'];
+const ANG_CH = new Set(['roll', 'yaw']);
+
 export function createDog3D(dog, opts = {}) {
   const root = new THREE.Group();
   root.name = 'dog3d';
@@ -309,15 +314,25 @@ export function createDog3D(dog, opts = {}) {
       // senior: lower head carriage, a slight sag in the back, ears and tail carried lower
       if (sen) { P.neckP -= 0.5 * sen; P.headP += 0.14 * sen; P.arch -= 0.42 * sen; P.py -= 0.02 * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= 0.45 * sen; P.tailCurl *= 1 - 0.4 * sen; }
       // wag
-      let wag = Math.max(st.wagSet ?? 0, face.wagExpr || 0, pw * 0.95);
-      if (P.wag <= 0) wag *= 0.05; else wag = Math.max(wag, P.wag > 0.35 ? P.wag : 0);
-      const wagHz = (1.6 + 4.2 * wag + 2.2 * pw * pw) * (P.wagHz > 2.3 ? P.wagHz / 2.3 : 1) * (1 - 0.25 * sen);
+      let wagT = Math.max(st.wagSet ?? 0, face.wagExpr || 0, pw * 0.95);
+      if (P.wag <= 0) wagT *= 0.05; else wagT = Math.max(wagT, P.wag > 0.35 ? P.wag : 0);
+      // Wag strength and speed ease toward their targets (no sudden jumps), and the speed is capped well below
+      // the old 8+ Hz so a happy wag reads as a sweep, not a buzz.
+      const hzT = Math.min(WAG_HZ_MAX, (1.3 + 2.4 * wagT + 0.8 * pw * pw) * (P.wagHz > 2.3 ? Math.min(1.25, P.wagHz / 2.3) : 1) * (1 - 0.25 * sen));
+      const kw = 1 - Math.exp(-dt * 2.5);
+      st.wagS = (st.wagS ?? wagT) + (wagT - (st.wagS ?? wagT)) * kw;
+      st.wagHzS = (st.wagHzS ?? hzT) + (hzT - (st.wagHzS ?? hzT)) * kw;
+      const wag = st.wagS, wagHz = st.wagHzS;
       st.wagPh += wagHz * TAU * dt;
+      st.swayPh = (st.swayPh || 0) + SWAY_HZ * TAU * dt;
       const curly = Math.min(1, Math.abs(P.tailCurl) / 3);
       const amp = (0.08 + 0.6 * wag) * (1 + 0.45 * pw) * (1 - 0.5 * curly) * (I.D.tailType === 'stub' ? 0.6 : 1);
       // happy whole-body wiggle with the wag (strong while petted, reads from play distance)
-      const wig = wag * wag * (0.6 + 0.8 * pw);
-      P.bend += 0.14 * wig * Math.sin(st.wagPh + Math.PI); P.px += 0.01 * wig * L.withers * Math.sin(st.wagPh); P.yaw += 0.06 * wig * Math.sin(st.wagPh + Math.PI); P.roll += 0.025 * wig * Math.sin(st.wagPh);
+      // A slow, gentle hip sway on its own clock (not locked to the tail), so the body never buzzes with the wag.
+      const wig = wag * wag * (0.5 + 0.5 * pw);
+      P.bend += 0.07 * wig * Math.sin(st.swayPh + Math.PI); P.yaw += 0.025 * wig * Math.sin(st.swayPh + Math.PI); P.roll += 0.012 * wig * Math.sin(st.swayPh);
+      // Low-pass the body channels so nothing can shake at high frequency (fast stroking, hand jitter, spring kicks).
+      this._smoothBody(dt, P);
       // secondary motion
       this._secondary(dt, P, amp);
       rig.apply(P, sec);
@@ -327,6 +342,19 @@ export function createDog3D(dog, opts = {}) {
       this._blur(amp * wagHz * TAU * (P.wag <= 0 ? 0 : 1), rig);
       // charms
       I.acc.update(dt, sec.na);
+    },
+
+    _smoothBody(dt, P) {
+      const F = st.bodyF || (st.bodyF = {});
+      const a = 1 - Math.exp(-dt / BODY_TAU);
+      for (const k of BODY_CH) {
+        const v = P[k]; if (typeof v !== 'number' || !isFinite(v)) continue;
+        if (F[k] === undefined || st.bodyReset) { F[k] = v; continue; }
+        let d = v - F[k];
+        if (ANG_CH.has(k)) d = Math.atan2(Math.sin(d), Math.cos(d)); // full spins/rolls wrap without unwinding
+        F[k] += d * a; P[k] = ANG_CH.has(k) ? v - Math.atan2(Math.sin(v - F[k]), Math.cos(v - F[k])) : F[k];
+      }
+      st.bodyReset = false;
     },
 
     // Ground contact: CPU-skin a sparse set of torso/head vertices; nothing may sink below the floor, and in floor
