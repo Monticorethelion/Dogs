@@ -1,10 +1,10 @@
 # 3D critic scores per piece (1-10 vs the reference; 7 = on par, 9+ = beats it)
 
-| Piece | Round 1 | Round 2 |
-|---|---|---|
-| 3D dog art and animation | 6 | 6 |
-| Home room and care (3D) | 6 | 6 |
-| Walks (3D) | 5 | 6 |
+| Piece | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| 3D dog art and animation | 6 | 6 | 6 |
+| Home room and care (3D) | 6 | 6 | 6 |
+| Walks (3D) | 5 | 6 | 6 |
 
 ## Round 1 biggest flaws
 - Dog (6): up close the dog stops looking alive: sinks into the floor on its back, stiff stick limbs belly-up, wire mouth line, jagged pug mask, expressions too subtle; young and adult look alike.
@@ -15,3 +15,8 @@
 - Dog (6): petting close-up breaks the face: closed eyes look like hollow holes, mouths are a flat brown smear; flat paper ears; poodle/collie silhouettes weak; senior barely different; no fur.
 - Home (6): care cameras lose the dog (feeding, drinking, treats, fetch return, tug frame empty floor or a rump); other dogs still walk in; hiding doesn't look like hiding; text stacks on the face.
 - Walks (6): camera low/close, stuck in hedges and canopies, dog from straight behind; leash a rigid rod attached at the chin; event props off screen or mis-scaled; dog walks in the road; thin park play; one crash (e.pals).
+
+## Round 3 biggest flaws (after fix loop 2; paused here at Monti's request)
+- Dog (6): faces up close: closed eyes read as flat discs, the mouth barely opens (no hinged jaw), collie fur cards spike, pug ears shard in sleep; growth stages too similar; dogs read as clay plush rather than lifelike.
+- Home (6): default view is a far-off diorama with small dogs and an empty band; close-up poses (back pet, belly roll, brush tummy) turn dogs into legless blobs; bath rinse skips itself; neglect toasts contradict each other.
+- Walks (6): the blocky owner figure hides the dog or pushes it off screen; props clip (tree through bench); night is only a tint; leash attaches at the belly; events staged off camera; people look much rougher than the dogs.
