@@ -15,7 +15,7 @@ import { drawSpotIcon } from '../walk/town.js';
 import { buildTrack } from '../walk/events.js';
 import { drawItemArt } from '../walk/people.js';
 import { createWalk, disposeWalk, walkUpdate, walkDraw, walkDown, walkMove, walkUp, simulate, camOrbit, camZoom, camCycle, CAMS, maybeFork, camGuard, camSnap } from '../walk3d/run.js';
-import { DISP, wp, frameAt, V } from '../walk3d/core.js';
+import { DISP, wp, frameAt, V, collarPt } from '../walk3d/core.js';
 import { EV } from '../walk3d/events3d.js';
 import { PXM, WALK_U } from '../walk3d/world.js';
 
@@ -164,14 +164,6 @@ function summaryIdle(w, dt) {
   if (first && flat3(w.dpos, spot) > 3) { w.dpos.copy(spot); w.opos.copy(door); } // walked home off-screen
   w.dpos.lerp(spot, Math.min(1, dt * 2)); w.dpos.y = w.world.groundY(w.dpos.x, w.dpos.z);
   const cam = w.rig.camera;
-  d3.root.position.copy(w.dpos); d3.root.rotation.y = Math.atan2(cam.position.x - w.dpos.x, cam.position.z - w.dpos.z);
-  if (w.curAct !== 'sit') { d3.setAction('sit'); w.curAct = 'sit'; }
-  d3.setSpeed(0); d3.setExpression('blissful'); d3.setWag(1); d3.lookAt(cam.position); d3.update(dt, game.now());
-  // you stand back on the garden path behind your dog (never between it and the lens), waving
-  const cy = w.rig.goal.yaw, o = w.owner, op = spot.clone().add(V(-Math.sin(cy) * 2.1 + Math.cos(cy) * 1.0, 0, -Math.cos(cy) * 2.1 - Math.sin(cy) * 1.0));
-  w.opos.lerp(op, Math.min(1, dt * 2)); o.root.position.copy(w.opos); o.root.rotation.y = Math.atan2(w.dpos.x - w.opos.x, w.dpos.z - w.opos.z);
-  o.armOnly(false); o.leashArm = 0; o.pose = 'stand'; o.pet = 0; o.wave = 0.35 + Math.sin(w.sumT * 2) * 0.15; o.fade(1); o.root.visible = true;
-  o.update(dt, 0); w.leash.mesh.visible = false;
   // frame the dog inside the card's round window (S.sum.win), sized to fill it
   const win = S.sum && S.sum.win;
   const g = w.rig.goal; g.target.set(w.dpos.x, w.dpos.y + H0 * 0.95, w.dpos.z); if (w.cam) (w.cam.focus || (w.cam.focus = V())).copy(g.target);
@@ -180,6 +172,16 @@ function summaryIdle(w, dt) {
   g.dist = Math.max(0.9, (H0 * 1.75 + 0.1) * H / (2 * Math.tan(cam.fov * Math.PI / 360) * px));
   if (win) cam.setViewOffset(W, H, W / 2 - win.x, H / 2 - win.y, W, H); else cam.clearViewOffset();
   if (first) { if (w.cam) w.cam.gather(spot); w.rig.snap(); }
+  // your dog faces the lens (after the lens has settled, so the very first frame is its face, not its back)
+  d3.root.position.copy(w.dpos); d3.root.rotation.y = Math.atan2(cam.position.x - w.dpos.x, cam.position.z - w.dpos.z);
+  if (w.curAct !== 'sit') { d3.setAction('sit'); w.curAct = 'sit'; }
+  d3.setSpeed(0); d3.setExpression('blissful'); d3.setWag(1); d3.lookAt(cam.position); d3.update(dt, game.now());
+  // you stand back on the garden path behind your dog (never between it and the lens), waving
+  const cy = w.rig.goal.yaw, o = w.owner, op = spot.clone().add(V(-Math.sin(cy) * 2.1 + Math.cos(cy) * 1.0, 0, -Math.cos(cy) * 2.1 - Math.sin(cy) * 1.0));
+  if (first) w.opos.copy(op);
+  w.opos.lerp(op, Math.min(1, dt * 2)); o.root.position.copy(w.opos); o.root.rotation.y = Math.atan2(w.dpos.x - w.opos.x, w.dpos.z - w.opos.z);
+  o.armOnly(false); o.leashArm = 0; o.pose = 'stand'; o.pet = 0; o.wave = 0.35 + Math.sin(w.sumT * 2) * 0.15; o.fade(1); o.root.visible = true;
+  o.update(dt, 0); w.leash.mesh.visible = false;
   // little hearts drift up beside the dog's face, never over its eyes
   if (Math.random() < dt * 1.5) { const r = win ? win.r : 90, sd = Math.random() < 0.5 ? -1 : 1; S.sum.hearts.push({ x: (win ? win.x : W / 2) + sd * r * (0.55 + Math.random() * 0.3), y: (win ? win.y : H / 2) + r * 0.25, vy: -40 - Math.random() * 30, life: 1.6 }); }
   w.world.update(dt, w.dpos, cam);
@@ -232,7 +234,7 @@ function drawSummary(ctx) {
   ctx.fillStyle = PAL.coral; roundRect(ctx, cx + 40, cy - 22, cw - 80, 58, 18); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.stroke();
   text(ctx, s.early ? 'Home a bit early' : 'Back home!', W / 2, cy + 8, { size: 30, color: '#fff' });
   // the dog itself, live in 3D on your doorstep, seen through a round window in the card
-  const wr = 84, wx = cx + 104, wy = cy + 138;
+  const wr = 76, wx = cx + 104, wy = cy + 130; // ring clears the Finds header below
   if (S.w) {
     s.win = { x: wx, y: wy, r: wr };
     ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'destination-out'; ctx.beginPath(); ctx.arc(wx, wy, wr, 0, 7); ctx.fill(); ctx.restore();
@@ -531,6 +533,15 @@ const DEBUG_EVENT = {
   gross: () => ({ type: 'gross' }), water: () => ({ type: 'water' }), ambient: (k) => ({ type: 'ambient', kind: k || 'wave' }),
 };
 import { NEIGHBOURS as NEIGHBOURS_ } from '../walk/people.js';
+// draw one frame off-screen so the buttons of whatever is now on screen are pressable at once (pressButton reads the
+// buttons registered by the last drawn frame; without this a choice that a jump/settle just opened is a frame late)
+let _offCtx = null;
+function syncButtons() {
+  try {
+    if (!_offCtx) { const c = document.createElement('canvas'); c.width = W; c.height = 1300; _offCtx = c.getContext('2d'); }
+    ui._frame = []; walk.draw(_offCtx); ui.buttons = ui._frame; ui._frame = ui.buttons.slice(); // survives the next real beginFrame too
+  } catch (err) { /* harness convenience only */ }
+}
 walk.debug = {
   get w() { return S.w; },
   start(route) {
@@ -548,13 +559,21 @@ walk.debug = {
       const there = town.shortestPath(town.HOME, 'K'), back = town.shortestPath('K', town.HOME);
       if (there && back) { const tod = w.todLock ? w.world.tod : null; this.start(there.concat(back.slice(1))); w = S.w; if (tod) this.tod(tod); }
     }
+    // the café's water bowl too: set off on a loop past the café if this one never goes by it
+    if (type === 'water' && !w.events.some(ev => ev.type === 'water' && !ev.started && ev.cafe) && town.PLACES.cafe) {
+      const cn = town.PLACES.cafe.node, there = town.shortestPath(town.HOME, cn), back = town.shortestPath(cn, town.HOME);
+      if (there && back) { const tod = w.todLock ? w.world.tod : null; this.start(there.concat(back.slice(1))); w = S.w; if (tod) this.tod(tod); }
+    }
     if (w.active) { w.active.finish = true; walkUpdate(w, 1 / 30); }
     if (type === 'fork') { // walk on to the next junction with a choice
       for (let i = 0; i < 900 && !(w.active && w.active.type === 'fork'); i++) { simulate(w, 0.2); if (w.active && w.active.type !== 'fork') { w.active.finish = true; walkUpdate(w, 1 / 30); } if (w.ending) break; }
       return this.info();
     }
-    let e = w.events.find(ev => !ev.started && ev.type === type && (!kind || ev.kind === kind));
+    let e = w.events.find(ev => !ev.started && ev.type === type && (!kind || ev.kind === kind) && (type !== 'water' || ev.cafe));
+    if (!e) e = w.events.find(ev => !ev.started && ev.type === type && (!kind || ev.kind === kind));
     if (!e) { e = Object.assign(DEBUG_EVENT[type](kind), { x: (w.prog + 8) / PXM, done: false, rand: true }); if (type === 'gift') e.door = e.x; w.events.splice(w.evI, 0, e); e.s = w.prog + 8; if (type === 'gift') { e.place3 = 'shop'; } if (type === 'park') { const P = w.world.park, pr = w.path.project(P.x, P.z); if (pr.s > w.prog + 6) { e.s = pr.s; e.x = pr.s / PXM; w.events.splice(w.events.indexOf(e), 1); const i = w.events.findIndex(ev => ev.s > e.s && !ev.started); w.events.splice(i < 0 ? w.events.length : i, 0, e); } } }
+    // set pieces that pick a clear spot (bench, dig spot) settle where they are first, so you arrive right at them
+    if ((type === 'bench' || type === 'find') && !e.prepped && EV[type].prep) { e.prepped = true; EV[type].prep(w, e); }
     // skip what comes before it
     for (const ev of w.events) if (!ev.started && ev !== e && ev.s < e.s) { ev.started = true; ev.done = true; ev.skipped = true; }
     w.evI = w.events.indexOf(e);
@@ -563,13 +582,17 @@ walk.debug = {
     w.dpos.copy(wp(w, s0, WALK_U - 0.3)); w.opos.copy(wp(w, s0 - 1.3, WALK_U + 0.5)); w.dvel.set(0, 0, 0); w.ovel.set(0, 0, 0); w.leadTo = null;
     const f = frameAt(w, s0); w.dyaw = w.oyaw = w.camHead = Math.atan2(f.tx, f.tz);
     w.rig.goal.target.copy(w.dpos); w.rig.goal.yaw = w.camHead + Math.PI - CAMS[0].yaw; w.rig.snap();
-    w.leash.snapTo(w.owner.hand(V()), w.d3.anchor('collar', V()));
-    simulate(w, 0.6, { lead: false }); camSnap(w);
+    w.leash.snapTo(w.owner.hand(V()), collarPt(w.d3, V()));
+    simulate(w, 0.6, { lead: false }); camSnap(w); syncButtons();
     return this.info();
   },
   // lead toward a world point for N seconds (to make the dog walk somewhere specific)
   lead(x, z, sec = 2) { const w = S.w; if (!w) return; for (let t = 0; t < sec; t += 1 / 30) { w.leadTo = V(x, 0, z); walkUpdate(w, 1 / 30); } return this.info(); },
   tap(x, y, z) { const w = S.w; if (!w) return; const s = gfx.toLogical(V(x, y, z)); game.debug.tap(s.x, s.y); return s; },
+  // the dog's on-screen box (logical px) and its share of the screen height: the dog must stay big and in shot
+  dogBox() { const w = S.w; if (!w) return; const pts = ['head', 'nose', 'tail', 'pawL', 'pawR', 'back', 'collar'].map(n => w.d3.anchor(n, V())); pts.push(w.dpos.clone()); const hd = w.d3.anchor('head', V()); hd.y += (w.d3.height || 0.4) * 0.35; pts.push(hd);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { const s = gfx.toLogical(p); x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y); }
+    return { x0: Math.round(x0), y0: Math.round(y0), x1: Math.round(x1), y1: Math.round(y1), hFrac: +((y1 - y0) / H).toFixed(3), onScreen: x0 > 0 && x1 < W && y0 > 0 && y1 < H, H }; },
   tapDog() { const w = S.w; if (!w) return; const s = gfx.toLogical(w.d3.anchor('head', V())); game.debug.tap(s.x, s.y); return s; },
   tapItem() { const w = S.w; const o = w && w.items.find(i => !i.got); if (!o) return 'none'; const s = gfx.toLogical(o.m.position.clone().setY(o.m.position.y + 0.2)); game.debug.tap(s.x, s.y); return s; },
   cam(yawOff, pitch, distK) { const w = S.w; if (!w) return; if (yawOff != null) w.yawOff = yawOff; if (pitch != null) w.pitch = pitch; if (distK != null) w.distK = distK; for (let i = 0; i < 40; i++) { walkUpdate(w, 1 / 60); w.rig.update(1 / 20); camGuard(w); } return { yawOff: w.yawOff, pitch: w.pitch, distK: w.distK }; },
@@ -577,7 +600,7 @@ walk.debug = {
   orbit(dx, dy) { if (S.w) camOrbit(S.w, dx, dy); }, zoom(f) { if (S.w) camZoom(S.w, f); },
   tod(t) { if (S.w) { S.w.world.setTod(t); S.w.todLock = true; } return t; },
   finish(early = false) { if (S.w) finishWalk(early); return S.mode; },
-  settle(sec = 1) { const w = S.w; if (!w) return; for (let t = 0; t < sec; t += 1 / 30) { if (S.mode === 'walk') walkUpdate(w, 1 / 30); else summaryIdle(w, 1 / 30); w.rig.update(1 / 30); } return this.info(); },
+  settle(sec = 1) { const w = S.w; if (!w) return; for (let t = 0; t < sec; t += 1 / 30) { if (S.mode === 'walk') walkUpdate(w, 1 / 30); else summaryIdle(w, 1 / 30); w.rig.update(1 / 30); } syncButtons(); return this.info(); },
   info() {
     const w = S.w; if (!w) return { mode: S.mode };
     const e = w.active;

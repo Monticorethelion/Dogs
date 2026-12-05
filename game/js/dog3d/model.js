@@ -94,7 +94,7 @@ export function buildModel(D) {
   // mouth: the upper lips (flews) run from under the nose back to the corners; corner bones let it smile / droop
   const mLen = Math.max(sR * 0.45, (Mt[2] - Mb[2]) * 0.62);
   const lipY = Mt[1] - sR * (flat ? 0.5 : 0.55);
-  L.lipY = lipY; L.jawK = flat ? 1.0 : 0.62; // short jaws swing further to show the mouth
+  L.lipY = lipY; L.jawK = flat ? 1.0 : 0.72; // short jaws swing further to show the mouth
   const lipC = SIDES.map(s => [s * sR * (flat ? 0.98 : 0.84), lipY + sR * 0.04, Mt[2] - mLen - sR * 0.05]);
   bone('lipL', 'head', lipC[0]); bone('lipR', 'head', lipC[1]);
   for (const [i, s] of SIDES.entries()) {
@@ -140,7 +140,7 @@ export function buildModel(D) {
   if (look.mane) S.ell([0, yc + cRy * 0.12, zC + cRz * 0.1], [cRx * 1.12, cRy * 1.1, cRz * 1.15], { k: 0.04, tag: 'chest', bones: [B.ribs], curl: 0.01, curlF: 140 });
   if (D.fur === 'plush') S.ell(add(N0, mul(nDir, D.neckLen * 0.15)), [nR * 1.45, nR * 1.4, nR * 1.35], { k: 0.05, tag: 'ruff', bones: [B.neck1], curl: 0.003, curlF: 170 });
   // head
-  const hw = D.breed === 'pug' ? 1.1 : D.breed === 'poodle' ? 0.92 : 1;
+  const hw = look.headW || (D.breed === 'pug' ? 1.1 : D.breed === 'poodle' ? 0.92 : 1);
   S.ell(Hc, [hR * hw, hR * 0.93, hR * 0.98], { k: 0.04, tag: 'head', bones: [B.head], curl: curl * 0.5, curlF });
   const chF = 0.5 + 0.08 * (look.cheekFluff || 0);
   for (const s of SIDES) S.ell([hR * 0.44 * s * hw, Hc[1] - hR * 0.36, Hc[2] + hR * 0.3], [hR * chF, hR * 0.44, hR * 0.46], { k: 0.05, tag: 'cheek', bones: [B.head] });
@@ -157,6 +157,38 @@ export function buildModel(D) {
   for (const [i, s] of SIDES.entries()) {
     const fr = flewsF[i];
     S.cone(fr, lipC[i], sR * (flat ? 0.5 : 0.48), sR * 0.3, { k: 0.035, tag: 'muzzle', bones: [B.head, B[i ? 'lipR' : 'lipL']], t0: 0.3, t1: 1.05 });
+  }
+  // mouth line: along the underside of the flews, corner to corner (found BEFORE the lower jaw joins the field)
+  S._prep(0.012);
+  const lipPts = SIDES.map((s, i) => {
+    const pts = [], NL = 7, fr = flewsF[i], lc = lipC[i];
+    for (let k = 0; k <= NL; k++) {
+      const u = k / NL;
+      const A = u < 0.2 ? lerpv([0, fr[1], fr[2] + sR * 0.05], fr, u / 0.2) : lerpv(fr, lc, (u - 0.2) / 0.8 * 1.02);
+      const dir = norm([s * 0.25 * u, -1, 0.35 * (1 - u)]);
+      const q = S.surfaceFrom(A, dir, sR * 1.1);
+      pts.push(add(q, mul(dir, -sR * 0.03)));
+    }
+    return pts;
+  });
+  // mouth-line height as a function of z (both sides averaged), and the corners where the lips part
+  const lineZ = lipPts[0].map((p, k) => [(p[2] + lipPts[1][k][2]) / 2, (p[1] + lipPts[1][k][1]) / 2]);
+  const zFront = lineZ[0][0], zCorner = lineZ[lineZ.length - 1][0];
+  const lineYAt = (z) => {
+    if (z >= lineZ[0][0]) return lineZ[0][1];
+    for (let k = 1; k < lineZ.length; k++) if (z >= lineZ[k][0]) { const [z0, y0] = lineZ[k - 1], [z1, y1] = lineZ[k]; return lerp(y1, y0, (z - z1) / ((z0 - z1) || 1)); }
+    return lineZ[lineZ.length - 1][1];
+  };
+  L.lineFront = [0, lineZ[0][1], zFront]; L.zCorner = zCorner;
+  // lower jaw (mandible): a soft tapered wedge under the muzzle, split from the upper lip along the mouth line after
+  // meshing and skinned to the jaw bone, so the mouth really opens (bark, yawn, pant) and the muzzle keeps its shape
+  {
+    const yF = lineYAt(zFront - sR * 0.3), yB = lineYAt(zCorner);
+    const rf = sR * (flat ? 0.6 : 0.58), rb = sR * (flat ? 0.88 : 0.82);
+    const jf = [0, yF - rf * 0.92, zFront - sR * (flat ? 0.3 : 0.3) - rf * 0.3];
+    const jb = [0, Math.min(yB, J[1] + sR * 0.6) - rb * 0.8, Math.min(zCorner - sR * 0.2, lerp(J[2], zCorner, 0.45))];
+    S.cone(jb, jf, rb, rf, { k: 0.035, tag: 'chin', bones: [B.jaw] });
+    L.jawF = jf;
   }
   // brow ridge
   for (const s of SIDES) S.ell([hR * 0.36 * s, Hc[1] + hR * 0.22, Hc[2] + hR * 0.62], [hR * 0.3, hR * 0.16, hR * 0.22], { k: 0.04, tag: 'head', bones: [B.head] });
@@ -272,7 +304,7 @@ export function buildModel(D) {
           // a rounded black muzzle mask reaching up between the eyes
           // front-view shape (x, y) so the edge crosses the face surface cleanly; everything below the nose is dark
           const qx = p[0] / 1.3, qy = (p[1] - (Mt[1] - sR * 0.1)) / (p[1] > Mt[1] ? 1.2 : 1.75);
-          a = tag === "chin" ? 1 : headish(tag) ? ed(sR * 1.12 - Math.hypot(qx, qy), sR * 0.4) * ed(p[2] - Hc[2] - hR * 0.15, hR * 0.3) : 0; soft = m.eyeArea * 0.5;
+          a = tag === "chin" ? 1 : headish(tag) ? ed(sR * 1.12 - Math.hypot(qx, qy), sR * 0.4) * ed(p[2] - Hc[2] - hR * 0.15, hR * 0.3) : 0; soft = m.eyeArea * 0.18;
         }
         else if (br === 'husky') a = Math.max(m.face, m.bib, m.belly, m.socksHigh, m.throat);
         else a = Math.max(m.muzzle, m.cheekLow, m.bib, m.belly, m.socks, m.browSpot);
@@ -286,7 +318,8 @@ export function buildModel(D) {
     if (light) c = mixc(c, pal.light, light);
     if (sad) c = mixc(c, pal.saddle, sad);
     if (sen > 0) {
-      const gm = Math.max(m.muzzle, m.eyeArea * 0.8, m.browSpot, m.cheekLow * 0.6, headish(tag) ? 0.2 : 0) * sen * 0.92;
+      // grey muzzle: frosted chin, lips and muzzle, rings round the eyes, grey brows; a little grizzle on the head
+      const gm = Math.min(1, Math.max(m.muzzle * 1.15, m.eyeArea * 0.95, m.browSpot, m.cheekLow * 0.8, tag === 'chin' ? 1 : 0, headish(tag) ? 0.25 : 0, m.throat * 0.3)) * sen;
       c = mixc(c, pal.grey, gm); cb = mixc(cb, pal.grey, gm);
     }
     coatOut.b = cb; coatOut.a = a;
@@ -305,7 +338,7 @@ export function buildModel(D) {
     L.headTop = S.surfaceFrom(Hc, norm([0, 1, -0.05]), hR * 3);
     L.chestFront = S.surfaceFrom([0, yc, zC], norm([0, -0.2, 1]), cRz * 3);
   }
-  const TAGS = ['body', 'rump', 'waist', 'chest', 'brisket', 'neck', 'ruff', 'head', 'cheek', 'muzzle', 'topknot', 'shoulder', 'legF', 'paw', 'toe', 'feather', 'pom', 'thigh', 'legH'];
+  const TAGS = ['body', 'rump', 'waist', 'chest', 'brisket', 'neck', 'ruff', 'head', 'cheek', 'muzzle', 'topknot', 'shoulder', 'legF', 'paw', 'toe', 'feather', 'pom', 'thigh', 'legH', 'chin'];
   const vtagA = [];
   // --- SDF body vertices ---
   const wtmp = {};
@@ -394,6 +427,89 @@ export function buildModel(D) {
     }
     tris = out;
   }
+  // --- mouth split: in front of the lip corners the surface is cut exactly along the mouth line (each crossing
+  // triangle is split at the line and the cut edge gets two vertices, one riding on the head, one on the jaw), so
+  // the lips part with clean edges. Below the line the skin rides on the jaw bone, fading to the head toward the
+  // cheeks and throat, so the mouth corners stretch like skin.
+  {
+    const xMax = sR * 1.45, zBack = J[2] - hR * 0.25;
+    const fOf = (i) => G.pos[i * 3 + 1] - lineYAt(G.pos[i * 3 + 2]);
+    const inZone = (i) => G.pos[i * 3 + 2] > zCorner && Math.abs(G.pos[i * 3]) < xMax && G.pos[i * 3 + 1] < Hc[1];
+    const wj = [];
+    const jawW = (i) => {
+      const x = G.pos[i * 3], y = G.pos[i * 3 + 1], z = G.pos[i * 3 + 2];
+      if (z < zBack || y > Hc[1]) return 0;
+      const ly = lineYAt(z); if (y >= ly) return 0;
+      // the whole underside of the head in front of the jaw hinge rides on the jaw (chin, lower cheeks, the skin of
+      // the throat up to the hinge); behind it the skin stretches toward the neck
+      const along = sm((z - zBack) / (Math.max(hR * 0.2, Math.min(zCorner, J[2] + hR * 0.15) - zBack)));
+      const below = sm((y - (J[1] - hR * 1.15)) / (hR * 0.35));
+      const side = sm((hR * 0.95 - Math.abs(x)) / (hR * 0.3));
+      // near the lip corners the lower lip opens less (a soft almond-shaped mouth, no square corners)
+      const taper = lerp(0.3 + 0.7 * sm((z - zCorner) / (0.5 * (zFront - zCorner))), 1, sm((ly - y) / (sR * 0.9)));
+      return along * below * side * taper * sm((ly - y) / (sR * 0.05) + 0.6);
+    };
+    const lipDarkL = (i, k) => { for (let a = 0; a < 3; a++) { G.col[i * 3 + a] = lerp(G.col[i * 3 + a], lin(pal.lip[a]), k); G.colB[i * 4 + a] = lerp(G.colB[i * 4 + a], lin(pal.lip[a]), k); } };
+    const nv0 = vcount();
+    for (let i = 0; i < nv0; i++) {
+      wj[i] = jawW(i);
+      // the skin web at the mouth corners (stretches as the jaw drops) is lip-dark, not a pale flap of fur
+      const x = G.pos[i * 3], y = G.pos[i * 3 + 1], z = G.pos[i * 3 + 2];
+      if (Math.abs(x) < xMax * 1.2 && z > zCorner - sR * 0.7 && z < zCorner + sR * 0.5) {
+        const k = sm(1 - Math.abs(y - lineYAt(z)) / (sR * 0.32)) * sm(1 - Math.abs(z - zCorner + sR * 0.1) / (sR * 0.6));
+        if (k > 0) lipDarkL(i, k * 0.8);
+      }
+    }
+    const lipDark = (i, k) => { for (let a = 0; a < 3; a++) { G.col[i * 3 + a] = lerp(G.col[i * 3 + a], lin(pal.lip[a]), k); G.colB[i * 4 + a] = lerp(G.colB[i * 4 + a], lin(pal.lip[a]), k); } };
+    const cut = new Map();
+    // a vertex on edge a-b at the line: [upperCopy, lowerCopy]
+    const cutV = (a, b) => {
+      const k = a < b ? a * 1048576 + b : b * 1048576 + a;
+      let r = cut.get(k); if (r) return r;
+      const fa = fOf(a), fb = fOf(b), t = clamp(fa / ((fa - fb) || 1e-9), 0, 1);
+      const P3 = (i) => [G.pos[i * 3], G.pos[i * 3 + 1], G.pos[i * 3 + 2]];
+      let q = lerpv(P3(a), P3(b), t);
+      // back onto the true surface, then exactly onto the line
+      const g = [0, 0, 0];
+      for (let it = 0; it < 2; it++) { const d = S.grad(q[0], q[1], q[2], h * 0.15, g); q = [q[0] - g[0] * d, q[1] - g[1] * d, q[2] - g[2] * d]; }
+      q[1] = lineYAt(q[2]);
+      S.grad(q[0], q[1], q[2], h * 0.15, g);
+      const col = [0, 1, 2].map(c => lin2(lerp(G.col[a * 3 + c], G.col[b * 3 + c], t)));
+      const cB = [0, 1, 2].map(c => lin2(lerp(G.colB[a * 4 + c], G.colB[b * 4 + c], t))), fa2 = lerp(G.colB[a * 4 + 3], G.colB[b * 4 + 3], t);
+      const up = fa > 0 ? a : b;
+      const wUp = [0, 1, 2, 3].map(c => [G.si[up * 4 + c], G.sw[up * 4 + c]]).filter(x => x[1] > 0);
+      pushV(q, g.slice(), col, wUp, 0, cB, fa2); vtagA.push(vtagA[up]); wj.push(0);
+      const iu = vcount() - 1;
+      pushV(q, g.slice(), col, wUp, 0, cB, fa2); vtagA.push(TAGS.indexOf('chin')); wj.push(0.3 + 0.7 * sm((q[2] - zCorner) / (0.5 * (zFront - zCorner))));
+      const il = vcount() - 1;
+      lipDark(iu, 0.55); lipDark(il, 0.85);
+      r = [iu, il]; cut.set(k, r); return r;
+    };
+    const out = [];
+    for (let t = 0; t < tris.length; t += 3) {
+      const v = [tris[t], tris[t + 1], tris[t + 2]];
+      if (!(inZone(v[0]) && inZone(v[1]) && inZone(v[2]))) { out.push(v[0], v[1], v[2]); continue; }
+      const f = v.map(fOf), up = f.map(x => x >= 0);
+      const nUp = up[0] + up[1] + up[2];
+      if (nUp === 0 || nUp === 3) { out.push(v[0], v[1], v[2]); continue; }
+      // rotate so v[0] is the lone vertex (the one on the minority side)
+      let r = 0; for (let k = 0; k < 3; k++) if (up[k] === (nUp === 1)) r = k;
+      const a = v[r], b = v[(r + 1) % 3], c = v[(r + 2) % 3];
+      const ab = cutV(a, b), ac = cutV(a, c);
+      const loneUp = nUp === 1, s0 = loneUp ? 0 : 1, s1 = loneUp ? 1 : 0; // copy index for the lone side / other side
+      out.push(a, ab[s0], ac[s0]);
+      out.push(ab[s1], b, c, ab[s1], c, ac[s1]);
+    }
+    tris = out;
+    for (let i = 0; i < vcount(); i++) {
+      const w = wj[i];
+      if (!(w > 0)) { for (let a = 0; a < 4; a++) if (G.si[i * 4 + a] === B.jaw) G.si[i * 4 + a] = B.head; continue; } // the upper lip never follows the jaw
+      const bw = []; for (let a = 0; a < 4; a++) if (G.sw[i * 4 + a] > 0 && G.si[i * 4 + a] !== B.jaw) bw.push([G.si[i * 4 + a], G.sw[i * 4 + a] * (1 - w)]);
+      bw.push([B.jaw, w]); bw.sort((p, q) => q[1] - p[1]);
+      let sum = 0; for (let a = 0; a < 4; a++) sum += bw[a] ? bw[a][1] : 0;
+      for (let a = 0; a < 4; a++) { G.si[i * 4 + a] = bw[a] ? bw[a][0] : 0; G.sw[i * 4 + a] = bw[a] ? bw[a][1] / sum : 0; }
+    }
+  }
   for (const i of tris) G.idx.push(i);
   { // smooth the pattern field over the surface (a few Laplacian passes): patch edges become soft organic curves
     // instead of following triangle edges (no stair-steps / torn-paper outlines)
@@ -417,9 +533,11 @@ export function buildModel(D) {
   function grid(nu, nv, fn, colFn, skinFn, o = {}) {
     const start = vcount(), i0 = G.idx.length;
     const cols = o.wrapU ? nu : nu + 1;
+    const cent = o.centerFn ? [] : null;
     for (let j = 0; j <= nv; j++) for (let i = 0; i < cols; i++) {
       const u = i / nu, v = j / nv;
       const p = fn(u, v);
+      if (cent) cent.push(o.centerFn(u, v));
       pushV(p, [0, 1, 0], colFn(p, u, v), skinFn(p, u, v), o.aux ? o.aux(u, v) : 0);
     }
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
@@ -427,7 +545,8 @@ export function buildModel(D) {
       const a = start + j * cols + i, b = start + j * cols + i1, c = start + (j + 1) * cols + i1, d = start + (j + 1) * cols + i;
       if (o.flip) G.idx.push(a, c, b, a, d, c); else G.idx.push(a, b, c, a, c, d);
     }
-    orient(start, vcount(), i0, G.idx.length, o.center);
+    if (cent) orientLocal(start, i0, G.idx.length, cent); else orient(start, vcount(), i0, G.idx.length, o.center);
+    if (o.inward) for (let i = i0; i < G.idx.length; i += 3) { const t = G.idx[i + 1]; G.idx[i + 1] = G.idx[i + 2]; G.idx[i + 2] = t; }
     faceNormals(start, vcount(), i0, G.idx.length, o.flipN);
     return start;
   }
@@ -444,6 +563,17 @@ export function buildModel(D) {
       score += Math.sign(dot(f, m));
     }
     if (score < 0) for (let i = i0; i < i1; i += 3) { const t = G.idx[i + 1]; G.idx[i + 1] = G.idx[i + 2]; G.idx[i + 2] = t; }
+  }
+  // per-triangle orientation against a local centre (thin folded parts such as ears, where one centroid is not enough)
+  function orientLocal(v0, i0, i1, cent) {
+    for (let i = i0; i < i1; i += 3) {
+      const a = G.idx[i], b = G.idx[i + 1], cc = G.idx[i + 2];
+      const pa = [G.pos[a * 3], G.pos[a * 3 + 1], G.pos[a * 3 + 2]], pb = [G.pos[b * 3], G.pos[b * 3 + 1], G.pos[b * 3 + 2]], pc = [G.pos[cc * 3], G.pos[cc * 3 + 1], G.pos[cc * 3 + 2]];
+      const f = cross(sub(pb, pa), sub(pc, pa));
+      const c = mul(add(add(cent[a - v0], cent[b - v0]), cent[cc - v0]), 1 / 3);
+      const m = sub(mul(add(add(pa, pb), pc), 1 / 3), c);
+      if (dot(f, m) < 0) { G.idx[i + 1] = cc; G.idx[i + 2] = b; }
+    }
   }
   function faceNormals(v0, v1, i0, i1, flip) {
     const acc = new Float32Array((v1 - v0) * 3);
@@ -495,7 +625,7 @@ export function buildModel(D) {
   // (both lids mostly take the colour above the eye: a mask or patch below the eye must not make dark "bags")
   L.lidCol = eyes.map(e => {
     const [cu, cd] = [1, -1].map(up => coatMix(add(e.c, add(mul(e.f, re * 0.75), mul(e.y, up * re * 0.95))), e.f, 'head'));
-    return [mixc(cu, [1, 0.97, 0.94], 0.04).map(lin), mixc(cu, cd, 0.2).map(lin)];
+    return [mul(cu, 0.9).map(lin), mul(mixc(cu, cd, 0.2), 0.88).map(lin)];
   });
   // brows
   for (const [i, e] of eyes.entries()) {
@@ -546,15 +676,7 @@ export function buildModel(D) {
     // lip line: one clean dark stroke along the lower edge of the flews, corner to corner (a soft "w" smile that
     // follows the mouth-corner bones), so a closed mouth reads as a line, never a smudge
     for (const [i, s] of SIDES.entries()) {
-      const pts = [], NL = 7;
-      const fr = flewsF[i], lc = lipC[i];
-      for (let k = 0; k <= NL; k++) {
-        const u = k / NL;
-        const A = u < 0.2 ? lerpv([0, fr[1], fr[2] + sR * 0.05], fr, u / 0.2) : lerpv(fr, lc, (u - 0.2) / 0.8 * 1.02);
-        const dir = norm([s * 0.25 * u, -1, 0.35 * (1 - u)]);
-        const q = S.surfaceFrom(A, dir, sR * 1.1);
-        pts.push(add(q, mul(dir, -sR * 0.03)));
-      }
+      const pts = lipPts[i]; void s;
       tube(pts, (v) => sR * (0.06 - 0.025 * v) * (v > 0.9 ? 0.6 + 0.4 * (1 - v) / 0.1 : 1), () => pal.lip,
         (p, u, v) => { const w = sm((v - 0.25) / 0.6); return [[B.head, 1 - w], [B[i ? 'lipR' : 'lipL'], w]]; }, 5);
     }
@@ -571,38 +693,28 @@ export function buildModel(D) {
       tube(pts, (v) => hR * 0.05 * Math.sin(Math.PI * clamp(v * 1.1 - 0.05, 0.08, 0.92)), (p, u, v, d) => mixc(mixc(pal.base, pal.acc, 0.22), pal.acc, 0.5 * sm((-d[1] - 0.2) / 0.5)), one(B.head), 6, 2);
     }
   }
-  // ---- jaw: chin + mouth bag + tongue ----
-  const jawLen = Math.max(sR * 1.1, Mt[2] - J[2]);
+  // ---- mouth: cavity (seen from the inside), tongue on the jaw floor, little teeth ----
   {
-    // the chin tucks in under the upper lip (no ledge): set back from the muzzle front, top hidden by the lip roll
-    const cz = flat ? Mt[2] - sR * 0.5 : lerp(J[2], Mt[2], 0.5) - sR * 0.22, cy = Mt[1] - sR * (flat ? 0.72 : 0.6);
-    const cr = [sR * (flat ? 0.7 : 0.62), sR * 0.4, (Mt[2] - J[2]) * 0.42 + sR * 0.04];
-    L.chin = [0, cy, cz]; L.chinR = cr;
-    const chinTop = (p) => (p[1] - cy) / cr[1];
-    blob([0, cy, cz], [cr[0], 0, 0], [0, cr[1], 0], [0, 0, cr[2]], seg(14), seg(9), (p) => {
-      const t = chinTop(p);
-      if (t > 0.62) return mixc(pal.mouth, [0.3, 0.09, 0.1], 0.35);
-      const c = coatMix(p, [0, -1, 0], 'chin');
-      return t > 0.28 ? mixc(c, pal.lip, sm((t - 0.28) / 0.1)) : c;
-    }, one(B.jaw), { deform: (x, y, z) => [x * (1 - 0.15 * Math.max(0, z)), y < 0 ? y * (1 + 0.2 * (1 - z * z)) : y * 0.6, z] });
-    // mouth bag: upper half rides with the head, lower half with the jaw (stretches when the mouth opens)
-    const bc = [0, lerp(cy, Mb[1], 0.42), lerp(J[2], Mt[2], 0.45)];
-    const bh = (Mb[1] - cy) * 0.55;
-    blob(bc, [sR * 0.82, 0, 0], [0, bh, 0], [0, 0, (Mt[2] - J[2]) * 0.55], seg(12), seg(8), (p) => {
-      // dark only inside / at the front of the mouth; the sides are cheek skin in the muzzle colour, so a raised lip
-      // corner never uncovers a dark blotch
-      const inner = mixc(mixc(pal.mouth, [0.3, 0.09, 0.1], 0.45), [0.16, 0.05, 0.06], sm((bc[2] - p[2] + jawLen * 0.2) / (jawLen * 0.5)));
-      const side = sm((Math.abs(p[0]) / (sR * 0.82) - 0.45) / 0.3);
-      return mixc(inner, mul(coatMix(p, [Math.sign(p[0]), 0, 0], 'muzzle'), 0.9), side);
-    },
-      (p) => { const w = sm((p[1] - bc[1] + bh * 0.4) / (bh * 0.8)); return [[B.head, w], [B.jaw, 1 - w]]; }, { aux: () => 0.6 });
-    // tongue (two bones so it can loll and droop)
-    const tl = (Mt[2] - J[2]) * 0.92 + sR * 0.2, tw = sR * 0.6, tt = sR * 0.26;
-    const tz0 = J[2] + sR * 0.1, ty = cy + cr[1] * 0.45;
+    const yF = lineYAt(zFront), yC = lineYAt(zCorner), yM = (yF + yC) / 2;
+    const zB = J[2] - sR * 0.3, zFr = zFront + sR * 0.05;
+    L.chin = [0, yF - sR * 0.1, zFront - sR * 0.3]; L.chinR = [sR * 0.5, sR * 0.1, sR * 0.4];
+    // big enough to enclose every line of sight through the parted lips (where it pokes out of the skin it is
+    // invisible: its outside faces are culled)
+    const cc = [0, yM - sR * 0.12, (zB + zFr) / 2], cr = [sR * (flat ? 1.1 : 0.92), sR * 0.72, (zFr - zB) / 2];
+    // inward-facing: from outside it is hidden in the head; through open lips you see its far walls (palate, throat)
+    blob(cc, [cr[0], 0, 0], [0, cr[1], 0], [0, 0, cr[2]], seg(12), seg(9), (p) => {
+      const deep = sm((zFr - p[2]) / (zFr - zB));
+      return mixc(mixc(pal.mouth, [0.5, 0.17, 0.18], 0.3), [0.2, 0.06, 0.07], deep * 0.75);
+    }, (p) => { const w = sm((p[1] - lineYAt(p[2]) + sR * 0.12) / (sR * 0.24)); return [[B.head, w], [B.jaw, 1 - w]]; }, { aux: () => 0.55, inward: true,
+      // the floor half is narrower (it sits inside the slim lower jaw) and the front tapers into the lips
+      deform: (x, y, z) => [x * (y < 0 ? lerp(1, 0.55, Math.min(1, -y * 1.3)) : 1) * (1 - 0.3 * Math.max(0, z)), y, z] });
+    // tongue (two bones so it can loll and droop): lies on the floor of the lower jaw
+    const tz0 = J[2] + sR * 0.15, tl = Math.max(sR * 0.8, zFront - sR * 0.2 - tz0), tw = sR * (flat ? 0.6 : 0.5), tt = sR * 0.2;
+    const ty = yM - sR * 0.2;
     bone('tongue0', 'jaw', [0, ty, tz0]);
     bone('tongue1', 'tongue0', [0, ty, tz0 + tl * 0.55]);
     L.tongue = { tl, tw, tt, ty, tz0 };
-    grid(seg(16), seg(14), (u, v0) => {
+    grid(seg(16), seg(12), (u, v0) => {
       const v = Math.sin(v0 * Math.PI / 2); // rows bunch up toward the round tip
       const a = u * Math.PI * 2, z = tz0 + v * tl;
       const wv = tw * (0.75 + 0.25 * Math.sin(Math.min(1, v * 1.4) * Math.PI / 2)) * (v > 0.7 ? Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.7) / 0.3, 2))) : 1);
@@ -611,6 +723,27 @@ export function buildModel(D) {
     }, (p, u, v) => mixc(pal.tongue, [0.85, 0.36, 0.42], 0.3 * (1 - v)), (p, u, v) => {
       const w = sm((Math.sin(v * Math.PI / 2) - 0.35) / 0.35); return [[B.tongue0, 1 - w], [B.tongue1, w]];
     }, { wrapU: true, aux: () => 0.8, flip: true });
+    // teeth: upper + lower canines and a row of small lower incisors (hidden behind the lips when the mouth is shut)
+    const toothC = [0.97, 0.95, 0.9];
+    const tooth = (base, tip, r, bn) => {
+      const ax = norm(sub(tip, base)), xa = norm(cross(ax, [1, 0, 0.001])), ya = cross(ax, xa), ln = len(sub(tip, base));
+      grid(6, 3, (u, v) => {
+        const a = u * Math.PI * 2, rr = r * Math.sqrt(Math.max(0, 1 - v * v * 0.92)) * (1 - 0.15 * v);
+        return add(add(base, mul(ax, ln * v)), add(mul(xa, Math.cos(a) * rr), mul(ya, Math.sin(a) * rr * 0.8)));
+      }, () => toothC, one(bn), { wrapU: true, aux: () => 0.7 });
+    };
+    // (small and set back behind the lips: they show in a bark or a yawn, never as a grimace in a soft smile)
+    const zc = zFront - sR * (flat ? 0.4 : 0.55), tk = flat ? 0.7 : 1;
+    for (const s of SIDES) {
+      const yl = lineYAt(zc);
+      tooth([s * sR * 0.34, yl + sR * 0.16, zc], [s * sR * 0.32, yl - sR * 0.1 * tk, zc + sR * 0.02], sR * 0.07, B.head);
+      const zl = zc + sR * 0.1, yl2 = lineYAt(zl);
+      tooth([s * sR * 0.27, yl2 - sR * 0.2, zl], [s * sR * 0.28, yl2 - sR * 0.01 * tk, zl - sR * 0.02], sR * 0.06, B.jaw);
+    }
+    for (let k = 0; k < 4; k++) {
+      const x = (k - 1.5) * sR * 0.11, z = zFront - sR * 0.3 - Math.abs(x) * 0.5, yl = lineYAt(z);
+      tooth([x, yl - sR * 0.2, z], [x, yl - sR * 0.08, z + sR * 0.01], sR * 0.045, B.jaw);
+    }
   }
 
   // ---- ears ----
@@ -635,14 +768,14 @@ export function buildModel(D) {
       const up = norm([0.32 * s, 1, -0.12]);
       wAx = norm(cross([0, 0, 1], up)); // across the ear
       for (let k = 0; k <= N; k++) pts.push(add(base, mul(up, eL * k / N)));
-    } else if (earT === 'button') {
+    } else if (earT === 'button-old') {
       const o1 = norm([s, 0.55, 0.15]);
       for (let k = 0; k <= N; k++) { const t = k / N; const a = t * 2.0; pts.push(add(base, add(mul(o1, eL * 0.5 * Math.sin(Math.min(a, 1.4)) / 1.0), [0, -eL * 0.55 * sm((t - 0.35) / 0.65), eL * 0.45 * sm((t - 0.3) / 0.7)]))); }
       wAx = [0, 0, 1];
     } else {
       // hanging ears: go outward a little, then fold down
       // hanging ears: rise a little out of the skull, then hang down hugging the side of the head
-      const lift = earT === 'flop' ? 0.2 : 0.1;
+      const lift = earT === 'flop' ? 0.2 : earT === 'button' ? 0.55 : 0.1;
       const gap = eW * (earT === 'fluffy' ? 0.16 : 0.05);
       let px = Math.abs(base[0]);
       for (let k = 0; k <= N; k++) {
@@ -660,11 +793,10 @@ export function buildModel(D) {
     bone('ear' + n + '1', 'ear' + n + '0', pts[Math.round(N * 0.5)]);
     L.ears.push({ base, pts, wAx, s, n });
     // plush ears: real thickness, rounded rims, a soft round tip (no paper triangles / cardboard flaps)
-    const thick = (look.curly ? 0.85 : earT === 'fluffy' ? 0.46 : earT === 'prick' || earT === 'tipped' ? 0.44 : earT === 'button' ? 0.3 : 0.3) * Math.max(1, D.earThick || 1);
+    const thick = (look.curly ? 0.85 : earT === 'fluffy' ? 0.46 : earT === 'prick' || earT === 'tipped' ? 0.44 : earT === 'button' ? 0.42 : 0.3) * Math.max(1, D.earThick || 1);
     const cup = earT === 'prick' || earT === 'tipped' ? 0.26 : earT === 'fluffy' ? 0 : 0.04;
     const prof = (v) => {
       if (earT === 'prick' || earT === 'tipped') return (1 - 0.8 * Math.pow(v, 1.1)) * (v > 0.8 ? Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.8) / 0.2, 2))) : 1);
-      if (earT === 'button') return 0.75 + 0.35 * Math.sin(v * Math.PI) - 0.5 * Math.max(0, v - 0.75) / 0.25 * (v > 0.75 ? 1 : 0);
       // soft leaf: narrow at the root, widest low down, a round tip
       return (0.5 + 0.55 * Math.sin(Math.min(v / 0.62, 1) * Math.PI / 2)) * (v > 0.62 ? Math.sqrt(Math.max(0.0, 1 - Math.pow((v - 0.62) / 0.38, 2))) : 1);
     };
@@ -678,7 +810,7 @@ export function buildModel(D) {
     const outerColSen = sen ? mixc(outerCol, pal.grey, sen * 0.25) : outerCol;
     const innerFur = mixc(D.breed === 'husky' || D.breed === 'shiba' ? mixc(pal.acc, pal.inner, 0.45) : pal.inner, [1, 0.93, 0.9], 0.18);
     const nu = seg(12), nv = NN - 1;
-    grid(nu, nv * 2, (u, v) => {
+    const earPt = (u, v, mid) => {
       const kf = v * (NN - 1), k = Math.min(NN - 2, Math.floor(kf)), f = kf - k;
       const c = lerpv(pts[k], pts[k + 1], f);
       const [w, nn] = nAx[Math.round(kf)];
@@ -690,8 +822,10 @@ export function buildModel(D) {
       // a hint of fur along the rim: small soft tufts
       const tuft = 1 + 0.045 * Math.pow(Math.abs(ca), 6) * Math.sin(v * 46 + (ca > 0 ? 0 : 1.7)) * Math.min(1, v * 4);
       const curlB = (look.curly ? 1 + 0.16 * Math.sin(u * 23) * Math.sin(v * 17) + 0.25 * Math.sin(Math.PI * Math.min(1, v * 1.2)) : earT === 'fluffy' ? 1 + 0.12 * Math.sin(u * 40) * Math.sin(v * 25) : 1) * tuft;
+      if (mid) return add(c, mul(nn, sgn * cup * wv * (1 - ca * ca) * 0.5)); // the cupped mid-surface (for orientation)
       return add(c, add(mul(w, cw * wv * curlB), mul(nn, sgn * (sw * th * curlB + cup * wv * (1 - ca * ca) * 0.5))));
-    }, (p, u, v) => {
+    };
+    grid(nu, nv * 2, (u, v) => earPt(u, v, false), (p, u, v) => {
       const a = u * Math.PI * 2, sw = Math.sin(a), cw = Math.abs(Math.cos(a));
       // soft pink inner ear: strongest deep in the cup, fading to fur toward the rim, the tip and the root
       if ((earT === 'prick' || earT === 'tipped') && sw > 0) {
@@ -700,7 +834,7 @@ export function buildModel(D) {
       }
       if (earT === 'tipped' && v > 0.7) return outerColSen;
       return outerColSen;
-    }, (p, u, v) => { const w = sm((v - 0.25) / 0.5); return [[B['ear' + n + '0'], 1 - w], [B['ear' + n + '1'], w]]; }, { wrapU: true });
+    }, (p, u, v) => { const w = sm((v - 0.25) / 0.5); return [[B['ear' + n + '0'], 1 - w], [B['ear' + n + '1'], w]]; }, { wrapU: true, centerFn: (u, v) => earPt(u, v, true) });
   }
 
   // ---- tail ----
@@ -748,7 +882,7 @@ export function buildModel(D) {
     const OK = { rump: 1, waist: 1, chest: 1, brisket: 1, neck: 1, ruff: 1.4, thigh: 1, shoulder: 0.8, cheek: 1.2, head: 0.5, topknot: 1.5, pom: 1.5, feather: 1.3 };
     const curlyF = D.fur === 'curly';
     const tl = (curlyF ? 0.014 : D.fur === 'long' ? 0.026 : 0.02) * (1 + 0.15 * pp), tw = curlyF ? 0.011 : 0.008;
-    const eyeTris = 2 * seg(24) * seg(14) * 2 + 70; // eye + highlight meshes (built below)
+    const eyeTris = 2 * seg(20) * seg(12) * 2 + 70; // eye + highlight meshes (built below)
     const budget = Math.min(curlyF ? 200 : 300, Math.floor((11800 - (G.idx.length / 3 + eyeTris)) / 3));
     const cand = [];
     for (let i = 0; i < vtag.length; i++) { const w = OK[TAGS[vtag[i]]]; if (w) cand.push(i, w); }
@@ -759,8 +893,9 @@ export function buildModel(D) {
       const p = [G.pos[i * 3], G.pos[i * 3 + 1], G.pos[i * 3 + 2]], n = [G.nrm[i * 3], G.nrm[i * 3 + 1], G.nrm[i * 3 + 2]];
       // hair flow: back along the body and down, mostly lying on the coat
       let fl = [0, -0.55, -0.85]; fl = norm(sub(fl, mul(n, dot(fl, n))));
-      const dir = norm(add(mul(n, curlyF ? 0.75 : 0.45), mul(fl, curlyF ? 0.4 : 0.9)));
-      const L1 = tl * wgt * (0.7 + 0.6 * rnd()), sideA = norm(cross(n, fl));
+      // tufts lie almost flat along the coat (soft scallops on the silhouette, never spikes)
+      const dir = norm(add(mul(n, curlyF ? 0.6 : 0.2), mul(fl, curlyF ? 0.5 : 1)));
+      const L1 = tl * wgt * (0.55 + 0.4 * rnd()), sideA = norm(cross(n, fl));
       const c = [lin2(G.col[i * 3]), lin2(G.col[i * 3 + 1]), lin2(G.col[i * 3 + 2])];
       const cB = [lin2(G.colB[i * 4]), lin2(G.colB[i * 4 + 1]), lin2(G.colB[i * 4 + 2])], fa = G.colB[i * 4 + 3];
       const bw = [0, 1, 2, 3].map(a => [G.si[i * 4 + a], G.sw[i * 4 + a]]).filter(x => x[1] > 0);
@@ -769,10 +904,10 @@ export function buildModel(D) {
       const tip = add(base, mul(dir, L1 + tw * 0.6));
       for (let a = 0; a < 3; a++) {
         const ang = a / 3 * Math.PI * 2;
-        const off = add(mul(sideA, Math.cos(ang) * tw * 1.2), mul(norm(cross(dir, sideA)), Math.sin(ang) * tw * 0.7));
-        pushV(add(base, off), norm(add(n, mul(off, 30))), c, bw, 0, cB, fa);
+        const off = add(mul(sideA, Math.cos(ang) * tw * 1.6), mul(norm(cross(dir, sideA)), Math.sin(ang) * tw * 0.6));
+        pushV(add(base, off), n, c, bw, 0, cB, fa); // shaded exactly like the coat under it
       }
-      pushV(tip, norm(add(n, mul(dir, 0.5))), mixc(c, [1, 0.97, 0.92], 0.06), bw, 0, mixc(cB, [1, 0.97, 0.92], 0.06), fa);
+      pushV(tip, n, c, bw, 0, cB, fa);
       const P3 = (j) => [G.pos[j * 3], G.pos[j * 3 + 1], G.pos[j * 3 + 2]];
       for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
         const A = P3(v0 + a), Bp = P3(v0 + b), f = cross(sub(Bp, A), sub(tip, A));
@@ -831,7 +966,7 @@ function scaleLayout(L, s) {
   for (const k in L) {
     const v = L[k];
     if (Array.isArray(v) && v.length === 3 && typeof v[0] === 'number') o[k] = mul(v, s);
-    else if (typeof v === 'number') o[k] = /^(NT)$/.test(k) ? v : v * s;
+    else if (typeof v === 'number') o[k] = /^(NT|jawK)$/.test(k) ? v : v * s;
     else o[k] = v;
   }
   o.eyes = L.eyes.map(e => ({ ...e, c: mul(e.c, s) }));
@@ -847,7 +982,7 @@ function scaleLayout(L, s) {
 
 function eyeGeometry(eyes, re, sc, B, seg) {
   const pos = [], nrm = [], uv = [], si = [], sw = [], idx = [], el = [], ef = [];
-  const nu = seg(24), nv = seg(14);
+  const nu = seg(20), nv = seg(12);
   for (const [i, e] of eyes.entries()) {
     const b = B[i ? 'eyeR' : 'eyeL'];
     const v0 = pos.length / 3;
@@ -888,12 +1023,13 @@ function highlightGeometry(eyes, re, sc, B) {
       const c = add(e.c, mul(d, re * 1.005));
       const v0 = pos.length / 3, nu = 16;
       const xa = norm(cross(d, [0, 1, 0])), ya = cross(xa, d);
-      pos.push(c[0] * sc, c[1] * sc, c[2] * sc); nrm.push(d[0], d[1], d[2]); si.push(B.head, 0, 0, 0); sw.push(1, 0, 0, 0); toE(c);
+      const eb = B[ei ? 'eyeR' : 'eyeL'];
+      pos.push(c[0] * sc, c[1] * sc, c[2] * sc); nrm.push(d[0], d[1], d[2]); si.push(eb, 0, 0, 0); sw.push(1, 0, 0, 0); toE(c);
       for (let k = 0; k < nu; k++) {
         const a = k / nu * Math.PI * 2;
         const p = add(add(c, mul(xa, Math.cos(a) * re * r * 1.15)), mul(ya, Math.sin(a) * re * r));
         const pin = add(p, mul(d, -re * r * r * 0.5));
-        pos.push(pin[0] * sc, pin[1] * sc, pin[2] * sc); nrm.push(d[0], d[1], d[2]); si.push(B.head, 0, 0, 0); sw.push(1, 0, 0, 0); toE(pin);
+        pos.push(pin[0] * sc, pin[1] * sc, pin[2] * sc); nrm.push(d[0], d[1], d[2]); si.push(eb, 0, 0, 0); sw.push(1, 0, 0, 0); toE(pin);
         idx.push(v0, v0 + 1 + (k + 1) % nu, v0 + 1 + k);
       }
     }

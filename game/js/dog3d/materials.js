@@ -5,14 +5,51 @@ import { THREE } from '../gfx/gfx.js';
 
 export function makeFurMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
-  const u = { uDirt: { value: 0 }, uScale: { value: 1 }, uSheen: { value: 0.55 }, uWet: { value: 0 } };
+  const u = { uDirt: { value: 0 }, uScale: { value: 1 }, uSheen: { value: 0.55 }, uWet: { value: 0 },
+    // closed eyes are sculpted INTO the coat (the eyeball sinks under the skin): per eye centre, frame (rest space,
+    // metres), radius and shut state (amount, lid-line curve, line height, -)
+    uEyeC: { value: [new THREE.Vector3(), new THREE.Vector3()] }, uEyeX: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0)] },
+    uEyeY: { value: [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 1, 0)] }, uEyeF: { value: [new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 1)] },
+    uRe: { value: 0.01 }, uShut: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uLash: { value: new THREE.Color(0.06, 0.045, 0.04) },
+    uMud: { value: new THREE.Vector4(0, 0, 0, 0) } };
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = 'attribute float aux;\nattribute vec4 colB;\nvarying float vAux;\nvarying vec3 vRest;\nvarying vec4 vColB;\n' + sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vRest = position; vAux = aux; vColB = colB;');
     sh.fragmentShader = `uniform float uDirt; uniform float uScale; uniform float uSheen; uniform float uWet;
+uniform vec3 uEyeC[2]; uniform vec3 uEyeX[2]; uniform vec3 uEyeY[2]; uniform vec3 uEyeF[2]; uniform float uRe; uniform vec4 uShut[2];
+uniform vec3 uLash; uniform vec4 uMud;
 varying float vAux; varying vec3 vRest; varying vec4 vColB;
+// closed eye: x = height (metres, for the bump), y = lash-line darkness, z = crease shadow
+vec3 eyeShut(vec3 p) {
+  vec3 o = vec3(0.0);
+  for (int i = 0; i < 2; i++) {
+    vec4 S = uShut[i];
+    if (S.x < 0.01) continue;
+    vec3 q = (p - uEyeC[i]) / uRe;
+    float x = dot(q, uEyeX[i]), y = dot(q, uEyeY[i]), z = dot(q, uEyeF[i]);
+    if (z < 0.0 || abs(x) > 1.5 || abs(y) > 1.5) continue;
+    float xo = x * (i == 0 ? 1.0 : -1.0);          // + toward the outer corner
+    float r = length(vec2(x * 0.92, y * 1.08));
+    // the lid: a soft rounded dome over the sunken eyeball, flowing into the brow and cheek
+    float dome = (1.0 - smoothstep(0.15, 1.3, r)) * 0.17;
+    // the closed lid line: curved across the eye (S.y > 0 = a soft smile of sleep, < 0 = the arch of a happy squint),
+    // slightly lower toward the outer corner, tapered at both ends
+    float yl = S.z + S.y * x * x - 0.08 * xo;
+    float d = y - yl;
+    float span = 1.0 - smoothstep(0.62, 0.92, abs(x) + 0.08 * max(xo, 0.0));
+    float wl = 0.045 + 0.03 * (1.0 - span);
+    float line = exp(-d * d / (wl * wl)) * span;
+    // the upper lid rolls over the lower one: a fold just above the line, a shadowed crease just below it
+    float fold = exp(-(d - 0.1) * (d - 0.1) / 0.012) * span;
+    float crease = exp(-(d + 0.05) * (d + 0.05) / 0.01) * span;
+    o.x += S.x * (dome + 0.05 * fold - 0.07 * line - 0.03 * crease) * uRe;
+    o.y += S.x * line;
+    o.z += S.x * crease * 0.6;
+  }
+  return o;
+}
 float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float n3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
@@ -31,13 +68,25 @@ float n3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 *
     diffuseColor.rgb = mix(diffuseColor.rgb, vColB.rgb, kk);
   }
   diffuseColor.rgb *= mix(0.9 + 0.17 * furN, 1.0, vAux);
+  vec3 eyeS = (uShut[0].x + uShut[1].x) > 0.01 ? eyeShut(vRest) : vec3(0.0);
+  diffuseColor.rgb *= 1.0 - 0.35 * eyeS.z;
+  diffuseColor.rgb = mix(diffuseColor.rgb, uLash, clamp(eyeS.y * 0.92, 0.0, 1.0));
+  // mud (setDirty): real patches, not a tint. Paws and lower legs get muddy first, then the belly / underside and
+  // the chest front, then splotches and splashes on flanks, cheeks and tail; wet dark centres, drier lighter rims.
+  // uMud = (leg height, chest centre y, chest radius y) in size-1 units
+  float mudK = 0.0;
   if (uDirt > 0.001) {
-    float dn = n3(rp * 14.0) * 0.65 + n3(rp * 41.0) * 0.35;
-    float low = 1.0 - smoothstep(0.05, 0.5, rp.y);
-    float dm = smoothstep(0.62 - 0.5 * uDirt - 0.35 * low * uDirt, 0.8 - 0.4 * uDirt, dn) * min(1.0, uDirt * 1.6) * (1.0 - vAux);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.25, 0.16) * (0.8 + 0.4 * furN), dm * 0.82);
+    float dn = n3(rp * 13.0) * 0.6 + n3(rp * 37.0) * 0.3 + n3(rp * 90.0) * 0.1;
+    float legs = 1.0 - smoothstep(uMud.x * (0.25 + 0.55 * uDirt), uMud.x * (0.45 + 0.6 * uDirt), rp.y + (dn - 0.5) * uMud.x * 0.5);
+    float under = (1.0 - smoothstep(uMud.y - uMud.z * 0.95, uMud.y - uMud.z * (0.75 - 0.35 * uDirt), rp.y + (dn - 0.5) * uMud.z * 0.6)) * smoothstep(0.15, 0.55, uDirt);
+    float splash = smoothstep(0.83 - 0.22 * uDirt, 0.86 - 0.22 * uDirt, n3(rp * 9.0 + 3.1) * 0.75 + n3(rp * 31.0) * 0.25) * smoothstep(0.3, 0.7, uDirt);
+    float m = max(max(legs * smoothstep(0.0, 0.25, uDirt), under), splash) * (1.0 - vAux);
+    mudK = smoothstep(0.35, 0.55, m);
+    float rim = mudK * (1.0 - smoothstep(0.55, 0.85, m));
+    vec3 wet = vec3(0.23, 0.15, 0.09) * (0.85 + 0.3 * furN), dry = vec3(0.47, 0.36, 0.25) * (0.9 + 0.2 * furN);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(wet, dry, rim * 0.8 + 0.25 * smoothstep(0.6, 0.9, n3(rp * 120.0))), mudK * 0.94);
   }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.28, vAux);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(mix(roughnessFactor, 0.55, mudK * 0.7), 0.28, vAux);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   {
     // procedural fur grain as a bump (hair strands run mostly vertically / along the body); fades out when the grain
@@ -45,8 +94,8 @@ float n3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 *
     vec3 rq = vRest / uScale;
     float fp = length(fwidth(rq)) * 260.0;
     float fade = (1.0 - smoothstep(0.35, 1.2, fp)) * (1.0 - vAux);
-    if (fade > 0.01) {
-      float bh = (n3(rq * vec3(300.0, 110.0, 300.0)) * 0.7 + n3(rq * 150.0) * 0.3) * 0.0006 * uScale * fade;
+    if (fade > 0.01 || eyeS.x != 0.0) {
+      float bh = (n3(rq * vec3(300.0, 110.0, 300.0)) * 0.7 + n3(rq * 150.0) * 0.3) * 0.0006 * uScale * fade + eyeS.x;
       vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
       float dhx = dFdx(bh), dhy = dFdy(bh);
       vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
@@ -62,7 +111,7 @@ float n3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 *
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dog3d-fur-v3';
+  m.customProgramCacheKey = () => 'dog3d-fur-v6';
   return m;
 }
 
@@ -140,7 +189,7 @@ export function eyeMaterial(iris, cloud = 0, U = eyeUniforms()) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vEyeL = eyeL;')
       .replace('#include <skinnormal_vertex>', '#include <skinnormal_vertex>\n vEyeF = normalMatrix * (skinMatrix * vec4(eyeF, 0.0)).xyz;');
     sh.fragmentShader = 'varying vec3 vEyeF;\n' + LID_GLSL + sh.fragmentShader
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(mix(normal, normalize(vEyeF), lidK * 0.7)); // closed lids shade flatter, like the face around them')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(mix(normal, normalize(vEyeF), lidK * 0.25)); // lids follow the eyeball curve (shaded like the face)')
       .replace('#include <map_fragment>', `
   float lidK = 0.0;
   {
@@ -168,6 +217,9 @@ export function eyeMaterial(iris, cloud = 0, U = eyeUniforms()) {
     float lash = smoothstep(E.x + 0.075 + aa, E.x + 0.02, d.y) * up;
     float rimD = smoothstep(E.y - 0.05 - aa, E.y - 0.005, d.y) * dn * 0.45;
     lc = mix(lc, vec3(0.045, 0.03, 0.025), max(lash * 0.92, rimD));
+    // lids are skin + fur: a little fur grain, and a soft crease shadow where the lid tucks under the brow / cheek
+    float lg = fract(sin(dot(floor(d.xy * 90.0), vec2(12.9898, 78.233))) * 43758.5453);
+    lc *= (0.93 + 0.08 * lg) * (1.0 - 0.3 * smoothstep(0.55, 0.15, d.z));
     diffuseColor.rgb = mix(diffuseColor.rgb, lc, lidK);
   }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.82, lidK);')
@@ -179,7 +231,7 @@ export function eyeMaterial(iris, cloud = 0, U = eyeUniforms()) {
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dog3d-eye-v5';
+  m.customProgramCacheKey = () => 'dog3d-eye-v6';
   return { material: m, uniforms: U, release() { m.dispose(); if (--e.refs <= 0) { e.tex.dispose(); eyeCache.delete(k); } } };
 }
 

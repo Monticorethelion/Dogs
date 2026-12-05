@@ -34,6 +34,27 @@ function digDirt(w, n) {
   a.y = w.world.groundY(a.x, a.z) + 0.02;
   w.props.fx.burst(a, n, { color: n > 4 ? '#7a5236' : '#8a6040', speed: 0.5 + H * 2, up: 0.8 + H * 3, size: 0.012 + H * 0.06, life: 0.6 });
 }
+// placement checks: keep benches, stand points and spots out of trees (trunk and the crown overhead), lamp posts and walls
+const treeR = (t) => (t.kind === 1 ? 1.35 : 1.75) * t.s;
+function clearAt(w, p, extra = 0.6) {
+  for (const t of w.world.trees) { const d = Math.hypot(t.x - p.x, t.z - p.z); if (d < treeR(t) + extra) return false; }
+  for (const l of w.world.lamps) if (Math.hypot(l.x - p.x, l.z - p.z) < 0.9 + extra * 0.3) return false;
+  for (const h of w.world.houses) if (Math.hypot(h.x - p.x, h.z - p.z) < h.rad + 0.3) return false;
+  return true;
+}
+// the nearest clear spot along the loop (route distance s, side offset u): -> { s, p }
+function clearAlong(w, s, u, extra, span = 10) {
+  for (let i = 0; i <= span * 2; i++) { const ds = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.5, p = wp(w, s + ds, u); if (clearAt(w, p, extra)) return { s: s + ds, p }; }
+  return { s, p: wp(w, s, u) };
+}
+// push a free point (park grass) out from under any tree crown
+function clearOfTrees(w, p, extra = 0.7) {
+  for (let k = 0; k < 4; k++) for (const t of w.world.trees) {
+    const dx = p.x - t.x, dz = p.z - t.z, d = Math.hypot(dx, dz), R = treeR(t) + extra;
+    if (d < R) { const q = d > 1e-3 ? R / d : 1; p.x = t.x + (d > 1e-3 ? dx : 1) * q; p.z = t.z + (d > 1e-3 ? dz : 0) * q; }
+  }
+  p.y = w.world.groundY(p.x, p.z); return p;
+}
 const pickNeighbour = () => NEIGHBOURS[Math.floor(Math.random() * NEIGHBOURS.length)];
 
 export const EV = {
@@ -77,9 +98,9 @@ export const EV = {
       const H = w.d3.height || 0.4, sq = e.critter !== 'cat';
       e.cpos = wp(w, w.prog + 2.6 + H * 2, 4.7); e.cpos.y = w.world.groundY(e.cpos.x, e.cpos.z);
       e.c = w.props.critter(e.critter); e.c.position.copy(e.cpos); e.c.rotation.y = yawTo(e.cpos, w.dpos); e.c.scale.setScalar(sq ? 1.35 : 1.15);
-      let tree = null, bd = 12;
+      let tree = null, bd = 5.5; // a tree close by, so the squirrel stays in shot with the dog the whole time
       for (const t of w.world.trees) { const d = Math.hypot(t.x - e.cpos.x, t.z - e.cpos.z); if (d < bd && d > 1.2 && t.kind !== 1) { bd = d; tree = t; } }
-      if (!tree) { const tp = wp(w, w.prog + 7 + H * 2, 6.6); tree = { x: tp.x, z: tp.z, s: 0.8, y: w.world.groundY(tp.x, tp.z) }; e.tm = w.props.tree(0.8); e.tm.position.set(tp.x, tree.y, tp.z); }
+      if (!tree) { const tp = wp(w, w.prog + 4.5 + H * 2, 6.2); tree = { x: tp.x, z: tp.z, s: 0.8, y: w.world.groundY(tp.x, tp.z) }; e.tm = w.props.tree(0.8); e.tm.position.set(tp.x, tree.y, tp.z); }
       e.tree = tree;
       const tx = e.cpos.x - tree.x, tz = e.cpos.z - tree.z, tl = Math.hypot(tx, tz) || 1, r = 0.2 * tree.s + 0.14;
       e.base = V(tree.x + tx / tl * r, tree.y ?? 0, tree.z + tz / tl * r); e.ang0 = Math.atan2(tx, tz);
@@ -163,8 +184,8 @@ export const EV = {
   },
   // ---------------------------------------------------------------- a "?" spot or a glint: dig it up, tap the find
   find: {
-    pre: 9,
-    prep(w, e) { e.pos = wp(w, e.s, 4.75); e.spot = w.props.spot(!e.hiddenSpot, w.d3.height || 0.4); e.spot.position.copy(e.pos); },
+    pre: 5.5,
+    prep(w, e) { const c = clearAlong(w, e.s, 4.75, 0.5, 8); e.s = c.s; e.pos = c.p; e.spot = w.props.spot(!e.hiddenSpot, w.d3.height || 0.4); e.spot.position.copy(e.pos); },
     hint: (w, e) => (e.phase === 'dig' ? 'tap' : e.phase === 'wait' && e.obj && e.obj.landed ? 'tap' : null),
     tapTargets: (w, e) => (e.phase === 'dig' ? [{ v: e.pos, r: 90, label: 'Tap to dig!' }] : []),
     start(w, e) { if (e.hiddenSpot) { e.spot.visible = true; floater(w, `${nameOf(w)} found a secret spot!`, null, PAL.terracotta); } audio.play('sparkle'); },
@@ -254,7 +275,7 @@ export const EV = {
         holdOwner(w); setAct(w, 'sit'); w.expr = 'neutral'; w.wag = 0.1; w.squat = 1;
         if (e.t - e.at > 1.3 && !e.poop) {
           const tail = w.d3.anchor('tail', V()), bx = -Math.sin(w.dyaw), bz = -Math.cos(w.dyaw), H = w.d3.height || 0.4;
-          e.poop = w.props.poop(); e.poop.position.set(tail.x + bx * H * 0.3, 0, tail.z + bz * H * 0.3); e.poop.position.y = w.world.groundY(e.poop.position.x, e.poop.position.z) + 0.02; e.poop.scale.setScalar(0.4 + H * 1.4);
+          e.poop = w.props.poop(); e.poop.position.set(tail.x + bx * (H * 0.7 + 0.05), 0, tail.z + bz * (H * 0.7 + 0.05)); e.poop.position.y = w.world.groundY(e.poop.position.x, e.poop.position.z) + 0.02; e.poop.scale.setScalar(0.4 + H * 1.4);
           audio.play('pop');
         }
         if (e.poop && e.t - e.at > 2.1) {
@@ -378,6 +399,7 @@ export const EV = {
       }
       if (bestG && bg < flat(w.opos, e.gate)) { e.gate.copy(bestG); const L2 = Math.hypot(e.gate.x - w.opos.x, e.gate.z - w.opos.z) || 1; e.field.set(e.gate.x + (e.gate.x - w.opos.x) / L2 * 7, 0, e.gate.z + (e.gate.z - w.opos.z) / L2 * 7); if (!inParkW(e.field.x, e.field.z)) e.field.lerp(V(P.x, 0, P.z), 0.4); }
       e.gate.y = w.world.groundY(e.gate.x, e.gate.z);
+      clearOfTrees(w, e.gate, 0.8); // you wait in the open, never inside a tree's crown
       // the field centre sits a little further in, so the play happens on the grass in front of you
       if (flat(e.field, e.gate) < 6) e.field.copy(e.gate).add(V(gx / gl * 6, 0, gz / gl * 6));
       // play on the open lawn beside the fountain, not around it
@@ -463,7 +485,10 @@ export const EV = {
   // ---------------------------------------------------------------- a bench with a view: sit together a while
   bench: {
     pre: 0, hint: (w, e) => (e.phase === 'rest' && (e.pets || 0) < 2 && e.t - e.at > 1.2 ? 'tap' : null),
-    prep(w, e) { const f = frameAt(w, e.s); e.pos = wp(w, e.s, 4.85); e.m = w.props.bench(); e.m.position.copy(e.pos); e.m.rotation.y = Math.atan2(-f.nx, -f.nz); e.seat = wp(w, e.s, 4.8); e.feet = wp(w, e.s, 4.0).add(V(f.tx * 0.35, 0, f.tz * 0.35)); },
+    prep(w, e) {
+      // a stretch of pavement with open sky over it: no tree through the bench, nobody sitting inside a crown
+      if (!e.placed) { e.placed = true; e.s = clearAlong(w, e.s, 4.85, 1.0, 16).s; }
+      const f = frameAt(w, e.s); e.pos = wp(w, e.s, 4.85); e.m = w.props.bench(); e.m.position.copy(e.pos); e.m.rotation.y = Math.atan2(-f.nx, -f.nz); e.seat = wp(w, e.s, 4.8); e.feet = wp(w, e.s, 4.0).add(V(f.tx * 0.35, 0, f.tz * 0.35)); },
     start(w, e) { e.phase = 'ask'; },
     tapTargets: (w, e) => (e.phase === 'rest' ? [{ v: dogHead(w, _w), r: 90, label: `Cuddle ${nameOf(w)}` }] : []),
     meter: (w, e) => (e.phase === 'rest' ? { label: `Resting · ${e.pets || 0} cuddle${e.pets === 1 ? '' : 's'}`, v: (e.t - e.at) / 7, col: PAL.lilac } : null),
@@ -513,7 +538,10 @@ export const EV = {
   // ---------------------------------------------------------------- the Waggle Café's water bowl
   water: {
     pre: 8,
-    prep(w, e) { e.pos = wp(w, e.s, 4.3); e.m = w.props.bowl(); e.m.position.copy(e.pos); e.m.scale.setScalar(clamp(0.38 + (w.d3.height || 0.4) * 1.3, 0.5, 1.1)); e.level = 1; },
+    prep(w, e) {
+      e.pos = wp(w, e.s, 4.3);
+      if (e.bowlAt) e.pos = e.bowlAt.clone(); // outside the café (placed when the loop was planned)
+      e.m = w.props.bowl(); e.m.position.copy(e.pos); e.m.scale.setScalar(clamp(0.2 + (w.d3.height || 0.4) * 1.6, 0.4, 1.1)); e.level = 1; },
     hint: (w, e) => (e.phase === 'drink' ? 'wait' : null),
     start(w, e) {
       e.phase = 'go'; e.thirsty = curNeeds(w).thirst < 88;
@@ -521,6 +549,7 @@ export const EV = {
     },
     meter: (w, e) => (e.phase === 'drink' ? { label: 'Lap lap lap...', v: e.gain / e.need, col: '#7ab8e0' } : null),
     update(w, e, dt) {
+      if (e.cafe) w.noClamp = true; // the café's bowl may be across the road: you both cross over to it
       if (e.phase === 'go') {
         w.look = e.pos;
         if (!e.thirsty) { w.expr = 'curious'; if (w.prog > e.s + 4) { floater(w, 'Not thirsty, thanks!', null, PAL.cocoa); return true; } return; }

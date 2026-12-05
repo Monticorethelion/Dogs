@@ -52,6 +52,7 @@ export function createPetting(env) {
       if (Math.abs(dx) > 4) { const s = Math.sign(dx); if (this.lastDx && s !== this.lastDx) this.dirFlips++; this.lastDx = s; }
       if (!region) return;
       if (region !== this.region) { this.region = region; this.backRub = region === 'back' || region === 'belly' ? this.backRub : this.backRub * 0.5; }
+      if (env.onRegion) env.onRegion(a, region);
       const P = a.dog.personality || {}, shy = (P.shy ?? 0.3) > 0.5 || a.dog.bond < 20;
       const isRough = speed > 1500 || (speed > 900 && this.dirFlips > 3);
       if (isRough) this.rough += d / 500; else this.rough = Math.max(0, this.rough - d / 900);
@@ -99,11 +100,14 @@ export function createPetting(env) {
       }
       // a long gentle rub on the back/chest -> rolls over for belly rubs
       const cuddly = (P.cuddly ?? 0.5);
-      if (!this.rolled && !a.dog.hiding && this.base !== 'lie' && this.backRub > 450 + (1 - cuddly) * 500 + (shy ? 400 : 0)) {
+      // (or straight away when you reach for its tummy)
+      if (!this.rolled && !a.dog.hiding && this.base !== 'lie' && (region === 'belly' && !shy || this.backRub > 450 + (1 - cuddly) * 500 + (shy ? 400 : 0))) {
         this.rolled = true; v.pose = 'roll'; env.sfx('yip'); a.squashImpulse(0.3); this.rollT = 0.9;
-        // it flops over a little 3/4 to you, so its happy upside-down face and the tummy both show; the camera tilts down
+        // it flops over with its spine across your view (head to one side, legs up, tummy turned a little to you), so
+        // the camera looks down at it from the side: face, paws and tummy all show and nothing is upside-down
         const cam = env.camPos && env.camPos(), toCam = cam ? Math.atan2(cam.x - a.x, cam.z - a.z) : a.heading;
-        v.face = toCam + (Math.sin(a.t * 7) > 0 ? 0.4 : -0.4);
+        const side = Math.sin(a.heading - toCam) >= 0 ? 1 : -1;
+        v.face = toCam + side * 1.35; v.noTurn = true;
         if (env.onRoll) env.onRoll(a, true);
         env.fx.text3(up(pt, 0.1), 'Belly rubs?', '#e05a7a', 24);
       }
@@ -150,6 +154,13 @@ export function createPetting(env) {
         a.plan([{ type: 'pose', pose: this.base === 'lie' ? 'lie' : 'sit', dur: 1.6, expression: 'happy', tailWag: 1, lookAt: 'camera', tag: 'near' }]);
       } else a.release();
       this.rolled = false;
+    },
+    // the finger rests while the dog moves under it (rolls over, leans in): keep the contact on the live body
+    refresh(hit) {
+      if (!this.active) return;
+      if (!hit) { this.actor.d3.pet(null); return; }
+      this.point = hit.point.clone(); this.actor.d3.pet({ point: hit.point, region: hit.region });
+      if (hit.region !== this.region) { this.region = hit.region; if (env.onRegion) env.onRegion(this.actor, hit.region); }
     },
     update(dt) {
       if (this.actor) this.actor.memo.sat = Math.max(0, (this.actor.memo.sat || 0) - dt * 0.03);

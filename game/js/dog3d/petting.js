@@ -15,13 +15,15 @@ export class Petting {
     this.active = false; this.region = null; this.w = 0;
     this.rw = Object.fromEntries(REGIONS.map(r => [r, 0]));
     this.p = [0, 0, 0]; this.prev = null; this.vel = [0, 0, 0]; this.strokes = 0; this.dur = 0; this.bellyHold = 0;
-    this.grace = 0; this.lickT = 1.2; this.lick = -1;
+    this.grace = 0; this.lickT = 1.2; this.lick = -1; this.bellyT = 0;
   }
   set(localPoint, region) {
     // a finger that slips off the coat for a moment (or a missed pick) must not break the moment: keep going briefly
     if (!localPoint) { if (this.active) this.grace = 0.45; this.prev = null; return; }
     this.grace = 0;
     this.active = true; this.region = REGIONS.includes(region) ? region : 'body';
+    // once on its back, a hand anywhere on the torso is still a belly rub (the dog does not flip back for a flank)
+    if (this.bellyHold > 0 && (this.region === 'body' || this.region === 'back' || this.region === 'chest')) this.region = 'belly';
     this.p[0] = localPoint.x; this.p[1] = localPoint.y; this.p[2] = localPoint.z;
   }
   // P: pose to modify; A: animator; ctx: { T, L, rest, headPos (model) }
@@ -37,7 +39,9 @@ export class Petting {
     } else { this.dur = 0; for (let i = 0; i < 3; i++) this.vel[i] *= 0.9; }
     // belly: roll over while rubbed, stay a moment after
     const restAction = A.eff;
-    if (this.active && this.region === 'belly' && this.dur > 0.25 && !['jump', 'spin', 'roll', 'shakeoff'].includes(restAction)) { A.setOverride('belly', 0); this.bellyHold = 1.6; }
+    // (the roll starts on the first belly stroke, however long the hand was elsewhere before)
+    this.bellyT = this.active && this.region === 'belly' ? this.bellyT + dt : 0;
+    if (this.bellyT > 0.08 && !['jump', 'spin', 'roll', 'shakeoff'].includes(restAction)) { if (!A.override || A.override.name !== 'belly') A.setOverride('belly', 0); this.bellyHold = 1.6; }
     else if (A.override && A.override.name === 'belly') { this.bellyHold -= dt; if (this.bellyHold <= 0) A.setOverride(null); }
     if (this.w < 0.002) return 0;
     const T = ctx.T, h = ctx.L.withers, rw = this.rw, w = this.w;

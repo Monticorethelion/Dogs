@@ -12,6 +12,7 @@
 //   { type:'do', fn(a) }      every task: tag, onStart, onEnd, until(a), ignoreFinger
 // lookAt: Vector3 | {x,y,z} | (a) => ... | 'camera'
 import { THREE, gfx } from '../gfx/gfx.js';
+const SCRIPTED = new Set(['groom', 'bath', 'held', 'tug', 'near', 'trick', 'fetch']);
 import { createDog3D } from '../dog3d/dog3d.js';
 import { moodOf, stageOf } from '../state.js';
 import { PAL } from '../ui.js';
@@ -182,6 +183,10 @@ export class Actor3D {
     const act = this.moving ? 'stand' : this.pose;
     if (act !== this._act) { this._act = act; d3.setAction(act, { loop: !ONESHOT.has(act) }); }
     d3.setSpeed(this.moving ? this.speed : 0);
+    { // no idle fidgets (sitting / lying down by itself) while it is being groomed, bathed, held or played with
+      const tg = this.cur && this.cur.tag, idle = !(tg && SCRIPTED.has(tg));
+      if (idle !== this._idleOn) { this._idleOn = idle; if (d3.setIdle) d3.setIdle(idle); }
+    }
     d3.setTurn && d3.setTurn(this.turnRate);
     if (this.expression !== this._expr) { this._expr = this.expression; d3.setExpression(this.expression); }
     if (Math.abs(this.tailWag - this._wag) > 0.02) { this._wag = this.tailWag; d3.setWag(this.tailWag); }
@@ -210,7 +215,7 @@ export class Actor3D {
     const m = mesh || toyMesh(id); this.carryOwned = !mesh;
     const r = m.userData.r || 0.05, k = Math.min(1, clamp(this.h * 0.19, 0.024, 0.085) / r);
     const w = new THREE.Group(); w.name = 'carry'; w.add(m);
-    m.scale.setScalar(k); m.position.set(0, -r * k * 0.45, r * k * 0.25);
+    m.scale.setScalar(k); m.position.set(0, -r * k * 0.6, r * k * 0.6); // out in front of the lips and a little low: it never sinks into the chin or hides the face
     this.d3.holdItem(w);
     if (!w.parent && this.parent) { this.parent.add(w); this.carryLoose = true; this.mouth(w.position); }
     this.carryMesh = m; this.carryWrap = w;

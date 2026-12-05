@@ -79,7 +79,8 @@ export class Rig {
     _e.set(P.tongue * 0.75 * P.droop - P.lap * 0.6, 0, 0, 'YXZ'); bs[B.tongue1].quaternion.setFromEuler(_e);
     const ns = 1 + P.sniff * 0.08; bs[B.nose].scale.set(ns, 1 - P.sniff * 0.04, 1);
     // mouth corners: smile pulls them up and back, a frown drops them; they follow the jaw a little
-    const sR = this.L.sR, lu = (P.lipUp || 0) - P.jaw * 0.25;
+    // (a frown only droops the corners a little: the lips are split from the jaw there and must stay closed)
+    const sR = this.L.sR, lu0 = (P.lipUp || 0), lu = (lu0 < 0 ? lu0 * 0.35 : lu0) - P.jaw * 0.25;
     for (const [s, k] of [[1, 'lipL'], [-1, 'lipR']]) {
       bs[B[k]].position.copy(rp[B[k]]).add(_t.set(s * (P.lipW || 0) * sR * 0.12, lu * sR * 0.28, -Math.abs(lu) * sR * 0.1 - P.jaw * sR * 0.1));
     }

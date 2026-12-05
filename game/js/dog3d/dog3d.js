@@ -24,6 +24,7 @@
 //   d3.hitMeshes                   array to pass to gfx.pick(p, d3.hitMeshes)
 //   d3.regionAt(intersection)      -> 'head' | 'chin' | 'ears' | 'back' | 'belly' | 'chest' | 'tail' | 'body'
 // Anchors (world space, live): d3.anchor('head'|'mouth'|'nose'|'tail'|'back'|'collar'|'pawL'|'pawR', outVec3) -> outVec3
+//   (also 'belly' 'chin' 'chest' 'pawHL' 'pawHR': they ride on the bones, so after a roll 'belly' is on the upturned belly)
 //   d3.holdItem(object3D | null)   attach a toy/ball/disc to the mouth
 // Size: d3.height (shoulder height in metres, grows puppy -> adult, seniors stoop a little), d3.length
 // d3.dispose()
@@ -89,7 +90,7 @@ const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4
 
 // ---------- ground contact helpers ----------
 const FLOOR_POSES = { belly: 1, playdead: 1, roll: 1, sleep: 1, lie: 1 };
-const FLOOR_TAGS = { rump: 0, waist: 0, thigh: 0, chest: 1, brisket: 1, shoulder: 1, neck: 1, ruff: 1, head: 2, cheek: 2, muzzle: 2, topknot: 2 };
+const FLOOR_TAGS = { rump: 0, waist: 0, thigh: 0, chest: 1, brisket: 1, shoulder: 1, neck: 1, ruff: 1, head: 2, cheek: 2, muzzle: 2, topknot: 2, chin: 2 };
 // A sparse sample of body vertices (skin data copied) used to keep the dog out of the floor.
 function floorSamples(M) {
   const G = M.geo, Lb = M.L.body, P = G.attributes.position.array, SI = G.attributes.skinIndex.array, SW = G.attributes.skinWeight.array;
@@ -180,6 +181,7 @@ export function createDog3D(dog, opts = {}) {
     const hl = new THREE.SkinnedMesh(M.hlGeo, hlMat); hl.bind(skeleton, body.bindMatrix); hl.frustumCulled = false;
     root.add(body, eyes, hl);
     furMat.userData.u.uScale.value = D.sc;
+    { const fu = furMat.userData.u; M.L.eyes.forEach((e, i) => { fu.uEyeC.value[i].fromArray(e.c); fu.uEyeX.value[i].fromArray(e.x); fu.uEyeY.value[i].fromArray(e.y); fu.uEyeF.value[i].fromArray(e.f); }); fu.uRe.value = M.L.re; fu.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0); }
     const rig = new Rig(M, bones);
     // picking proxies (invisible, cheap)
     const L = M.L, rest = M.rest, B = M.B;
@@ -214,6 +216,9 @@ export function createDog3D(dog, opts = {}) {
     anc('tail', tl, [tr[0] + L.tailDir[0] * L.tLen / L.NT, tr[1] + L.tailDir[1] * L.tLen / L.NT, tr[2] + L.tailDir[2] * L.tLen / L.NT]);
     anc('back', 'spine2', [0, L.yc + L.cRy * 0.98, (L.zC + L.zR) / 2]);
     anc('collar', 'neck1', [L.collar.c[0] - L.collar.front[0] * L.collar.r, L.collar.c[1] - L.collar.front[1] * L.collar.r, L.collar.c[2] - L.collar.front[2] * L.collar.r]);
+    anc('belly', 'belly', [0, (L.yR + L.yc) / 2 - (L.rRy + L.cRy) / 2 * 0.9, (L.zR + L.zC) / 2 + (L.zC - L.zR) * 0.1]);
+    anc('chin', 'jaw', [0, L.chin[1] - L.sR * 0.7, L.chin[2] - L.sR * 0.3]);
+    anc('chest', 'spine3', L.chestFront);
     anc('pawL', 'pawL', L.front[0].Pc); anc('pawR', 'pawR', L.front[1].Pc);
     anc('pawHL', 'pawHL', L.hind[0].Pc); anc('pawHR', 'pawHR', L.hind[1].Pc);
     // accessories
@@ -302,7 +307,7 @@ export function createDog3D(dog, opts = {}) {
       // senior: lower head carriage
       const sen = I.D.sen;
       // senior: lower head carriage, a slight sag in the back, ears and tail carried lower
-      if (sen) { P.neckP -= 0.38 * sen; P.headP += 0.1 * sen; P.arch -= 0.26 * sen; P.py -= 0.02 * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= 0.45 * sen; P.tailCurl *= 1 - 0.4 * sen; }
+      if (sen) { P.neckP -= 0.5 * sen; P.headP += 0.14 * sen; P.arch -= 0.42 * sen; P.py -= 0.02 * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= 0.45 * sen; P.tailCurl *= 1 - 0.4 * sen; }
       // wag
       let wag = Math.max(st.wagSet ?? 0, face.wagExpr || 0, pw * 0.95);
       if (P.wag <= 0) wag *= 0.05; else wag = Math.max(wag, P.wag > 0.35 ? P.wag : 0);
@@ -317,6 +322,7 @@ export function createDog3D(dog, opts = {}) {
       this._secondary(dt, P, amp);
       rig.apply(P, sec);
       this._ground(P, rig);
+      this._eyesShut(P);
       // fast wags leave a soft motion-blur fan behind the tail
       this._blur(amp * wagHz * TAU * (P.wag <= 0 ? 0 : 1), rig);
       // charms
@@ -349,6 +355,19 @@ export function createDog3D(dog, opts = {}) {
       P.py += dy;
       for (const l of P.legs) if ((l.flat ?? 1) < 0.5) l.y += dy;
       rig.apply(P, sec);
+    },
+
+    // Closed eyes are part of the face, not lids painted on a ball: as the lids close the eyeball sinks under the skin
+    // and the coat itself shows a soft lid dome, a curved lash line and a crease (fur shader), lit like the fur around.
+    _eyesShut(P) {
+      const fu = furMat.userData.u, I = inst, rig = I.rig, L = I.M.L;
+      for (let k = 0; k < 2; k++) {
+        const lu = clamp(k ? P.lidUR : P.lidUL, -0.2, 1), ld = clamp(k ? P.lidDR : P.lidDL, 0, 1);
+        const sink = sm((lu - 0.55) / 0.36), e = L.eyes[k], bi = I.M.B[k ? 'eyeR' : 'eyeL'];
+        if (!Number.isFinite(sink)) continue;
+        rig.bones[bi].position.copy(rig.restPos[bi]).addScaledVector(_v.fromArray(e.f), -L.re * 0.5 * sink);
+        fu.uShut.value[k].set(sm((lu - 0.7) / 0.24), 0.3 - 0.85 * ld, -0.1 + 0.2 * ld, 0);
+      }
     },
 
     _blur(speed, rig) {
@@ -467,7 +486,8 @@ export function createDog3D(dog, opts = {}) {
       if (!k) return o.userData.region || 'body';
       _v.copy(hit.point); o.worldToLocal(_v); // unit-sphere coords
       if (k === 'torso') {
-        if (_v.y < -0.4) return 'belly';
+        // proxy-local, so it follows the body: on its back the belly faces up and is still 'belly'
+        if (_v.y < -0.22) return 'belly';
         if (o.userData.region === 'back' && _v.z > 0.45 && _v.y < 0.25 && o.parent && o.parent.name === 'ribs') return 'chest';
         if (_v.y > 0.3) return 'back';
         return 'body';

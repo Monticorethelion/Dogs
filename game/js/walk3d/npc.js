@@ -8,6 +8,7 @@ import { game } from '../game.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { makePerson } from './people3d.js';
 import { makeLeash } from './leash3d.js';
+import { collarPt } from './core.js';
 
 const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _h = new THREE.Vector3();
 const angTo = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -25,7 +26,7 @@ export class Npc {
       if (person && leash) { this.leash = makeLeash({ length: 1.6, color: spec.leash || '#7fb6d9' }); w.world.scene.add(this.leash.mesh); }
     }
     this.sync(0);
-    if (this.leash) { this.p.hand(_h); this.d3.anchor('collar', _c); this.leash.snapTo(_h, _c); }
+    if (this.leash) { this.p.hand(_h); collarPt(this.d3, _c); this.leash.snapTo(_h, _c); }
   }
   goto(v, sp = 1.1) { this.target = v ? v.clone() : null; this.maxSp = sp; }
   dogGoto(v, sp = 2.6) { this.dTarget = v ? v.clone() : null; this.dMax = sp; }
@@ -59,7 +60,7 @@ export class Npc {
     }
     this.sync(dt);
     if (this.d3) this.d3.update(dt, game.now());
-    if (this.leash) { this.p.leashArm = 1; this.d3.anchor('collar', _c); this.p.leashTarget = _c; this.p.update(dt, this.speed); this.p.hand(_h); this.leash.update(dt, _h, _c, gy); }
+    if (this.leash) { this.p.leashArm = 1; collarPt(this.d3, _c); this.p.leashTarget = _c; this.p.update(dt, this.speed); this.p.hand(_h); this.leash.update(dt, _h, _c, gy); }
     else if (this.p) this.p.update(dt, this.speed);
   }
   sync() {

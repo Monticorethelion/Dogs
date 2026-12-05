@@ -46,9 +46,9 @@ const THROWABLE = new Set(['ball', 'disc', 'squeaky']);
 const HIDE_AFTER_H = 10;
 const FOV = 40;
 // Fit the whole room across the (portrait) screen width, whatever the phone's aspect.
-const OVERVIEW = { target: [0.0, 0.3, 0.1], yaw: 0.42, pitch: 0.52, dist: 6 };
+const OVERVIEW = { target: [0.0, 0.1, 0.02], yaw: 0.42, pitch: 0.62, dist: 6 };
 const fitDist = (halfW = 1.78) => { const hf = Math.atan(Math.tan(FOV * Math.PI / 360) * (gfx.aspect || 0.45)); return clamp(halfW / Math.tan(hf), 0.6, 11); };
-const overviewSpec = () => ({ ...OVERVIEW, dist: fitDist() });
+const overviewSpec = () => ({ ...OVERVIEW, dist: fitDist(1.22) }); // the floor fills the screen down to the action bar (the sides crop a little; drag to look around)
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _inv = new THREE.Matrix4();
 const CUSHIONS = ROOM.cushions.map(c => ({ x: c.x, z: c.z, r: c.r }));
 const KINDS_HEAD = new Set(['head', 'muzzle', 'ear']), KINDS_FRONT = new Set(['head', 'muzzle', 'ear', 'neck', 'torso']);
@@ -105,6 +105,17 @@ export const home = {
     this.maxOverlap = 0; this.hudFx = null; this.shot = null; this._chip = null; this._realT = 0;
     this.pet = createPetting(this.env());
     this.syncActors(true);
+    { // start with your dog, close enough to touch, the room around it (not the far-off dollhouse view)
+      const a = this.activeActor();
+      if (a && !a.dog.hiding) {
+        if (a.pose !== 'sleep' && !a.noFloorClamp) { // it comes to say hello on open floor, the room behind it
+          const sp = this.nearSpot(a, { x: 0.15, z: 0.45 }); a.x = sp.x; a.z = sp.z; a.heading = 0.3;
+          a.plan([{ type: 'pose', pose: 'sit', dur: 3.5, expression: 'happy', tailWag: 1, lookAt: 'camera', face: 'camera', onStart: x => { x.emote('heart', 1.4); x.squashImpulse(0.2); } }]);
+        }
+        this.focusK = { kind: 'dog', actor: a }; const f = this.midFrame(a); this.rig.focus({ target: f.target, dist: f.dist, pitch: f.pitch, yaw: f.yaw }, 0);
+        this.focusK.at = { x: a.x, z: a.z };
+      }
+    }
     this.rig.snap();
     if (params.mode) this.setMode(params.mode, params.arg);
   },
@@ -147,7 +158,7 @@ export const home = {
       bottom: bottomY, fit: halfW => fitDist(halfW),
       nearUp: (a, o) => self.summon(a, { ...o, keep: true }), nearDown: (a, quick) => { if (self.near && (!a || self.near.actor === a)) self.dismissNear(quick); },
       onPetUnit: (a, info) => self.onPetUnit(a, info), onRough: (a) => self.onRough(a),
-      nearSpot: (a, base) => self.nearSpot(a, base), onRoll: (a, on) => self.onBellyRoll(a, on),
+      nearSpot: (a, base) => self.nearSpot(a, base), onRoll: (a, on) => self.onBellyRoll(a, on), onRegion: (a, r) => self.onPetRegion(a, r),
     };
   },
   ownedToys() { const inv = game.state.inventory; return Object.keys(inv).filter(id => ITEMS[id] && ITEMS[id].kind === 'toy' && inv[id] > 0); },
@@ -215,9 +226,57 @@ export const home = {
     a.chest(_v);
     const yaw = clamp(rig.state.yaw, -0.95, 0.95);
     if (kind === 'dog' && a.dog.hiding && !a.memo.near) { this.setShot('hide', a, { until: x => !x.dog.hiding || !!x.memo.near, body: 'whole', fill: 0.42, fillW: 0.5, pitch: 0.36, hide: hideSpot(a, this.list), secs: 0.9 }); return; }
-    if (kind === 'near' || kind === 'belly') { const f = this.nearFrame(a, { belly: kind === 'belly', at }); rig.focus({ target: [f.x, f.y, f.z], dist: f.dist, pitch: f.pitch, yaw: f.yaw }, kind === 'belly' ? 1.1 : 0.85); }
+    if (kind === 'belly' || kind === 'petside') { const f = this.petFrame(a, kind); this.focusK.yaw = f.yaw; this.focusK.pitch = f.pitch; rig.focus({ target: f.target, dist: f.dist, pitch: f.pitch, yaw: f.yaw }, 1.0); }
+    else if (kind === 'near') { const f = this.nearFrame(a, { at }); rig.focus({ target: [f.x, f.y, f.z], dist: f.dist, pitch: f.pitch, yaw: f.yaw }, 0.85); }
     else if (kind === 'meal') { const B = a.isDoing('drink') ? ROOM.water : ROOM.food; this.setShot('meal', a, { bowl: B }); }
-    else rig.focus({ target: [_v.x, _v.y, _v.z], dist: clamp(fitDist(a.h * 2 + 0.5), 1.5, 5), pitch: 0.42, yaw }, 0.8);
+    else { const f = this.midFrame(a); rig.focus({ target: f.target, dist: f.dist, pitch: f.pitch, yaw: f.yaw }, 0.8); this.focusK.at = { x: a.x, z: a.z }; }
+  },
+  // The everyday "with your dog" shot: the dog large in the lower middle of the screen, standing on the floor
+  // and rug, with the room around and behind it (the overview is one tap away on the Room button).
+  //   midFrame(a, { keep }) -> { target:[x,y,z], dist, pitch, yaw }   keep: hold the current yaw / distance
+  midFrame(a, { keep = false } = {}) {
+    const tanV = Math.tan(FOV * Math.PI / 360), tanH = tanV * (gfx.aspect || 0.45);
+    const halfW = clamp(a.len * 0.62 + 0.08, 0.26, 0.85); // the dog spans roughly half the screen width
+    a.chest(_v); const cx = _v.x, cz = _v.z, cy = a.base + a.h * 0.55;
+    const ys = HUD_H + (bottomY() - HUD_H) * 0.6; // the dog sits a little below the middle of the free band
+    const frame = (yaw, pitch, dist) => {
+      const off = (ys - H / 2) / H * 2 * dist * tanV, cp = Math.cos(pitch), sp = Math.sin(pitch);
+      // camera up vector for this yaw / pitch: moving the target along it moves the dog down the screen
+      return { target: [cx - Math.sin(yaw) * sp * off, cy + cp * off, cz - Math.cos(yaw) * sp * off], dist, pitch, yaw };
+    };
+    if (keep) return frame(this.rig.goal.yaw, this.rig.goal.pitch, this.rig.goal.dist);
+    // how well a view works: floor (not the void outside the room) right down to the action bar, room depth behind
+    // the dog, nothing tall and no other dog between the lens and it, and not a big swing from where we look now
+    const ndcB = 1 - 2 * bottomY() / H, cur = clamp(this.rig ? this.rig.goal.yaw : 0.4, -1.05, 1.05);
+    const score = f => {
+      const { yaw, pitch, dist } = f, cp = Math.cos(pitch), sp = Math.sin(pitch), T = f.target;
+      const bx = Math.sin(yaw) * cp, by = sp, bz = Math.cos(yaw) * cp, rx = Math.cos(yaw), rz = -Math.sin(yaw), ux = -Math.sin(yaw) * sp, uy = cp, uz = -Math.cos(yaw) * sp;
+      const Cx = T[0] + bx * dist, Cy = T[1] + by * dist, Cz = T[2] + bz * dist;
+      let s = -Math.abs(yaw - cur) * 0.5;
+      for (const nx of [-1, 0, 1]) { // the bottom edge of the view: on the floor, inside the room
+        const dx = -bx + rx * nx * tanH + ux * ndcB * tanV, dy = -by + uy * ndcB * tanV, dz = -bz + rz * nx * tanH + uz * ndcB * tanV;
+        if (dy >= -1e-3) { s -= 3; continue; }
+        const t = -Cy / dy, gx = Cx + dx * t, gz = Cz + dz * t;
+        s -= Math.max(0, Math.abs(gx) - (ROOM.HX - 0.05)) * 6 + Math.max(0, gz - (ROOM.HZ - 0.05)) * 6 + Math.max(0, -ROOM.HZ - gz) * 6;
+      }
+      const sp2 = { x: cx, z: cz, cam: { x: Cx, z: Cz } };
+      for (const fu of furniture()) if (fu.h > 0.3 && inCorridor(fu.x, fu.z, sp2, fu.r + 0.15)) s -= 4;
+      for (const o of this.list) if (o !== a && inCorridor(o.x, o.z, sp2, o.rad + 0.15)) s -= o.pose === 'sleep' || o.isDoing('eat') || o.isDoing('drink') ? 2 : 1;
+      // room behind the dog (not a wall right behind it)
+      const vx = -Math.sin(yaw), vz = -Math.cos(yaw); let tb = 9;
+      if (vx < -1e-3) tb = Math.min(tb, (-ROOM.HX - cx) / vx); if (vx > 1e-3) tb = Math.min(tb, (ROOM.HX - cx) / vx); if (vz < -1e-3) tb = Math.min(tb, (-ROOM.HZ - cz) / vz);
+      return s + Math.min(tb, 2) * 0.6;
+    };
+    let best = null, bs = -1e9;
+    for (const zoom of [1, 0.85, 0.72]) {
+      const dist = clamp(halfW / tanH * zoom, 1.2, 5.2);
+      for (const pitch of [0.36, 0.46, 0.56]) for (let yaw = -1.05; yaw <= 1.0501; yaw += 0.075) {
+        const f = frame(yaw, pitch, dist), sc = score(f) - (1 - zoom) * 2 - (pitch - 0.36) * 2;
+        if (sc > bs) { bs = sc; best = f; }
+      }
+      if (bs > -0.6) break;
+    }
+    return best;
   },
   overview() { this.dismissNear(true); this.setFocus('overview'); },
   playView() { if (this.mode !== 'throw') return; this.shot = null; this.focusK = { kind: 'play', actor: null }; this.rig.focus({ target: [0.05, 0.22, 0.05], dist: fitDist(1.5), pitch: 0.52, yaw: clamp(this.rig.goal.yaw, -0.6, 0.6) }, 0.8); },
@@ -228,8 +287,13 @@ export const home = {
     if (!a || !this.list.includes(a)) return;
     if (f.kind === 'shot') { this.updateShot(dt); return; }
     a.chest(_v);
-    if (f.kind === 'near' || f.kind === 'belly') { // keep the dog's face and body filling the middle of the screen
-      const fr = this.nearFrame(a, { belly: f.kind === 'belly', keepYaw: true, live: true });
+    if (f.kind === 'belly' || f.kind === 'petside') { // the whole dog (legs, paws, face) stays framed as it rolls / leans
+      const fr = this.petFrame(a, f.kind, f), k = Math.min(1, dt * 2.2);
+      rig.goal.target.lerp(_v.copy(fr.target), k); rig.goal.dist += (fr.dist - rig.goal.dist) * k;
+      rig.goal.yaw += (fr.yaw - rig.goal.yaw) * k; rig.goal.pitch += (fr.pitch - rig.goal.pitch) * k;
+    }
+    else if (f.kind === 'near') { // keep the dog's face and body filling the middle of the screen
+      const fr = this.nearFrame(a, { keepYaw: true, live: true });
       rig.goal.target.lerp(_v.set(fr.x, fr.y, fr.z), Math.min(1, dt * 3));
     }
     else if (f.kind === 'meal') { // frame the bowl and the dog together (it may still be trotting over)
@@ -239,7 +303,10 @@ export const home = {
       rig.goal.target.lerp(_v, Math.min(1, dt * 2.5));
       rig.goal.dist += (this.mealDist(a, sep > 0.9 ? 0.3 : sep) - rig.goal.dist) * Math.min(1, dt * 2);
     }
-    else if (f.kind === 'dog') rig.goal.target.lerp(_v, Math.min(1, dt * 2.5));
+    else if (f.kind === 'dog') {
+      // the dog settled somewhere else: pick a fresh angle for it there (floor to the bottom, room behind it)
+      if (!a.moving && !rig.gesture.active && f.at && Math.hypot(a.x - f.at.x, a.z - f.at.z) > 0.6 && !a.dog.hiding) { f.at = { x: a.x, z: a.z }; const fr = this.midFrame(a); rig.focus({ target: fr.target, dist: fr.dist, pitch: fr.pitch, yaw: fr.yaw }, 1.1); return; }
+      const fr = this.midFrame(a, { keep: true }); rig.goal.target.lerp(_v.set(fr.target[0], fr.target[1], fr.target[2]), Math.min(1, dt * 2.5)); }
     else if (f.kind === 'stage' && (this.mode === 'tug' || this.mode === 'brush' || this.mode === 'bath')) { _v.y = a.base + a.h * 0.72; rig.goal.target.lerp(_v, Math.min(1, dt * 2)); }
   },
   // ------------------------------------------------------------ live "director" shots for care moments
@@ -250,6 +317,7 @@ export const home = {
     if (!a || !this.rig) return;
     const s = { kind, actor: a, t: 0, bowl: o.bowl || null, item: o.item || null, body: o.body || 'front', fill: o.fill ?? 0.56, fillW: o.fillW ?? 0.74,
       pitch: o.pitch ?? 0.42, hide: o.hide || null, minD: o.minD ?? 0.55 + a.h * 1.3, until: o.until || null, onEnd: o.onEnd || null, freeze: o.freeze || null, center: o.center || null };
+    if (s.bowl) s.pitch = 0.3; // low, at the dog's eye level
     s.yaw = o.yaw ?? this.shotYaw(a, s);
     this.shot = s; this.focusK = { kind: 'shot', actor: a };
     const f = this.solveShot(s);
@@ -272,7 +340,9 @@ export const home = {
     if (s.bowl) {
       const B = s.bowl, sp = bowlSpot(a, B), fa = Math.atan2(B.x - sp.x, B.z - sp.z);
       let best = cur, bs = -1e9;
-      for (const side of [-1, 1]) for (const off of [0.48, 0.6, 0.8, 1.0]) { const y = wrapA(fa + side * off); if (Math.abs(y) > 1.1) continue; const sc = -Math.abs(off - 0.45) - Math.abs(y - cur) * 0.2; if (sc > bs) { bs = sc; best = y; } }
+      // low and nearly in profile, a touch from the front: the muzzle in the bowl, the eye and ear all show (from the
+      // front or above, the head dipped into the bowl shows only the top of the skull)
+      for (const side of [-1, 1]) for (const off of [0.6, 0.75, 0.9, 1.05, 1.2]) { const y = wrapA(fa + side * off); if (Math.abs(y) > 1.1) continue; const sc = -Math.abs(off - 0.8) - Math.abs(y - cur) * 0.05; if (sc > bs) { bs = sc; best = y; } }
       return best;
     }
     return cur;
@@ -327,7 +397,7 @@ export const home = {
     s.t += dt;
     if (s.until && s.t > 0.3 && s.until(s.actor)) { this.endShot(); return; }
     if (s.freeze && s.t > 0.8 && s.freeze(s.actor)) return; // hold still while your finger works on the coat
-    const f = this.solveShot(s), k = Math.min(1, dt * 3.2);
+    const f = this.solveShot(s), k = Math.min(1, dt * (s.actor.moving ? 7 : 3.2)); // keep up with a dog running at you
     rig.goal.target.lerp(f.target, k); rig.goal.dist += (f.dist - rig.goal.dist) * k;
     rig.goal.yaw += (s.yaw - rig.goal.yaw) * k; rig.goal.pitch += (s.pitch - rig.goal.pitch) * k;
   },
@@ -471,7 +541,7 @@ export const home = {
     const a = n.actor;
     this.near = null; a.memo.near = null;
     if (this.pet.active && this.pet.actor === a) this.pet.end(true);
-    if ((this.focusK.kind === 'near' || this.focusK.kind === 'belly') && this.focusK.actor === a) this.setFocus('dog', a);
+    if ((this.focusK.kind === 'near' || this.focusK.kind === 'belly' || this.focusK.kind === 'petside') && this.focusK.actor === a) this.setFocus('dog', a);
     if (!quick && (a.isDoing('near') || !a.busy())) {
       if (a.dog.hiding) this.goHide(a);
       else a.plan([{ type: 'pose', pose: 'stand', dur: 0.3, expression: 'happy', tailWag: 0.9 }, { type: 'goto', ...spotFor(a, this.makeWorld(), true), stop: 0.06 },
@@ -490,9 +560,39 @@ export const home = {
     if (a.moving && !a.isDoing('near') && !a.isDoing('held')) { this.near = null; a.memo.near = null; }
     else if (n.idle > (n.coax ? 10 : 8)) this.dismissNear(false);
   },
+  // Petting camera per body region: head / chin / ears from the front (the near shot), a back rub from the dog's
+  // side (back, legs and paws on the floor in view), belly rubs from the side and above the rolled dog (spine across
+  // the screen, legs up, face visible, never upside-down).
+  //   petFrame(a, 'petside'|'belly', keep?) -> { target: Vector3, dist, yaw, pitch }
+  petFrame(a, kind, keep = null) {
+    let yaw = keep && keep.yaw != null ? keep.yaw : null, pitch = keep && keep.pitch != null ? keep.pitch : kind === 'belly' ? 0.72 : 0.42;
+    if (yaw == null) {
+      const cur = this.rig.goal.yaw, lim = 1.1, h = a.heading;
+      if (kind === 'belly') yaw = clamp(cur, -lim, lim); // the dog turns its spine across our view as it rolls (see petting.js)
+      else { // look at its flank, a little from the front so the face still shows
+        let best = cur, bs = -1e9;
+        for (const side of [-1, 1]) for (const off of [1.15, 1.3, 1.0, 1.5]) {
+          const y = wrapA(h + side * off); if (Math.abs(y) > lim) continue;
+          const sc = -Math.abs(wrapA(y - cur)) * 0.5 - Math.abs(off - 1.15);
+          if (sc > bs) { bs = sc; best = y; }
+        }
+        yaw = best;
+      }
+    }
+    const s = { actor: a, body: 'whole', bowl: null, item: null, yaw, pitch, fill: kind === 'belly' ? 0.6 : 0.66, fillW: 0.86, minD: 0.45 + a.h * 0.9 };
+    const f = this.solveShot(s);
+    return { target: f.target.clone(), dist: f.dist, yaw, pitch };
+  },
+  onPetRegion(a, region) {
+    const fk = this.focusK, pet = this.pet; if (!pet.active || pet.actor !== a || pet.rolled || fk.actor !== a) return;
+    const now = game.time; if (now - (this._regionCamT || 0) < 1.2) return;
+    if ((region === 'back' || region === 'body') && fk.kind === 'near') { // it stands up into a long back rub
+      this._regionCamT = now; if (pet.task && pet.base === 'sit') pet.task.pose = 'stand'; this.setFocus('petside', a); }
+    else if ((region === 'head' || region === 'chin' || region === 'ears') && fk.kind === 'petside') { this._regionCamT = now; if (pet.task && pet.base === 'sit') pet.task.pose = 'sit'; this.setFocus('near', a); }
+  },
   onBellyRoll(a, on) {
     if (on) { this.setFocus('belly', a); this.fx.list.forEach(p => { if (p.kind === 'text') p.life = Math.min(p.life, p.age + 0.3); }); }
-    else if (this.focusK.kind === 'belly' && this.focusK.actor === a) this.setFocus(this.near && this.near.actor === a ? 'near' : 'dog', a);
+    else if ((this.focusK.kind === 'belly' || this.focusK.kind === 'petside') && this.focusK.actor === a) this.setFocus(this.near && this.near.actor === a ? 'near' : 'dog', a);
   },
   bottomY() { return bottomY(); },
   // Screen circles around the dogs' faces (head with ears), for keeping floating words and stat chips off them.
@@ -645,7 +745,7 @@ export const home = {
     // close shots: nothing solid between the dog and the lens (the camera slides in front of a table, plant or bed
     // instead of looking out from inside it)
     const fk = this.focusK.kind;
-    if ((fk === 'near' || fk === 'belly' || fk === 'shot') && this.room) {
+    if ((fk === 'near' || fk === 'belly' || fk === 'petside' || fk === 'shot' || fk === 'dog') && this.room) {
       const T = this.rig.state.target, dir = _v.copy(cp).sub(T), D = dir.length();
       if (D > 0.05) {
         dir.multiplyScalar(1 / D);
@@ -653,13 +753,25 @@ export const home = {
         const R3 = this.room, blockers = this._blk ??= [];
         blockers.length = 0; for (const o of [R3.group.getObjectByName('furniture'), R3.cloth, R3.bed, R3.shade]) if (o) blockers.push(o);
         const hit = rc.intersectObjects(blockers, true)[0];
-        if (hit && hit.distance < D - 0.02) { cp.copy(T).addScaledVector(dir, Math.max(0.4, hit.distance - 0.06)); moved = true; }
+        if (hit && hit.distance < D - 0.02) {
+          // look over the bed / table / plant from a little higher first (keeps the shot's size); only if that fails,
+          // slide in front of it
+          let ok = false;
+          for (let k = 0.12; k <= 0.85 && !ok; k += 0.12) {
+            _v2.copy(cp); _v2.y += k; const d2 = _v2.clone().sub(T), L2 = d2.length(); rc.set(T, d2.multiplyScalar(1 / L2)); rc.far = L2;
+            const h2 = rc.intersectObjects(blockers, true)[0];
+            if (!h2 || h2.distance > L2 - 0.02) { cp.copy(_v2); ok = true; }
+          }
+          if (!ok) cp.copy(T).addScaledVector(dir, Math.max(0.4, hit.distance - 0.06));
+          moved = true;
+        }
       }
     }
     if (moved) cam.lookAt(this.rig.state.target);
-    let sub = null, box = null; if (sp) { sub = sp.actor.chest(new THREE.Vector3()); }
-    if (sp && sp.kind !== 'pour') { // the subject's screen box (and what it is busy with): nobody else may overlap it (they fade out)
-      const S = sp.actor, src = this.shot && this.shot.actor === S ? this.shotPoints(this.shot) : this.bodyPoints(S);
+    const subA = sp ? sp.actor : fk === 'dog' && this.focusK.actor && this.list.includes(this.focusK.actor) ? this.focusK.actor : null;
+    let sub = null, box = null; if (subA) { sub = subA.chest(new THREE.Vector3()); }
+    if (subA && (!sp || sp.kind !== 'pour')) { // the subject's screen box (and what it is busy with): nobody else may overlap it (they fade out)
+      const S = subA, src = this.shot && this.shot.actor === S ? this.shotPoints(this.shot) : this.bodyPoints(S);
       const pts = src.map(q => gfx.toLogical(q)).filter(q => !q.behind);
       if (pts.length) { const xs = pts.map(q => q.x), ys = pts.map(q => q.y), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), pad = Math.max(36, (w + h) * 0.18);
         box = { x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad * 0.6 }; }
@@ -671,15 +783,16 @@ export const home = {
       else if (cp.distanceTo(_v) < R + 0.6) { // close: test the lens against the dog's real body volumes
         for (const m of o.d3.hitMeshes) { _inv.copy(m.matrixWorld).invert(); if (_v2.copy(cp).applyMatrix4(_inv).length() < 1.7) { want = 0; break; } }
       }
-      else if (sub && o !== sp.actor) {
+      else if (sub && o !== subA) {
         const dx = sub.x - cp.x, dy = sub.y - cp.y, dz = sub.z - cp.z, L2 = dx * dx + dy * dy + dz * dz || 1;
         const u = ((_v.x - cp.x) * dx + (_v.y - cp.y) * dy + (_v.z - cp.z) * dz) / L2;
-        if (u > 0 && u < 0.95) { const ex = cp.x + dx * u - _v.x, ey = cp.y + dy * u - _v.y, ez = cp.z + dz * u - _v.z; if (Math.hypot(ex, ey, ez) < R + sp.actor.h * 0.35) want = 0.12; }
+        if (u > 0 && u < 0.95) { const ex = cp.x + dx * u - _v.x, ey = cp.y + dy * u - _v.y, ez = cp.z + dz * u - _v.z; if (Math.hypot(ex, ey, ez) < R + subA.h * 0.35) want = sp ? 0.12 : 0; }
         if (want > 0.5 && box) { // overlapping the dog you are busy with (or its bowl / toy) on screen: fade away
           const qs = this.bodyPoints(o).map(q => gfx.toLogical(q)).filter(q => !q.behind);
           if (qs.length) { const x0 = Math.min(...qs.map(q => q.x)) - 8, x1 = Math.max(...qs.map(q => q.x)) + 8, y0 = Math.min(...qs.map(q => q.y)) - 8, y1 = Math.max(...qs.map(q => q.y)) + 8;
             const nearer = cp.distanceTo(_v) < cp.distanceTo(sub) && x1 > 0 && x0 < W && y1 > HUD_H && y0 < bottomY(); // in front of the subject, anywhere in the shot
-            if ((x1 > box.x0 && x0 < box.x1 && y1 > box.y0 && y0 < box.y1) || (nearer && o.pose !== 'sleep')) want = 0; }
+            const over = x1 > box.x0 && x0 < box.x1 && y1 > box.y0 && y0 < box.y1;
+            if (sp ? over || (nearer && o.pose !== 'sleep') : over && nearer) want = 0; }
         }
       }
       const f = o.fade + (want - o.fade) * Math.min(1, dt * (want < o.fade ? 14 : 5));
@@ -690,9 +803,35 @@ export const home = {
   // ------------------------------------------------------------ neglect: hiding and coaxing
   goHide(a, { first = false } = {}) { a.plan(hideTasks(a, this.makeWorld(), { first })); },
   hidingReady(d) { const n = d.needs; return n.hunger >= 50 && n.thirst >= 50; },
+  // Mari's advice says what is still missing (not a stale "fill both bowls" once they are full)
   mariNote(d) {
-    if (this.hidingReady(d)) ui.toast(`Mari: ${d.name} has eaten. Sit close and stroke slowly to coax them out.`, { icon: 'heart', important: true });
-    else ui.toast(`Mari: ${d.name} went hungry too long and is hiding. Fill both bowls first.`, { icon: 'heart', important: true });
+    this.clearMari(d);
+    const n = d.needs, st = game.state, food = (st.home.food && st.home.food.amount) || 0, water = st.home.water || 0;
+    let msg;
+    if (this.hidingReady(d)) msg = `Mari: ${d.name} has eaten and drunk. Sit close and stroke slowly to coax them out.`;
+    else {
+      const needF = n.hunger < 50, needW = n.thirst < 50, full = (!needF || food > 1) && (!needW || water > 5);
+      const parts = [needF ? `food ${Math.round(n.hunger)}/50` : '', needW ? `water ${Math.round(n.thirst)}/50` : ''].filter(Boolean).join(', ');
+      msg = full ? `Mari: ${d.name} is hiding. Let them eat and drink: ${parts}.` : `Mari: ${d.name} is hiding, hungry. Fill the bowls: ${parts}.`;
+    }
+    ui.toast(msg, { icon: 'heart', important: true });
+  },
+  clearMari(d) { const re = new RegExp(`^(Mari: ${d.name} (went hungry|has eaten|is hiding)|Slowly\\.\\.\\. ${d.name})`); ui.toasts = ui.toasts.filter(t => !re.test(t.msg)); ui.toastQueue = ui.toastQueue.filter(t => !re.test(t.msg)); },
+  // The coax checklist for a hiding dog, under the HUD: food, water, then trust (slow strokes).
+  drawCoax(ctx, t) {
+    const a = this.activeActor(); if (!a || !a.dog.hiding || this.mode !== 'room') return;
+    const d = a.dog, n = d.needs, k = d.hiding.coax || 0;
+    const x = W - 254, y = HUD_H + 4, w = 240, h = 92;
+    panel(ctx, x, y, w, h, { fill: 'rgba(255,246,234,0.96)', r: 18, shadow: false });
+    text(ctx, `Help ${d.name} feel safe`, x + 14, y + 17, { size: 15, align: 'left', color: PAL.terracotta, weight: 900, maxWidth: w - 28 });
+    const row = (i, label, v, ic) => {
+      const ry = y + 40 + i * 18, done = v >= 1;
+      text(ctx, done ? '✓' : '•', x + 18, ry, { size: 15, color: done ? '#4f9a5a' : PAL.cocoa, weight: 900 });
+      text(ctx, label, x + 32, ry, { size: 13, align: 'left', color: PAL.cocoa, weight: 800 });
+      ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, x + 104, ry - 5, w - 120, 10, 5); ctx.fill();
+      ctx.fillStyle = done ? '#7cc58a' : ic; roundRect(ctx, x + 104, ry - 5, Math.max(8, (w - 120) * clamp(v, 0, 1)), 10, 5); ctx.fill();
+    };
+    row(0, 'Food', n.hunger / 50, '#e8a95c'); row(1, 'Water', n.thirst / 50, '#6cb6e6'); row(2, 'Trust', k, PAL.coral);
   },
   coaxTap(a) {
     const d = a.dog;
@@ -717,6 +856,7 @@ export const home = {
       this.fx.text3(_v.clone().setY(_v.y + 0.18), 'Trust regained!', '#c8644a', 32);
       audio.play('success'); audio.play('yip'); a.hop(90);
       if (this.near && this.near.actor === a) { this.near.coax = false; this.near.keep = true; this.near.t = 0; }
+      this.clearMari(a.dog); ui.toasts = ui.toasts.filter(t => !/hiding|hungry too long/.test(t.msg)); ui.toastQueue = ui.toastQueue.filter(t => !/hiding|hungry too long/.test(t.msg));
       ui.toast(`Mari: Well done! ${a.dog.name} feels safe again.`, { icon: 'heart', important: true });
       game.save();
     }
@@ -829,6 +969,14 @@ export const home = {
         if (!this._toldHide) { this._toldHide = true; this.mariNote(a.dog); }
       }
       if (!a.dog.hiding) a.memo.hid = false;
+      // fed and watered while hiding: Mari's next step (coax) replaces the old advice
+      const rdy = !!a.dog.hiding && this.hidingReady(a.dog);
+      if (rdy && !a.memo.readyTold && !a.isDoing('eat') && !a.isDoing('drink')) { a.memo.readyTold = true; this.mariNote(a.dog); }
+      if (!rdy) a.memo.readyTold = false;
+      // finished a meal or a drink while hiding, still not enough: say what is still missing
+      const busyEat = a.isDoing('eat') || a.isDoing('drink');
+      if (a.dog.hiding && !rdy && a.memo.wasEating && !busyEat && a === this.activeActor()) this.mariNote(a.dog);
+      a.memo.wasEating = busyEat;
     }
     // came back after a long time away: the dogs let you know (the welcome-back note)
     if (st.home.neglect && st.dogs.length) {
@@ -860,6 +1008,7 @@ export const home = {
       if (hit) { this.pet.begin(pr.actor, this.finger, hit); pr.petting = true; pr.pendingPet = false; }
     }
     this.pet.update(dt);
+    if (this.pet.active && this.finger && last) this.pet.refresh(this.pet.actor.pick(this.finger));
     if (this.pet.active && !this.pet.actor.isDoing('held')) { this.pet.active = false; this.pet.actor.d3.pet(null); }
     this.fx.update(dt);
     if (this.ctrl && this.ctrl.update) this.ctrl.update(dt);
@@ -915,7 +1064,7 @@ export const home = {
     this.rig.update(dt);
     this.cameraGuard(dt);
     if (this.treat && this.treat.late) this.treat.late();
-    const close = !!this.spot && this.spot.kind !== 'pour' || this.focusK.kind === 'near' || this.focusK.kind === 'shot';
+    const close = !!this.spot && this.spot.kind !== 'pour' || ['near', 'belly', 'petside', 'shot', 'dog'].includes(this.focusK.kind);
     this.room.update(dt, game.now(), this.rig.camera, { closeup: close });
   },
 
@@ -1161,6 +1310,7 @@ export const home = {
       icon(ctx, 'house', b.x + 26, b.y + b.h / 2, 24, PAL.terracotta);
       text(ctx, 'Room', b.x + 70, b.y + b.h / 2 + 1, { size: 17, color: PAL.cocoa, weight: 900 });
     }
+    this.drawCoax(ctx, t);
     this.drawBar(ctx, t);
     if (this.menu) this.drawMenu(ctx, t);
     drawNav(ctx, 'home');
@@ -1235,6 +1385,7 @@ export const home = {
     const ids = isFood ? this.ownedFood() : this.ownedToys();
     const rowH = 66, w = W - 40, h = Math.max(1, ids.length) * (rowH + 8) + 64;
     const x = 20, y = bottomY() - h - 8;
+    ui.toastY = Math.max(HUD_H + 40, y - 40); // messages float above the menu, never over it
     panel(ctx, x, y, w, h, { fill: PAL.cream, r: 22 });
     text(ctx, isFood ? 'Pick a meal' : 'Pick a toy', x + 24, y + 30, { size: 22, align: 'left', color: PAL.terracotta });
     ui.button(ctx, { id: 'menu_close', x: x + w - 54, y: y + 10, w: 42, h: 40, label: '×', style: 'secondary', onTap: () => { this.menu = null; } });
@@ -1303,15 +1454,27 @@ export const home = {
     const best = use.reduce((m, p) => Math.hypot(p.x - cx, p.y - cy) < Math.hypot(m.x - cx, m.y - cy) ? p : m, use[0]);
     return [Math.round(best.x), Math.round(best.y)];
   },
-  // Bring dog i close (camera in) and gently rub a region back and forth for ms milliseconds.
+  // Bring dog i close (camera in) and gently rub a region back and forth for ms milliseconds. The finger follows the
+  // region as the dog (and the camera) move, like a player's would.
   async debugPet(i = 0, region = 'head', ms = 2000, amp = 22) {
     const a = this.list[i] ?? this.activeActor(); if (!a) return 'no dog';
     if (!this.isNear(a)) { this.summon(a, { keep: true }); for (let k = 0; k < 40 && !this.isNear(a); k++) await new Promise(r => setTimeout(r, 100)); await new Promise(r => setTimeout(r, 700)); }
-    const c = this.regionPoint(this.list.indexOf(a), region) || this.regionPoint(this.list.indexOf(a), 'back') || this.regionPoint(this.list.indexOf(a), 'body') || this.regionPoint(this.list.indexOf(a), 'head');
-    if (!c) return 'no region';
-    const pts = []; const n = Math.max(4, Math.round(ms / 160));
-    for (let k = 0; k <= n; k++) pts.push([c[0] + (k % 2 ? amp : -amp), c[1] + Math.sin(k) * 4]);
-    return this.slowDrag(pts, ms);
+    const ix = this.list.indexOf(a), find = () => this.regionPoint(ix, region) || this.regionPoint(ix, 'back') || this.regionPoint(ix, 'body') || this.regionPoint(ix, 'head');
+    let c = find(); if (!c) return 'no region';
+    const p0 = { x: c[0] - amp, y: c[1], id: 1 };
+    game.pointer.down = true; Object.assign(game.pointer, p0);
+    if (!ui.pointerDown(p0)) this.onDown(p0);
+    const start = performance.now(); let lastFind = start;
+    await new Promise(res => {
+      const iv = setInterval(() => {
+        const now = performance.now(), k = (now - start) / 160;
+        if (now - lastFind > 500) { lastFind = now; c = this.regionPoint(ix, region) || c; }
+        const p = { x: c[0] + Math.sin(k * Math.PI) * amp, y: c[1] + Math.sin(k * 0.7) * 4, id: 1 };
+        Object.assign(game.pointer, p); ui.pointerMove(p); this.onMove(p);
+        if (now - start >= ms) { clearInterval(iv); game.pointer.down = false; if (!ui.pointerUp(p)) this.onUp(p); res(); }
+      }, 16);
+    });
+    return this.pet.region || region;
   },
   // Zigzag the brush / sponge / shower / towel over the whole coat.
   async debugScrub(ms = 3000, rows = 10) {

@@ -67,6 +67,19 @@ export function makeCamBrain(world) {
       }
       return Math.min(d, dMax);
     },
+    // the on-screen height of `pts` (fraction of the screen) seen from this viewpoint
+    span(pts, target, yaw, pitch, d) {
+      place(scratch, target, yaw, pitch, d); let y0 = 1e9, y1 = -1e9;
+      for (const p of pts) { _p.copy(p).project(scratch); const y = (1 - _p.y) / 2; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      return Math.max(1e-4, y1 - y0);
+    },
+    // the distance at which `pts` (the dog) fill `frac` of the screen height
+    distFor(pts, target, yaw, pitch, frac, fov = 55) {
+      if (scratch.fov !== fov || Math.abs(scratch.aspect - W / H) > 1e-4) { scratch.fov = fov; scratch.aspect = W / H; scratch.updateProjectionMatrix(); }
+      let d = 2;
+      for (let i = 0; i < 4; i++) { const s = brain.span(pts, target, yaw, pitch, d); d = Math.max(0.45, Math.min(40, d * s / frac)); }
+      return d;
+    },
     // how many of `pts` fall outside the safe rect from this viewpoint
     outside(pts, target, yaw, pitch, d, safe) {
       place(scratch, target, yaw, pitch, d); let n = 0;
@@ -86,7 +99,7 @@ export function makeCamBrain(world) {
         if (prev != null && Math.abs(o - prev) < 0.01) sc += 0.08; // hysteresis: don't flick between equals
         if (!best || sc > best.sc) best = { sc, o, yaw, f };
       }
-      return { yaw: best.yaw, off: best.o, dist: Math.max(0.9, dist * Math.min(1, best.f) - (best.f < 1 ? 0.35 : 0)) };
+      return { yaw: best.yaw, off: best.o, dist: Math.max(0.5, dist * Math.min(1, best.f) - (best.f < 1 ? Math.min(0.35, dist * 0.15) : 0)) };
     },
     // how cramped a lens position is: inside / brushing a tree crown, or down in a front garden
     crowd(C) {

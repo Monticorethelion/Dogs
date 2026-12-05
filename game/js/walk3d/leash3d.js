@@ -27,7 +27,7 @@ export function makeLeash({ length = 1.7, n = 22, radius = 0.016, color = '#ef8a
   geo.setIndex(idx);
   const base = new THREE.Color(color), red = new THREE.Color('#e0412a');
   const mat = new THREE.MeshStandardMaterial({ color: base.clone(), roughness: 0.55, emissive: base.clone().multiplyScalar(0.3), side: THREE.FrontSide });
-  const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.frustumCulled = false;
+  const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.frustumCulled = false; mesh.userData.noCam = true;
   const clip = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.009, 5, 10), new THREE.MeshStandardMaterial({ color: '#c9c4bd', metalness: 0.6, roughness: 0.3 }));
   mesh.add(clip);
   const t = new THREE.Vector3(), nA = new THREE.Vector3(), nB = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -35,8 +35,10 @@ export function makeLeash({ length = 1.7, n = 22, radius = 0.016, color = '#ef8a
   const sw = { x: 0, z: 0, vx: 0, vz: 0 }, pa = new THREE.Vector3(), pb = new THREE.Vector3();
   let tension = 0, time = 0, first = true, sag = 0;
   function shape(a, b, gy) {
-    const dx = b.x - a.x, dz = b.z - a.z, h = Math.hypot(dx, dz), v = b.y - a.y, L = L_.length;
+    const dx = b.x - a.x, dz = b.z - a.z, h = Math.hypot(dx, dz), v = b.y - a.y;
     const span = Math.hypot(h, v);
+    // you gather up spare lead in your hand: it hangs in a soft curve from hand to collar, never in a heap on the ground
+    const L = Math.min(L_.length, span * 1.14 + 0.08);
     const ux = h > 1e-5 ? dx / h : 1, uz = h > 1e-5 ? dz / h : 0;
     if (span >= L * 0.999 || h < 1e-4) {
       // taut (straight), or hanging straight down (rare): a simple drape

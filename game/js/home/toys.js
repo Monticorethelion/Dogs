@@ -142,7 +142,7 @@ export function createThrow(env, id) {
             if (!env.nearUp) return self.drop(x);
             env.nearUp(x, { expression: 'excited', fetch: true, onArrive: y => self.offer(y) });
             // the camera stays on its face and the toy in its mouth all the way back to you
-            if (env.shot) env.shot('fetch', x, { body: 'front', fill: 0.5, fillW: 0.62, pitch: 0.34, until: () => self.state !== 'carried' || self.carrier !== x, onEnd: () => env.playView && env.playView() });
+            if (env.shot) env.shot('fetch', x, { body: 'whole', fill: 0.46, fillW: 0.6, pitch: 0.3, minD: 0.7 + x.h * 1.6, item: y => y.carryWrap ? [y.carryWrap.getWorldPosition(new THREE.Vector3())] : [], until: () => self.state !== 'carried' || self.carrier !== x, onEnd: () => env.playView && env.playView() });
           } }]);
         return true;
       }
@@ -333,9 +333,14 @@ export function createTug(env) {
       if (dogWins) {
         this.flyRope = { t: 0, from: { ...this.handS }, to: this.mouthS() };
         env.sfx('bark');
-        a.plan([{ type: 'do', fn: x => x.hop(140) }, { type: 'goto', x: R(0.4, 1.1), z: ROOM.walk.z0 + 0.4, run: true, expression: 'excited', tailWag: 1, speedMul: 1.2 },
-          { type: 'pose', pose: 'stand', dur: 0.6, wiggle: 0.6, expression: 'excited', tailWag: 1 },
-          { type: 'goto', x: R(-0.8, 0.2), z: ROOM.walk.z1 - 0.3, run: true, expression: 'excited', tailWag: 1, speedMul: 1.2 },
+        // a little victory loop on the open floor around the tug spot, on the camera's side of the room (never
+        // behind the table or the plant), so you see it prance with its prize
+        const ca = camA(), sx = Math.cos(ca), sz = -Math.sin(ca), L = 0.45 + a.len * 0.4;
+        const pt = (u, v) => ({ x: clamp(A.x + sx * u + Math.sin(ca) * v, -0.9, 0.75), z: clamp(A.z + sz * u + Math.cos(ca) * v, -0.5, 0.9) });
+        const p1 = pt(-L, 0.05), p2 = pt(L, -0.05);
+        a.plan([{ type: 'do', fn: x => x.hop(140) }, { type: 'goto', x: p1.x, z: p1.z, run: true, expression: 'excited', tailWag: 1, speedMul: 1.1, noAvoid: true },
+          { type: 'pose', pose: 'stand', dur: 0.6, wiggle: 0.6, expression: 'excited', tailWag: 1, face: 'camera' },
+          { type: 'goto', x: p2.x, z: p2.z, run: true, expression: 'excited', tailWag: 1, speedMul: 1.1, noAvoid: true },
           { type: 'do', fn: x => { x.setCarry(null); } }, { type: 'pose', pose: 'bow', dur: 0.9, expression: 'excited', tailWag: 1, face: 'camera' }]);
       } else {
         this.flyRope = { t: 0, from: this.mouthS(), to: { ...this.handS } };

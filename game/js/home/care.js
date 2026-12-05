@@ -211,7 +211,8 @@ export function createBrush(env) {
   const mat = new THREE.Mesh(new THREE.CircleGeometry(0.5 * Math.max(0.8, size), 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#a9d6f0', roughness: 1 }));
   mat.position.set(spot.x, 0.01, spot.z); mat.receiveShadow = true; mat.scale.setScalar(0.01); scene.add(mat);
   const brush = brushMesh(); brush.scale.setScalar(clamp(size, 0.7, 1.3)); scene.add(brush);
-  const tuftMat = new THREE.MeshStandardMaterial({ color: shadeHex(coat.base, 0.42), vertexColors: true, roughness: 1, emissive: shadeHex(coat.base, 0.2), emissiveIntensity: 0.35 }); // soft matted knots of the coat's own (lighter) undercoat
+  // soft matted knots in the coat's own colour (white knots on white patches), fuzzy wisps, no shine
+  const tuftMat = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1, emissive: shadeHex(coat.base, -0.2), emissiveIntensity: 0.12 });
   const tufts = coatInstances(a, tuftGeometry(), tuftMat, 220);
   const ang0 = Math.atan2(env.camera.position.x - spot.x, env.camera.position.z - spot.z);
   const b = {
@@ -243,7 +244,12 @@ export function createBrush(env) {
         this.cells = sampleCoat(env, a, this.stages[this.si].keep);
         if (this.cells.length < 6) this.cells = sampleCoat(env, a, null);
         tufts.count = this.cells.length;
-        this.cells.forEach((c, i) => { c.seed = Math.random(); c.s = 1; });
+        const cBase = new THREE.Color(shadeHex(coat.base, -0.14)), cAcc = new THREE.Color(coat.accent ? shadeHex(coat.accent, -0.04) : shadeHex(coat.base, 0.2));
+        const light = new Set(['chest', 'belly', 'chin']);
+        // show a knot only every few cm (the cells stay dense for the progress): no piles of flakes on the ears
+        const gap = 0.028 * clamp(a.h / 0.35, 0.6, 1.4), shown = [];
+        this.cells.forEach((c, i) => { c.seed = Math.random(); c.s = 1; c.show = !shown.some(o => o.distanceTo(c.local) < gap); if (c.show) shown.push(c.local); tufts.setColorAt(i, light.has(c.region) && coat.accent ? cAcc : cBase); });
+        if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
         this.syncTufts(0);
       }
       return this.cells;
@@ -251,7 +257,7 @@ export function createBrush(env) {
     syncTufts(dt) {
       if (!this.cells) return;
       const sc = clamp(a.h / 0.35, 0.55, 1.4);
-      this.cells.forEach((c, i) => { const tgt = c.v >= 1 ? 0 : 1 - c.v * 0.6; c.s += (tgt - c.s) * Math.min(1, dt * 10 || 1); _v2.copy(c.n).applyAxisAngle(_up, (c.seed - 0.5) * 2).add(_v.set((c.seed - 0.5) * 0.6, 0, 0)).normalize(); setInst(tufts, i, c.local, _v2, Math.max(0.0001, c.s * sc)); });
+      this.cells.forEach((c, i) => { const tgt = c.v >= 1 || !c.show ? 0 : 1 - c.v * 0.6; c.s += (tgt - c.s) * Math.min(1, dt * 10 || 1); _v2.copy(c.n).applyAxisAngle(_up, (c.seed - 0.5) * 2).add(_v.set((c.seed - 0.5) * 0.6, 0, 0)).normalize(); setInst(tufts, i, c.local, _v2, Math.max(0.0001, c.s * sc)); });
       tufts.instanceMatrix.needsUpdate = true;
     },
     nextStage() {
@@ -380,7 +386,7 @@ export function createBath(env) {
   scene.add(sponge, towel, shower); sponge.visible = towel.visible = shower.visible = false;
   // foam: soft white clumps (several puffs each) that pile up and grow where you keep scrubbing
   const latherMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, emissive: '#ffffff', emissiveIntensity: 0.32 });
-  const FOAM_MAX = 120;
+  const FOAM_MAX = 100;
   const lather = coatInstances(a, foamGeometry(), latherMat, FOAM_MAX);
   const streamMat = new THREE.MeshBasicMaterial({ color: '#bfe6fa', transparent: true, opacity: 0.45, depthWrite: false });
   const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 1, 12, 1, true), streamMat); stream.visible = false; scene.add(stream);
@@ -461,13 +467,14 @@ export function createBath(env) {
       this.snd -= d / 0.3; if (this.snd <= 0) { this.snd = 0.2; env.sfx(Math.random() < 0.5 ? 'brush' : 'pop'); }
       if (!shy && Math.random() < d / 0.8) { a.head(_v); env.fx.hearts3(_v, 1, true); }
       if (Math.random() < d / 0.4) a.squashImpulse(0.04);
-      if (this.progress >= 0.93 && this.phase === 'scrub') { this.phase = 'rinseReady'; env.sfx('sparkle'); a.head(_v); env.fx.text3(_v.setY(_v.y + a.h * 0.6), 'All soapy!', '#4a7fd8', 32); }
+      if (this.progress >= 0.9 && this.phase === 'scrub') { this.phase = 'rinseReady'; env.sfx('sparkle'); a.head(_v); env.fx.text3(_v.setY(_v.y + a.h * 0.6), 'All soapy!', '#4a7fd8', 32); }
     },
     pup() { this.down = false; this.last = null; },
     rub(prev, cur, d, h) {
       const size = clamp(a.h / 0.35, 0.6, 1.5);
       sweepLocal(this.grid(), prev, cur, 0.07 * size, (c, w) => { c.v = Math.min(1, c.v + w * d / (0.045 * size)); });
-      this.progress = Math.min(1, this.cells.reduce((s, c) => s + Math.min(1, c.v * 1.25), 0) / this.cells.length / 0.92);
+      this.progress = Math.min(1, this.cells.reduce((s, c) => s + Math.min(1, c.v * 1.25), 0) / this.cells.length / 0.88);
+      if (this.towelT > 9 && this.progress > 0.85) this.progress = Math.min(1, this.progress + 0.02); // the last damp bits (out of reach) dry by themselves
       if (Math.random() < d / 0.04) env.fx.spawn3('drop', h ? h.point : a.chest(_v), { v: [R(-0.6, 0.6), R(0.2, 0.7), R(-0.6, 0.6)], g: 7, floor: floorY + 0.15, life: 0.7, size: R(10, 14), color: '#bfe6fa' });
       if (Math.random() < d / 0.5) { a.squashImpulse(0.05); a.wiggle = Math.max(a.wiggle, 0.15); }
       if (Math.random() < d / 0.8) { a.head(_v); env.fx.hearts3(_v, 1, true); }
@@ -488,7 +495,7 @@ export function createBath(env) {
     },
     rinse() {
       if (this.phase !== 'rinseReady') return;
-      this.phase = 'rinse'; this.rinseT = 0; this.idleT = 0; env.sfx('splash');
+      this.phase = 'rinse'; this.rinseT = 0; this.sprayT = 0; this.idleT = 0; env.sfx('splash');
       this.total = this.blobs.reduce((s, l) => s + l.r * l.r, 0) || 1;
       a.chest(_v); this.nozzle = v3(_v.x, a.base + a.h * 1.7 + 0.12, _v.z);
     },
@@ -536,18 +543,21 @@ export function createBath(env) {
       if (this.phase === 'rinse') {
         this.rinseT += dt; this.idleT += dt;
         a.chest(_v);
-        if (!this.down && this.idleT > 1.2) { const k = this.idleT - 1.2; this.nozzle = v3(_v.x + Math.sin(k * 1.7) * a.len * 0.5, a.base + a.h * 1.7 + 0.12, _v.z + Math.cos(k * 1.1) * a.rad * 0.6); }
+        if (this.down) this.sprayT = (this.sprayT || 0) + dt;
+        // let go for a while: the shower drifts slowly over the coat by itself (the player still does most of it)
+        if (!this.down && this.idleT > 3) { const k = (this.idleT - 3) * 0.45; this.nozzle = v3(_v.x + Math.sin(k * 1.7) * a.len * 0.45, a.base + a.h * 1.7 + 0.12, _v.z + Math.cos(k * 1.1) * a.rad * 0.6); }
         const n = this.nozzle;
         if (n) {
           shower.position.copy(n); shower.rotation.set(0, 0, 0);
-          const sw = 0.1 * clamp(a.h / 0.35, 0.7, 1.5), late = this.rinseP > 0.8 ? 3 : 1;
+          const sw = 0.11 * clamp(a.h / 0.35, 0.7, 1.5), late = this.rinseP > 0.85 ? 2 : 1, drift = !this.down && this.idleT > 3 ? 0.5 : 1;
           for (const l of this.blobs) {
             _v.copy(l.p).applyMatrix4(a.holder.matrixWorld);
             const dd = Math.hypot(_v.x - n.x, _v.z - n.z);
-            // under the stream foam melts fast; the run-off carries some away everywhere, so it never stalls
-            const k = dd < sw + l.r ? 0.09 : dd < sw * 2.2 ? 0.035 : 0.012;
-            l.r -= dt * k * late * clamp(a.h / 0.35, 0.7, 1.5); l.p.y -= dt * 0.05 * (k > 0.02 ? 1 : 0.3);
-            if (k > 0.02 && Math.random() < dt * 3) env.fx.spawn3('bubble', _v, { v: [R(-0.1, 0.1), R(-0.2, 0.1), R(-0.1, 0.1)], life: 0.8, size: R(12, 20) });
+            // foam only washes off where the stream actually lands (a few seconds of aiming over the whole coat);
+            // the run-off just beside the stream thins it a little
+            const k = dd < sw + l.r ? 0.012 : dd < sw * 2 ? 0.003 : 0;
+            l.r -= dt * k * late * drift * clamp(a.h / 0.35, 0.7, 1.5); if (k) l.p.y -= dt * 0.03;
+            if (k > 0.01 && Math.random() < dt * 4) env.fx.spawn3('bubble', _v, { v: [R(-0.1, 0.1), R(-0.2, 0.1), R(-0.1, 0.1)], life: 0.8, size: R(12, 20) });
           }
           this.blobs = this.blobs.filter(l => l.r > 0.003);
           const left = this.blobs.reduce((s, l) => s + l.r * l.r, 0);
@@ -557,7 +567,7 @@ export function createBath(env) {
           for (let k = 0; k < 3; k++) env.fx.spawn3('drop', v3(n.x + R(-sw, sw), bot + 0.05, n.z + R(-sw, sw)), { v: [R(-0.8, 0.8), R(0.3, 0.9), R(-0.8, 0.8)], g: 7, floor: floorY + 0.12, life: 0.7, size: R(10, 16), color: '#bfe6fa' });
           if (Math.random() < dt * 4) env.sfx('splash');
         }
-        if (this.rinseP >= 0.97 || !this.blobs.length || this.rinseT > 16) { this.rinseP = this.progress = 1; stream.visible = false; this.shakeOff(); }
+        if (this.rinseP >= 0.97 || !this.blobs.length || (this.sprayT || 0) > 14 || this.rinseT > 40) { this.rinseP = this.progress = 1; stream.visible = false; this.shakeOff(); }
       } else stream.visible = false;
       if (this.phase === 'shake') {
         this.shakeT += dt;
@@ -577,9 +587,10 @@ export function createBath(env) {
       if (this.phase === 'towel') {
         this.idleT += dt; this.towelT += dt;
         if (!this.down && this.idleT > 2.5) { // let go: the towel keeps rubbing gently by itself
-          const k = this.idleT - 2.5, cells = this.grid();
-          const c0 = cells[Math.floor((k * 2.3) % cells.length)], c1 = cells[Math.floor((k * 2.3 + 1) % cells.length)];
-          if (c0 && c1) { this.hit = null; this.rub(c0.local, c1.local, 0.03, null); towel.position.copy(c1.local).applyMatrix4(a.holder.matrixWorld); }
+          const cells = this.grid();
+          let c0 = null; for (const c of cells) if (!c0 || c.v < c0.v) c0 = c; // the dampest patch first
+          let c1 = null, bd = 1e9; for (const c of cells) { if (c === c0) continue; const d = c.local.distanceTo(c0.local); if (d < bd) { bd = d; c1 = c; } }
+          if (c0 && c1) { this.hit = null; this.rub(c0.local, c1.local, Math.min(0.03, dt * 0.5), null); towel.position.copy(c1.local).applyMatrix4(a.holder.matrixWorld); }
         }
       }
       if (this.phase === 'sparkle') {
@@ -590,7 +601,11 @@ export function createBath(env) {
       const water = tub.userData.water; water.position.y = 0.28 + Math.sin(this.t * 3) * 0.003;
     },
     debugCells() {
-      if (this.phase === 'rinse') { a.chest(_v); return [-1, 1, -1, 1].map((s, i) => { const q = gfx.toLogical(v3(_v.x + s * a.len * 0.5, a.base + a.h * 1.7, _v.z + (i < 2 ? -0.1 : 0.1))); return { x: q.x, y: q.y }; }); }
+      if (this.phase === 'rinse') { // where to hold the shower: above each patch of foam, at the nozzle's height
+        const y = a.base + a.h * 1.7 + 0.12, pts = this.blobs.map(l => { _v.copy(l.p).applyMatrix4(a.holder.matrixWorld); const q = gfx.toLogical(v3(_v.x, y, _v.z)); return { x: q.x, y: q.y }; });
+        if (pts.length) return pts;
+        a.chest(_v); return [-1, 1].map(s => { const q = gfx.toLogical(v3(_v.x + s * a.len * 0.4, y, _v.z)); return { x: q.x, y: q.y }; });
+      }
       return this.grid().map(c => { _v.copy(c.local).applyMatrix4(a.holder.matrixWorld); const q = gfx.toLogical(_v); return { x: q.x, y: q.y }; });
     },
     draw2d(ctx) {

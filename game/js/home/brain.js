@@ -86,7 +86,7 @@ export function droopy(a) { const n = a.dog.needs; return Math.min(n.hunger, n.t
 // Where to stand to eat from a bowl: on the room side of it, snout over the bowl.
 export function bowlSpot(a, bowl) {
   const dx = ROOM.center.x - bowl.x, dz = ROOM.center.z - bowl.z, d = Math.hypot(dx, dz) || 1;
-  const off = bowl.r * 0.45 + a.reach() * 0.95;
+  const off = bowl.r * 0.8 + a.reach() * 0.95; // muzzle over the near half of the bowl: the face stays above the rim
   return { x: bowl.x + dx / d * off, z: bowl.z + dz / d * off * 0.6, face: { x: bowl.x, z: bowl.z } };
 }
 

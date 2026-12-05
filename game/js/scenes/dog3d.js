@@ -4,7 +4,9 @@
 // Debug helpers (harness: {"eval":"g.scenes.dog3d.show({...})"}):
 //   show({ breed, months, coat, action, expression, yaw, pitch, dist, pet: region|null, speed, wag, panting, dirty,
 //          accessory, headwear, mode: 'one'|'breeds'|'ages', lod, look: 'camera'|null, t: seconds to simulate, freeze,
-//          frame: n (whole dog), face: n (close-up on the head, after simulating t) })
+//          frame: n (whole dog), face: n (close-up on the head, after simulating t), showHand })
+//   A yaw further than ~20 deg from the front keeps the dog looking along its body (true profiles) unless look:'camera';
+//   lineup modes re-fit the whole group at the asked yaw / pitch.
 //   step(seconds)  simulate deterministically (60 Hz) e.g. before a screenshot; freeze(true|false) stops real time
 //   info()         { tris, calls, buildMs, height, length, ... } for the current dog(s)
 import { game } from '../game.js';
@@ -95,9 +97,9 @@ export const dog3d = {
       this.fit(0, 0.6);
     } else if (s.mode === 'ages') {
       const sz = (BREEDS[s.breed] || BREEDS.mutt).size;
-      // 2x2 grid: puppy/young in front, adult/senior behind
-      const gx = 0.3 * sz + 0.08, gz = 0.5 * sz + 0.12;
-      [['puppy', -gx, gz], ['young', gx, gz], ['adult', -gx, -gz], ['senior', gx, -gz]].forEach(([st, x, z]) => add(s.breed, STAGE_MONTHS[st], x, z, 0.4));
+      // a diagonal row (puppy front-left -> senior back-right): every dog stays visible from the front and the side
+      const gx = 0.36 * sz + 0.1, gz = 0.42 * sz + 0.1;
+      ['puppy', 'young', 'adult', 'senior'].forEach((st, i) => add(s.breed, STAGE_MONTHS[st], (i - 1.5) * gx, (1.5 - i) * gz, 0.4));
       this.fit(0.1, 0.42);
     } else {
       add(s.breed, this.monthsNow(), 0, 0, 0);
@@ -111,11 +113,15 @@ export const dog3d = {
   fit(yaw, pitch, top = 1.45) {
     const s = this.s, cam = s.rig.camera, pts = [];
     if (s.mode === 'one' && s.dogs[0]) { // a single dog: its real extents (nose, tail tip, head, paws) plus a margin
-      const d = s.dogs[0], m = d.height * 0.12;
-      for (const n of ['nose', 'tail', 'head', 'back', 'pawL', 'pawR', 'pawHL', 'pawHR', 'collar']) {
-        const v = d.anchor(n, new THREE.Vector3());
-        pts.push(v.clone().add(new THREE.Vector3(0, m, 0)), v.clone().setY(Math.max(0, v.y - m)));
-        if (n === 'head') pts.push(v.clone().add(new THREE.Vector3(0, d.height * (top - 1.2), 0)));
+      // every anchor is padded by a rough body-part radius (head, ears, chest, paws), so nothing pokes out of frame
+      const d = s.dogs[0], h = d.height, R = { nose: 0.16, tail: 0.12, head: 0.34, back: 0.28, collar: 0.26, pawL: 0.1, pawR: 0.1, pawHL: 0.1, pawHR: 0.1 };
+      const act = d.action;
+      for (const n of Object.keys(R)) {
+        const v = d.anchor(n, new THREE.Vector3()), r = R[n] * h;
+        for (const o of [[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]]) pts.push(new THREE.Vector3(v.x + o[0], Math.max(0, v.y + o[1]), v.z + o[2]));
+        // one-shot leaps and digs travel: leave room for the whole move
+        if (n === 'head' && (act === 'jump' || act === 'beg' || act === 'shakeoff')) pts.push(v.clone().add(new THREE.Vector3(0, h * (act === 'jump' ? 1.1 : 0.5), 0)));
+        if (n === 'nose' && (act === 'dig' || act === 'sniff' || act === 'eat' || act === 'bow')) pts.push(v.clone().add(new THREE.Vector3(0, -h * 0.3, 0)), v.clone().add(new THREE.Vector3(0, h * 0.25, 0)));
       }
     } else for (const d of s.dogs) {
       const p = d.root.position, r = d.root.rotation.y, c = Math.cos(r), sn = Math.sin(r);
@@ -214,7 +220,11 @@ export const dog3d = {
     if (o.expression) s.expr = Math.max(0, EXPRESSIONS.indexOf(o.expression));
     if (o.speed !== undefined) s.speed = typeof o.speed === 'number' ? (SPEEDS.indexOf(o.speed) >= 0 ? SPEEDS.indexOf(o.speed) : 0) : Math.max(0, SPEEDS.indexOf(o.speed));
     if ('pet' in o) { s.petRegion = o.pet || null; if (!o.pet) for (const d of s.dogs) d.pet(null); }
+    // an explicit camera angle is respected: the dog keeps looking along its body (a profile stays a profile)
+    // unless look: 'camera' is asked for; without a yaw it looks at the camera as before
     if ('look' in o) s.look = o.look;
+    else if (o.yaw !== undefined) s.look = Math.abs(Math.atan2(Math.sin(o.yaw), Math.cos(o.yaw))) > 0.35 ? null : 'camera';
+    else if (o.breed || o.stage || o.action) s.look = 'camera';
     const f = {};
     if (o.yaw !== undefined) f.yaw = o.yaw; if (o.pitch !== undefined) f.pitch = o.pitch; if (o.dist !== undefined) f.dist = o.dist;
     if (o.target) f.target = o.target;
@@ -238,9 +248,15 @@ export const dog3d = {
       s.lockCam = true; s.frame = { y: s.rig.goal.target.y, h: s.dogs[0].height };
       delete f.yaw; delete f.pitch; delete f.dist;
     }
+    if (s.mode !== 'one' && (f.yaw !== undefined || f.pitch !== undefined) && f.dist === undefined && !f.target) {
+      // lineups: re-fit the whole group at the asked angle (a side view of the ages grid must not cut dogs off)
+      this.fit(f.yaw ?? s.rig.goal.yaw, f.pitch ?? s.rig.goal.pitch, s.mode === 'ages' ? 1.45 : 1.45);
+      delete f.yaw; delete f.pitch;
+    }
     if (Object.keys(f).length) { s.rig.focus(f, 0); s.rig.snap(); }
     if (o.spin !== undefined) s.spin = !!o.spin;
     if ('bind' in o) for (const d of s.dogs) d._bind = !!o.bind;
+    if ('showHand' in o) s.showHand = !!o.showHand;
     if (o.t) this.step(o.t);
     if (o.freeze !== undefined) s.paused = !!o.freeze;
     return this.info();
@@ -298,10 +314,10 @@ export const dog3d = {
       ctx.beginPath(); ctx.arc(s.fingerHit.p.x, s.fingerHit.p.y, 18, 0, 7); ctx.fill(); ctx.stroke();
       text(ctx, s.fingerHit.region, s.fingerHit.p.x, s.fingerHit.p.y - 32, { size: 15 });
     }
-    if (s.petRegion && d) {
+    if (s.petRegion && d && s.showHand) { // (debug) where the scripted pet touches; off by default so it never covers the face
       const v = d._petLocal ? d.root.localToWorld(d._petLocal.clone()) : this.regionPoint(d, s.petRegion); const q = gfx.toLogical(v);
-      ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.strokeStyle = 'rgba(90,61,49,0.55)'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.ellipse(q.x, q.y, 20, 15, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(q.x, q.y, 6, 0, 7); ctx.stroke();
     }
     ctx.restore();
     // controls

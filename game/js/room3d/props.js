@@ -110,12 +110,22 @@ export function tubMesh() {
   return g;
 }
 
+// A slicker / pin brush: an oval paddle with a soft cushion and rows of ball-tipped pins pointing down (-Y, into the
+// coat when the brush's +Y is laid along the fur's normal) and a wooden handle angled up and away.
 export function brushMesh() {
   const k = kit();
-  k.add(roundedBox(0.03, 0.11, 0.02, 0.01), '#c8935e', { p: [0, -0.07, 0] });
-  k.add(roundedBox(0.075, 0.032, 0.045, 0.014), '#ef8a6a', { p: [0, 0, 0] });
-  for (let i = 0; i < 12; i++) k.add(cyl(0.003, 0.003, 0.022, 4), '#fff6ea', { p: [-0.03 + (i % 6) * 0.012, 0.01, i < 6 ? 0.03 : 0.04 ] , r: [Math.PI / 2, 0, 0] });
-  const m = mk(k, { roughness: 0.6 }); m.castShadow = true; return m;
+  k.add(new THREE.CylinderGeometry(1, 1, 0.012, 22), '#ef8a6a', { p: [0, 0.016, 0], s: [0.046, 1, 0.034] });  // paddle back
+  k.add(new THREE.CylinderGeometry(1, 1, 0.006, 22), '#fff0e0', { p: [0, 0.008, 0], s: [0.04, 1, 0.029] });    // cushion
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+    const x = i * 0.0145 + (j % 2 ? 0.007 : 0), z = j * 0.0105;
+    if ((x / 0.038) ** 2 + (z / 0.027) ** 2 > 1) continue;
+    k.add(cyl(0.0016, 0.0016, 0.017, 4), '#c9c4c0', { p: [x, -0.003, z] });
+    k.add(new THREE.SphereGeometry(0.0032, 5, 3), '#f6c35e', { p: [x, -0.0115, z] });
+  }
+  k.add(cyl(0.0075, 0.0095, 0.11, 10), '#c8935e', { p: [0.092, 0.034, 0], r: [0, 0, Math.PI / 2 - 0.28] });     // handle
+  k.add(new THREE.SphereGeometry(0.0098, 8, 6), '#c8935e', { p: [0.145, 0.05, 0] });
+  k.add(cyl(0.011, 0.011, 0.012, 12), '#ef8a6a', { p: [0.043, 0.02, 0], r: [0, 0, Math.PI / 2 - 0.28] });        // collar
+  const m = mk(k, { roughness: 0.55 }); m.castShadow = true; return m;
 }
 export function spongeMesh() { const k = kit(); k.add(roundedBox(0.09, 0.05, 0.06, 0.02), '#ffd34d', { vary: 0.08 }); const m = mk(k, { roughness: 1 }); m.castShadow = true; return m; }
 export function towelMesh() {
@@ -171,22 +181,27 @@ export function gloomMesh(r = 0.5) {
 // Fur tufts (InstancedMesh) for brushing: 3 little cones fanned out, pointing +Y.
 // A matted tangle of fur (unit-ish size, sits on +Y): a few soft, squashed curls knotted together, so a mat reads
 // as a fuzzy knot in the coat (not a burr or a thorn). Used instanced on the coat while brushing.
+// A matted knot of fur (unit-ish size ~3 cm, sits on +Y): a soft squashed clump with wisps of hair curling out of
+// it. Neutral light grey: the instanced material / per-instance colour tints it with the coat's own colour.
 export function tuftGeometry() {
   const k = kit();
-  k.add(new THREE.SphereGeometry(0.011, 7, 5), '#ffffff', { p: [0, 0.006, 0], s: [1.3, 0.7, 1] });
-  k.add(new THREE.TorusGeometry(0.008, 0.0035, 5, 10), '#f4efe8', { p: [0.006, 0.01, 0.002], r: [0.9, 0.4, 0] });
-  k.add(new THREE.TorusGeometry(0.007, 0.003, 5, 10), '#ece4da', { p: [-0.006, 0.009, -0.003], r: [0.3, 1.2, 0.5] });
-  k.add(new THREE.SphereGeometry(0.007, 6, 4), '#f7f3ee', { p: [-0.004, 0.013, 0.006], s: [1, 0.8, 1.2] });
+  k.add(new THREE.SphereGeometry(0.011, 6, 4), '#f2f2f2', { p: [0, 0.004, 0], s: [1.25, 0.55, 1] });
+  k.add(new THREE.SphereGeometry(0.0075, 5, 3), '#ffffff', { p: [0.006, 0.007, 0.003], s: [1, 0.7, 1.1] });
+  k.add(new THREE.SphereGeometry(0.0065, 5, 3), '#e6e6e6', { p: [-0.006, 0.006, -0.004], s: [1.2, 0.7, 1] });
+  for (let i = 0; i < 6; i++) { // wisps: thin cones leaning out from the knot in a swirl
+    const an = i / 6 * Math.PI * 2 + 0.3;
+    k.add(new THREE.ConeGeometry(0.0028, 0.012, 3), i % 2 ? '#ffffff' : '#d4d4d4', { p: [Math.cos(an) * 0.009, 0.006, Math.sin(an) * 0.009], r: [Math.sin(an) * 1.3, an, -Math.cos(an) * 1.3] });
+  }
   return k.geometry();
 }
 // A soft clump of soap foam (unit size, sits on +Y): one big puff and a few smaller ones, white with a faint blue
 // tint in the creases. Used instanced on the coat while bathing.
-export function foamGeometry() {
+export function foamGeometry() { // ~100 triangles: it is instanced up to ~100 times on a bathing dog
   const k = kit();
-  k.add(new THREE.SphereGeometry(1, 7, 5), '#ffffff', { p: [0, 0.35, 0], s: [1, 0.8, 1] });
-  k.add(new THREE.SphereGeometry(0.68, 6, 4), '#f7fcff', { p: [0.78, 0.25, 0.2], s: [1, 0.85, 1] });
-  k.add(new THREE.SphereGeometry(0.55, 6, 4), '#eef7fd', { p: [-0.55, 0.22, 0.6] });
-  k.add(new THREE.SphereGeometry(0.45, 6, 4), '#ffffff', { p: [-0.25, 0.75, -0.55] });
+  k.add(new THREE.SphereGeometry(1, 7, 4), '#ffffff', { p: [0, 0.35, 0], s: [1, 0.8, 1] });
+  k.add(new THREE.SphereGeometry(0.68, 5, 3), '#f7fcff', { p: [0.78, 0.25, 0.2], s: [1, 0.85, 1] });
+  k.add(new THREE.SphereGeometry(0.55, 5, 3), '#eef7fd', { p: [-0.55, 0.22, 0.6] });
+  k.add(new THREE.SphereGeometry(0.45, 5, 3), '#ffffff', { p: [-0.25, 0.75, -0.55] });
   return k.geometry();
 }
 export { TAU };

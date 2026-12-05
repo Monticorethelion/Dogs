@@ -585,6 +585,26 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   scene.add(sun, sun.target);
   const lampLights = [0, 1].map(() => { const l = new THREE.PointLight('#ffcf8a', 0, 11, 1.6); scene.add(l); return l; });
   scene.fog = new THREE.Fog('#cfe7f5', 28, 78);
+  // warm pools of lamplight on the pavement after dark: one additive, instanced ground decal (no real lights needed)
+  const poolTex = track(canvasTex(128, 128, (ctx) => {
+    const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,214,140,1)'); g.addColorStop(0.35, 'rgba(255,190,110,0.55)'); g.addColorStop(0.75, 'rgba(255,170,90,0.12)'); g.addColorStop(1, 'rgba(255,160,80,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+  }));
+  const poolMat = track(new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const pools = new THREE.InstancedMesh(track(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)), poolMat, Math.max(1, lamps.length));
+  // and a soft glow round each lamp head (billboard-ish: a flat disc facing up reads as a halo from the walk camera)
+  const haloTex = track(canvasTex(64, 64, (ctx) => { const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,230,170,1)'); g.addColorStop(0.4, 'rgba(255,200,120,0.4)'); g.addColorStop(1, 'rgba(255,180,100,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64); }));
+  const haloMat = track(new THREE.SpriteMaterial({ map: haloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+  const lampHeads = new THREE.Group();
+  {
+    const m4 = new THREE.Matrix4();
+    lamps.forEach((l, i) => { m4.makeScale(6.5, 1, 6.5).setPosition(l.x, groundY(l.x, l.z) + 0.04, l.z); pools.setMatrixAt(i, m4); });
+    pools.count = lamps.length; pools.instanceMatrix.needsUpdate = true; pools.computeBoundingSphere(); pools.renderOrder = 1; pools.userData.noCam = true;
+    scene.add(pools);
+  }
+  scene.add(lampHeads);
+  const halos = [0, 1, 2, 3].map(() => { const sp = new THREE.Sprite(haloMat); sp.scale.setScalar(1.6); sp.visible = false; lampHeads.add(sp); return sp; });
 
   // ---- living things: flocks in the sky, ducks on the pond ----
   const birdG = track(new THREE.BufferGeometry());
@@ -609,8 +629,8 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   const SKY = {
     morning: { top: '#8fcdf2', hor: '#ffe7c7', fog: '#f4e6d4', sun: ['#ffe2b8', 2.0], hemi: ['#e8f3ff', '#8aa86a', 1.25], glow: '#d8e6ee', el: 0.45, az: -0.9, lamp: 0, cloud: '#c7cddc', star: false },
     day: { top: '#69b9ee', hor: '#d9f0fb', fog: '#cfe7f5', sun: ['#fff4e0', 2.4], hemi: ['#e3f2ff', '#86a861', 1.3], glow: '#cfe1ef', el: 0.95, az: 0.4, lamp: 0, cloud: '#b8c4d8', star: false },
-    evening: { top: '#7d79c4', hor: '#ffd0a8', fog: '#e6c9bd', sun: ['#ffd2a4', 1.75], hemi: ['#e6e0f0', '#7c9a5e', 1.15], glow: '#ffe2a6', el: 0.4, az: 2.2, lamp: 0.6, cloud: '#e6a6a0', star: false },
-    night: { top: '#1b2550', hor: '#5a64a0', fog: '#46508a', sun: ['#b8c8ff', 1.1], hemi: ['#8a9ad8', '#3a4a3a', 1.05], glow: '#ffd98a', el: 0.9, az: -0.6, lamp: 1, cloud: '#4a5488', star: true },
+    evening: { top: '#5b5aa6', hor: '#ffb48a', fog: '#d9a896', sun: ['#ffb27a', 1.55], hemi: ['#d8c8e8', '#6a7a4e', 0.8], glow: '#ffd98a', el: 0.28, az: 2.2, lamp: 0.55, cloud: '#e69a90', star: false, pool: 0.45 },
+    night: { top: '#070b24', hor: '#26306a', fog: '#1a2150', sun: ['#9fb4ff', 0.42], hemi: ['#5d6cb0', '#1c2230', 0.5], glow: '#ffc96a', el: 0.9, az: -0.6, lamp: 1, cloud: '#262e5a', star: true, pool: 1 },
   };
   let cur = null;
   function setTod(t) {
@@ -625,13 +645,15 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
     stars.visible = k.star;
     farMat.color.set(t === 'night' ? '#55608a' : t === 'evening' ? '#d9b8b0' : '#ffffff');
     for (const l of lampLights) l.intensity = k.lamp * 18;
+    pools.visible = !!k.pool; poolMat.opacity = k.pool || 0;
+    lampHeads.visible = !!k.pool;
   }
   setTod(tod);
 
   let time = 0;
   const _v = new THREE.Vector3(), _bc = new THREE.Color();
   const world = {
-    scene, places, lamps, trees, houses, walls, flowerSpots, signs, groundY, walkable, clampWalk, nearestStreet, park: PARK, hill: HILL, inPark: inParkW, PAVE_HW,
+    scene, places, lamps, trees, houses, walls, flowerSpots, signs, groundY, walkable, clampWalk, nearestStreet, nearJunction, park: PARK, hill: HILL, inPark: inParkW, PAVE_HW,
     get tod() { return cur.id; }, setTod,
     // focus: the dog's position (shadows, lamp pools and culling follow it)
     update(dt, focus, camera) {
@@ -655,6 +677,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       if (cur.lamp > 0) {
         const near = lamps.map(l => ({ l, d: (l.x - f.x) ** 2 + (l.z - f.z) ** 2 })).sort((a, b) => a.d - b.d);
         lampLights.forEach((L, i) => { const n = near[i]; if (n) L.position.set(n.l.x, n.l.y - 0.2, n.l.z); });
+        halos.forEach((h, i) => { const n = near[i]; h.visible = !!n && n.d < 40 * 40; if (n) h.position.set(n.l.x, n.l.y + 0.02, n.l.z); });
       }
       // flocks wheel overhead around the dog
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
