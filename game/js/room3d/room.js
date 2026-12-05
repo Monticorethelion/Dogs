@@ -4,7 +4,7 @@
 // Walls between the camera and the room fold down to low stubs (dollhouse cutaway).
 //
 //   const room = buildRoom(decor, { toys })      room.group -> add to the scene
-//   room.update(dt, now, camera)                 sky, sun/lamp by hour, wall cutaways, clock hands
+//   room.update(dt, now, camera, { closeup })    sky, sun/lamp by hour, wall cutaways (closeup: hide the stubs too), clock hands
 //   room.setDecor(decor)  room.setToys(ids)      rebuild the parts that changed
 //   room.setBowls(food01, water01, foodColor)    bowl fill levels
 //   room.dispose()
@@ -77,7 +77,7 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
     if (mounted) mounted(trim, upper);
     const trimM = trim.mesh(shared, { cast: false }); upper.add(trimM);
     group.add(g);
-    const w = { name, g, upper, normal: new THREE.Vector3(...normal), point: new THREE.Vector3(pos[0], 0, pos[2]), k: 1, kids: upper.children.filter(c => c !== paper && c !== trimM) };
+    const w = { name, g, upper, stub: stubM, normal: new THREE.Vector3(...normal), point: new THREE.Vector3(pos[0], 0, pos[2]), k: 1, kids: upper.children.filter(c => c !== paper && c !== trimM) };
     room.walls.push(w);
     return w;
   }
@@ -206,7 +206,46 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
     f.add(wk, '#c99a5b', { p: [B.x, 0, B.z], vary: 0.12 });
     for (let i = 0; i < 4; i++) f.add(new THREE.TorusGeometry(0.2 + i * 0.016, 0.008, 5, 28).rotateX(Math.PI / 2), '#a87a42', { p: [B.x, 0.045 + i * 0.045, B.z] });
     f.add(blob(0.05, 0.045, 0.02, 10, 8), '#ef8a6a', { p: [B.x - 0.02, 0.12, B.z + 0.245], r: [0, 0, 0] }); }
+  // floor cushions (extra nap spots, so dogs never pile up on one bed)
+  ROOM.cushions.forEach((C, i) => {
+    const [ca, cb] = i ? ['#f2c14e', '#ffe7a6'] : ['#9cc5a1', '#d8eed6'];
+    f.add(blob(C.r, 0.055, C.r * 0.92, 18, 9), ca, { p: [C.x, 0.05, C.z], vary: 0.04 });
+    f.add(blob(C.r * 0.78, 0.03, C.r * 0.7, 16, 8), cb, { p: [C.x, 0.085, C.z] });
+    f.add(new THREE.TorusGeometry(C.r * 0.98, 0.012, 5, 30).rotateX(Math.PI / 2), cb, { p: [C.x, 0.05, C.z], s: [1, 1, 0.92] });
+    for (const a of [0.8, 2.4, 3.9, 5.5]) f.add(blob(0.03, 0.02, 0.03, 6, 4), ca, { p: [C.x + Math.cos(a) * C.r * 1.02, 0.05, C.z + Math.sin(a) * C.r * 0.94] });
+  });
+  // the side table on the right wall: wooden top, a vase of flowers (its skirted cloth is a separate double-sided mesh)
+  { const T = ROOM.table;
+    f.add(cyl(T.r + 0.03, T.r + 0.03, 0.03, 26), '#c8935e', { p: [T.x, T.h + 0.015, T.z] });
+    f.add(lathe([[0, 0], [0.04, 0], [0.055, 0.05], [0.03, 0.11], [0.035, 0.13], [0, 0.13]], 14), '#8fd0f2', { p: [T.x + 0.05, T.h + 0.03, T.z - 0.05] });
+    for (let i = 0; i < 3; i++) { const a = i * 2.1;
+      f.add(cyl(0.004, 0.004, 0.14, 4), '#5f9a6a', { p: [T.x + 0.05 + Math.cos(a) * 0.02, T.h + 0.22, T.z - 0.05 + Math.sin(a) * 0.02], r: [Math.sin(a) * 0.2, 0, Math.cos(a) * 0.2] });
+      f.add(blob(0.028, 0.02, 0.028, 8, 6), ['#ef8a6a', '#ffd97a', '#f4a7b9'][i], { p: [T.x + 0.05 + Math.cos(a) * 0.04, T.h + 0.3, T.z - 0.05 + Math.sin(a) * 0.04] }); }
+    f.add(roundedBox(0.12, 0.012, 0.09, 0.005), '#fff6ea', { p: [T.x - 0.1, T.h + 0.036, T.z + 0.08], r: [0, 0.4, 0] }); }
   const furniture = f.mesh(shared); furniture.name = 'furniture'; group.add(furniture);
+  { // tablecloth: a skirt down to the floor, open at the front (a cosy hidey hole), lace hem, tie-back bows
+    const T = ROOM.table, ck = kit(), gap = 0.62;
+    const skirt = new THREE.LatheGeometry([[T.r + 0.04, T.h + 0.03], [T.r + 0.06, T.h - 0.04], [T.r + 0.075, T.h * 0.5], [T.r + 0.09, 0.012], [T.r + 0.08, 0.0]].map(([r, y]) => new THREE.Vector2(r, y)), 64, gap, TAU - gap * 2);
+    { // soft folds that deepen toward the hem
+      const P = skirt.attributes.position;
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), ph = Math.atan2(x, z), k = 1 + 0.05 * Math.sin(ph * 18) * (1 - y / T.h); P.setXYZ(i, x * k, y, z * k); }
+      skirt.computeVertexNormals();
+    }
+    ck.add(skirt, '#ffffff');
+    ck.add(new THREE.CylinderGeometry(T.r + 0.045, T.r + 0.045, 0.012, 34), '#ffffff', { p: [0, T.h + 0.036, 0] });
+    ck.add(new THREE.TorusGeometry(T.r + 0.088, 0.01, 5, 34, TAU - gap * 2).rotateX(Math.PI / 2).rotateY(-(Math.PI / 2 + gap)), '#fff6ea', { p: [0, 0.03, 0] });
+    for (const sx of [-1, 1]) { const a = sx * gap; ck.add(blob(0.03, 0.022, 0.016, 8, 6), '#ef8a6a', { p: [Math.sin(a) * (T.r + 0.08), T.h * 0.55, Math.cos(a) * (T.r + 0.08)], r: [0, a, 0] }); }
+    ck.add(new THREE.CircleGeometry(T.r + 0.06, 24).rotateX(-Math.PI / 2), '#6b4a3c', { p: [0, 0.004, 0] }); // shade on the floor inside
+    const gingham = canvasTex(64, 64, (c, w, h) => { // cream and coral gingham
+      c.fillStyle = '#fff3df'; c.fillRect(0, 0, w, h);
+      c.fillStyle = 'rgba(239,138,106,0.45)'; c.fillRect(0, 0, w / 2, h); c.fillRect(0, 0, w, h / 2);
+      c.fillStyle = 'rgba(239,138,106,0.35)'; c.fillRect(0, 0, w / 2, h / 2);
+    }, { repeat: true });
+    gingham.repeat.set(14, 3);
+    const cloth = ck.mesh(vcMat({ map: gingham, side: THREE.DoubleSide, roughness: 0.95, emissive: '#5a3a28', emissiveIntensity: 0.3 }), { cast: true, receive: true });
+    cloth.position.set(T.x, 0, T.z); cloth.name = 'tablecloth'; group.add(cloth); room.cloth = cloth;
+  }
+
 
   // lamp shade glows at night
   const shadeMat = new THREE.MeshStandardMaterial({ color: '#fbe3c4', emissive: '#ffb866', emissiveIntensity: 0.2, roughness: 0.8, side: THREE.DoubleSide });
@@ -283,7 +322,7 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
 
   // ------------------------------------------------------------ per frame
   const _cam = new THREE.Vector3(), _d = new THREE.Vector3();
-  room.update = (dt, now, camera) => {
+  room.update = (dt, now, camera, { closeup = false } = {}) => {
     const h = hourOf(now), day = daylight(h);
     // sky: repaint about once a game-minute
     if (Math.abs(h - room.sky.hour) > 0.02) { room.sky.hour = h; paintSky(room.sky.canvas.getContext('2d'), 256, 256, h, day); room.sky.tex.needsUpdate = true; }
@@ -308,6 +347,7 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
         w.upper.scale.y = Math.max(0.001, w.k);
         w.upper.visible = w.k > 0.02;
         for (const c of w.kids) c.visible = w.k > 0.75;
+        w.stub.visible = !(closeup && up === 0); // close-ups: no grey stub slab across the foreground
       }
     }
   };

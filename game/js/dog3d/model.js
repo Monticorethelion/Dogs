@@ -91,6 +91,12 @@ export function buildModel(D) {
   bone('head', 'neck2', N1);
   bone('jaw', 'head', J);
   bone('nose', 'head', Mt);
+  // mouth: the upper lips (flews) run from under the nose back to the corners; corner bones let it smile / droop
+  const mLen = Math.max(sR * 0.45, (Mt[2] - Mb[2]) * 0.62);
+  const lipY = Mt[1] - sR * (flat ? 0.5 : 0.55);
+  L.lipY = lipY; L.jawK = flat ? 1.0 : 0.62; // short jaws swing further to show the mouth
+  const lipC = SIDES.map(s => [s * sR * (flat ? 0.98 : 0.84), lipY + sR * 0.04, Mt[2] - mLen - sR * 0.05]);
+  bone('lipL', 'head', lipC[0]); bone('lipR', 'head', lipC[1]);
   for (const [i, s] of SIDES.entries()) {
     const n = i ? 'R' : 'L';
     const f = front[i];
@@ -140,6 +146,12 @@ export function buildModel(D) {
   // muzzle (upper) + stop
   S.cone(Mb, Mt, sR * (flat ? 1.12 : 1.18), sR * (flat ? 1.0 : 0.9), { k: flat ? 0.03 : 0.045, tag: 'muzzle', bones: [B.head] });
   if (flat) S.ell(add(Mt, [0, -sR * 0.1, -sR * 0.2]), [sR * 1.25, sR * 0.85, sR * 0.7], { k: 0.02, tag: 'muzzle', bones: [B.head] });
+  // flews: soft puffy upper lips, a small notch between them under the nose; their dark underside is the mouth line
+  const flewsF = SIDES.map(s => [s * sR * 0.3, lipY + sR * 0.12, Mt[2] + sR * (flat ? 0.45 : 0.38)]);
+  for (const [i, s] of SIDES.entries()) {
+    const fr = flewsF[i];
+    S.cone(fr, lipC[i], sR * (flat ? 0.5 : 0.48), sR * 0.3, { k: 0.035, tag: 'muzzle', bones: [B.head, B[i ? 'lipR' : 'lipL']], t0: 0.3, t1: 1.05 });
+  }
   // brow ridge
   for (const s of SIDES) S.ell([hR * 0.36 * s, Hc[1] + hR * 0.22, Hc[2] + hR * 0.62], [hR * 0.3, hR * 0.16, hR * 0.22], { k: 0.04, tag: 'head', bones: [B.head] });
   if (look.topknot) S.ell([0, Hc[1] + hR * 0.62, Hc[2] - hR * 0.02], [hR * 0.82, hR * 0.6, hR * 0.85], { k: 0.04, tag: 'topknot', bones: [B.head], curl: 0.009, curlF: 150 });
@@ -168,15 +180,18 @@ export function buildModel(D) {
   }
 
   // extents -> grid
-  const M = S.mesh(lod ? 56 : 82);
+  const M = S.mesh((lod ? 58 : 72) * (look.resK || 1)); // resK trims busy breeds (ruffs, feathering) to the triangle budget
   const h = S.h;
   const tMesh = performance.now();
 
   // ---------------- geometry assembly ----------------
-  const G = { pos: [], nrm: [], col: [], si: [], sw: [], aux: [], idx: [] };
+  const G = { pos: [], nrm: [], col: [], colB: [], si: [], sw: [], aux: [], idx: [] };
   const vcount = () => G.pos.length / 3;
-  function pushV(p, n, c, bonesW, aux = 0) {
+  // c = colour; cB / a = second colour and a smooth field: the shader shows cB where a > 0.5 (crisp, fur-fuzzed
+  // pattern edges that do not follow the triangles)
+  function pushV(p, n, c, bonesW, aux = 0, cB = null, a = 0) {
     G.pos.push(p[0], p[1], p[2]); G.nrm.push(n[0], n[1], n[2]); G.col.push(lin(c[0]), lin(c[1]), lin(c[2])); G.aux.push(aux);
+    const b2 = cB || c; G.colB.push(lin(b2[0]), lin(b2[1]), lin(b2[2]), a);
     const b = bonesW;
     for (let i = 0; i < 4; i++) { G.si.push(b[i] ? b[i][0] : 0); G.sw.push(b[i] ? b[i][1] : 0); }
   }
@@ -188,67 +203,86 @@ export function buildModel(D) {
   const segDist = (p, a, b) => { const ab = sub(b, a); const t = clamp(dot(sub(p, a), ab) / (dot(ab, ab) || 1), 0, 1); return len(sub(p, add(a, mul(ab, t)))); };
   const fd = [0, -nDir[2], nDir[1]]; // neck forward-down normal
   const fdn = [0, -fd[1] * -1, -fd[2] * -1];
+  // pattern fields are wide linear ramps (several triangles across) centred where a crisp edge should be; the
+  // shader thresholds the interpolated field, so edges are smooth curves instead of triangle stair-steps
+  const RW = h * 2.6;
+  const ed = (x, w) => clamp(0.5 + (x - w * 0.5) / Math.max(w, RW), 0, 1);
   const masks = (p, n, tag) => {
     const [x, y, z] = p, ax = Math.abs(x);
     const torso = tag === 'rump' || tag === 'waist' || tag === 'chest' || tag === 'brisket';
     const legs = tag === 'legF' || tag === 'legH' || tag === 'paw' || tag === 'toe' || tag === 'feather' || tag === 'pom' || tag === 'thigh' || tag === 'shoulder';
-    const headish = tag === 'head' || tag === 'cheek' || tag === 'muzzle' || tag === 'topknot';
+    const headish = tag === 'head' || tag === 'cheek' || tag === 'muzzle' || tag === 'topknot' || tag === 'chin';
     const m = {};
-    m.belly = torso ? sm(((torsoY(z) - y) / torsoRy(z) - 0.3) / 0.5) : 0;
+    m.belly = torso ? ed((torsoY(z) - y) / torsoRy(z) - 0.3, 0.5) : 0;
     const dm = segDist(p, Mb, Mt) - sR * (flat ? 1.05 : 0.95);
-    m.muzzle = headish || tag === 'chin' ? sm((-dm + sR * 0.25) / (sR * 0.5)) * sm((z - (Mb[2] - sR * 0.6)) / (sR * 0.6)) : 0;
-    if (tag === 'muzzle' || tag === 'chin') m.muzzle = Math.max(m.muzzle, 0.85);
-    m.cheekLow = headish ? sm((Hc[1] - hR * 0.12 - y) / (hR * 0.25)) * sm((z - Hc[2] + hR * 0.2) / (hR * 0.3)) : 0;
+    m.muzzle = headish ? ed(-dm + sR * 0.42, sR * 0.5) * ed(z - (Mb[2] - sR * 0.6), sR * 0.6) : 0;
+    if (headish) { // the flews belong to the muzzle patch too
+      const dl = Math.min(segDist(p, flewsF[0], lipC[0]), segDist(p, flewsF[1], lipC[1])) - sR * 0.4;
+      m.muzzle = Math.max(m.muzzle, ed(-dl + sR * 0.2, sR * 0.4));
+    }
+    if (tag === 'chin') m.muzzle = Math.max(m.muzzle, 0.85);
+    m.cheekLow = headish ? ed(Hc[1] - hR * 0.12 - y, hR * 0.25) * ed(z - Hc[2] + hR * 0.2, hR * 0.3) : 0;
     const neckRel = dot(sub(p, N0), fdn);
-    m.throat = tag === 'neck' || tag === 'ruff' ? sm((neckRel + nR * 0.25) / (nR * 0.6)) : 0;
-    m.bib = (tag === 'brisket' || tag === 'chest' || tag === 'neck' || tag === 'ruff' || tag === 'shoulder') ? sm((z - zC + cRz * 0.05) / (cRz * 0.55)) * sm((N0[1] + nR - y) / (cRy * 0.8)) * sm((cRx * 0.75 - ax) / (cRx * 0.45) + 0.2) : 0;
+    m.throat = tag === 'neck' || tag === 'ruff' ? ed(neckRel + nR * 0.25, nR * 0.6) : 0;
+    m.bib = (tag === 'brisket' || tag === 'chest' || tag === 'neck' || tag === 'ruff' || tag === 'shoulder') ? ed(z - zC + cRz * 0.05, cRz * 0.55) * ed(N0[1] + nR - y, cRy * 0.8) * ed(cRx * 0.75 - ax + cRx * 0.09, cRx * 0.45) : 0;
     m.bib = Math.max(m.bib, m.throat * 0.95);
-    m.socks = legs ? sm((legF * 0.42 + pw - y) / (legF * 0.22 + 0.015)) : 0;
-    m.socksHigh = legs ? sm((legF * 0.85 + pw - y) / (legF * 0.2 + 0.01)) : 0;
-    m.blaze = headish ? sm((hR * (0.13 + 0.12 * sm((eyeY - y) / hR)) - ax) / (hR * 0.06)) * sm((z - Hc[2] - hR * 0.1) / (hR * 0.25)) * sm((Hc[1] + hR * 1.0 - y) / (hR * 0.2)) : 0;
+    m.socks = legs ? ed(legF * 0.42 + pw - y, legF * 0.22 + 0.015) : 0;
+    m.socksHigh = legs ? ed(legF * 0.85 + pw - y, legF * 0.2 + 0.01) : 0;
+    m.blaze = headish ? ed(hR * (0.13 + 0.12 * sm((eyeY - y) / hR)) - ax, hR * 0.06) * ed(z - Hc[2] - hR * 0.1, hR * 0.25) * ed(Hc[1] + hR * 1.0 - y, hR * 0.2) : 0;
     const es = [hR * 0.3, eyeY + hR * 0.3, Hc[2] + hR * 0.78];
-    m.browSpot = headish ? sm((hR * 0.12 - len(sub([ax, y, z], es))) / (hR * 0.05)) : 0;
-    m.collar = tag === 'neck' || tag === 'ruff' ? sm((dot(sub(p, N0), nDir) - (-nR)) / 0.02) * sm((D.neckLen * 0.7 - dot(sub(p, N0), nDir)) / 0.03) : 0;
+    m.browSpot = headish ? ed(hR * 0.12 - len(sub([ax, y, z], es)), hR * 0.05) : 0;
+    m.collar = tag === 'neck' || tag === 'ruff' ? ed(dot(sub(p, N0), nDir) + nR, 0.02) * ed(D.neckLen * 0.7 - dot(sub(p, N0), nDir), 0.03) : 0;
     m.saddle = torso ? sm(((y - torsoY(z)) / torsoRy(z) + 0.05) / 0.3) * sm((zC - z) / 0.04) : 0;
     // husky style face: white below the eye line, dark cap above, with goggles and a dark peak between the eyes
     if (headish) {
-      const capLine = eyeY + hR * 0.08 + (ax < hR * 0.12 ? 0 : 0);
-      const above = sm((y - capLine) / (hR * 0.12));
-      const goggle = sm((hR * 0.26 - len(sub([ax, y, z], [hR * 0.4, eyeY, Hc[2] + hR * 0.7]))) / (hR * 0.1));
-      const peak = sm((hR * 0.09 - ax) / (hR * 0.05)) * sm((y - eyeY + hR * 0.15) / (hR * 0.1));
-      m.face = clamp((1 - above) * (1 - peak) + goggle * (1 - peak), 0, 1) * sm((z - Hc[2] + hR * 0.25) / (hR * 0.3));
+      const capLine = eyeY + hR * 0.08;
+      const above = ed(y - capLine, hR * 0.12);
+      const goggle = ed(hR * 0.26 - len(sub([ax, y, z], [hR * 0.4, eyeY, Hc[2] + hR * 0.7])), hR * 0.1);
+      const peak = ed(hR * 0.09 - ax, hR * 0.05) * ed(y - eyeY + hR * 0.15, hR * 0.1);
+      m.face = clamp((1 - above) * (1 - peak) + goggle * (1 - peak), 0, 1) * ed(z - Hc[2] + hR * 0.25, hR * 0.3);
     } else m.face = 0;
     m.eyeArea = headish ? sm((hR * 0.34 - len(sub([ax, y, z], [hR * 0.4, eyeY, Hc[2] + hR * 0.7]))) / (hR * 0.12)) : 0;
     return m;
   };
 
+  // coat colour at a point: returns colour A (field below 0.5); coatOut.b = colour B, coatOut.a = field
+  const coatOut = { b: null, a: 0 };
+  const headish = (tag) => tag === 'head' || tag === 'cheek' || tag === 'muzzle' || tag === 'topknot' || tag === 'chin';
   function coat(p, n, tag) {
     const m = masks(p, n, tag);
-    let a = 0, sad = 0, light = 0;
+    let a = 0, soft = 0, sad = 0, light = 0;
     const pat = D.pattern, br = D.breed;
     switch (pat) {
-      case 'socks': a = Math.max(m.socks, m.bib * 0.85); break;
+      case 'socks': a = Math.max(m.socks, m.bib); break;
       case 'chest': a = Math.max(m.bib, m.socks * m.socks); break;
-      case 'blaze': a = Math.max(m.muzzle, m.blaze, m.bib, m.belly, m.socksHigh * 0.95, m.cheekLow * m.muzzle); break;
+      case 'blaze': a = Math.max(m.muzzle, m.blaze, m.bib, m.belly, m.socksHigh, m.cheekLow * m.muzzle); break;
       case 'mask':
-        if (br === 'pug') a = Math.max(m.muzzle * 0.95, m.eyeArea * 0.3);
+        if (br === 'pug') {
+          // a rounded black muzzle mask reaching up between the eyes
+          // front-view shape (x, y) so the edge crosses the face surface cleanly; everything below the nose is dark
+          const qx = p[0] / 1.3, qy = (p[1] - (Mt[1] - sR * 0.1)) / (p[1] > Mt[1] ? 1.2 : 1.75);
+          a = tag === "chin" ? 1 : headish(tag) ? ed(sR * 1.12 - Math.hypot(qx, qy), sR * 0.4) * ed(p[2] - Hc[2] - hR * 0.15, hR * 0.3) : 0; soft = m.eyeArea * 0.5;
+        }
         else if (br === 'husky') a = Math.max(m.face, m.bib, m.belly, m.socksHigh, m.throat);
-        else a = Math.max(m.muzzle, m.cheekLow, m.bib, m.belly, m.socks * 0.7, m.browSpot);
+        else a = Math.max(m.muzzle, m.cheekLow, m.bib, m.belly, m.socks, m.browSpot);
         break;
-      case 'tan': a = Math.max(m.muzzle * 0.95, m.browSpot, m.bib * 0.75, m.socks); break;
-      case 'tricolor': a = Math.max(m.muzzle, m.blaze, m.bib, m.belly, m.socksHigh); sad = m.saddle * (1 - a); break;
-      case 'collar': a = Math.max(m.collar, m.bib, m.belly, m.socks, m.muzzle, m.blaze * 0.9); break;
+      case 'tan': a = Math.max(m.muzzle, m.browSpot, m.bib, m.socks); break;
+      case 'tricolor': a = Math.max(m.muzzle, m.blaze, m.bib, m.belly, m.socksHigh); sad = m.saddle * sm((0.5 - a) / 0.25); break;
+      case 'collar': a = Math.max(m.collar, m.bib, m.belly, m.socks, m.muzzle, m.blaze); break;
       default: light = Math.max(m.belly * 0.5, m.muzzle * 0.35, m.bib * 0.25);
     }
-    let c = mixc(pal.base, pal.acc, a);
+    let c = soft ? mixc(pal.base, pal.acc, soft) : pal.base, cb = pal.acc;
     if (light) c = mixc(c, pal.light, light);
     if (sad) c = mixc(c, pal.saddle, sad);
     if (sen > 0) {
-      const gm = Math.max(m.muzzle, m.eyeArea * 0.7, m.browSpot) * sen;
-      c = mixc(c, pal.grey, gm * 0.75);
+      const gm = Math.max(m.muzzle, m.eyeArea * 0.8, m.browSpot, m.cheekLow * 0.6, headish(tag) ? 0.2 : 0) * sen * 0.92;
+      c = mixc(c, pal.grey, gm); cb = mixc(cb, pal.grey, gm);
     }
+    coatOut.b = cb; coatOut.a = a;
     return c;
   }
+  // plain blended colour (for parts without their own field, e.g. eyelids)
+  const coatMix = (p, n, tag) => { const c = coat(p, n, tag); return mixc(c, coatOut.b, sm((coatOut.a - 0.35) / 0.3)); };
 
   // --- measurements for accessories (collar ring, head top, chest front) ---
   {
@@ -261,41 +295,97 @@ export function buildModel(D) {
     L.chestFront = S.surfaceFrom([0, yc, zC], norm([0, -0.2, 1]), cRz * 3);
   }
   const TAGS = ['body', 'rump', 'waist', 'chest', 'brisket', 'neck', 'ruff', 'head', 'cheek', 'muzzle', 'topknot', 'shoulder', 'legF', 'paw', 'toe', 'feather', 'pom', 'thigh', 'legH'];
-  const vtag = new Uint8Array(M.vcount);
+  const vtagA = [];
   // --- SDF body vertices ---
   const wtmp = {};
   const aoD = [0.012, 0.03, 0.06];
-  const remap = new Int32Array(M.vcount);
-  for (let i = 0; i < M.vcount; i++) {
-    const p = [M.pos[i * 3], M.pos[i * 3 + 1], M.pos[i * 3 + 2]];
-    const n = [M.nrm[i * 3], M.nrm[i * 3 + 1], M.nrm[i * 3 + 2]];
+  const fieldA = [];
+  function bodyVert(p, n) {
     const own = S.weights(p[0], p[1], p[2], wtmp);
     const tag = own ? own.tag : 'body';
-    vtag[i] = Math.max(0, TAGS.indexOf(tag));
-    let c = coat(p, n, tag);
+    vtagA.push(Math.max(0, TAGS.indexOf(tag)));
+    let c = coat(p, n, tag), cb = coatOut.b;
+    const fa = coatOut.a;
     // soft ambient occlusion from the distance field
     let occ = 0;
     for (let k = 0; k < 3; k++) { const d = aoD[k]; occ += Math.max(0, d - S.sample(p[0] + n[0] * d, p[1] + n[1] * d, p[2] + n[2] * d)) / d * (0.5 / (k + 1)); }
     const ao = clamp(1 - occ * 0.9, 0.55, 1);
-    c = mul(c, ao);
-    // lip / mouth corner darkening on the underside of the upper muzzle
+    c = mul(c, ao); cb = mul(cb, ao);
+    // lip: the underside of the upper muzzle darkens into the mouth line
     if (tag === 'muzzle') {
-      const under = sm((-n[1] - 0.5) / 0.35) * sm((z_(p) - J[2] - sR * 0.3) / (sR * 0.6)) * sm((sR * 1.05 - Math.abs(p[0])) / (sR * 0.3));
-      if (under > 0) c = mixc(c, pal.lip, under * 0.85);
+      const under = sm((-n[1] - 0.45) / 0.3) * sm((p[2] - J[2] - sR * 0.2) / (sR * 0.6)) * sm((sR * 1.05 - Math.abs(p[0])) / (sR * 0.3)) * sm((lipY - sR * 0.12 - p[1]) / (sR * 0.14));
+      if (under > 0) { c = mixc(c, pal.lip, under * 0.8); cb = mixc(cb, pal.lip, under * 0.8); }
     }
-    remap[i] = vcount();
-    pushV(p, n, c, wtmp.bones.map((b, k) => [b, wtmp.w[k]]), 0);
+    fieldA.push(fa);
+    pushV(p, n, c, wtmp.bones.map((b, k) => [b, wtmp.w[k]]), 0, cb, fa);
+    return vcount() - 1;
   }
+  for (let i = 0; i < M.vcount; i++) bodyVert([M.pos[i * 3], M.pos[i * 3 + 1], M.pos[i * 3 + 2]], [M.nrm[i * 3], M.nrm[i * 3 + 1], M.nrm[i * 3 + 2]]);
+  let tris = [];
   for (let i = 0; i < M.idx.length; i += 3) {
     const a = M.idx[i], b = M.idx[i + 1], c = M.idx[i + 2];
     // orient by the field gradient
     const pa = [M.pos[a * 3], M.pos[a * 3 + 1], M.pos[a * 3 + 2]], pb = [M.pos[b * 3], M.pos[b * 3 + 1], M.pos[b * 3 + 2]], pc = [M.pos[c * 3], M.pos[c * 3 + 1], M.pos[c * 3 + 2]];
     const fn = cross(sub(pb, pa), sub(pc, pa));
     const nn = [M.nrm[a * 3] + M.nrm[b * 3] + M.nrm[c * 3], M.nrm[a * 3 + 1] + M.nrm[b * 3 + 1] + M.nrm[c * 3 + 1], M.nrm[a * 3 + 2] + M.nrm[b * 3 + 2] + M.nrm[c * 3 + 2]];
-    if (dot(fn, nn) >= 0) G.idx.push(remap[a], remap[b], remap[c]); else G.idx.push(remap[a], remap[c], remap[b]);
+    if (dot(fn, nn) >= 0) tris.push(a, b, c); else tris.push(a, c, b);
   }
+  // --- adaptive refinement: split triangles that a pattern edge crosses, and the muzzle / mouth (finer
+  // silhouette and lip line). Red-green splitting keeps the surface crack-free; new vertices sit on the SDF surface.
+  {
+    const faceTag = new Set(['muzzle'].map(t => TAGS.indexOf(t)));
+    const ekey = (u, v) => u < v ? u * 1048576 + v : v * 1048576 + u;
+    const marked = new Map();
+    const fa = fieldA;
+    const nT = tris.length / 3;
+    for (let t = 0; t < nT; t++) {
+      const a = tris[t * 3], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
+      const lo = Math.min(fa[a], fa[b], fa[c]), hi = Math.max(fa[a], fa[b], fa[c]);
+      const need = (lo < 0.55 && hi > 0.45) || (!lod && (faceTag.has(vtagA[a]) || faceTag.has(vtagA[b]) || faceTag.has(vtagA[c])));
+      if (need) { marked.set(ekey(a, b), -1); marked.set(ekey(b, c), -1); marked.set(ekey(c, a), -1); }
+    }
+    // promote triangles with two split edges to a full split (better shapes)
+    for (let it = 0; it < 4; it++) {
+      let ch = 0;
+      for (let t = 0; t < nT; t++) {
+        const a = tris[t * 3], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
+        const k1 = ekey(a, b), k2 = ekey(b, c), k3 = ekey(c, a);
+        const n = marked.has(k1) + marked.has(k2) + marked.has(k3);
+        if (n === 2) { marked.set(k1, -1); marked.set(k2, -1); marked.set(k3, -1); ch++; }
+      }
+      if (!ch) break;
+    }
+    const g = [0, 0, 0], e = h * 0.15;
+    const mid = (u, v) => {
+      const k = ekey(u, v); let m = marked.get(k);
+      if (m >= 0) return m;
+      let q = [(G.pos[u * 3] + G.pos[v * 3]) / 2, (G.pos[u * 3 + 1] + G.pos[v * 3 + 1]) / 2, (G.pos[u * 3 + 2] + G.pos[v * 3 + 2]) / 2];
+      for (let r = 0; r < 3; r++) { const d = S.grad(q[0], q[1], q[2], e, g); q = [q[0] - g[0] * d, q[1] - g[1] * d, q[2] - g[2] * d]; if (Math.abs(d) < 1e-5) break; }
+      S.grad(q[0], q[1], q[2], e, g);
+      m = bodyVert(q, g.slice());
+      marked.set(k, m); return m;
+    };
+    const out = [];
+    for (let t = 0; t < nT; t++) {
+      let a = tris[t * 3], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
+      const mab = marked.has(ekey(a, b)), mbc = marked.has(ekey(b, c)), mca = marked.has(ekey(c, a));
+      const n = mab + mbc + mca;
+      if (n === 0) { out.push(a, b, c); continue; }
+      if (n === 3) {
+        const x = mid(a, b), y = mid(b, c), z = mid(c, a);
+        out.push(a, x, z, b, y, x, c, z, y, x, y, z); continue;
+      }
+      // one split edge: rotate so it is a-b
+      if (mbc) { const t0 = a; a = b; b = c; c = t0; } else if (mca) { const t0 = a; a = c; c = b; b = t0; }
+      const x = mid(a, b);
+      out.push(a, x, c, x, b, c);
+    }
+    tris = out;
+  }
+  for (const i of tris) G.idx.push(i);
+  const vtag = Uint8Array.from(vtagA);
   const bodyTris = G.idx.length / 3;
-  L.body = { vcount: M.vcount, icount: G.idx.length, vtag, TAGS };
+  L.body = { vcount: vtag.length, icount: G.idx.length, vtag, TAGS };
   const tVerts = performance.now();
 
   // ---------------- parametric parts ----------------
@@ -378,14 +468,14 @@ export function buildModel(D) {
     bone('lidD' + n, 'head', e.c);
   }
   // eyelid shells: partial spheres (rl) around the eye; the lid edge is a rolled rim with a dark lash line
-  const lidCol = (p) => coat(p, [0, 0, 1], 'head');
+  const lidCol = (p) => coatMix(p, [0, 0, 1], 'head');
   for (const [i, e] of eyes.entries()) {
     const n = i ? 'R' : 'L';
     for (const up of [1, -1]) {
       const b = B[(up > 0 ? 'lidU' : 'lidD') + n];
-      const rl = re * 1.035, edge = up > 0 ? 1.12 : 0.95; // polar extent from the pole (rad)
+      const rl = re * (up > 0 ? 1.045 : 1.028), edge = up > 0 ? 1.12 : 0.95; // polar extent from the pole (rad)
       const ax = mul(e.y, up);
-      grid(seg(12), seg(6), (u, v) => {
+      grid(seg(11), seg(6), (u, v) => {
         const ph = (u - 0.5) * Math.PI * 1.3;
         let th = v * edge, r = rl;
         if (v > 0.84) { const k = (v - 0.84) / 0.16; th = edge + Math.sin(k * Math.PI) * 0.07; r = rl + Math.sin(k * Math.PI) * re * 0.025 - k * k * re * 0.08; }
@@ -414,84 +504,78 @@ export function buildModel(D) {
     const nr = sR * (flat ? 0.72 : 0.68) * (1 + 0.1 * pp);
     const c = add(tip, mul(fwd, -nr * 0.15));
     L.noseTip = add(c, mul(fwd, nr * 0.5));
-    blob(c, [nr, 0, 0], [0, nr * 0.62, 0], mul(fwd, nr * 0.5), seg(14), seg(9), (p) => {
+    blob(c, [nr, 0, 0], [0, nr * 0.62, 0], mul(fwd, nr * 0.5), seg(20), seg(12), (p) => {
       const ny = (p[1] - c[1]) / (nr * 0.62);
       return mixc(pal.nose, [0.32, 0.25, 0.24], sm(ny) * 0.4);
     }, one(B.nose), { aux: () => 1, deform: (x, y, z) => [x * (1 + 0.28 * y) * (1 - 0.15 * Math.max(0, -y)), y, z * (1 - 0.25 * Math.max(0, -y)) + 0.15 * (1 - x * x)] });
   }
-  // smile line (philtrum + lips) as a thin dark tube hugging the muzzle
-  function tube(pts, r, colFn, skinFn, nu = 6) {
+  // tube along a polyline; colFn(p, u, v, dir) gets the outward direction from the centreline
+  function tube(pts, r, colFn, skinFn, nu = 6, nvMul = 1) {
     const n = pts.length;
     const T = pts.map((p, i) => norm(sub(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)])));
     let ref = Math.abs(T[0][1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
     const frames = T.map(t => { const x = norm(cross(ref, t)); const y = cross(t, x); ref = y; return [x, y]; });
-    return grid(nu, n - 1, (u, v) => {
-      const i = Math.round(v * (n - 1)); const [x, y] = frames[i];
-      const a = u * Math.PI * 2; const rr = typeof r === 'function' ? r(v) : r;
-      return add(pts[i], add(mul(x, Math.cos(a) * rr), mul(y, Math.sin(a) * rr)));
-    }, colFn, skinFn, { wrapU: true, flip: true });
+    const at = (v) => { const f = v * (n - 1), i = Math.min(n - 2, Math.floor(f)), k = f - i; return [lerpv(pts[i], pts[i + 1], k), frames[Math.round(f)]]; };
+    const dirOf = (u, v) => { const [, [x, y]] = at(v); const a = u * Math.PI * 2; return add(mul(x, Math.cos(a)), mul(y, Math.sin(a))); };
+    return grid(nu, (n - 1) * nvMul, (u, v) => {
+      const [c] = at(v); const rr = typeof r === 'function' ? r(v) : r;
+      return add(c, mul(dirOf(u, v), rr));
+    }, (p, u, v) => colFn(p, u, v, dirOf(u, v)), skinFn, { wrapU: true, flip: true });
   }
-  const onSurf = (p, toward) => { const d = norm(sub(p, toward)); const s = S.surfaceFrom(toward, d, sR * 4); return add(s, mul(d, -sR * 0.02)); };
+  const onSurf = (p, toward, sink = 0) => { const d = norm(sub(p, toward)); const s = S.surfaceFrom(toward, d, sR * 4); return add(s, mul(d, -sink)); };
+  // ---- mouth details: the lips themselves are SDF flews (see the SDF body); here only the philtrum ----
   {
-    const lipY = Mt[1] - sR * 0.55;
-    const ax = Mb, bx = Mt;
-    const line = (pts) => tube(pts, (v) => sR * 0.055 * (1 - 0.5 * sm((v - 0.6) / 0.4)), () => pal.lip, one(B.head), 4);
-    const nb = L.noseTip;
+    const lipY = L.lipY, nb = L.noseTip;
+    // philtrum: a short soft groove from the nose to the lip
     const phil = [];
-    for (let k = 0; k <= 4; k++) { const q = k / 4; const p = [0, lerp(nb[1] - sR * 0.32, lipY, q), lerp(Mt[2] + sR * 0.4, Mt[2] + sR * 0.2, q)]; phil.push(onSurf(p, [0, p[1] + sR * 0.15, Mt[2] - sR * 0.6])); }
-    line(phil);
-    for (const s of SIDES) {
-      const pts = [];
-      for (let k = 0; k <= 6; k++) {
-        const q = k / 6;
-        const p = [s * sR * 0.95 * Math.sin(q * Math.PI / 2), lipY - Math.sin(q * Math.PI) * sR * 0.06 + q * q * sR * 0.32, lerp(Mt[2] + sR * 0.2, Mt[2] - sR * 0.9, q * q)];
-        pts.push(onSurf(p, [0, p[1] + sR * 0.15, Math.min(p[2], Mt[2]) - sR * 0.6]));
-      }
-      line(pts);
-    }
+    for (let k = 0; k <= 3; k++) { const q = k / 3; const p = [0, lerp(nb[1] - sR * 0.3, lipY + sR * 0.05, q), Mt[2] + sR * 0.5]; phil.push(onSurf(p, [0, p[1], Mt[2] - sR * 0.6], sR * 0.02)); }
+    tube(phil, (v) => sR * 0.04 * (1 - 0.3 * v), (p) => mixc(pal.lip, coatMix(p, [0, 0, 1], 'muzzle'), 0.25), one(B.head), 4);
   }
   if (look.wrinkles) {
+    // soft forehead folds: fur-coloured rolls half sunk into the skin, a little darker in the crease below
     for (const k of [0, 1]) {
       const pts = [];
-      for (let j = 0; j <= 6; j++) {
-        const q = j / 6 - 0.5;
-        const p = [q * hR * (0.7 - 0.15 * k), Hc[1] + hR * (0.42 + 0.14 * k) - Math.abs(q) * hR * 0.18, Hc[2] + hR];
-        pts.push(onSurf(p, add(Hc, [0, hR * 0.2 * k, 0])));
+      for (let j = 0; j <= 8; j++) {
+        const q = j / 8 - 0.5;
+        const p = [q * hR * (0.62 - 0.12 * k), Hc[1] + hR * (0.42 + 0.15 * k) - q * q * hR * 0.5, Hc[2] + hR];
+        pts.push(onSurf(p, add(Hc, [0, hR * 0.2 * k, 0]), hR * 0.03));
       }
-      tube(pts, hR * 0.028, () => mixc(pal.acc, pal.base, 0.35), one(B.head), 4);
+      tube(pts, (v) => hR * 0.05 * Math.sin(Math.PI * clamp(v * 1.1 - 0.05, 0.08, 0.92)), (p, u, v, d) => mixc(mixc(pal.base, pal.acc, 0.22), pal.acc, 0.5 * sm((-d[1] - 0.2) / 0.5)), one(B.head), 6, 2);
     }
   }
   // ---- jaw: chin + mouth bag + tongue ----
   const jawLen = Math.max(sR * 1.1, Mt[2] - J[2]);
   {
-    const cz = lerp(J[2], Mt[2], 0.55) - sR * 0.15, cy = Mt[1] - sR * (flat ? 0.66 : 0.52);
-    const cr = [sR * (flat ? 0.9 : 0.68), sR * 0.46, (Mt[2] - J[2]) * 0.42 + sR * 0.1];
+    // the chin tucks in under the upper lip (no ledge): set back from the muzzle front, top hidden by the lip roll
+    const cz = flat ? Mt[2] - sR * 0.5 : lerp(J[2], Mt[2], 0.5) - sR * 0.22, cy = Mt[1] - sR * (flat ? 0.72 : 0.6);
+    const cr = [sR * (flat ? 0.7 : 0.62), sR * 0.4, (Mt[2] - J[2]) * 0.42 + sR * 0.04];
     L.chin = [0, cy, cz]; L.chinR = cr;
     const chinTop = (p) => (p[1] - cy) / cr[1];
     blob([0, cy, cz], [cr[0], 0, 0], [0, cr[1], 0], [0, 0, cr[2]], seg(14), seg(9), (p) => {
       const t = chinTop(p);
       if (t > 0.55) return pal.mouth;
-      const c = coat(p, [0, -1, 0], 'chin');
+      const c = coatMix(p, [0, -1, 0], 'chin');
       return t > 0.25 ? mixc(c, pal.lip, sm((t - 0.25) / 0.2)) : c;
     }, one(B.jaw), { deform: (x, y, z) => [x * (1 - 0.15 * Math.max(0, z)), y < 0 ? y * (1 + 0.2 * (1 - z * z)) : y * 0.6, z] });
     // mouth bag: upper half rides with the head, lower half with the jaw (stretches when the mouth opens)
     const bc = [0, lerp(cy, Mb[1], 0.42), lerp(J[2], Mt[2], 0.45)];
     const bh = (Mb[1] - cy) * 0.55;
-    blob(bc, [sR * 0.82, 0, 0], [0, bh, 0], [0, 0, (Mt[2] - J[2]) * 0.55], seg(12), seg(8), (p) => mixc(pal.mouth, [0.3, 0.08, 0.1], sm((bc[2] - p[2]) / (jawLen * 0.4))),
+    blob(bc, [sR * 0.82, 0, 0], [0, bh, 0], [0, 0, (Mt[2] - J[2]) * 0.55], seg(12), seg(8), (p) => mixc(pal.mouth, [0.5, 0.17, 0.2], sm((bc[2] - p[2]) / (jawLen * 0.5))),
       (p) => { const w = sm((p[1] - bc[1] + bh * 0.4) / (bh * 0.8)); return [[B.head, w], [B.jaw, 1 - w]]; }, { aux: () => 0.6 });
     // tongue (two bones so it can loll and droop)
-    const tl = (Mt[2] - J[2]) * 0.92 + sR * 0.2, tw = sR * 0.6, tt = sR * 0.22;
+    const tl = (Mt[2] - J[2]) * 0.92 + sR * 0.2, tw = sR * 0.6, tt = sR * 0.26;
     const tz0 = J[2] + sR * 0.1, ty = cy + cr[1] * 0.45;
     bone('tongue0', 'jaw', [0, ty, tz0]);
     bone('tongue1', 'tongue0', [0, ty, tz0 + tl * 0.55]);
     L.tongue = { tl, tw, tt, ty, tz0 };
-    grid(seg(14), seg(12), (u, v) => {
+    grid(seg(16), seg(14), (u, v0) => {
+      const v = Math.sin(v0 * Math.PI / 2); // rows bunch up toward the round tip
       const a = u * Math.PI * 2, z = tz0 + v * tl;
-      const wv = tw * (0.75 + 0.25 * Math.sin(Math.min(1, v * 1.4) * Math.PI / 2)) * (v > 0.85 ? Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.85) / 0.15, 2))) : 1);
+      const wv = tw * (0.75 + 0.25 * Math.sin(Math.min(1, v * 1.4) * Math.PI / 2)) * (v > 0.7 ? Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.7) / 0.3, 2))) : 1);
       const groove = 1 - 0.35 * Math.pow(Math.max(0, Math.sin(a)), 8);
-      return [Math.cos(a) * wv, ty + Math.sin(a) * tt * groove * (v > 0.85 ? Math.max(0.2, wv / tw) : 1), z];
+      return [Math.cos(a) * wv, ty + Math.sin(a) * tt * groove * (v > 0.7 ? Math.max(0.25, Math.sqrt(wv / tw)) : 1), z];
     }, (p, u, v) => mixc(pal.tongue, [0.85, 0.36, 0.42], 0.3 * (1 - v)), (p, u, v) => {
-      const w = sm((v - 0.35) / 0.35); return [[B.tongue0, 1 - w], [B.tongue1, w]];
+      const w = sm((Math.sin(v * Math.PI / 2) - 0.35) / 0.35); return [[B.tongue0, 1 - w], [B.tongue1, w]];
     }, { wrapU: true, aux: () => 0.8, flip: true });
   }
 
@@ -541,12 +625,13 @@ export function buildModel(D) {
     const b1 = bone('ear' + n + '0', 'head', base);
     bone('ear' + n + '1', 'ear' + n + '0', pts[Math.round(N * 0.5)]);
     L.ears.push({ base, pts, wAx, s, n });
-    const thick = earT === 'fluffy' ? 0.42 : earT === 'prick' || earT === 'tipped' ? 0.18 : earT === 'button' ? 0.2 : 0.2;
+    const thick = (earT === 'fluffy' ? 0.42 : earT === 'prick' || earT === 'tipped' ? 0.3 : earT === 'button' ? 0.22 : 0.22) * (D.earThick || 1);
     const cup = earT === 'prick' || earT === 'tipped' ? 0.45 : earT === 'fluffy' ? 0 : 0.05;
     const prof = (v) => {
       if (earT === 'prick' || earT === 'tipped') return Math.pow(1 - v, 0.85) * (1 - 0.15 * v) + 0.06 * Math.sin(v * Math.PI);
       if (earT === 'button') return 0.75 + 0.35 * Math.sin(v * Math.PI) - 0.5 * Math.max(0, v - 0.75) / 0.25 * (v > 0.75 ? 1 : 0);
-      return (0.4 + 0.62 * Math.sin(Math.min(v / 0.68, 1) * Math.PI / 2)) * (v > 0.6 ? Math.sqrt(Math.max(0.0, 1 - Math.pow((v - 0.6) / 0.4, 2))) : 1);
+      // soft leaf: narrow at the root, widest low down, a round tip
+      return (0.5 + 0.55 * Math.sin(Math.min(v / 0.62, 1) * Math.PI / 2)) * (v > 0.62 ? Math.sqrt(Math.max(0.0, 1 - Math.pow((v - 0.62) / 0.38, 2))) : 1);
     };
     // frames along the centreline
     const NN = pts.length;
@@ -565,7 +650,7 @@ export function buildModel(D) {
       const sgn = dot(nn, innerDir) >= 0 ? 1 : -1;
       const a = u * Math.PI * 2, wv = eW * 0.5 * prof(v), th = (eW * thick * 0.5 * (1 - 0.45 * v) + eW * 0.03) * Math.min(1, prof(v) * 1.6 + 0.2);
       const ca = Math.cos(a), sa = Math.sin(a);
-      const cw = Math.sign(ca) * Math.pow(Math.abs(ca), 0.65), sw = Math.sign(sa) * Math.pow(Math.abs(sa), 0.8);
+      const cw = Math.sign(ca) * Math.pow(Math.abs(ca), hangEar ? 0.8 : 0.65), sw = Math.sign(sa) * Math.pow(Math.abs(sa), hangEar ? 1 : 0.8);
       const curlB = earT === 'fluffy' ? 1 + 0.12 * Math.sin(u * 40) * Math.sin(v * 25) : 1;
       return add(c, add(mul(w, cw * wv * curlB), mul(nn, sgn * (sw * th * curlB + cup * wv * (1 - ca * ca) * 0.5))));
     }, (p, u, v) => {
@@ -623,6 +708,7 @@ export function buildModel(D) {
   geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(G.nrm), 3));
   geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(G.col), 3));
   geo.setAttribute('aux', new THREE.BufferAttribute(new Float32Array(G.aux), 1));
+  geo.setAttribute('colB', new THREE.BufferAttribute(new Float32Array(G.colB), 4));
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(G.si), 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(G.sw), 4));
   geo.setIndex(G.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(G.idx, 1) : new THREE.Uint16BufferAttribute(G.idx, 1));
@@ -680,7 +766,7 @@ function scaleLayout(L, s) {
 
 function eyeGeometry(eyes, re, sc, B, seg) {
   const pos = [], nrm = [], uv = [], si = [], sw = [], idx = [];
-  const nu = seg(18), nv = seg(12);
+  const nu = seg(16), nv = seg(10);
   for (const [i, e] of eyes.entries()) {
     const b = B[i ? 'eyeR' : 'eyeL'];
     const v0 = pos.length / 3;
@@ -715,7 +801,7 @@ function highlightGeometry(eyes, re, sc, B) {
     const spots = [[norm(add(add(mul(e.f, 0.78), mul(e.y, 0.5)), mul(e.x, 0.3))), 0.2], [norm(add(add(mul(e.f, 0.9), mul(e.y, -0.32)), mul(e.x, -0.22))), 0.09]];
     for (const [d, r] of spots) {
       const c = add(e.c, mul(d, re * 1.005));
-      const v0 = pos.length / 3, nu = 10;
+      const v0 = pos.length / 3, nu = 16;
       const xa = norm(cross(d, [0, 1, 0])), ya = cross(xa, d);
       pos.push(c[0] * sc, c[1] * sc, c[2] * sc); nrm.push(d[0], d[1], d[2]); si.push(B.head, 0, 0, 0); sw.push(1, 0, 0, 0);
       for (let k = 0; k < nu; k++) {

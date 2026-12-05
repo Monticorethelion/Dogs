@@ -12,7 +12,7 @@ import { S, ROAD_HW } from './world.js';
 export const DISP = M_PER_UNIT / S;     // displayed metres per world metre (the map's numbers)
 // per growth stage: walking pace of you two (m/s), the dog's trot, and how far ahead it likes to be
 export const PACE = {
-  puppy: { walk: 1.25, trot: 2.5 }, young: { walk: 1.5, trot: 3.1 }, adult: { walk: 1.6, trot: 3.4 }, senior: { walk: 1.1, trot: 2.0 },
+  puppy: { walk: 1.35, trot: 2.6 }, young: { walk: 1.55, trot: 3.1 }, adult: { walk: 1.65, trot: 3.4 }, senior: { walk: 1.2, trot: 2.1 },
 };
 export const nameOf = (w) => w.dog.name;
 export const itemName = (id) => (ITEMS[id] && ITEMS[id].name) || id;

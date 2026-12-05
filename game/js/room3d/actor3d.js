@@ -243,6 +243,25 @@ export class Actor3D {
     drawBubbleIcon(ctx, b.kind, b.t);
     ctx.restore();
   }
+  // Fade the whole dog (0 = gone .. 1 = solid): used to keep the camera's view of another dog clear and to
+  // make sure the camera never ends up looking out from inside a dog.
+  setFade(k) {
+    k = clamp(k, 0, 1);
+    const was = this._fade ?? 1; this._fade = k;
+    if (k >= 0.995 && was >= 0.995) return;
+    this.holder.visible = k > 0.03;
+    const tr = k < 0.995, meshes = this.d3.meshes, body = meshes[0];
+    // only the coat material belongs to this dog alone (eyes, highlights and accessories may be shared): fade the
+    // coat, and hide the small parts while the dog is mostly transparent
+    const mt = body && body.material;
+    if (mt) { if (mt.transparent !== tr) { mt.transparent = tr; mt.needsUpdate = true; } mt.opacity = k; }
+    const extra = meshes.slice(1); if (this.carryMesh) extra.push(this.carryMesh);
+    for (const m of extra) {
+      if (k < 0.6) { if (m.visible) { m.visible = false; m.userData.fadeHid = true; } }
+      else if (m.userData.fadeHid) { m.visible = true; m.userData.fadeHid = false; }
+    }
+  }
+  get fade() { return this._fade ?? 1; }
   dispose() {
     this.setCarry(null);
     if (this.holder.parent) this.holder.parent.remove(this.holder);

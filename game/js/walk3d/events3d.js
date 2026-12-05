@@ -190,7 +190,7 @@ export const EV = {
       e.home = door.clone(); w.npcs.push(e.npc);
       e.npc.faceTo = w.dpos;
     },
-    start(w, e) { e.phase = 'wave'; audio.play('bark'); w.prompt = null; e.npc.goto(e.npc.pos.clone().lerp(w.dpos, 0.3), 1.0); },
+    start(w, e) { e.phase = 'wave'; audio.play('bark'); w.prompt = null; const d = flat(e.npc.pos, w.dpos) || 1; e.npc.goto(onPave(w, w.dpos.clone().lerp(e.npc.pos, Math.min(1, 1.6 / d))), 1.9); },
     meter: (w, e) => (e.obj && !e.obj.got && !e.obj.eaten && e.obj.landed ? { label: 'Catch!', v: 1 - (w.t - e.obj.landAt) / e.obj.life, col: PAL.butter } : null),
     bubble: (w, e) => (e.phase === 'ask' ? null : e.phase === 'wave' || e.t < 2.4 ? { at: e.npc.p.head(_w), msg: e.t < 1.0 ? `${nameOf(w)}! Here you go!` : e.text } : null),
     update(w, e, dt) {
@@ -198,7 +198,7 @@ export const EV = {
       const per = e.npc.p; per.wave = e.phase === 'wave' || e.phase === 'ask' ? 1 : 0;
       if (e.phase === 'wave') {
         w.look = per.head(_w);
-        if (e.t > 1.0) {
+        if (e.t > 1.6 && (flat(e.npc.pos, w.dpos) < 2.4 || e.t > 4.5)) {
           e.phase = 'toss'; audio.play('coin');
           popItem(w, e, e.item, per.handR(V()), inFront(w, 0.7), { n: e.n || 1, gift: true, life: 3.2, arc: 1.6 });
           w.prompt = 'Catch it! Tap the treat before the dog does!';
@@ -256,9 +256,9 @@ export const EV = {
   },
   // ---------------------------------------------------------------- a neighbour and their dog: sniff hello, chat, play
   friend: {
-    pre: 15,
+    pre: 10,
     prep(w, e) {
-      const at = wp(w, e.s + 11, 3.4), f = frameAt(w, e.s + 11);
+      const at = wp(w, e.s + 5, 3.4), f = frameAt(w, e.s + 5);
       e.k = new Npc(w, e.npc, { dog: neighbourDog(e.npc, game.now()), at, yaw: Math.atan2(-f.tx, -f.tz) }); w.npcs.push(e.k);
       e.known = (game.state.walk.friends[e.npc.id] || 0) > 0;
     },
@@ -269,7 +269,7 @@ export const EV = {
       const k = e.k, nd = k.dpos;
       if (e.phase === 'approach') {
         const gap = flat(w.dpos, nd), meet = (w.d3.length || 0.5) * 0.55 + (k.d3.length || 0.5) * 0.55 + 0.1;
-        if (gap > meet + 0.2) { k.goto(w.dpos.clone().lerp(k.pos, 0.55), 1.35); k.dogGoto(w.dpos, 1.9); } else { k.goto(null); }
+        if (gap > meet + 0.2) { k.goto(w.dpos.clone().lerp(k.pos, 0.55), 1.5); k.dogGoto(w.dpos, 2.2); } else { k.goto(null); }
         if (gap < 7) { attract(w, nd, 0.5, 0.1); w.look = nd; w.expr = 'excited'; w.wag = 1; k.d3.setWag(1); }
         if (gap < meet + 0.25) { e.phase = 'sniff'; e.at = e.t; audio.play('yip'); k.goto(null); e.mid = w.dpos.clone().lerp(nd, 0.5); e.r = Math.max(0.3, flat(w.dpos, nd) / 2); onPave(w, e.mid, 0.6 + e.r); e.a0 = Math.atan2(w.dpos.x - e.mid.x, w.dpos.z - e.mid.z); e.r = Math.max(0.3, flat(w.dpos, nd) / 2); }
         else if (e.t > 30) return true;
@@ -317,7 +317,7 @@ export const EV = {
   // ---------------------------------------------------------------- Clover Park: off-leash zoomies with other dogs
   park: {
     pre: 0, hint: (w, e) => (e.phase === 'free' && !e.chase && (e.tags || 0) < 2 && w.t - (e.lastTap || -9) > 2.5 ? 'tap' : null),
-    tapTargets: (w, e) => (e.phase === 'free' && e.pals ? e.pals.filter(p => p.flee <= 0).map(p => ({ v: p.n.dpos, r: 70, label: `Chase ${p.dog.name}!` })) : []),
+    tapTargets: (w, e) => (e.phase === 'free' && e.pals ? e.pals.filter(p => p.flee <= 0).map(p => ({ v: p.n.dpos, r: 70, label: `Chase ${p.dog.name}!`, short: p.dog.name })) : []),
     start(w, e) {
       e.phase = 'ask'; audio.play('bark');
       // the field: walk in from the loop's closest point toward the park centre, a few metres past the park edge
@@ -332,11 +332,38 @@ export const EV = {
         for (let i = 0; i < 60; i++) { const a = i * 2.39996, r = Math.sqrt(i / 60) * 22, x = P.x + Math.cos(a) * r, z = P.z + Math.sin(a) * r; if (!inParkW(x, z)) continue; const sd = w.world.nearestStreet(x, z).d; const sc = Math.min(sd, 14) - Math.hypot(x - c.x, z - c.z) * 0.15; if (sd > PAVE_HW + 3 && sc > bs) { bs = sc; best = V(x, 0, z); } }
         if (best) e.field.copy(best);
       } e.field.y = w.world.groundY(e.field.x, e.field.z);
+      // the gate: the first stretch of real park grass between the loop and the field
+      const gx = e.field.x - c.x, gz = e.field.z - c.z, gl = Math.hypot(gx, gz) || 1;
+      let q = 0; while (q < gl && !(inParkW(c.x + gx / gl * q, c.z + gz / gl * q) && w.world.nearestStreet(c.x + gx / gl * q, c.z + gz / gl * q).d > PAVE_HW + 1.6)) q += 0.5;
+      q = Math.min(gl - 2, q + 1.5);
+      e.gate = V(c.x + gx / gl * q, 0, c.z + gz / gl * q);
+      // ...or a closer patch of park grass right by where you stand (no road to cross)
+      let bestG = null, bg = 1e9;
+      for (let i = 0; i < 90; i++) {
+        const a = i * 2.39996, r = 3 + Math.sqrt(i / 90) * 16, x = w.opos.x + Math.cos(a) * r, z = w.opos.z + Math.sin(a) * r;
+        if (!inParkW(x, z) || w.world.nearestStreet(x, z).d < PAVE_HW + 2) continue;
+        let road = false; for (let k = 1; k < 8; k++) { const t = k / 8, px = w.opos.x + (x - w.opos.x) * t, pz = w.opos.z + (z - w.opos.z) * t; if (w.world.nearestStreet(px, pz).d < 3.0) { road = true; break; } }
+        const sc = r + (road ? 12 : 0); if (sc < bg) { bg = sc; bestG = V(x, 0, z); }
+      }
+      if (bestG && bg < flat(w.opos, e.gate)) { e.gate.copy(bestG); const L2 = Math.hypot(e.gate.x - w.opos.x, e.gate.z - w.opos.z) || 1; e.field.set(e.gate.x + (e.gate.x - w.opos.x) / L2 * 7, 0, e.gate.z + (e.gate.z - w.opos.z) / L2 * 7); if (!inParkW(e.field.x, e.field.z)) e.field.lerp(V(P.x, 0, P.z), 0.4); }
+      e.gate.y = w.world.groundY(e.gate.x, e.gate.z);
+      // the field centre sits a little further in, so the play happens on the grass in front of you
+      if (flat(e.field, e.gate) < 6) e.field.copy(e.gate).add(V(gx / gl * 6, 0, gz / gl * 6)); e.field.y = w.world.groundY(e.field.x, e.field.z);
     },
     meter: (w, e) => (e.phase === 'free' ? { label: `Play time · ${e.tags || 0} tag${e.tags === 1 ? '' : 's'}`, v: 1 - (e.t - e.at) / 14, col: '#8cc77a' } : null),
     bubble: (w, e) => (e.phase === 'ask' ? { at: dogHead(w, _w), msg: `${e.place}! The off-leash field is open and other dogs are playing. Let ${nameOf(w)} run free?` } : null),
     update(w, e, dt) {
       if (e.phase === 'ask') { holdOwner(w); setAct(w, 'sit'); w.expr = 'excited'; w.wag = 1; w.look = w.owner.head(_w); return; }
+      if (e.phase === 'enter') {
+        // through the gate together, onto the grass; the clip comes off once you're both on the field
+        holdOwner(w); w.noClamp = true; w.ownerGoto = e.gate; w.expr = 'excited'; w.wag = 1; w.look = e.field; attract(w, e.field, 0.9, 1.0);
+        if (flat(w.opos, e.gate) < 0.7 || e.t - e.at > 12) {
+          e.phase = 'free'; e.at = e.t; w.offLeash = true; oneShot(w, 'jump'); audio.play('bark'); w.d3.bark && w.d3.bark();
+          w.prompt = 'Tap a dog to chase it, or tap the grass to zoom!'; floater(w, 'Free!', null, '#3c7a46');
+          w.ownerSit = { at: w.opos.clone(), yaw: Math.atan2(e.field.x - w.opos.x, e.field.z - w.opos.z), stand: true };
+        }
+        return;
+      }
       if (e.phase === 'free') {
         holdOwner(w); w.offLeash = true;
         if (!e.pals) spawnPals(w, e);
@@ -355,9 +382,14 @@ export const EV = {
         holdOwner(w); updatePals(w, e, dt);
         w.dogPin = w.opos.clone().add(V(Math.sin(w.oyaw) * 0.9, 0, Math.cos(w.oyaw) * 0.9)); w.dogPinSpeed = w.pace.trot;
         if (flat(w.dpos, w.dogPin) < 0.3) {
-          w.dogPin = null; w.offLeash = false; w.res.bond += 2; w.res.pp += 2 + (e.tags || 0); hearts(w, 3);
-          floater(w, e.tags ? `Zoomies complete! ${e.tags} tag${e.tags === 1 ? '' : 's'}!` : 'Zoomies complete!', null, '#3c7a46'); return true;
+          w.dogPin = null; w.offLeash = false; w.ownerSit = null; w.res.bond += 2; w.res.pp += 2 + (e.tags || 0); hearts(w, 3);
+          floater(w, e.tags ? `Zoomies complete! ${e.tags} tag${e.tags === 1 ? '' : 's'}!` : 'Zoomies complete!', null, '#3c7a46');
+          e.phase = 'leave'; e.at = e.t; e.back = wp(w, w.path.project(w.opos.x, w.opos.z, e.s - 30, e.s + 30).s + 2, WALK_U); return;
         }
+      }
+      if (e.phase === 'leave') { // clip back on and out through the gate to the pavement
+        holdOwner(w); w.noClamp = true; w.ownerGoto = e.back; w.wag = 1; w.expr = 'happy';
+        if (flat(w.opos, e.back) < 0.8 || e.t - e.at > 10) return true;
       }
     },
     onTap(w, e, p) {
@@ -376,7 +408,7 @@ export const EV = {
   // ---------------------------------------------------------------- a bench with a view: sit together a while
   bench: {
     pre: 0, hint: (w, e) => (e.phase === 'rest' && (e.pets || 0) < 2 && e.t - e.at > 1.2 ? 'tap' : null),
-    prep(w, e) { const f = frameAt(w, e.s); e.pos = wp(w, e.s, 6.2); e.m = w.props.bench(); e.m.position.copy(e.pos); e.m.rotation.y = Math.atan2(-f.nx, -f.nz); e.seat = wp(w, e.s, 6.15); e.feet = wp(w, e.s, 5.2); },
+    prep(w, e) { const f = frameAt(w, e.s); e.pos = wp(w, e.s, 4.85); e.m = w.props.bench(); e.m.position.copy(e.pos); e.m.rotation.y = Math.atan2(-f.nx, -f.nz); e.seat = wp(w, e.s, 4.8); e.feet = wp(w, e.s, 4.0).add(V(f.tx * 0.35, 0, f.tz * 0.35)); },
     start(w, e) { e.phase = 'ask'; },
     tapTargets: (w, e) => (e.phase === 'rest' ? [{ v: dogHead(w, _w), r: 90, label: `Cuddle ${nameOf(w)}` }] : []),
     meter: (w, e) => (e.phase === 'rest' ? { label: `Resting · ${e.pets || 0} cuddle${e.pets === 1 ? '' : 's'}`, v: (e.t - e.at) / 7, col: PAL.lilac } : null),

@@ -9,10 +9,10 @@ export function makeFurMaterial() {
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
-    sh.vertexShader = 'attribute float aux;\nvarying float vAux;\nvarying vec3 vRest;\n' + sh.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\n vRest = position; vAux = aux;');
+    sh.vertexShader = 'attribute float aux;\nattribute vec4 colB;\nvarying float vAux;\nvarying vec3 vRest;\nvarying vec4 vColB;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n vRest = position; vAux = aux; vColB = colB;');
     sh.fragmentShader = `uniform float uDirt; uniform float uScale; uniform float uSheen; uniform float uWet;
-varying float vAux; varying vec3 vRest;
+varying float vAux; varying vec3 vRest; varying vec4 vColB;
 float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float n3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
@@ -21,6 +21,13 @@ float n3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 *
       .replace('#include <color_fragment>', `#include <color_fragment>
   vec3 rp = vRest / uScale;
   float furN = n3(rp * vec3(90.0, 38.0, 90.0)) * 0.6 + n3(rp * 210.0) * 0.4;
+  {
+    // coat pattern: threshold the interpolated field (smooth curves), fuzzed by the fur grain like real patch edges
+    float aw = fwidth(vColB.a);
+    float thr = 0.5 + (n3(rp * vec3(120.0, 50.0, 120.0)) - 0.5) * 0.06;
+    float kk = smoothstep(thr - aw * 0.8 - 0.012, thr + aw * 0.8 + 0.012, vColB.a);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vColB.rgb, kk);
+  }
   diffuseColor.rgb *= mix(0.9 + 0.17 * furN, 1.0, vAux);
   if (uDirt > 0.001) {
     float dn = n3(rp * 14.0) * 0.65 + n3(rp * 41.0) * 0.35;
@@ -36,7 +43,7 @@ float n3(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 *
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'dog3d-fur-v1';
+  m.customProgramCacheKey = () => 'dog3d-fur-v2';
   return m;
 }
 

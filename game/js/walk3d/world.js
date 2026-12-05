@@ -230,7 +230,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       c.add(P.ico0, { p: [x + 0.7 * s, y + 2.3 * s, z + 0.3 * s], s: 1.8 * s, r: r() * 3 }, lc, 0.18);
       c.add(P.ico0, { p: [x - 0.7 * s, y + 2.5 * s, z - 0.3 * s], s: 1.7 * s, r: r() * 3 }, lc, 0.18);
     }
-    trees.push({ x, z, s });
+    trees.push({ x, z, s, kind, y });
   }
   function bush(c, x, z, s = 1, col = C.hedge) { c.add(P.ico, { p: [x, gy(x, z) + 0.35 * s, z], s: [1.1 * s, 0.8 * s, 1.1 * s], r: r() * 3 }, col, 0.15); }
   function flowers(c, x, z, n = 5, spread = 0.6) {
@@ -311,7 +311,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       win(w / 2 + 0.02, wy, 0, 1); win(-w / 2 - 0.02, wy, 0, -1);
     }
     const doorW = new THREE.Vector3(dxo, 0, d / 2 + 0.6).applyMatrix4(M);
-    houses.push({ x, z, rad: Math.max(w, d) * 0.62 });
+    houses.push({ x, z, rad: Math.max(w, d) * 0.62, ry, hw: w / 2 + 0.35, hd: d / 2 + 0.45, y0: y, y1: y + h + rh });
     return { door: doorW, w, d, M, c };
   }
   // the front garden between the pavement and the house: fence/hedge with a gate, path, flowers
@@ -541,6 +541,14 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   const birdMat = track(new THREE.MeshBasicMaterial({ color: '#4a3d3a', side: THREE.DoubleSide, fog: true }));
   const NB = 14, flock = new THREE.InstancedMesh(birdG, birdMat, NB); flock.frustumCulled = false; scene.add(flock);
   const birds = Array.from({ length: NB }, (_, i) => ({ a: r() * 6.28, R: 10 + r() * 14, y: 13 + r() * 9, sp: 0.25 + r() * 0.2, ph: r() * 6, g: i < 7 ? 0 : 1 }));
+  // butterflies over the flower beds by day, fireflies at night (one instanced draw call)
+  const bfG = track(new THREE.BufferGeometry());
+  bfG.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.03, -0.09, 0, 0.07, -0.08, 0, -0.06, 0, 0, 0.03, 0.08, 0, -0.06, 0.09, 0, 0.07, 0, 0, 0.03, -0.08, 0, -0.06, -0.05, 0, -0.1, 0, 0, 0.03, 0.05, 0, -0.1, 0.08, 0, -0.06], 3));
+  const bfMat = track(new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide, toneMapped: false, fog: true }));
+  const NBF = 12, bflies = new THREE.InstancedMesh(bfG, bfMat, NBF); bflies.frustumCulled = false; scene.add(bflies);
+  const BFC = ['#ffd97a', '#f4a7b9', '#ffffff', '#c7b6e8', '#ef8a6a', '#9fd3f0'].map(c => new THREE.Color(c)), FLY = new THREE.Color('#fff3a0');
+  const bf = Array.from({ length: NBF }, (_, i) => ({ spot: null, ph: r() * 6, sp: 0.6 + r() * 0.5, R: 0.5 + r() * 0.9, c: BFC[i % BFC.length], h: 0.35 + r() * 0.8 }));
+  bf.forEach((b, i) => bflies.setColorAt(i, b.c));
   const duckG = new Geo(); duckG.add(P.sph, { p: [0, 0.12, 0], s: [0.34, 0.26, 0.5] }, '#fff6ea'); duckG.add(P.sph, { p: [0, 0.32, 0.2], s: 0.2 }, '#5f9e54'); duckG.add(P.cone, { p: [0, 0.3, 0.32], s: [0.08, 0.14, 0.08], r: [Math.PI / 2, 0, 0] }, '#ffb347');
   const duckGeo = track(duckG.build()), ducks = [];
   if (places.pond) for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(duckGeo, matSolid); m.castShadow = true; scene.add(m); ducks.push({ m, a: i * 2.1, R: 2 + i * 1.1 }); }
@@ -569,9 +577,9 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   setTod(tod);
 
   let time = 0;
-  const _v = new THREE.Vector3();
+  const _v = new THREE.Vector3(), _bc = new THREE.Color();
   const world = {
-    scene, places, lamps, trees, flowerSpots, signs, groundY, walkable, clampWalk, nearestStreet, park: PARK, hill: HILL,
+    scene, places, lamps, trees, houses, flowerSpots, signs, groundY, walkable, clampWalk, nearestStreet, park: PARK, hill: HILL,
     get tod() { return cur.id; }, setTod,
     // focus: the dog's position (shadows, lamp pools and culling follow it)
     update(dt, focus, camera) {
@@ -607,6 +615,24 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       });
       flock.instanceMatrix.needsUpdate = true;
       flock.visible = cur.id !== 'night';
+      // butterflies: each picks a flower bed near the dog and dances around it; at night they become fireflies
+      const night = cur.id === 'night' || cur.id === 'evening';
+      bf.forEach((b, i) => {
+        if (!b.spot || (b.spot.x - f.x) ** 2 + (b.spot.z - f.z) ** 2 > 26 * 26) {
+          const near = flowerSpots.filter(q => (q.x - f.x) ** 2 + (q.z - f.z) ** 2 < 20 * 20);
+          b.spot = near.length ? near[(i * 7 + Math.floor(time)) % near.length] : { x: f.x + (r() - 0.5) * 16, z: f.z + (r() - 0.5) * 16 };
+          b.y0 = groundY(b.spot.x, b.spot.z);
+        }
+        b.ph += dt * b.sp;
+        const a = b.ph, x = b.spot.x + Math.sin(a) * b.R, z = b.spot.z + Math.sin(a * 2) * b.R * 0.6, y = b.y0 + b.h + Math.sin(a * 3.1) * 0.18;
+        const flap = night ? 1 : 0.15 + 0.85 * Math.abs(Math.cos(time * 16 + i));
+        _v.set(x, y, z); q.setFromEuler(new THREE.Euler(night ? 0 : 0.5, Math.atan2(Math.cos(a), Math.cos(a * 2) * 1.2), 0)); sc.set(night ? 0.35 : flap * 1.6, 1, night ? 0.35 : 1.6);
+        m4.compose(_v, q, sc); bflies.setMatrixAt(i, m4);
+        if (night) bflies.setColorAt(i, _bc.copy(FLY).multiplyScalar(0.6 + 0.4 * Math.sin(time * 3 + i * 1.7)));
+        else if (b.night !== night) bflies.setColorAt(i, b.c);
+        b.night = night;
+      });
+      bflies.instanceMatrix.needsUpdate = true; if (bflies.instanceColor) bflies.instanceColor.needsUpdate = true;
       for (const d of ducks) {
         d.a += dt * 0.18; const pond = places.pond;
         d.m.position.set(pond.px + Math.cos(d.a) * d.R * 1.3, groundY(pond.px, pond.pz) + 0.1 + Math.sin(time * 2 + d.R) * 0.02, pond.pz + Math.sin(d.a) * d.R * 0.8);

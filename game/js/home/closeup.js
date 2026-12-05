@@ -8,6 +8,7 @@ import { drawDog, dogBounds, dogHitTest } from '../dog/render.js';
 import { clamp } from '../state.js';
 import { PAL } from '../ui.js';
 import { HUD_H } from './hud.js';
+import { gfx } from '../gfx/gfx.js';
 
 export function closeupOpts(dog, L, { pose = 'sit', now, t = 0, groundY, widthFrac = 0.6, maxH, view = 'front', facing = 1 } = {}) {
   const gy = groundY ?? L.bottom - 26;
@@ -98,4 +99,59 @@ export function drawGrip(ctx, x, y, s = 1, rot = -0.2) {
   ctx.beginPath(); ctx.ellipse(-12, 18, 7, 12, -1.1, 0, 7); ctx.fill(); ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.ellipse(-12, -2, 2.5, 3.5, 0, 0, 7); ctx.fill();
   ctx.restore();
+}
+
+// Petting touch: a warm hand whose fingertip rests right on the contact point on the fur, a soft warm glow and
+// pressure ripples under it, and a few fur strands ruffling in the direction of the stroke.
+//   drawPetTouch(ctx, pet, finger, t)   pet = home petting controller (pet.point = 3D contact), finger = logical px
+const touch = { x: 0, y: 0, vx: 0, vy: 0, ring: 0, rings: [], lt: 0 };
+export function drawPetTouch(ctx, pet, finger, t) {
+  let x = finger.x, y = finger.y;
+  if (pet.point) { const q = gfx.toLogical(pet.point); if (!q.behind && Math.hypot(q.x - x, q.y - y) < 90) { x = q.x; y = q.y; } }
+  const dt = Math.min(0.1, Math.max(0.001, t - touch.lt)); touch.lt = t;
+  const vx = (x - touch.x) / dt, vy = (y - touch.y) / dt; touch.x = x; touch.y = y;
+  touch.vx += (clamp(vx, -900, 900) - touch.vx) * Math.min(1, dt * 10); touch.vy += (clamp(vy, -900, 900) - touch.vy) * Math.min(1, dt * 10);
+  const sp = Math.hypot(touch.vx, touch.vy), dir = Math.atan2(touch.vy, touch.vx);
+  ctx.save();
+  // warm glow (body heat) under the finger
+  const r = 46 + Math.sin(t * 5) * 3;
+  let g = ctx.createRadialGradient(x, y, 2, x, y, r);
+  g.addColorStop(0, 'rgba(255,236,200,0.75)'); g.addColorStop(0.45, 'rgba(255,190,150,0.32)'); g.addColorStop(1, 'rgba(255,170,140,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  // pressure ripples, more of them while stroking
+  touch.ring -= dt * (1.2 + Math.min(2, sp / 250));
+  if (touch.ring <= 0) { touch.ring = 1; touch.rings.push({ x, y, k: 0 }); }
+  for (const rg of touch.rings) {
+    rg.k += dt * 1.6;
+    ctx.globalAlpha = Math.max(0, 0.55 * (1 - rg.k)); ctx.strokeStyle = '#ffb59a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(rg.x, rg.y, 10 + rg.k * 34, (10 + rg.k * 34) * 0.62, 0, 0, 7); ctx.stroke();
+  }
+  touch.rings = touch.rings.filter(rg => rg.k < 1);
+  ctx.globalAlpha = 1;
+  // fur strands combed by the stroke
+  if (sp > 30) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (let i = -2; i <= 2; i++) {
+      const ox = Math.cos(dir + Math.PI / 2) * i * 9, oy = Math.sin(dir + Math.PI / 2) * i * 9, L = 10 + Math.min(14, sp / 60), w = Math.sin(t * 20 + i) * 3;
+      ctx.beginPath(); ctx.moveTo(x + ox - Math.cos(dir) * 8, y + oy - Math.sin(dir) * 8);
+      ctx.quadraticCurveTo(x + ox - Math.cos(dir) * (8 + L * 0.5) + w, y + oy - Math.sin(dir) * (8 + L * 0.5), x + ox - Math.cos(dir) * (8 + L), y + oy - Math.sin(dir) * (8 + L)); ctx.stroke();
+    }
+  }
+  // the hand: fingertip on the fur, pressing a little, rocking with the stroke
+  const press = 0.5 + 0.5 * Math.sin(t * 9);
+  const rot = -0.42 + clamp(touch.vx / 900, -0.3, 0.3) + Math.sin(t * 9) * 0.05;
+  ctx.globalAlpha = 0.96;
+  drawHand(ctx, x, y + 2, 1.3, rot, press);
+  // fingertip contact highlight
+  ctx.globalAlpha = 0.85; g = ctx.createRadialGradient(x, y, 0, x, y, 12);
+  g.addColorStop(0, 'rgba(255,214,190,0.9)'); g.addColorStop(1, 'rgba(255,214,190,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 12, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+// Soft warm edges while you are up close with a dog: the room melts away and the dog is all that matters.
+export function drawSoftVignette(ctx, y0, y1, k = 1) {
+  const cx = W / 2, cy = (y0 + y1) / 2, R = Math.hypot(W / 2, (y1 - y0) / 2);
+  const g = ctx.createRadialGradient(cx, cy, R * 0.5, cx, cy, R * 1.02);
+  g.addColorStop(0, 'rgba(255,226,196,0)'); g.addColorStop(0.7, `rgba(255,222,190,${0.22 * k})`); g.addColorStop(1, `rgba(250,206,170,${0.5 * k})`);
+  ctx.save(); ctx.fillStyle = g; ctx.fillRect(0, y0 - 40, W, y1 - y0 + 40); ctx.restore();
 }

@@ -93,11 +93,20 @@ export function tubMesh() {
   const body = mk(k, { roughness: 0.35 }); body.castShadow = true; body.receiveShadow = true; g.add(body);
   const water = new THREE.Mesh(new THREE.CircleGeometry(0.31, 32).rotateX(-Math.PI / 2).scale(1.42, 1, 0.98), new THREE.MeshStandardMaterial({ color: '#bfe6fa', roughness: 0.15, transparent: true, opacity: 0.78, emissive: '#5aa0c8', emissiveIntensity: 0.12 }));
   water.position.y = 0.28; g.add(water); g.userData.water = water;
-  // floating bubbles on the water
-  const bm = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.2, transparent: true, opacity: 0.92 });
-  const foam = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), bm, 40);
-  const m4 = new THREE.Matrix4();
-  for (let i = 0; i < 40; i++) { const a = i * 2.39996, r = 0.2 + (i % 7) * 0.016; const s = 0.025 + (i % 5) * 0.008; m4.compose(new THREE.Vector3(Math.cos(a) * r * 1.4, 0.29, Math.sin(a) * r * 0.9), new THREE.Quaternion(), new THREE.Vector3(s, s * 0.8, s)); foam.setMatrixAt(i, m4); }
+  // bubble-bath foam: a few soft mounds of white clumps of different sizes (not a ring of beads)
+  const bm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: '#ffffff', emissiveIntensity: 0.3 });
+  const foam = new THREE.InstancedMesh(foamGeometry(), bm, 26);
+  const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const mounds = [[-0.36, -0.12, 9], [0.33, 0.14, 8], [0.05, -0.2, 5], [-0.1, 0.22, 4]];
+  let i = 0;
+  for (const [mx, mz, n] of mounds) for (let j = 0; j < n && i < 26; j++, i++) {
+    const a = rnd() * TAU, r = rnd() * 0.09, s = 0.03 + rnd() * 0.035 + (j === 0 ? 0.025 : 0);
+    q4.setFromAxisAngle(up, rnd() * TAU);
+    m4.compose(new THREE.Vector3(mx + Math.cos(a) * r, 0.275 + rnd() * 0.012, mz + Math.sin(a) * r * 0.8), q4, new THREE.Vector3(s, s * (0.7 + rnd() * 0.4), s));
+    foam.setMatrixAt(i, m4);
+  }
+  foam.count = i;
   g.add(foam); g.userData.foam = foam;
   g.userData.floorY = 0.13; // where a dog stands inside
   return g;
@@ -165,6 +174,16 @@ export function gloomMesh(r = 0.5) {
 export function tuftGeometry() {
   const k = kit();
   for (let i = -1; i <= 1; i++) k.add(new THREE.ConeGeometry(0.006, 0.03, 5), '#ffffff', { p: [i * 0.005, 0.012, 0], r: [0, 0, -i * 0.5] });
+  return k.geometry();
+}
+// A soft clump of soap foam (unit size, sits on +Y): one big puff and a few smaller ones, white with a faint blue
+// tint in the creases. Used instanced on the coat while bathing.
+export function foamGeometry() {
+  const k = kit();
+  k.add(new THREE.SphereGeometry(1, 7, 5), '#ffffff', { p: [0, 0.35, 0], s: [1, 0.8, 1] });
+  k.add(new THREE.SphereGeometry(0.68, 6, 4), '#f7fcff', { p: [0.78, 0.25, 0.2], s: [1, 0.85, 1] });
+  k.add(new THREE.SphereGeometry(0.55, 6, 4), '#eef7fd', { p: [-0.55, 0.22, 0.6] });
+  k.add(new THREE.SphereGeometry(0.45, 6, 4), '#ffffff', { p: [-0.25, 0.75, -0.55] });
   return k.geometry();
 }
 export { TAU };

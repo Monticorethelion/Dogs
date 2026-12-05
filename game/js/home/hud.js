@@ -93,7 +93,13 @@ export function drawHud(ctx, scene) {
     const side = an && an.x > W * 0.6 ? -1 : 1;
     const ax = an ? clampN(an.x + side * 92, 74, W - 74) : W / 2;
     const ay = an ? Math.max(HUD_H + 34, an.y - 10) : HUD_H + 60;
-    const x = ax, y = ay - 24 - j * 30 - Math.min(1, tk.t * 4) * 8;
+    let x = ax, y = ay - 24 - j * 30 - Math.min(1, tk.t * 4) * 8;
+    { // never on top of the floating words ("Chin scritches!") or another tick
+      ctx.font = font(20, 900); const hw = ctx.measureText(tk.txt).width / 2 + 26;
+      const rects = (scene.fx && scene.fx.rects) || [], hit = (yy) => rects.some(r => x + hw > r.x0 && x - hw < r.x1 && yy + 14 > r.y0 && yy - 14 < r.y1);
+      if (hit(y)) { const alt = clampN(an ? an.x - side * 92 : W / 2, 74, W - 74), x0 = x; x = alt; if (hit(y)) { x = x0; let k = 0; while (hit(y) && k++ < 6) y -= 30; } }
+      rects.push({ x0: x - hw, x1: x + hw, y0: y - 14, y1: y + 14 });
+    }
     const k = Math.min(1, tk.t * 8, (1.6 - tk.t) * 3), pop = 1 + Math.max(0, 0.3 - tk.t) * 1.2;
     ctx.save(); ctx.globalAlpha = Math.max(0, k); ctx.translate(x, Math.max(HUD_H + 16, y)); ctx.scale(pop, pop);
     ctx.font = font(20, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';

@@ -2,19 +2,61 @@
 // (eat, drink, nap, poop, play together) that both the brain and the player's actions use.
 // Positions are floor metres (x, z) from room3d/layout.js. Pure logic: no drawing here.
 // world: { now, actors, finger:{x,z}|null, fx, sfx(name), home (state.home), locks, onPoop(x,z,a), toys:[ids],
-//          save(), selected, stage, bedSeat, camPos }
+//          save(), selected, spot, bedSeat, camPos }
 import { THREE } from '../gfx/gfx.js';
 import { clamp } from '../state.js';
-import { ROOM, randomSpot, hideSpot as hideSpotOf } from '../room3d/layout.js';
+import { ROOM, randomSpot, freeSpot, HIDES } from '../room3d/layout.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const pickW = (opts) => { const tot = opts.reduce((s, o) => s + Math.max(0, o[0]), 0); let r = Math.random() * tot; for (const o of opts) { r -= Math.max(0, o[0]); if (r <= 0) return o[1]; } return opts[opts.length - 1][1]; };
-const _p = new THREE.Vector3();
+const _p = new THREE.Vector3(), _p2 = new THREE.Vector3();
 
 export const FOOD_COLORS = { kibble: '#a8683a', premium_food: '#ef9a7a', puppy_food: '#d9b48a', treat: '#c98b55', chicken_stew: '#c9a25a', veggie_bake: '#e0893c', feast_tin: '#9a5a3a' };
 export const foodColor = id => FOOD_COLORS[id] || '#b07a4a';
 export { randomSpot };
-export const hideSpot = (i) => hideSpotOf(i);
+// Each hiding dog gets its own hidey place: small dogs squeeze under the table first, big ones take the corners.
+export function hideSpot(a, actors = []) {
+  const taken = new Set();
+  const hiders = actors.filter(o => o.dog.hiding || o === a).sort((p, q) => p.h - q.h);
+  for (const o of hiders) {
+    const s = HIDES.find(h => !taken.has(h) && !(h.maxH && o.h > h.maxH)) || HIDES.find(h => !taken.has(h)) || HIDES[1];
+    taken.add(s);
+    if (o === a) return s;
+  }
+  return HIDES[1];
+}
+// While you are busy with one dog (petting, a meal, a treat, grooming, a bath) the others give you room: they
+// trot to a spot outside the moment (and, if they can, out of the camera's view) and sit or lie there watching.
+//   world.spot = { actor, x, z, r, cam:{x,z}, inView(x, z, h) }
+export function inCorridor(x, z, spot, pad) {
+  const vx = spot.cam.x - spot.x, vz = spot.cam.z - spot.z, L2 = vx * vx + vz * vz || 1;
+  const u = clamp(((x - spot.x) * vx + (z - spot.z) * vz) / L2, 0, 1);
+  return u > 0.02 && Math.hypot(x - (spot.x + vx * u), z - (spot.z + vz * u)) < pad;
+}
+export function parkSpot(a, world) {
+  const sp = world.spot, w = ROOM.walk, others = occupied(a, world);
+  let best = null, bs = -1e9;
+  for (let x = w.x0; x <= w.x1 + 1e-6; x += (w.x1 - w.x0) / 9) for (let z = w.z0; z <= w.z1 + 1e-6; z += (w.z1 - w.z0) / 8) {
+    if (!freeSpot(x, z, a.rad * 0.6 + 0.04, world.extra)) continue;
+    const d = Math.hypot(x - sp.x, z - sp.z);
+    let s = -Math.hypot(x - a.x, z - a.z) * 0.6;
+    if (d < sp.r + a.rad) s -= 10 + (sp.r + a.rad - d) * 10;
+    if (inCorridor(x, z, sp, a.rad + 0.35)) s -= 8;
+    if (sp.inView && sp.inView(x, z, a.h)) s -= 6;
+    for (const o of others) { const e = Math.hypot(o.x - x, o.z - z); if (e < a.rad * 2 + 0.25) s -= 4 + (a.rad * 2 + 0.25 - e) * 6; }
+    s += Math.min(d, 2.2) * 0.4;
+    if (s > bs) { bs = s; best = { x, z }; }
+  }
+  return best || spotFor(a, world, false);
+}
+export function parkTasks(a, world) {
+  const sp = world.spot, p = parkSpot(a, world), sa = sp.actor;
+  const watch = () => { const h = sa.head(_p2); return h; };
+  return [
+    { type: 'goto', x: p.x, z: p.z, stop: 0.06, tag: 'park', ignoreFinger: true, park: p, run: Math.hypot(p.x - a.x, p.z - a.z) > 0.7, expression: 'curious', tailWag: 0.6 },
+    { type: 'pose', pose: a.dog.needs.energy < 40 || Math.random() < 0.35 ? 'lie' : 'sit', dur: R(6, 10), tag: 'park', park: p, ignoreFinger: true, lookAt: watch, face: () => ({ x: sa.x, z: sa.z }), expression: 'curious', tailWag: 0.5 },
+  ];
+}
 
 // Floor spots already taken: other dogs and where they are walking to.
 export function occupied(a, world) {
@@ -44,10 +86,11 @@ export function bowlSpot(a, bowl) {
 // ---------------------------------------------------------------- care routines
 export function goEat(a, world, { fromPlayer = false } = {}) {
   const { home, locks } = world, bowl = ROOM.food;
-  if (locks.food && locks.food !== a) return false;
+  if (locks.food && locks.food !== a) { if (!fromPlayer) return false; const o = locks.food; locks.food = null; o.release(); }
   const sp = bowlSpot(a, bowl);
+  locks.food = a; // claimed now, so nobody else heads for the same bowl
   a.plan([
-    { type: 'goto', x: sp.x, z: sp.z, run: fromPlayer, stop: 0.04, tag: 'eat', ignoreFinger: true, noAvoid: true, face: sp.face },
+    { type: 'goto', x: sp.x, z: sp.z, run: fromPlayer, stop: 0.04, tag: 'eat', ignoreFinger: true, noAvoid: true, face: sp.face, onEnd: x => { if (locks.food === x && !x.isDoing('eat')) locks.food = null; } },
     { type: 'pose', pose: 'eat', face: sp.face, dur: 14, tag: 'eat', ignoreFinger: true, expression: 'happy', tailWag: 0.9, eaten: 0, snd: 0,
       onStart: (a) => { locks.food = a; },
       onTick: (a, dt, t) => {
@@ -79,10 +122,11 @@ export function goEat(a, world, { fromPlayer = false } = {}) {
 
 export function goDrink(a, world, { fromPlayer = false } = {}) {
   const { home, locks } = world, bowl = ROOM.water;
-  if (locks.water && locks.water !== a) return false;
+  if (locks.water && locks.water !== a) { if (!fromPlayer) return false; const o = locks.water; locks.water = null; o.release(); }
   const sp = bowlSpot(a, bowl);
+  locks.water = a;
   a.plan([
-    { type: 'goto', x: sp.x, z: sp.z, run: fromPlayer, stop: 0.04, tag: 'drink', ignoreFinger: true, noAvoid: true, face: sp.face },
+    { type: 'goto', x: sp.x, z: sp.z, run: fromPlayer, stop: 0.04, tag: 'drink', ignoreFinger: true, noAvoid: true, face: sp.face, onEnd: x => { if (locks.water === x && !x.isDoing('drink')) locks.water = null; } },
     { type: 'pose', pose: 'drink', face: sp.face, dur: 12, tag: 'drink', ignoreFinger: true, expression: 'happy', tailWag: 0.8, drunk: 0, snd: 0,
       onStart: (a) => { locks.water = a; },
       onTick: (a, dt, t) => {
@@ -105,19 +149,26 @@ export function goDrink(a, world, { fromPlayer = false } = {}) {
   return true;
 }
 
+// Nap spots: the bed (one dog), the two floor cushions (one dog each), then the rug or a quiet free spot.
 export function goNap(a, world) {
   const { locks } = world;
-  const inBed = !locks.bed || locks.bed === a;
   const B = ROOM.bed;
-  const spot = inBed ? { x: B.x, z: B.z } : (world.home && world.rugSpot ? { x: ROOM.rug.x + R(-0.4, 0.4), z: ROOM.rug.z + R(-0.2, 0.2) } : spotFor(a, world, false));
-  const seat = inBed ? (world.bedSeat ?? 0.09) : 0.01;
+  let spot, seat = 0.01, inBed = false, key = null;
+  if (!locks.bed || locks.bed === a) { inBed = true; key = 'bed'; spot = { x: B.x, z: B.z }; seat = world.bedSeat ?? 0.09; }
+  else {
+    const i = ROOM.cushions.findIndex((c, k) => !locks['cush' + k] || locks['cush' + k] === a);
+    if (i >= 0) { key = 'cush' + i; const C = ROOM.cushions[i]; spot = { x: C.x, z: C.z }; seat = 0.075; }
+    else spot = world.home && world.rugSpot ? { x: ROOM.rug.x + R(-0.4, 0.4), z: ROOM.rug.z + R(-0.2, 0.2) } : spotFor(a, world, false);
+  }
+  if (key) locks[key] = a;
+  const onBed = !!key;
   a.plan([
-    { type: 'goto', x: spot.x, z: spot.z + (inBed ? ROOM.bed.r + 0.05 : 0), stop: 0.05, tag: 'nap', expression: 'sleepy', noAvoid: inBed, onStart: () => { if (inBed) locks.bed = a; } },
-    ...napTasks(a, world, spot, seat, inBed),
+    { type: 'goto', x: spot.x, z: spot.z + (inBed ? B.r + 0.05 : 0), stop: 0.05, tag: 'nap', expression: 'sleepy', noAvoid: onBed },
+    ...napTasks(a, world, spot, seat, onBed, key),
   ]);
   return true;
 }
-function napTasks(a, world, spot, seat, inBed) {
+function napTasks(a, world, spot, seat, inBed, key) {
   const { locks } = world;
   return [
     { type: 'do', tag: 'nap', fn: x => { if (inBed) { x.hop(70); x.x = spot.x; x.z = spot.z; x.baseT = seat; x.noFloorClamp = true; } } },
@@ -129,7 +180,7 @@ function napTasks(a, world, spot, seat, inBed) {
         if (t.zt <= 0) { t.zt = 1.4; a.head(_p); _p.y += 0.06; world.fx.spawn3('zzz', _p, { v: [0.05, 0.12, 0], life: 2.2, size: 18 + Math.random() * 8 }); }
         return a.dog.needs.energy >= 96;
       },
-      onEnd: (a) => { if (locks.bed === a) locks.bed = null; } },
+      onEnd: (a) => { if (key && locks[key] === a) locks[key] = null; } },
     { type: 'pose', pose: 'stand', dur: 0.8, expression: 'sleepy', wiggle: 0.6, tag: inBed ? 'wake' : undefined },
     { type: 'do', fn: x => { if (inBed) leaveBed(x); } },
   ];
@@ -138,7 +189,8 @@ function napTasks(a, world, spot, seat, inBed) {
 export function leaveBed(a) {
   if (!a.baseT && !a.noFloorClamp) return;
   a.baseT = 0; a.noFloorClamp = false; a.hop(50);
-  const B = ROOM.bed; a.x = B.x + 0.1; a.z = B.z + B.r + a.rad * 0.6;
+  const B = ROOM.bed;
+  if (Math.hypot(a.x - B.x, a.z - B.z) < B.r + 0.05) { a.x = B.x + 0.1; a.z = B.z + B.r + a.rad * 0.6; }
 }
 
 export function goPoop(a, world) {
@@ -190,10 +242,7 @@ export function homeBrain(a, world) {
     return [{ type: 'pose', pose: a.pose === 'lie' || a.pose === 'sleep' ? 'lie' : 'sit', dur: 1.5, tag: 'near', ignoreFinger: true, expression: nr.coax ? 'sad' : 'happy', tailWag: nr.coax ? 0.3 : 0.9, lookAt: 'camera' }];
   if (a.idleFor < (a.memo.pause ?? 0.8)) return null;
   if (a.noFloorClamp && a.baseT) leaveBed(a);
-  if (world.stage && world.stage.actor !== a) { // something is happening with another dog: watch it
-    const sa = world.stage.actor;
-    if (Math.random() < 0.6) { const p = randomSpot(16, { back: true, others: occupied(a, world), extra: world.extra }); return [{ type: 'goto', ...p }, { type: 'pose', pose: Math.random() < 0.7 ? 'sit' : 'lie', dur: R(3, 6), lookAt: () => sa.head(), expression: 'curious', tailWag: 0.7 }]; }
-  }
+  if (world.spot && world.spot.actor !== a && !a.dog.hiding) return parkTasks(a, world); // give them room, watch
   a.memo.pause = R(0.4, 1.6);
   if (a.dog.hiding && !(n.thirst < 50 && home.water > 4 && !world.locks.water) && !(n.hunger < 50 && home.food && home.food.amount > 4 && !world.locks.food)) return hideBrain(a, world);
   if (n.energy < 26) { goNap(a, world); return null; }
@@ -208,7 +257,7 @@ export function homeBrain(a, world) {
     if (Math.random() < 0.5) return [{ type: 'pose', pose: 'lie', dur: R(4, 7), expression: 'sad', tailWag: 0.05, onStart: x => { if (Math.random() < 0.5) { world.sfx('whine'); x.emote(x.dog.needs.hunger < x.dog.needs.thirst ? 'food' : 'water', 2.4); } } }];
     return [{ type: 'goto', ...p, speedMul: 0.5, expression: 'sad', tailWag: 0.05 }, { type: 'pose', pose: 'sit', dur: R(2, 4), expression: 'sad', tailWag: 0.05 }];
   }
-  const others = world.actors.filter(o => o !== a && !(world.stage && world.stage.actor === o) && !o.isDoing('nap') && !o.isDoing('eat') && !o.isDoing('drink') && !o.isDoing('held') && !o.memo.near);
+  const others = world.actors.filter(o => o !== a && !(world.spot && world.spot.actor === o) && !o.isDoing('nap') && !o.isDoing('eat') && !o.isDoing('drink') && !o.isDoing('held') && !o.memo.near);
   const friend = others.length ? others[Math.floor(Math.random() * others.length)] : null;
   const en = n.energy / 100;
   const choice = pickW([
@@ -255,22 +304,23 @@ export function homeBrain(a, world) {
   return null;
 }
 
-// Neglect end point: a dog that was left hungry/thirsty for hours hides in a back corner, curled up
-// facing the wall. It comes out to eat and drink, then waits (peeking at you) to be coaxed with slow pets.
-function hideBrain(a, world) {
-  const sp = hideSpotOf((world.actors || []).indexOf(a)), n = a.dog.needs;
+// Neglect end point: a dog that was left hungry/thirsty for hours hides: small dogs crawl under the skirted table
+// (only a nose peeks out), bigger ones curl up in a corner facing the wall. It comes out to eat and drink, then
+// waits (peeking at you) to be coaxed with slow pets.
+export function hideTasks(a, world, { first = false } = {}) {
+  const sp = hideSpot(a, world.actors || []), n = a.dog.needs;
   const there = Math.hypot(a.x - sp.x, a.z - sp.z) < 0.12;
   const ready = n.hunger >= 50 && n.thirst >= 50;
   const out = [];
-  const wall = Math.atan2(sp.x > 0 ? 1 : -1, sp.z < 0 ? -1 : 0.2); // face into the corner
-  if (!there) out.push({ type: 'goto', x: sp.x, z: sp.z, speedMul: 0.55, stop: 0.06, tag: 'hide', noAvoid: true, expression: 'sad', tailWag: 0.05, ignoreFinger: true });
-  if (ready) out.push({ type: 'pose', pose: 'sit', dur: R(3, 5), tag: 'hide', expression: 'sad', tailWag: 0.15, lookAt: 'camera', face: 'camera', // peeking out at you
+  if (!there) out.push({ type: 'goto', x: sp.x, z: sp.z, speedMul: 0.85, stop: 0.06, tag: 'hide', noAvoid: true, expression: 'sad', tailWag: 0.05, ignoreFinger: true });
+  if (ready) out.push({ type: 'pose', pose: sp.under ? 'lie' : 'sit', dur: R(3, 5), tag: 'hide', expression: 'sad', tailWag: 0.15, lookAt: 'camera', face: sp.under ? sp.face : 'camera', // peeking out at you
     onStart: x => { if (Math.random() < 0.4) x.emote('heart', 1.4); } });
-  else out.push({ type: 'pose', pose: 'lie', dur: R(5, 8), tag: 'hide', face: wall, expression: 'sad', tailWag: 0, ignoreFinger: true,
-    onStart: x => { if (Math.random() < 0.5) { world.sfx('whine'); x.emote(n.hunger < n.thirst ? 'food' : 'water', 2.4); } },
-    onTick: (x) => { x.wiggle = Math.max(x.wiggle, 0.05); } });
+  else out.push({ type: 'pose', pose: 'lie', dur: R(5, 8), tag: 'hide', face: sp.face, expression: 'sad', tailWag: 0, ignoreFinger: true,
+    onStart: x => { if (first || Math.random() < 0.5) { world.sfx('whine'); if (!sp.under) x.emote(n.hunger < n.thirst ? 'food' : 'water', 2.4); } },
+    onTick: (x) => { x.wiggle = Math.max(x.wiggle, 0.04); } });
   return out;
 }
+function hideBrain(a, world) { return hideTasks(a, world); }
 
 export function poopDelay(a, world) {
   const st = a.stage(world.now);
@@ -281,5 +331,5 @@ export function poopDelay(a, world) {
 export function releaseLocks(locks) {
   if (locks.food && !locks.food.isDoing('eat')) locks.food = null;
   if (locks.water && !locks.water.isDoing('drink')) locks.water = null;
-  if (locks.bed && !locks.bed.isDoing('nap')) locks.bed = null;
+  for (const k of ['bed', 'cush0', 'cush1']) if (locks[k] && !locks[k].isDoing('nap')) locks[k] = null;
 }

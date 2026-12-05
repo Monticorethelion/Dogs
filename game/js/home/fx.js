@@ -87,7 +87,9 @@ export function createFx(project = null) {
       for (let i = list.length - 1; i >= 0; i--) if (list[i].age >= list[i].life) list.splice(i, 1);
     },
     clear() { list.length = 0; },
+    rects: [], // screen boxes of the floating words drawn this frame (the HUD's "+N" ticks steer clear of them)
     draw(ctx) {
+      this.rects.length = 0;
       for (const p of list) {
         const k = p.age / p.life, a = Math.min(1, (1 - k) * 3, p.age * 10);
         let scl = 1;
@@ -155,6 +157,7 @@ export function createFx(project = null) {
           case 'text':
             ctx.font = font(p.size, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
             ctx.lineJoin = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = '#fff'; ctx.strokeText(p.text, 0, 0);
+            if (a > 0.15) { const tw = ctx.measureText(p.text).width; fx.rects.push({ x0: p.x - tw / 2 - 6, x1: p.x + tw / 2 + 6, y0: p.y - p.size * 0.6, y1: p.y + p.size * 0.6 }); }
             ctx.fillStyle = p.color || PAL.terracotta; ctx.fillText(p.text, 0, 0); break;
         }
         ctx.restore();

@@ -18,7 +18,7 @@ export class Npc {
     this.pos = at.clone(); this.yaw = yaw; this.speed = 0; this.target = null; this.maxSp = 1.1;
     if (person) { this.p = makePerson(spec); w.world.scene.add(this.p.root); }
     if (dog) {
-      this.d3 = createDog3D(dog, { now: game.now() }); w.world.scene.add(this.d3.root);
+      this.d3 = createDog3D(dog, { now: game.now(), lod: 1 }); w.world.scene.add(this.d3.root);
       this.d3.root.traverse(o => { if (o.isMesh) o.castShadow = false; }); // budget: only your own dog throws a real shadow
       this.dpos = at.clone().add(_v.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(person ? 1.0 : 0)); this.dyaw = yaw; this.dspeed = 0; this.dTarget = null; this.dMax = 2.6;
       this.act = 'stand'; this.d3.setAction('stand'); this.d3.setWag(0.8); this.d3.setExpression('happy');

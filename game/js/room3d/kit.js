@@ -53,13 +53,15 @@ export function kit() {
     geometry() {
       let n = 0; for (const g of parts) n += g.attributes.position.count;
       const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3);
+      const withUV = parts.length && parts.every(g => g.attributes.uv), U = withUV ? new Float32Array(n * 2) : null; // keep UVs when every part has them (textured kits)
       let o = 0;
-      for (const g of parts) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); C.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; g.dispose(); }
+      for (const g of parts) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); C.set(g.attributes.color.array, o * 3); if (U) U.set(g.attributes.uv.array, o * 2); o += g.attributes.position.count; g.dispose(); }
       parts.length = 0;
       const out = new THREE.BufferGeometry();
       out.setAttribute('position', new THREE.BufferAttribute(P, 3));
       out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
       out.setAttribute('color', new THREE.BufferAttribute(C, 3));
+      if (U) out.setAttribute('uv', new THREE.BufferAttribute(U, 2));
       out.computeBoundingSphere(); out.computeBoundingBox();
       return out;
     },

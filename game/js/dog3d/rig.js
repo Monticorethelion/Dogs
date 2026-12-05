@@ -63,21 +63,26 @@ export class Rig {
     const sp = [[B.spine1, 0.3], [B.spine2, 0.35], [B.spine3, 0.35]];
     for (const [i, w] of sp) { _e.set(P.arch * w, P.bend * w, P.twist * w, 'YXZ'); bs[i].quaternion.setFromEuler(_e); }
     // breathing (leaf bones)
-    const br = P.breath;
+    const br = P.breath * (P.breathK || 1);
     bs[B.ribs].scale.set(1 + br * 0.035, 1 + br * 0.05, 1 + br * 0.02);
-    bs[B.belly].scale.set(1 + br * 0.03, 1 + br * 0.035, 1);
+    bs[B.belly].scale.set(1 + br * 0.03, 1 + br * 0.045, 1);
     // neck + head
     _e.set(-P.neckP * 0.5, P.neckY * 0.5, 0, 'YXZ'); bs[B.neck1].quaternion.setFromEuler(_e);
     _e.set(-P.neckP * 0.5, P.neckY * 0.5, 0, 'YXZ'); bs[B.neck2].quaternion.setFromEuler(_e);
     bs[B.head].position.copy(rp[B.head]).addScaledVector(_t.set(0, 0, 1), P.headPush || 0);
     _e.set(-P.headP, P.headY, P.headR, 'YXZ'); bs[B.head].quaternion.setFromEuler(_e);
     // jaw + tongue + nose
-    _e.set(P.jaw * 0.62, 0, 0, 'YXZ'); bs[B.jaw].quaternion.setFromEuler(_e);
+    _e.set(P.jaw * (this.L.jawK || 0.62), 0, 0, 'YXZ'); bs[B.jaw].quaternion.setFromEuler(_e);
     const T = this.L.tongue;
     bs[B.tongue0].position.copy(rp[B.tongue0]).add(_t.set(0, 0, T.tl * 0.52 * P.tongue));
     _e.set(P.tongue * 0.12 + P.lap * 0.3, 0, 0, 'YXZ'); bs[B.tongue0].quaternion.setFromEuler(_e);
     _e.set(P.tongue * 0.75 * P.droop - P.lap * 0.6, 0, 0, 'YXZ'); bs[B.tongue1].quaternion.setFromEuler(_e);
     const ns = 1 + P.sniff * 0.08; bs[B.nose].scale.set(ns, 1 - P.sniff * 0.04, 1);
+    // mouth corners: smile pulls them up and back, a frown drops them; they follow the jaw a little
+    const sR = this.L.sR, lu = (P.lipUp || 0) - P.jaw * 0.25;
+    for (const [s, k] of [[1, 'lipL'], [-1, 'lipR']]) {
+      bs[B[k]].position.copy(rp[B[k]]).add(_t.set(s * (P.lipW || 0) * sR * 0.12, lu * sR * 0.28, -Math.abs(lu) * sR * 0.1 - P.jaw * sR * 0.1));
+    }
     // scapulae (gait reach)
     for (const s of ['L', 'R']) {
       const sw = s === 'L' ? P.scapL : P.scapR;
@@ -91,7 +96,7 @@ export class Rig {
       bs[E.eye].quaternion.multiplyQuaternions(_q, _q2);
       const ax = _x.fromArray(e.x);
       const lu = (k ? P.lidUR : P.lidUL), ld = (k ? P.lidDR : P.lidDL);
-      bs[E.up].quaternion.setFromAxisAngle(ax, -0.34 + lu * (1.48 - 0.35 * ld));
+      bs[E.up].quaternion.setFromAxisAngle(ax, -0.34 + lu * (1.64 - 0.72 * ld));
       bs[E.dn].quaternion.setFromAxisAngle(ax, -ld * 0.75);
       const bu = k ? P.browR : P.browL;
       bs[E.brow].position.copy(rp[E.brow]).add(_t.set(0, bu * this.L.re * 0.32, 0));
@@ -104,6 +109,7 @@ export class Rig {
     // legs (IK) need the body chain's model matrices
     this.fk();
     for (let i = 0; i < 4; i++) this.solveLeg(i, P.legs[i], P);
+    this.fk(); // leg bones changed: keep model matrices current (ground contact, anchors)
   }
 
   applyEars(P, S) {

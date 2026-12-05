@@ -23,16 +23,16 @@ const SNOUT = { flat: [0.18, 1.25, 0], medium: [1, 1, 0], long: [1.4, 0.9, 0.2] 
 
 // Per-breed 3D look extras.
 const LOOK = {   // tailUp / tailCurl / tailSide: tail carriage in radians (base lift, total curl along the chain, sideways lay)
-  mutt:      { earLen: 0.85, earW: 0.62, tailUp: 0.35, tailCurl: 1.3 },
-  lab:       { earLen: 0.9, earW: 0.62, tailUp: -0.3, tailCurl: 0.35 },
+  mutt:      { earLen: 0.85, earW: 0.7, earThick: 1.3, tailUp: 0.35, tailCurl: 1.3 },
+  lab:       { earLen: 0.95, earW: 0.82, earThick: 1.6, tailUp: -0.3, tailCurl: 0.35 },
   corgi:     { earLen: 1.05, earW: 0.78, fluffBum: true, tailUp: 0.2, tailCurl: 0 },
   shiba:     { earLen: 0.62, earW: 0.64, cheekFluff: 1, browSpots: true, tailUp: 1.0, tailCurl: 3.3, tailSide: 0.45 },
-  dachshund: { earLen: 1.2, earW: 0.6, tailUp: -0.25, tailCurl: 0.4 },
+  dachshund: { earLen: 1.25, earW: 0.72, earThick: 1.3, tailUp: -0.1, tailCurl: 0.5, bodyK: 1.24, legK: 0.78, chestK: 1.1, neckK: 1.15 },
   poodle:    { earLen: 1.05, earW: 0.62, topknot: true, poms: true, tailUp: 0.85, tailCurl: 0.2, curly: true },
   husky:     { earLen: 0.72, earW: 0.64, cheekFluff: 1.2, browSpots: true, cap: true, tailUp: 0.85, tailCurl: 2.4, tailSide: 0.4, eyeColor: '#5ea6d6' },
-  beagle:    { earLen: 1.05, earW: 0.66, tailUp: 0.85, tailCurl: 0.7, tailTip: true },
+  beagle:    { earLen: 1.08, earW: 0.74, earThick: 1.35, tailUp: 0.85, tailCurl: 0.7, tailTip: true },
   pug:       { earLen: 0.5, earW: 0.55, tailUp: 1.15, tailCurl: 4.6, wrinkles: true, darkEars: true, tailSide: 0.35 },
-  collie:    { earLen: 0.72, earW: 0.55, ruff: true, cheekFluff: 0.8, tailUp: -1.1, tailCurl: 1.2, tailTip: true },
+  collie:    { resK: 0.93, earLen: 0.72, earW: 0.55, ruff: true, cheekFluff: 0.8, tailUp: -1.1, tailCurl: 1.2, tailTip: true },
 };
 // Tail: [length (m, size-1 dog), base radius, tip radius, bushy]
 const TAIL = { curl: [0.26, 0.035, 0.022, 0.4], otter: [0.34, 0.042, 0.014, 0], stub: [0.05, 0.035, 0.03, 0.6], thin: [0.3, 0.02, 0.008, 0],
@@ -52,11 +52,11 @@ export function palette3(coat, sen, breedId) {
     shade: mixc(base, warmDark, L < 0.25 ? 0.25 : 0.3),
     brow: mixc(base, warmDark, L < 0.25 ? -0.25 : 0.35),
     inner: mixc([0.96, 0.66, 0.62], base, L < 0.25 ? 0.5 : 0.25),
-    lip: [0.17, 0.12, 0.11],
-    mouth: [0.55, 0.2, 0.22],
+    lip: [0.24, 0.14, 0.13],
+    mouth: [0.78, 0.34, 0.36],
     tongue: [0.95, 0.5, 0.55],
     nose: [0.13, 0.1, 0.1],
-    grey: mixc([0.93, 0.92, 0.9], base, L < 0.25 ? 0.1 : 0.15),
+    grey: mixc([0.9, 0.89, 0.87], base, L < 0.25 ? 0.08 : 0.12),
     saddle: hexRGB('#2f2622'),
     tan: hexRGB('#c8823e'),
     dark: L < 0.25, lightCoat: L > 0.7,
@@ -92,21 +92,22 @@ export function params3(dog, now, lod = 0) {
   const D = {
     key, breed: breedId, b, look: L, T, g, pp, lanky, sen, sc, fur, lod,
     build: b.build, earType: b.ear, tailType: b.tail, snout: b.snout, pattern: coat.pattern,
-    legF: 0.25 * bm('leg') * (1 - 0.28 * pp + 0.14 * lanky),
-    body: 0.3 * bm('body') * (1 - 0.28 * pp + 0.05 * lanky),
-    chestRy: 0.152 * bm('chest') * (1 + 0.02 * pp - 0.07 * lanky),
-    chestRx: 0.128 * bm('chest') * (1 + 0.04 * pp - 0.08 * lanky),
-    rumpRy: 0.13 * bm('rump') * (1 + 0.03 * pp - 0.07 * lanky),
-    rumpRx: 0.12 * bm('rump') * (1 + 0.04 * pp - 0.08 * lanky),
-    neckLen: 0.115 * bm('neck') * (1 - 0.45 * pp),
+    // teen (lanky): gangly long legs, big paws, narrow chest, slightly oversized ears
+    legF: 0.25 * bm('leg') * (1 - 0.28 * pp + 0.24 * lanky) * (L.legK || 1),
+    body: 0.3 * bm('body') * (1 - 0.28 * pp + 0.04 * lanky) * (L.bodyK || 1),
+    chestRy: 0.152 * bm('chest') * (1 + 0.02 * pp - 0.12 * lanky) * (L.chestK || 1),
+    chestRx: 0.128 * bm('chest') * (1 + 0.04 * pp - 0.14 * lanky),
+    rumpRy: 0.13 * bm('rump') * (1 + 0.03 * pp - 0.11 * lanky),
+    rumpRx: 0.12 * bm('rump') * (1 + 0.04 * pp - 0.13 * lanky),
+    neckLen: 0.115 * bm('neck') * (1 - 0.45 * pp + 0.08 * lanky) * (L.neckK || 1),
     neckR: 0.075 * bm('neckR') * (1 + 0.1 * pp),
     headR: 0.118 * bm('head') * (1 + 0.42 * pp) * (T.head || 1),
     snoutLen: 0.085 * sn[0] * (1 - 0.62 * pp) * (b.snout === 'long' ? bm('head') : 1),
     snoutR: 0.05 * sn[1] * (1 + 0.1 * pp),
-    legR: 0.044 * bm('legR') * (1 + 0.12 * pp - 0.1 * lanky),
-    paw: 0.045 * bm('paw') * (1 + 0.4 * pp + 0.05 * lanky),
+    legR: 0.044 * bm('legR') * (1 + 0.12 * pp - 0.12 * lanky),
+    paw: 0.045 * bm('paw') * (1 + 0.4 * pp + 0.26 * lanky),
     tailLen: tl[0] * (1 - 0.35 * pp), tailR0: tl[1] * (1 + 0.1 * pp), tailR1: tl[2], tailBushy: tl[3],
-    earLen: L.earLen * (1 + 0.12 * pp), earW: L.earW * (1 + 0.1 * pp),
+    earLen: L.earLen * (1 + 0.12 * pp + 0.16 * lanky), earW: L.earW * (1 + 0.1 * pp + 0.12 * lanky), earThick: L.earThick || 1,
     eyeR: 0.235 * (1 + 0.2 * pp) * (T.eye || 1),            // relative to headR
     stiff: b.ear === 'prick' ? 1 - 0.75 * pp : b.ear === 'tipped' ? 1 - 0.5 * pp : 1,  // puppy prick ears are floppy
   };
@@ -114,6 +115,6 @@ export function params3(dog, now, lod = 0) {
   if (fur === 'plush') { D.chestRx *= 1.04; D.neckR *= 1.12; }
   D.eyeColor = L.eyeColor ? hexRGB(L.eyeColor) : [0.29, 0.17, 0.1];
   D.pal = palette3(coat, sen, breedId);
-  D.walkHz = 1 - 0.25 * sen;
+  D.walkHz = 1 - 0.3 * sen;
   return D;
 }

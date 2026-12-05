@@ -3,7 +3,8 @@
 // Buttons: breed, age stage, action, expression, gait speed, view mode (one / breeds lineup / ages), accessory.
 // Debug helpers (harness: {"eval":"g.scenes.dog3d.show({...})"}):
 //   show({ breed, months, coat, action, expression, yaw, pitch, dist, pet: region|null, speed, wag, panting, dirty,
-//          accessory, headwear, mode: 'one'|'breeds'|'ages', lod, look: 'camera'|null, t: seconds to simulate, freeze })
+//          accessory, headwear, mode: 'one'|'breeds'|'ages', lod, look: 'camera'|null, t: seconds to simulate, freeze,
+//          frame: n (whole dog), face: n (close-up on the head, after simulating t) })
 //   step(seconds)  simulate deterministically (60 Hz) e.g. before a screenshot; freeze(true|false) stops real time
 //   info()         { tris, calls, buildMs, height, length, ... } for the current dog(s)
 import { game } from '../game.js';
@@ -88,20 +89,48 @@ export const dog3d = {
       return d;
     };
     if (s.mode === 'breeds') {
-      BREED_IDS.forEach((b, i) => { const col = i % 3, row = Math.floor(i / 3); add(b, this.monthsNow(), (col - 1) * 0.85 + (row % 2) * 0.2, row * -0.95 + 1.2, 0.55); });
-      s.rig.focus({ target: [0, 0.2, -0.2], dist: 5.6, pitch: 0.42, yaw: 0.3 }, 0);
+      // two staggered columns suit the portrait viewport; the camera is fitted to the whole group
+      [...BREED_IDS].sort((a, b) => (BREEDS[a].size || 1) - (BREEDS[b].size || 1)).forEach((b, i) => { const col = i % 2, row = Math.floor(i / 2); add(b, this.monthsNow(), (col - 0.5) * 0.72, 2.2 - row * 1.0 + col * 0.5, col ? -0.35 : 0.35); });
+      this.fit(0, 0.6);
     } else if (s.mode === 'ages') {
       const sz = (BREEDS[s.breed] || BREEDS.mutt).size;
-      // 2x2 grid suits the portrait viewport: puppy/young in front, adult/senior behind
-      const gx = 0.27 * sz + 0.05, gz = 0.45 * sz + 0.1;
+      // 2x2 grid: puppy/young in front, adult/senior behind
+      const gx = 0.3 * sz + 0.08, gz = 0.5 * sz + 0.12;
       [['puppy', -gx, gz], ['young', gx, gz], ['adult', -gx, -gz], ['senior', gx, -gz]].forEach(([st, x, z]) => add(s.breed, STAGE_MONTHS[st], x, z, 0.4));
-      s.rig.focus({ target: [0, 0.18 * sz, 0], dist: 4.4 * sz + 1.1, pitch: 0.4, yaw: 0.0 }, 0);
+      this.fit(0.1, 0.42);
     } else {
       add(s.breed, this.monthsNow(), 0, 0, 0);
       const d = s.dogs[0];
       s.rig.goal.target.set(0, d.height * 0.65, 0.05);
     }
     s.rig.snap && s.rig.snap();
+  },
+
+  // Fit the camera (at yaw/pitch) so every dog is inside the free part of the screen (below the header, above the buttons).
+  fit(yaw, pitch) {
+    const s = this.s, cam = s.rig.camera, pts = [];
+    for (const d of s.dogs) {
+      const p = d.root.position, r = d.root.rotation.y, c = Math.cos(r), sn = Math.sin(r);
+      for (const [lz, ly] of [[0.6, 0], [0.6, 1.45], [-0.55, 0], [-0.55, 1.3]]) for (const lx of [-0.25, 0.25]) {
+        const x = lx * d.length * 0.6, z = lz * d.length;
+        pts.push(new THREE.Vector3(p.x + x * c + z * sn, ly * d.height, p.z - x * sn + z * c));
+      }
+    }
+    const ctr = pts.reduce((a, v) => a.add(v), new THREE.Vector3()).multiplyScalar(1 / pts.length);
+    const H = game.H || 915, yTop = 1 - 2 * 80 / H, yBot = -1 + 2 * 150 / H;
+    let dist = 4, target = ctr.clone(), v = new THREE.Vector3();
+    for (let it = 0; it < 6; it++) {
+      s.rig.focus({ target: target.toArray(), yaw, pitch, dist }, 0); s.rig.snap();
+      cam.updateMatrixWorld(); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      let mx = 0, y0 = 9, y1 = -9;
+      for (const q of pts) { v.copy(q).project(cam); mx = Math.max(mx, Math.abs(v.x)); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      const k = Math.max(mx / 0.9, (y1 - y0) / (yTop - yBot));
+      // re-centre vertically in the free band
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+      target.addScaledVector(up, ((y1 + y0) / 2 - (yTop + yBot) / 2) * dist * Math.tan(cam.fov * Math.PI / 360));
+      dist *= k;
+    }
+    s.rig.focus({ target: target.toArray(), yaw, pitch, dist }, 0); s.rig.snap();
   },
 
   tick(dt) {
@@ -172,7 +201,11 @@ export const dog3d = {
     if (o.yaw !== undefined) f.yaw = o.yaw; if (o.pitch !== undefined) f.pitch = o.pitch; if (o.dist !== undefined) f.dist = o.dist;
     if (o.target) f.target = o.target;
     if (o.target) s.lockCam = true;
-    if (o.frame && s.dogs[0]) { const d = s.dogs[0]; f.target = [0, d.height * 0.62, d.length * 0.08]; f.dist = (o.frame === true ? 1 : o.frame) * Math.max(d.height * 3.4, d.length * 3.1); s.lockCam = true; }
+    if (o.frame && s.dogs[0]) { const d = s.dogs[0]; f.target = [0, d.height * 0.62, d.length * 0.18]; f.dist = (o.frame === true ? 1 : o.frame) * Math.max(d.height * 3.4, d.length * 3.1); s.lockCam = true; }
+    if (o.face && s.dogs[0]) { // frame the head (after simulating, so the pose is settled)
+      const d = s.dogs[0]; if (o.t) { this.step(o.t); o = { ...o, t: 0 }; }
+      const v = d.anchor('head', new THREE.Vector3()), w = d.anchor('nose', new THREE.Vector3()); f.target = [(v.x + w.x) / 2, (v.y + w.y) / 2 - d._rig().L.hR * 0.55, (v.z + w.z) / 2]; f.dist = (o.face === true ? 1 : o.face) * d._rig().L.hR * 8.5; s.lockCam = true;
+    }
     if (Object.keys(f).length) { s.rig.focus(f, 0); s.rig.snap(); }
     if (o.spin !== undefined) s.spin = !!o.spin;
     if ('bind' in o) for (const d of s.dogs) d._bind = !!o.bind;

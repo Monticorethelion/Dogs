@@ -237,30 +237,37 @@ function charmShape(kind, s, mat, geo, it) {
   return g;
 }
 
-// Knitted sweater: a skinned shell copied from the torso part of the body surface, pushed out a little.
+// Knitted sweater: a skinned shell copied from the torso part of the body surface, pushed out a little. Its edges
+// (neck, tail end, leg openings) are cut per pixel from a smooth field, so they are clean curves with a ribbed cuff.
 function sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, tex) {
   const body = model.L.body, G = model.geo;
   const T = body.TAGS, vt = body.vtag;
-  const want = new Set(['waist', 'chest', 'brisket', 'shoulder', 'rump', 'neck', 'ruff'].map(t => T.indexOf(t)));
+  const want = new Set(['waist', 'chest', 'brisket', 'shoulder', 'rump', 'neck', 'ruff', 'thigh', 'legF', 'legH', 'body'].map(t => T.indexOf(t)));
   const P = G.attributes.position.array, N = G.attributes.normal.array, SI = G.attributes.skinIndex.array, SW = G.attributes.skinWeight.array;
   const I = G.index.array;
   const L = model.L, sc = L.withers;
   const map = new Int32Array(body.vcount).fill(-1);
-  const pos = [], nrm = [], col = [], uv = [], si = [], sw = [], idx = [];
+  const pos = [], nrm = [], col = [], uv = [], si = [], sw = [], idx = [], cut = [];
   const c1 = new THREE.Color(hexN(it.color));
   c1.convertSRGBToLinear();
-  const zR = L.zR - L.rRz * 0.1, nTop = L.collar.c;
-  const inSw = (i) => {
-    if (!want.has(vt[i])) return false;
-    const z = P[i * 3 + 2], y = P[i * 3 + 1];
-    if (z < zR) return false;
-    if (vt[i] === T.indexOf('neck') || vt[i] === T.indexOf('ruff')) { const ax = L.nDir; const d = (P[i * 3] - nTop[0]) * ax[0] + (y - nTop[1]) * ax[1] + (z - nTop[2]) * ax[2]; return d < 0; }
-    return true;
+  const zR = L.zR + L.rRz * 0.15, nTop = L.collar.c, ax = L.nDir;
+  // signed field (metres): > 0 inside the sweater
+  const field = (x, y, z) => {
+    const dRear = z - zR;
+    const dNeck = -((x - nTop[0]) * ax[0] + (y - nTop[1]) * ax[1] + (z - nTop[2]) * ax[2]);
+    // leg openings: the shell stops a little below the line of the torso's underside
+    const t = Math.max(0, Math.min(1, (z - L.zR) / (L.zC - L.zR)));
+    const under = (L.yR - L.rRy * 0.78) * (1 - t) + (L.yc - L.cRy * 0.8) * t;
+    const dLeg = y - under;
+    return Math.min(dRear, dNeck, dLeg);
   };
+  const F = new Float32Array(body.vcount);
+  for (let i = 0; i < body.vcount; i++) F[i] = want.has(vt[i]) ? field(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]) : -1;
   const off = sc * 0.022;
   for (let t = 0; t < body.icount; t += 3) {
     const a = I[t], b = I[t + 1], c = I[t + 2];
-    if (!inSw(a) || !inSw(b) || !inSw(c)) continue;
+    if (!want.has(vt[a]) || !want.has(vt[b]) || !want.has(vt[c])) continue;
+    if (Math.max(F[a], F[b], F[c]) <= 0) continue;
     for (const v of [a, b, c]) {
       if (map[v] < 0) {
         map[v] = pos.length / 3;
@@ -270,10 +277,9 @@ function sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, tex) {
         // pattern comes from a texture (crisp edges); stripes run around the body, others are projected from the side
         if (it.pattern === 'stripes') uv.push(x / (sc * 0.3), z / (sc * 0.26));
         else uv.push((z + Math.abs(x) * 0.5) / (sc * 0.22), y / (sc * 0.22));
-        // ribbed knit shading
-        const rib = 0.9 + 0.1 * Math.sin(x / (sc * 0.008));
         const cc = tex ? { r: 1, g: 1, b: 1 } : c1;
-        col.push(cc.r * rib, cc.g * rib, cc.b * rib);
+        col.push(cc.r, cc.g, cc.b);
+        cut.push(F[v] / sc);
         for (let q = 0; q < 4; q++) { si.push(SI[v * 4 + q]); sw.push(SW[v * 4 + q]); }
       }
     }
@@ -283,9 +289,24 @@ function sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, tex) {
   const g = geo(new THREE.BufferGeometry());
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('cut', new THREE.Float32BufferAttribute(cut, 1)); g.setAttribute('rest', new THREE.Float32BufferAttribute(pos.map(v => v / sc), 3));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   g.setIndex(idx); g.computeBoundingSphere();
-  const m = new THREE.SkinnedMesh(g, mat('#ffffff', { vc: true, rough: 0.95, map: tex || null }));
-  m.bind(skeleton, bindMatrix); m.castShadow = true; m.frustumCulled = false;
-  return m;
+  const m = mat('#ffffff', { vc: true, rough: 0.95, map: tex || null, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'attribute float cut;\nattribute vec3 rest;\nvarying float vCut;\nvarying vec3 vRestS;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCut = cut; vRestS = rest;');
+    sh.fragmentShader = 'varying float vCut;\nvarying vec3 vRestS;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    // clean cut edge + knitted rib cuff along it
+    float wob = sin(vRestS.x * 900.0) * 0.0012 + sin(vRestS.z * 700.0) * 0.001;
+    if (vCut + wob < 0.0) discard;
+    float cuff = 1.0 - smoothstep(0.03, 0.045, vCut);
+    float rib = 0.82 + 0.18 * smoothstep(-0.3, 0.3, sin((vRestS.x + vRestS.z) * 520.0));
+    diffuseColor.rgb *= mix(0.92 + 0.08 * sin(vRestS.x * 260.0), rib * 0.9, cuff);
+  }`);
+  };
+  m.customProgramCacheKey = () => 'dog3d-sweater-v2';
+  const mesh = new THREE.SkinnedMesh(g, m);
+  mesh.bind(skeleton, bindMatrix); mesh.castShadow = true; mesh.frustumCulled = false;
+  return mesh;
 }

@@ -24,17 +24,18 @@ import { gfx, THREE } from '../gfx/gfx.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { ACTIONS } from '../dog3d/dog3d.js';
 import { buildRoom } from '../room3d/room.js';
-import { ROOM, randomSpot, legacyToFloor, pushOut } from '../room3d/layout.js';
+import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, furniture } from '../room3d/layout.js';
 import { Actor3D } from '../room3d/actor3d.js';
 import { poopMesh, animatePoop, glowSprite, ringMesh, gloomMesh } from '../room3d/props.js';
 import { disposeTree, canvasTex } from '../room3d/kit.js';
 import { createFx } from '../home/fx.js';
-import { homeBrain, poopDelay, releaseLocks, goNap, spotFor, foodColor, hideSpot, leaveBed } from '../home/brain.js';
+import { homeBrain, poopDelay, releaseLocks, goNap, spotFor, foodColor, leaveBed, parkTasks, inCorridor, hideTasks } from '../home/brain.js';
 import { createPetting } from '../home/petting.js';
 import { drawHud, actionIcon, HUD_H } from '../home/hud.js';
+import { drawToy } from '../room.js';
 import { createThrow, createTug } from '../home/toys.js';
 import { createPour, giveTreat, createBrush, createBath } from '../home/care.js';
-import { drawHand } from '../home/closeup.js';
+import { drawPetTouch, drawSoftVignette } from '../home/closeup.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const THROWABLE = new Set(['ball', 'disc', 'squeaky']);
@@ -44,7 +45,7 @@ const FOV = 40;
 const OVERVIEW = { target: [0.0, 0.3, 0.1], yaw: 0.42, pitch: 0.52, dist: 6 };
 const fitDist = (halfW = 1.78) => { const hf = Math.atan(Math.tan(FOV * Math.PI / 360) * (gfx.aspect || 0.45)); return clamp(halfW / Math.tan(hf), 0.6, 11); };
 const overviewSpec = () => ({ ...OVERVIEW, dist: fitDist() });
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _inv = new THREE.Matrix4();
 const bottomY = () => H - NAV_H - 96;
 
 // Long absences leave a mark: accidents on the floor and a "we missed you" note for the home scene.
@@ -67,7 +68,7 @@ simHooks.push((state, now, dtH) => {
 
 export const home = {
   actors: new Map(), list: [], mode: 'room', ctrl: null, pour: null, treat: null, press: null, finger: null, menu: null,
-  fx: null, locks: { food: null, water: null, bed: null }, near: null, focusK: { kind: 'overview', actor: null },
+  fx: null, locks: { food: null, water: null, bed: null, cush0: null, cush1: null }, near: null, spot: null, focusK: { kind: 'overview', actor: null },
 
   enter(params = {}) {
     const st = game.state;
@@ -89,7 +90,7 @@ export const home = {
     // ---- logic
     this.fx = createFx(v => { const q = gfx.toLogical(v); return { x: q.x, y: q.y, behind: q.behind, dist: this.rig.camera.position.distanceTo(_v2.set(v.x, v.y, v.z)) }; });
     this.actors = new Map(); this.list = [];
-    this.locks = { food: null, water: null, bed: null };
+    this.locks = { food: null, water: null, bed: null, cush0: null, cush1: null };
     this.mode = 'room'; this.ctrl = null; this.pour = null; this.treat = null; this.press = null; this.finger = null; this.menu = null;
     this.near = null; this.focusK = { kind: 'overview', actor: null }; this.trail = null; this.lastTap = null; this.touches = new Map();
     this.maxOverlap = 0; this.hudFx = null;
@@ -130,12 +131,13 @@ export const home = {
       home: () => game.state.home, world: () => self.makeWorld(),
       camPos: () => self.rig.camera.position, camYaw: () => self.rig.state.yaw,
       focus: (f, s = 0.8) => { self.focusK = { kind: 'stage', actor: self.activeActor() }; self.rig.focus(f, s); },
-      followDog: (a, kind) => self.setFocus(kind, a),
-      rayPoint: (p, d) => { const r = gfx.ray(p).ray; return r.origin.clone().addScaledVector(r.direction, d); },
+      followDog: (a, kind, at) => self.setFocus(kind, a, at),
+      rayPoint: (p, d) => { const c = this.rig.camera; c.updateMatrixWorld(); const v = new THREE.Vector3((p.x / W) * 2 - 1, -(p.y / H) * 2 + 1, 0.5).unproject(c); return v.sub(c.position).normalize().multiplyScalar(d).add(c.position); },
       planePoint: (p, y) => gfx.groundPoint(p, y),
       bottom: bottomY, fit: halfW => fitDist(halfW),
       nearUp: (a, o) => self.summon(a, { ...o, keep: true }), nearDown: (a, quick) => { if (self.near && (!a || self.near.actor === a)) self.dismissNear(quick); },
       onPetUnit: (a, info) => self.onPetUnit(a, info), onRough: (a) => self.onRough(a),
+      nearSpot: (a, base) => self.nearSpot(a, base), onRoll: (a, on) => self.onBellyRoll(a, on),
     };
   },
   ownedToys() { const inv = game.state.inventory; return Object.keys(inv).filter(id => ITEMS[id] && ITEMS[id].kind === 'toy' && inv[id] > 0); },
@@ -170,7 +172,7 @@ export const home = {
       home: st.home, locks: this.locks, toys: this.ownedToys().filter(id => id !== (this.ctrl && this.ctrl.id)), save: () => game.save(),
       onPoop: (x, z, a) => self.addPoop(x, z, a), selected: this.activeActor(), bedSeat: this.room ? this.room.bedSeat : 0.09,
       camPos: this.rig ? this.rig.camera.position : null, rugSpot: !!st.decor.rug,
-      extra: this.mode === 'bath' ? [{ x: ROOM.tub.x, z: ROOM.tub.z, r: 0.6 }] : null,
+      extra: this.mode === 'bath' ? [{ x: ROOM.tub.x, z: ROOM.tub.z, r: 0.6 }] : null, spot: this.spot,
     });
     return this.world;
   },
@@ -185,29 +187,34 @@ export const home = {
   },
 
   // ------------------------------------------------------------ camera
-  setFocus(kind, a = null) {
+  setFocus(kind, a = null, at = null) {
     const rig = this.rig; if (!rig) return;
     this.focusK = { kind, actor: a };
     if (kind === 'overview') { rig.focus(overviewSpec(), 0.9); return; }
     if (!a) return;
     a.chest(_v);
     const yaw = clamp(rig.state.yaw, -0.95, 0.95);
-    if (kind === 'near') rig.focus({ target: [_v.x, _v.y + a.h * 0.15, _v.z], dist: clamp(fitDist(a.h * 1.1 + 0.16), 0.7, 2.6), pitch: 0.3, yaw }, 0.85);
-    else if (kind === 'meal') rig.focus({ target: [_v.x, a.h * 0.5, _v.z], dist: clamp(fitDist(a.h * 1.2 + 0.3), 0.9, 3.6), pitch: 0.8, yaw: clamp(yaw, 0.2, 0.95) }, 0.8);
+    if (kind === 'near' || kind === 'belly') { const f = this.nearFrame(a, { belly: kind === 'belly', at }); rig.focus({ target: [f.x, f.y, f.z], dist: f.dist, pitch: f.pitch, yaw: f.yaw }, kind === 'belly' ? 1.1 : 0.85); }
+    else if (kind === 'meal') rig.focus({ target: [_v.x, a.h * 0.5, _v.z], dist: this.mealDist(a, 0.3), pitch: 0.5, yaw: -0.3 }, 0.8); // from the front-left: its face over the bowl
     else rig.focus({ target: [_v.x, _v.y, _v.z], dist: clamp(fitDist(a.h * 2 + 0.5), 1.5, 5), pitch: 0.42, yaw }, 0.8);
   },
   overview() { this.dismissNear(true); this.setFocus('overview'); },
+  mealDist(a, sep) { const tanV = Math.tan(FOV * Math.PI / 360), tanH = tanV * (gfx.aspect || 0.45); return clamp(Math.max((a.len + 0.25 + sep * 0.5) / (0.85 * 2 * tanH), (a.h * 1.3 + 0.1) / (0.5 * 2 * tanV)), 0.8, 4.5); },
   updateCam(dt) {
     const rig = this.rig, f = this.focusK, a = f.actor;
     if (rig.gesture.active && this.press && this.press.kind === 'camera') return;
     if (!a || !this.list.includes(a)) return;
     a.chest(_v);
-    if (f.kind === 'near') { _v.y += a.h * 0.15; rig.goal.target.lerp(_v, Math.min(1, dt * 4)); }
+    if (f.kind === 'near' || f.kind === 'belly') { // keep the dog's face and body filling the middle of the screen
+      const fr = this.nearFrame(a, { belly: f.kind === 'belly', keepYaw: true, live: true });
+      rig.goal.target.lerp(_v.set(fr.x, fr.y, fr.z), Math.min(1, dt * 3));
+    }
     else if (f.kind === 'meal') { // frame the bowl and the dog together (it may still be trotting over)
       const B = a.isDoing('drink') ? ROOM.water : ROOM.food, dx = _v.x - B.x, dz = _v.z - B.z, sep = Math.hypot(dx, dz);
-      _v.set((B.x + _v.x) / 2, a.h * 0.45, (B.z + _v.z) / 2);
+      if (sep > 0.9) _v.y = a.h * 0.55; // still trotting over: stay on the dog, the bowl comes into frame as it arrives
+      else _v.set((B.x + _v.x) / 2, a.h * 0.45, (B.z + _v.z) / 2);
       rig.goal.target.lerp(_v, Math.min(1, dt * 2.5));
-      rig.goal.dist += (clamp(fitDist(Math.max(a.h * 1.2 + 0.3, sep * 0.6 + 0.25)), 0.9, 7) - rig.goal.dist) * Math.min(1, dt * 2);
+      rig.goal.dist += (this.mealDist(a, sep > 0.9 ? 0.3 : sep) - rig.goal.dist) * Math.min(1, dt * 2);
     }
     else if (f.kind === 'dog') rig.goal.target.lerp(_v, Math.min(1, dt * 2.5));
     else if (f.kind === 'stage' && (this.mode === 'tug' || this.mode === 'brush' || this.mode === 'bath')) { _v.y = a.base + a.h * 0.72; rig.goal.target.lerp(_v, Math.min(1, dt * 2)); }
@@ -284,6 +291,7 @@ export const home = {
       for (const o of this.list) if (o.isDoing('fetch') || o.isDoing('groom') || o.isDoing('bath')) o.release();
     }
     this.mode = mode; this.press = null;
+    if (mode !== 'room' && a) a.bubble = null;
     if (!a && mode !== 'room') { this.mode = 'room'; return; }
     const env = this.env();
     if (['tug', 'brush', 'bath', 'throw'].includes(mode)) {
@@ -319,15 +327,15 @@ export const home = {
       const dx = cam.x - a.x, dz = cam.z - a.z, d = Math.hypot(dx, dz) || 1, step = coax ? 0.5 : Math.min(0.32, d * 0.2);
       tgt = pushOut(a.x + dx / d * step, a.z + dz / d * step, a.rad);
     }
-    // keep the close-up spot off the walls, so the low wall stubs never hide the dog from the camera
-    tgt = { x: clamp(tgt.x, -1.0, 1.0), z: clamp(tgt.z, -0.75, 0.8) };
+    // the close-up happens on open floor, away from walls, furniture and the other dogs, with room depth behind
+    tgt = fetch ? { x: clamp(tgt.x, -1.0, 1.0), z: clamp(tgt.z, -0.75, 0.8) } : this.nearSpot(a, tgt);
     const n = this.near && this.near.actor === a ? this.near : { actor: a, t: 0 };
-    Object.assign(n, { phase: 'come', idle: 0, keep, coax, onArrive });
+    Object.assign(n, { phase: 'come', idle: 0, keep, coax, onArrive, tx: tgt.x, tz: tgt.z, yaw: null });
     this.near = n; a.memo.near = n;
     game.state.activeDogId = a.dog.id;
     const self = this;
     const asleep = a.pose === 'sleep' || (a.noFloorClamp && a.baseT);
-    if (asleep) { a.memo.near = n; this.arriveNear(a, true); }
+    if (asleep) { n.tx = a.x; n.tz = a.z; a.memo.near = n; this.arriveNear(a, true); }
     else a.plan([
       { type: 'goto', x: tgt.x, z: tgt.z, run: speedMul >= 1 && fetch, speedMul, stop: 0.05, tag: 'near', ignoreFinger: true, noAvoid: true, expression, tailWag: coax ? 0.2 : 1, face: 'camera', until: x => x.cur && x.cur.age > (coax ? 8 : 3),
         onStart: x => { if (!coax) { x.emote('!', 0.9); x.squashImpulse(0.2); } } },
@@ -343,13 +351,14 @@ export const home = {
     const pose = inPlace ? 'lie' : 'sit';
     a.hold(pose, { tag: 'near', ignoreFinger: true, expression: n.coax ? 'sad' : 'happy', tailWag: n.coax ? 0.3 : 1, lookAt: 'camera', face: inPlace ? null : 'camera' });
     if (n.onArrive) { const f = n.onArrive; n.onArrive = null; f(a); }
+    n.reframe = 0.4; // re-frame once it has sat down
   },
   dismissNear(quick = false) {
     const n = this.near; if (!n) return;
     const a = n.actor;
     this.near = null; a.memo.near = null;
     if (this.pet.active && this.pet.actor === a) this.pet.end(true);
-    if (this.focusK.kind === 'near' && this.focusK.actor === a) this.setFocus(quick ? 'dog' : 'dog', a);
+    if ((this.focusK.kind === 'near' || this.focusK.kind === 'belly') && this.focusK.actor === a) this.setFocus('dog', a);
     if (!quick && (a.isDoing('near') || !a.busy())) {
       if (a.dog.hiding) this.goHide(a);
       else a.plan([{ type: 'pose', pose: 'stand', dur: 0.3, expression: 'happy', tailWag: 0.9 }, { type: 'goto', ...spotFor(a, this.makeWorld(), true), stop: 0.06 },
@@ -361,25 +370,177 @@ export const home = {
     const a = n.actor;
     if (!this.list.includes(a)) { this.near = null; return; }
     n.t += dt;
+    if (n.reframe > 0 && (n.reframe -= dt) <= 0 && this.focusK.kind === 'near' && this.focusK.actor === a && !this.pet.rolled) this.setFocus('near', a);
     if (n.phase === 'come') { if (!a.isDoing('near')) { this.near = null; a.memo.near = null; } return; }
     const busy = (this.pet.active && this.pet.actor === a) || (this.press && this.press.actor === a) || a.carry;
     n.idle = busy || n.keep && n.t < 20 ? 0 : n.idle + dt;
     if (a.moving && !a.isDoing('near') && !a.isDoing('held')) { this.near = null; a.memo.near = null; }
     else if (n.idle > (n.coax ? 10 : 8)) this.dismissNear(false);
   },
+  onBellyRoll(a, on) {
+    if (on) { this.setFocus('belly', a); this.fx.list.forEach(p => { if (p.kind === 'text') p.life = Math.min(p.life, p.age + 0.3); }); }
+    else if (this.focusK.kind === 'belly' && this.focusK.actor === a) this.setFocus(this.near && this.near.actor === a ? 'near' : 'dog', a);
+  },
   isNear(a) { const n = this.near; return !!(n && n.actor === a && n.phase === 'close'); },
   tickAnchor() { const a = this.activeActor(); if (!a) return null; const q = a.headScreen(); return q.behind ? null : q; },
 
-  // ------------------------------------------------------------ neglect: hiding and coaxing
-  goHide(a, { first = false } = {}) {
-    const sp = hideSpot(this.list.indexOf(a));
-    a.plan([
-      { type: 'goto', x: sp.x, z: sp.z, speedMul: 0.6, stop: 0.06, tag: 'hide', noAvoid: true, expression: 'sad', tailWag: 0.05, ignoreFinger: true },
-      { type: 'pose', pose: 'lie', dur: 8, tag: 'hide', expression: 'sad', tailWag: 0, ignoreFinger: true, face: Math.atan2(sp.x > 0 ? 1 : -1, -1),
-        onStart: x => { if (first) { audio.play('whine'); x.emote('?', 1.5); } },
-        onTick: (x, dt, t) => { x.wiggle = Math.max(x.wiggle, 0.05); t.w = (t.w || 0) - dt; if (t.w <= 0) { t.w = R(4, 8); if (Math.random() < 0.5) audio.play('whine'); } } },
-    ]);
+  // Close-up framing: the dog (sitting up, or lying) fills the middle band of the screen between the HUD and the
+  // action bar; the camera picks a yaw that keeps the room's depth (not a wall) behind the dog.
+  //   nearFrame(a, { belly, keepYaw, live }) -> { x, y, z, dist, pitch, yaw }
+  nearFrame(a, { belly = false, keepYaw = false, live = false, at = null } = {}) {
+    const n = this.near && this.near.actor === a ? this.near : null;
+    const x0 = at ? at.x : live || !n ? a.x : n.tx, z0 = at ? at.z : live || !n ? a.z : n.tz;
+    a.head(_v2);
+    const lying = belly || a.pose === 'lie' || a.pose === 'sleep' || a.pose === 'belly';
+    const top = Math.max(a.base + a.h * (lying ? 0.75 : 1.25), _v2.y + a.h * 0.3), hb = top - a.base;
+    const tanV = Math.tan(FOV * Math.PI / 360), tanH = tanV * (gfx.aspect || 0.45);
+    const band = (bottomY() - HUD_H - 40) / H, yc = (HUD_H + 40 + bottomY()) / 2;
+    const fill = belly ? 0.52 : 0.7;
+    const pitch = belly ? 0.62 : lying ? 0.42 : 0.26;
+    const dV = hb / (fill * band * 2 * tanV) / Math.max(0.6, Math.cos(pitch) + (lying ? 0.25 : 0));
+    const dH = (lying ? a.len * 0.75 : a.len * 0.5 + 0.04) / (0.92 * 2 * tanH);
+    const keep = live && this.rig && this.focusK.kind === (belly ? 'belly' : 'near');
+    const dist = keep ? this.rig.goal.dist : clamp(Math.max(dV, dH), 0.5, 3.4);
+    const shift = (yc - H / 2) / H * 2 * dist * tanV;
+    let yaw = (keepYaw || belly) && this.rig ? this.rig.goal.yaw : n && n.yaw != null && !belly ? n.yaw : this.nearYaw(a, x0, z0, dist, pitch);
+    if (n && !belly && !keepYaw) n.yaw = yaw;
+    // aim at the dog's middle, a touch toward its head (it faces the camera)
+    const hx = (x0 * 2 + _v2.x) / 3, hz = (z0 * 2 + _v2.z) / 3;
+    const mx = live ? hx : x0 + Math.sin(yaw) * a.len * 0.12, mz = live ? hz : z0 + Math.cos(yaw) * a.len * 0.12;
+    return { x: mx, y: a.base + hb * (belly ? 0.35 : 0.5) + shift, z: mz, dist, pitch, yaw };
   },
+  nearYaw(a, x, z, dist, pitch) {
+    const cur = clamp(this.rig ? this.rig.state.yaw : 0.4, -1, 1), cp = Math.cos(pitch) * dist;
+    let best = cur, bs = -1e9;
+    for (let y = -1.0; y <= 1.0001; y += 0.1) {
+      const sx = Math.sin(y), cz = Math.cos(y), camx = x + sx * cp, camz = z + cz * cp;
+      const dx = -sx, dz = -cz; let t = 9; // how much room lies behind the dog, seen from this side
+      if (dx < -1e-3) t = Math.min(t, (-ROOM.HX - x) / dx); if (dx > 1e-3) t = Math.min(t, (ROOM.HX - x) / dx); if (dz < -1e-3) t = Math.min(t, (-ROOM.HZ - z) / dz);
+      let s = Math.min(t, 2.4) * 1.2 - Math.abs(y - cur) * 0.7;
+      if (Math.abs(camx) > ROOM.HX - 0.15) s -= 1.5;
+      for (const f of furniture()) if (Math.hypot(camx - f.x, camz - f.z) < f.r + 0.2 && cp * Math.tan(pitch) < f.h + 0.1) s -= 3;
+      const sp = { x, z, cam: { x: camx, z: camz } };
+      // the dog should walk up into the shot, not past the lens
+      if (Math.hypot(a.x - x, a.z - z) > 0.3 && inCorridor(a.x, a.z, { x, z, cam: { x: x + (camx - x) * 1.6, z: z + (camz - z) * 1.6 } }, a.rad + 0.25)) s -= 2.5;
+      for (const f of furniture()) if (f.h > 0.3 && inCorridor(f.x, f.z, sp, f.r + 0.12)) s -= 3; // nothing tall between lens and dog
+      for (const o of this.list) if (o !== a && (o.pose === 'sleep' || o.isDoing('eat') || o.isDoing('drink') || o.dog.hiding)) {
+        if (inCorridor(o.x, o.z, sp, o.rad + 0.25)) s -= 2.5;
+        else { const ox = o.x - x, oz = o.z - z, ol = Math.hypot(ox, oz) || 1, cosA = (ox * dx + oz * dz) / ol; if (cosA > 0.93 && ol < 2.6) s -= 1.5; } // stuck right behind it, in the shot
+      }
+      if (s > bs) { bs = s; best = y; }
+    }
+    return best;
+  },
+  // A good place for a close-up near `base`: open floor, off the walls, away from dogs that are busy or asleep.
+  nearSpot(a, base) {
+    let best = { x: clamp(base.x, -0.85, 0.85), z: clamp(base.z, -0.45, 0.78) }, bs = -1e9;
+    for (let i = 0; i < 48; i++) {
+      const r = i ? 0.1 + (i % 6) * 0.13 : 0, an = i * 2.39996;
+      const x = clamp(base.x + Math.cos(an) * r, -0.85, 0.85), z = clamp(base.z + Math.sin(an) * r, -0.45, 0.78);
+      if (!freeSpot(x, z, a.rad * 0.6 + 0.18)) continue;
+      let s = -Math.hypot(x - base.x, z - base.z) * 1.1;
+      for (const f of furniture()) { const d = Math.hypot(x - f.x, z - f.z) - f.r; if (d < 0.75) s -= (0.75 - d) * (f.h > 0.3 ? 1.6 : 0.6); }
+      s -= Math.max(0, Math.abs(x) - 0.5) * 1.2;
+      for (const o of this.list) if (o !== a) {
+        const d = Math.hypot(o.x - x, o.z - z), stuck = o.pose === 'sleep' || o.isDoing('eat') || o.isDoing('drink') || o.isDoing('nap') || o.dog.hiding;
+        if (d < 1.2) s -= (1.2 - d) * (stuck ? 4 : 1.2);
+      }
+      if (s > bs) { bs = s; best = { x, z }; }
+    }
+    return best;
+  },
+
+  // ------------------------------------------------------------ the spotlight: room for the dog you are busy with
+  // While you pet, feed, treat, brush or bathe a dog, the others trot to a spot outside that moment (out of the
+  // camera's view if they can) and watch. Anything still between the camera and the dog fades out.
+  spotlight() {
+    const n = this.near, fk = this.focusK, a0 = this.activeActor();
+    let a = null, x, z, r, kind;
+    if (n && this.list.includes(n.actor)) { a = n.actor; kind = 'near'; x = n.phase === 'come' ? n.tx : a.x; z = n.phase === 'come' ? n.tz : a.z; }
+    else if (a0 && ['tug', 'brush', 'bath'].includes(this.mode)) { a = a0; kind = this.mode; const c = this.ctrl; x = c && c.spot ? c.spot.x : a.x; z = c && c.spot ? c.spot.z : a.z; }
+    else if (a0 && this.treat && !this.treat.done) { a = a0; kind = 'treat'; x = this.treat.spot ? this.treat.spot.x : a.x; z = this.treat.spot ? this.treat.spot.z : a.z; }
+    else if (fk.kind === 'meal' && fk.actor && this.list.includes(fk.actor) && (fk.actor.isDoing('eat') || fk.actor.isDoing('drink'))) { a = fk.actor; kind = 'meal'; const B = a.isDoing('drink') ? ROOM.water : ROOM.food; x = (a.x + B.x) / 2; z = (a.z + B.z) / 2; }
+    else if (a0 && this.pour) { a = a0; kind = 'pour'; const B = this.pour.kind === 'water' ? ROOM.water : ROOM.food; x = B.x; z = B.z; }
+    if (!a) return null;
+    r = clamp(0.7 + a.h * 1.4, 0.95, 1.55) + (kind === 'bath' ? 0.25 : kind === 'meal' || kind === 'pour' ? 0.1 : 0);
+    const g = this.rig.goal, cp = Math.cos(g.pitch);
+    const cam = { x: g.target.x + Math.sin(g.yaw) * cp * g.dist, z: g.target.z + Math.cos(g.yaw) * cp * g.dist };
+    const vc = this._vcam ??= this.rig.camera.clone();
+    vc.aspect = this.rig.camera.aspect; vc.fov = this.rig.camera.fov; vc.updateProjectionMatrix();
+    vc.position.set(cam.x, g.target.y + Math.sin(g.pitch) * g.dist, cam.z); vc.lookAt(g.target); vc.updateMatrixWorld(true);
+    const y0 = HUD_H - 20, y1 = bottomY() + 20;
+    const inView = (px, pz, h) => { _v2.set(px, h * 0.6, pz).project(vc); if (_v2.z > 1 || Math.abs(_v2.x) > 1.12) return false; const sy = (1 - _v2.y) / 2 * H; return sy > y0 && sy < y1; };
+    return { actor: a, kind, x, z, r, cam, inView };
+  },
+  enforceSpot(dt) {
+    const sp = this.spot; if (!sp) return;
+    this._spotT = (this._spotT || 0) - dt; if (this._spotT > 0) return; this._spotT = 0.3;
+    const world = this.makeWorld();
+    for (const o of this.list) {
+      if (o === sp.actor || o.isDoing('held') || o.isDoing('bath') || o.isDoing('groom') || o.isDoing('tug') || o.isDoing('near')) continue;
+      if (o.dog.hiding && !o.memo.near) continue; // hidden away already
+      const bad = (x, z) => Math.hypot(x - sp.x, z - sp.z) < sp.r + o.rad * 0.4 || inCorridor(x, z, sp, o.rad + 0.3);
+      const c = o.cur, park = c && c.park;
+      if (park) { // re-think the spot if the moment moved onto it or the camera now sees it
+        if ((bad(park.x, park.z) || (sp.inView(park.x, park.z, o.h) && game.time - (o.memo.parkT || 0) > 2.5)) && game.time - (o.memo.parkT || 0) > 1.5) {
+          const np = parkTasks(o, world); if (Math.hypot(np[0].x - park.x, np[0].z - park.z) > 0.2) { o.memo.parkT = game.time; o.plan(np); } else o.memo.parkT = game.time;
+        }
+        continue;
+      }
+      const asleep = o.pose === 'sleep' || (o.noFloorClamp && o.baseT);
+      if (asleep) { // a sleeping dog is only woken if it is right in the shot
+        if (Math.hypot(o.x - sp.x, o.z - sp.z) < sp.r * 0.5 || inCorridor(o.x, o.z, sp, o.rad + 0.1)) { leaveBed(o); o.memo.parkT = game.time; o.plan(parkTasks(o, world)); }
+        continue;
+      }
+      const goal = c && (c.type === 'goto' || c.type === 'follow') ? (c.type === 'goto' ? c : null) : null;
+      const busy = o.isDoing('eat') || o.isDoing('drink') || o.isDoing('fetch');
+      // walking about in the shot is a distraction too: take a seat out of view instead
+      const roaming = !busy && (o.moving || !c) && (sp.inView(o.x, o.z, o.h) || (goal && sp.inView(goal.x, goal.z, o.h)));
+      if (bad(o.x, o.z) || (goal && bad(goal.x, goal.z)) || c && c.type === 'follow' || roaming) {
+        if (game.time - (o.memo.parkT || 0) < 0.8) continue;
+        o.memo.parkT = game.time; if (o.carry && o.isDoing('fetch')) continue;
+        o.plan(parkTasks(o, world));
+      }
+    }
+  },
+  // Never look out from inside a dog or a piece of furniture; fade any dog that stands between you and the one
+  // you are busy with.
+  cameraGuard(dt) {
+    const cam = this.rig.camera, cp = cam.position, sp = this.spot;
+    let moved = false;
+    for (const f of furniture()) { const d = Math.hypot(cp.x - f.x, cp.z - f.z); if (d < f.r + 0.1 && cp.y < f.h + 0.1) { cp.y = f.h + 0.1; moved = true; } }
+    if (cp.y < 0.08) { cp.y = 0.08; moved = true; }
+    if (moved) cam.lookAt(this.rig.state.target);
+    let sub = null, box = null; if (sp) { sub = sp.actor.chest(new THREE.Vector3()); }
+    if (sp && sp.kind !== 'pour') { // the subject's screen box: nobody else may overlap it (they fade out instead)
+      const S = sp.actor, pts = [S.chest(_v2.set(0, 0, 0)).clone(), S.head(new THREE.Vector3()), new THREE.Vector3(S.x, S.base, S.z)].map(q => gfx.toLogical(q));
+      if (!pts.some(q => q.behind)) { const xs = pts.map(q => q.x), ys = pts.map(q => q.y), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys), pad = Math.max(40, (w + h) * 0.25);
+        box = { x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad * 0.5 }; }
+    }
+    for (const o of this.list) {
+      o.chest(_v); const R = Math.max(o.h * 0.85, o.len * 0.55) + 0.06;
+      let want = 1;
+      if (cp.distanceTo(_v) < R + 0.12) want = 0;
+      else if (cp.distanceTo(_v) < R + 0.6) { // close: test the lens against the dog's real body volumes
+        for (const m of o.d3.hitMeshes) { _inv.copy(m.matrixWorld).invert(); if (_v2.copy(cp).applyMatrix4(_inv).length() < 1.7) { want = 0; break; } }
+      }
+      else if (sub && o !== sp.actor) {
+        const dx = sub.x - cp.x, dy = sub.y - cp.y, dz = sub.z - cp.z, L2 = dx * dx + dy * dy + dz * dz || 1;
+        const u = ((_v.x - cp.x) * dx + (_v.y - cp.y) * dy + (_v.z - cp.z) * dz) / L2;
+        if (u > 0 && u < 0.95) { const ex = cp.x + dx * u - _v.x, ey = cp.y + dy * u - _v.y, ez = cp.z + dz * u - _v.z; if (Math.hypot(ex, ey, ez) < R + sp.actor.h * 0.35) want = 0.12; }
+        if (want > 0.5 && box && o.pose !== 'sleep') { // overlapping the dog you are busy with on screen: fade away
+          const qs = [_v, o.head(_v2.set(0, 0, 0)).clone(), o.anchor('tail', new THREE.Vector3()), new THREE.Vector3(o.x, o.base, o.z)].map(q => gfx.toLogical(q)).filter(q => !q.behind);
+          if (qs.length) { const x0 = Math.min(...qs.map(q => q.x)), x1 = Math.max(...qs.map(q => q.x)), y0 = Math.min(...qs.map(q => q.y)), y1 = Math.max(...qs.map(q => q.y));
+            if (x1 > box.x0 && x0 < box.x1 && y1 > box.y0 && y0 < box.y1) want = 0; }
+        }
+      }
+      const f = o.fade + (want - o.fade) * Math.min(1, dt * (want < o.fade ? 14 : 5));
+      o.setFade(Math.abs(f - want) < 0.01 ? want : f);
+    }
+  },
+
+  // ------------------------------------------------------------ neglect: hiding and coaxing
+  goHide(a, { first = false } = {}) { a.plan(hideTasks(a, this.makeWorld(), { first })); },
   hidingReady(d) { const n = d.needs; return n.hunger >= 50 && n.thirst >= 50; },
   mariNote(d) {
     if (this.hidingReady(d)) ui.toast(`Mari: ${d.name} has eaten. Now sit close and coax them out with slow, gentle strokes.`, { icon: 'heart', important: true });
@@ -484,8 +645,8 @@ export const home = {
     this.syncActors();
     const act0 = this.activeActor();
     const staged = act0 && ['tug', 'brush', 'bath'].includes(this.mode);
+    this.spot = this.spotlight();
     const world = this.makeWorld();
-    world.stage = staged ? { actor: act0 } : null;
     releaseLocks(this.locks);
     for (const a of this.list) {
       a.memo.poopIn -= dt; a.memo.emoteIn -= dt;
@@ -493,12 +654,13 @@ export const home = {
         a.memo.emoteIn = R(7, 12);
         const n = a.dog.needs;
         const kind = n.hunger < 30 ? 'food' : n.thirst < 30 ? 'water' : (n.energy < 20 && a.pose !== 'sleep') ? 'sleep' : n.clean < 25 ? 'bath' : n.fun < 25 ? 'ball' : (a.dog.bond > 70 && Math.random() < 0.25 ? 'heart' : null);
-        if (kind && !a.bubble && a.pose !== 'sleep' && !a.memo.near) { a.emote(kind, 2.6); if (kind !== 'heart' && Math.random() < 0.5) audio.play('whine'); }
+        if (kind && !a.bubble && a.pose !== 'sleep' && !a.memo.near && !this.spot) { a.emote(kind, 2.6); if (kind !== 'heart' && Math.random() < 0.5) audio.play('whine'); }
       }
       a.update(dt, world);
       if (a.moving && a.noFloorClamp && a.baseT && !a.isDoing('bath') && !a.isDoing('nap')) leaveBed(a);
     }
     this.updateNear(dt);
+    this.enforceSpot(dt);
     this.steer(dt, staged ? act0 : null);
     // a dog that has just tipped over into hiding (live, while you watch) slinks off to the corner
     for (const a of this.list) {
@@ -571,7 +733,7 @@ export const home = {
     }
     // the selected dog's ring
     const a = this.activeActor();
-    const ringOn = a && this.list.length > 1 && !this.near && this.mode === 'room' && a.pose !== 'sleep' && !a.noFloorClamp;
+    const ringOn = a && this.list.length > 1 && !this.near && !this.spot && this.mode === 'room' && a.pose !== 'sleep' && !a.noFloorClamp;
     this.selRing.visible = !!ringOn;
     if (ringOn) { this.selRing.position.set(a.x, 0.012, a.z); const s = Math.max(0.7, a.rad / 0.3 * 1.2); this.selRing.scale.set(s, 1, s); this.selRing.rotation.y = t * 0.6; this.selRing.material.opacity = 0.65 + 0.2 * Math.sin(t * 3); }
     // gloomy corners for hiding dogs
@@ -586,50 +748,72 @@ export const home = {
     for (const r of this.ripples.filter(r => r.t > 0.7)) { this.world3.remove(r.m); disposeTree(r.m); }
     this.ripples = this.ripples.filter(r => r.t <= 0.7);
     // soft glow under the petting finger
-    const pt = this.pet.active && this.pet.point;
-    this.glow.visible = !!pt;
-    if (pt) { this.glow.position.copy(pt); const s = clamp(this.pet.actor.h * 0.35, 0.05, 0.16) * (1 + 0.1 * Math.sin(t * 8)); this.glow.scale.set(s, s, 1); }
+    this.glow.visible = false; // the touch is drawn in 2D right at the contact point (drawPetTouch)
   },
   render3(dt) {
     this.rig.update(dt);
-    this.room.update(dt, game.now(), this.rig.camera);
+    this.cameraGuard(dt);
+    if (this.treat && this.treat.late) this.treat.late();
+    const close = !!this.spot && this.spot.kind !== 'pour' && this.spot.kind !== 'meal' || this.focusK.kind === 'near';
+    this.room.update(dt, game.now(), this.rig.camera, { closeup: close });
   },
 
-  // Personal space in metres: dogs never walk through each other or the furniture, never sit on a poop, and
-  // nobody stands between you and the dog you are cuddling.
+  // Personal space in metres: dogs never walk through each other or the furniture, never step on a sleeping dog or a
+  // poop, steer around each other ahead of time, and nobody stands in the moment you are sharing with one dog.
   steer(dt, hidden) {
     const list = this.list.filter(a => a !== hidden);
     const pinned = a => a.pose === 'sleep' || a.isDoing('held') || a.isDoing('near') || a.isDoing('eat') || a.isDoing('drink') || a.isDoing('tug') || a.isDoing('groom') || a.isDoing('bath') || a.noFloorClamp || (a.cur && a.cur.noAvoid);
     let worst = 0;
+    // 1) look ahead: a walking dog curves around anyone in its path (sleepers get a wider berth)
+    for (const p of list) {
+      if (!p.moving || p.noFloorClamp) continue;
+      const hx = Math.sin(p.heading), hz = Math.cos(p.heading);
+      for (const q of this.list) {
+        if (q === p) continue;
+        const dx = q.x - p.x, dz = q.z - p.z, ahead = dx * hx + dz * hz;
+        const look = p.rad + q.rad + 0.35 + p.speed * 0.4;
+        if (ahead <= 0 || ahead > look) continue;
+        const side = dx * hz - dz * hx, clear = p.rad + q.rad + (q.pose === 'sleep' ? 0.12 : 0.04);
+        if (Math.abs(side) >= clear) continue;
+        const goal = p.cur && p.cur.type === 'goto' ? p.cur : null;
+        if (goal && Math.hypot(goal.x - q.x, goal.z - q.z) < q.rad * 0.5) continue; // walking up to that dog on purpose
+        const dir = side > 0 ? -1 : 1, k = (clear - Math.abs(side)) * (1 - ahead / look) * Math.max(0.6, p.speed * 3) * dt * 3;
+        p.x += hz * dir * k; p.z -= hx * dir * k;
+      }
+    }
+    // 2) hard separation
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
       const p = list[i], q = list[j], fp = !pinned(p), fq = !pinned(q);
       const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001, need = p.rad + q.rad;
       if (d >= need) continue;
       worst = Math.max(worst, 1 - d / need);
-      if (!fp && !fq) continue;
-      let wp = fp && fq ? 0.5 : fp ? 1 : 0; if (fp && fq && p.moving !== q.moving) wp = p.moving ? 0.8 : 0.2;
+      let wp = fp && fq ? 0.5 : fp ? 1 : fq ? 0 : 0.5; if (fp && fq && p.moving !== q.moving) wp = p.moving ? 0.8 : 0.2;
+      if (!fp && !fq) { // two busy dogs overlapping (e.g. both at the bowls): the one that is not asleep/held gives way
+        const pk = p.pose === 'sleep' || p.isDoing('held') || p.isDoing('near') ? 3 : p.noFloorClamp ? 2 : 1, qk = q.pose === 'sleep' || q.isDoing('held') || q.isDoing('near') ? 3 : q.noFloorClamp ? 2 : 1;
+        wp = pk > qk ? 0 : pk < qk ? 1 : 0.5; if (p.noFloorClamp && q.noFloorClamp) continue;
+      }
       const amt = Math.min(need - d, 1.6 * dt + (need - d) * 0.3);
       p.x -= dx / d * amt * wp; p.z -= dz / d * amt * wp; q.x += dx / d * amt * (1 - wp); q.z += dz / d * amt * (1 - wp);
     }
     this.overlapNow = worst; if (this.mode === 'room') this.maxOverlap = Math.max(this.maxOverlap, worst);
-    // keep the view to the close-up dog clear
-    const n = this.near, cam = this.rig.camera.position, fk = this.focusK;
-    const fa = n ? n.actor : hidden || (['stage', 'meal'].includes(fk.kind) && fk.actor) || (this.treat && !this.treat.done ? this.activeActor() : null);
+    // 3) keep out of the spotlight (the moment with one dog) and of the line between it and the camera
+    const sp = this.spot;
     for (const a of list) {
-      if (pinned(a) && !(fa && a.pose !== 'sleep' && !a.isDoing('eat') && !a.isDoing('drink'))) continue;
-      if (fa && fa !== a) { // stay out of the line between the camera and the dog you are busy with
-        const fx = fa.x, fz = fa.z, vx = cam.x - fx, vz = cam.z - fz, L2 = vx * vx + vz * vz || 1;
-        const u = clamp(((a.x - fx) * vx + (a.z - fz) * vz) / L2, 0, 1), px = fx + vx * u, pz = fz + vz * u;
-        const dd = Math.hypot(a.x - px, a.z - pz), need = a.rad + fa.rad * 0.6 + 0.15;
-        if (u > 0.02 && dd < need) {
+      if (sp && sp.actor !== a && !a.isDoing('held') && a.pose !== 'sleep' && !a.noFloorClamp && !(a.dog.hiding && !a.memo.near)) {
+        const dx = a.x - sp.x, dz = a.z - sp.z, d = Math.hypot(dx, dz) || 0.001, need = sp.r * 0.7 + a.rad * 0.5;
+        if (d < need) { const k = Math.min(need - d, (need - d) * dt * 3 + 0.5 * dt); a.x += dx / d * k; a.z += dz / d * k; }
+        const vx = sp.cam.x - sp.x, vz = sp.cam.z - sp.z, L2 = vx * vx + vz * vz || 1;
+        const u = clamp(((a.x - sp.x) * vx + (a.z - sp.z) * vz) / L2, 0, 1), px = sp.x + vx * u, pz = sp.z + vz * u;
+        const dd = Math.hypot(a.x - px, a.z - pz), nd = a.rad + sp.actor.rad * 0.6 + 0.15;
+        if (u > 0.02 && dd < nd) {
           let ox = a.x - px, oz = a.z - pz; if (dd < 0.01) { ox = -vz; oz = vx; }
-          const l = Math.hypot(ox, oz) || 1, k = Math.min(need - dd, (need - dd) * dt * 6 + 0.9 * dt);
+          const l = Math.hypot(ox, oz) || 1, k = Math.min(nd - dd, (nd - dd) * dt * 6 + 0.9 * dt);
           a.x += ox / l * k; a.z += oz / l * k;
         }
       }
       if (pinned(a)) continue;
       const tag = a.cur && a.cur.tag;
-      const p = pushOut(a.x, a.z, a.rad * 0.7, tag === 'nap' ? ['bed'] : null);
+      const p = pushOut(a.x, a.z, a.rad * 0.7, tag === 'nap' ? ['bed'] : tag === 'hide' ? ['table'] : null);
       a.x += (p.x - a.x) * Math.min(1, dt * 10); a.z += (p.z - a.z) * Math.min(1, dt * 10);
       if (this.mode === 'bath') { const T = ROOM.tub, dx = a.x - T.x, dz = a.z - T.z, d = Math.hypot(dx, dz), need = 0.55 + a.rad; if (d < need) { a.x = T.x + dx / (d || 1) * need; a.z = T.z + dz / (d || 1) * need; } }
       for (const pp of game.state.home.poops) {
@@ -785,10 +969,15 @@ export const home = {
     if (!this.scene3) return;
     if (this.trail && this.mode === 'room') this.drawTrail(ctx, t);
     if (this.ctrl && this.ctrl.draw2d) this.ctrl.draw2d(ctx);
+    if (this.treat && this.treat.draw2d) this.treat.draw2d(ctx);
     for (const a of this.list) if (a.dog.hiding && !a.memo.near) drawRainCloud(ctx, a, t, this.hidingReady(a.dog));
+    const intimate = this.pet.active || (this.near && this.near.phase === 'close') || ['brush', 'bath', 'tug'].includes(this.mode) || (this.treat && !this.treat.done);
+    if (intimate) drawSoftVignette(ctx, HUD_H, bottomY(), this.pet.active ? 1 : 0.6);
     this.fx.draw(ctx);
-    for (const a of this.list) a.drawBubble(ctx);
-    if (this.pet.active && this.finger) drawHand(ctx, this.finger.x + 2, this.finger.y + 4, 1.0, -0.35 + Math.sin(t * 9) * 0.08);
+    // thought bubbles never cover a care moment: the dog you are busy with keeps its face clear of them
+    const quiet = this.pet.active || ['brush', 'bath', 'tug'].includes(this.mode) || (this.treat && !this.treat.done) || (this.spot && this.spot.kind === 'meal');
+    for (const a of this.list) if (!(quiet && (!this.spot || a === this.spot.actor || this.mode !== 'room'))) a.drawBubble(ctx);
+    if (this.pet.active && this.finger) drawPetTouch(ctx, this.pet, this.finger, t);
     const pr = this.press;
     if (pr && pr.kind === 'empty' && pr.armed && !pr.sign && !pr.following && this.finger) { // "keep holding / draw a sign" cue
       const k = clamp((t - pr.t0 - 0.3) / 0.65, 0, 1);
@@ -890,7 +1079,7 @@ export const home = {
         else this.setMode('throw', THROWABLE.has(id) ? id : 'ball');
       } });
       if (isFood) { if (it.kind === 'treat') icon(ctx, 'bone', x + 52, ry + rowH / 2, 32, '#e8c08c'); else { ctx.save(); ctx.translate(x + 52, ry + rowH / 2); ctx.scale(0.85, 0.85); actionIcon(ctx, 'feed', 0, 0, 1, t); ctx.restore(); } }
-      else { ctx.save(); ctx.translate(x + 52, ry + rowH / 2); actionIcon(ctx, id === 'rope' ? 'play' : 'play', 0, 0, 1.1, t); ctx.restore(); }
+      else drawToy(ctx, id, x + 52, ry + rowH / 2, 1.45, id === 'disc' ? -0.15 : id === 'rope' ? -0.2 : 0);
       text(ctx, it.name, x + 96, ry + rowH / 2 - 9, { size: 20, align: 'left', color: PAL.ink });
       const sub = isFood ? (it.kind === 'treat' ? `Hand-feed  ·  +${it.fill} food  +${it.happy || 0} fun` : `Into the bowl  ·  +${it.fill} food${it.happy ? `  +${it.happy} fun` : ''}`) : (id === 'rope' ? 'Tug of war!' : id === 'squeaky' ? 'Throw it. Squeak squeak!' : 'Throw and fetch');
       text(ctx, sub, x + 96, ry + rowH / 2 + 14, { size: 14, align: 'left', color: PAL.cocoa, weight: 700 });
@@ -956,8 +1145,9 @@ export const home = {
     return this.slowDrag(pts, ms);
   },
   // Zigzag the brush / sponge / shower / towel over the whole coat.
-  debugScrub(ms = 3000, rows = 10) {
+  async debugScrub(ms = 3000, rows = 10) {
     const c = this.ctrl; if (!c || !c.debugCells) return 'no tool';
+    for (let k = 0; k < 40 && this.ctrl === c && (c.phase === 'enter' || (c.ready && !c.ready() && !c.done)); k++) await new Promise(r => setTimeout(r, 100));
     const cells = c.debugCells(); if (!cells.length) return 'no cells';
     const x0 = Math.min(...cells.map(q => q.x)), x1 = Math.max(...cells.map(q => q.x)), y0 = Math.min(...cells.map(q => q.y)), y1 = Math.max(...cells.map(q => q.y));
     const pts = [];
@@ -967,6 +1157,7 @@ export const home = {
   // Keep scrubbing until the tool's phase changes (or n tries). Returns the new phase.
   async debugScrubPhase(n = 6, ms = 2500) {
     const c = this.ctrl; if (!c) return 'no tool';
+    for (let k = 0; k < 40 && this.ctrl === c && c.phase === 'enter'; k++) await new Promise(r => setTimeout(r, 100));
     const ph = c.phase, si = c.si;
     for (let i = 0; i < n && this.ctrl === c && c.phase === ph && c.si === si && !c.done; i++) await this.debugScrub(ms);
     return this.ctrl === c ? (c.phase || c.si) : 'closed';

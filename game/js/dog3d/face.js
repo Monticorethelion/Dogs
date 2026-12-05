@@ -8,15 +8,15 @@ const bump = (t, a, b) => sm((t - a) / ((b - a) * 0.3)) * sm((b - t) / ((b - a) 
 // lidU 0 open..1 closed, lidD lower lid raise (happy squint), brow up/-down, browIn (inner raise = worried),
 // jaw/tongue open, ear -1 back..1 perked, wag 0..1, tail (carriage offset rad), tilt (head roll), headP (nose up)
 export const EXPR = {
-  happy:    { lidU: 0.05, lidD: 0.32, brow: 0.25, browIn: 0, jaw: 0.24, tongue: 0.3, ear: 0.15, wag: 0.65, tail: 0.15, tilt: 0, headP: 0.04 },
-  neutral:  { lidU: 0.12, lidD: 0.05, brow: 0, browIn: 0, jaw: 0, tongue: 0, ear: 0, wag: 0.2, tail: 0, tilt: 0, headP: 0 },
-  sad:      { lidU: 0.42, lidD: 0, brow: 0.25, browIn: 1, jaw: 0, tongue: 0, ear: -0.95, wag: 0.03, tail: -0.75, tilt: 0.06, headP: -0.25 },
-  excited:  { lidU: -0.08, lidD: 0.15, brow: 0.6, browIn: 0, jaw: 0.6, tongue: 0.85, ear: 0.75, wag: 1, tail: 0.35, tilt: 0, headP: 0.1 },
-  sleepy:   { lidU: 0.62, lidD: 0.12, brow: -0.25, browIn: 0.3, jaw: 0, tongue: 0, ear: -0.55, wag: 0.06, tail: -0.25, tilt: 0.1, headP: -0.15 },
-  curious:  { lidU: -0.05, lidD: 0, brow: 0.7, browIn: 0, jaw: 0, tongue: 0, ear: 0.85, wag: 0.35, tail: 0.15, tilt: -0.32, headP: 0.03, asym: 1 },
-  blissful: { lidU: 0.92, lidD: 0.75, brow: 0.2, browIn: 0.2, jaw: 0.28, tongue: 0.5, ear: -0.55, wag: 0.55, tail: 0.05, tilt: 0.08, headP: 0.12 },
+  happy:    { lidU: 0.05, lidD: 0.32, brow: 0.25, browIn: 0, jaw: 0.26, tongue: 0.35, ear: 0.15, wag: 0.65, tail: 0.2, tilt: 0, headP: 0.04, lip: 0.75, neck: 0.05 },
+  neutral:  { lidU: 0.14, lidD: 0.05, brow: 0, browIn: 0, jaw: 0, tongue: 0, ear: 0, wag: 0.15, tail: -0.05, tilt: 0, headP: 0, lip: 0, neck: 0 },
+  sad:      { lidU: 0.45, lidD: 0, brow: 0.3, browIn: 1, jaw: 0, tongue: 0, ear: -1, wag: 0.02, tail: -1.0, tilt: 0.1, headP: -0.2, lip: -0.8, neck: -0.32 },
+  excited:  { lidU: -0.1, lidD: 0.15, brow: 0.6, browIn: 0, jaw: 0.6, tongue: 0.85, ear: 0.8, wag: 1, tail: 0.4, tilt: 0, headP: 0.12, lip: 1, neck: 0.12, bounce: 1 },
+  sleepy:   { lidU: 0.66, lidD: 0.15, brow: -0.3, browIn: 0.35, jaw: 0, tongue: 0, ear: -0.7, wag: 0.05, tail: -0.55, tilt: 0.14, headP: -0.12, lip: -0.15, neck: -0.25, nod: 1 },
+  curious:  { lidU: -0.08, lidD: 0, brow: 0.75, browIn: 0, jaw: 0.05, tongue: 0, ear: 0.9, wag: 0.35, tail: 0.25, tilt: -0.36, headP: 0.06, asym: 1, lip: 0.1, neck: 0.1 },
+  blissful: { lidU: 0.92, lidD: 0.75, brow: 0.2, browIn: 0.2, jaw: 0.3, tongue: 0.5, ear: -0.6, wag: 0.9, tail: 0.25, tilt: 0.08, headP: 0.12, lip: 0.8, neck: 0 },
 };
-const KEYS = ['lidU', 'lidD', 'brow', 'browIn', 'jaw', 'tongue', 'ear', 'wag', 'tail', 'tilt', 'headP', 'asym'];
+const KEYS = ['lidU', 'lidD', 'brow', 'browIn', 'jaw', 'tongue', 'ear', 'wag', 'tail', 'tilt', 'headP', 'asym', 'lip', 'neck', 'bounce', 'nod'];
 
 export class Face {
   constructor(pers, D) {
@@ -100,9 +100,18 @@ export class Face {
     P.headP += s.headP + ovHead + 0.03 * pant * Math.sin(T * TAU * 3.2);
     P.headPush += ovPush;
     P.headR += s.tilt;
+    // mood carriage: mouth corners, head height, excited bouncing, sleepy nodding
+    P.lipUp += s.lip;
+    P.neckP += s.neck; P.headP -= s.neck * 0.3;
+    if (s.bounce > 0.01 && o.h) { const b = Math.abs(Math.sin(T * TAU * 1.9)); P.py += s.bounce * o.h * 0.03 * b; P.pitch += s.bounce * 0.05 * b; P.earUp += 0.2 * s.bounce * b; }
+    if (s.nod > 0.01) {
+      const q = (T / 4.2) % 1, dn = sm(q / 0.7) * (q < 0.82 ? 1 : 1 - sm((q - 0.82) / 0.06));
+      P.neckP -= 0.22 * s.nod * dn; P.headP -= 0.1 * s.nod * dn; P.lidUL += 0.25 * s.nod * dn; P.lidUR += 0.25 * s.nod * dn;
+    }
     P.earUp += s.ear - shy * 0.25 + ovEar;
     P.earL += asym * 0.25; P.earR -= asym * 0.1;
-    P.tailUp += s.tail * (0.6 + 0.4 * (1 - shy)) - shy * 0.2;
+    P.tailUp += s.tail * (0.75 + 0.4 * (1 - shy)) - shy * 0.2;
+    if (s.tail < 0) P.tailCurl *= 1 + s.tail * 0.75; // a sad / sleepy tail hangs instead of curling up
     this.wagExpr = s.wag * (0.75 + 0.5 * cud);
     // gaze (eye-in-head), with small saccades
     const sc = this.sac;

@@ -14,26 +14,37 @@ export const ROOM = {
   lamp: { x: -1.38, z: -1.2, r: 0.16 },
   window: { x: -0.12, y: 1.32, w: 1.1, h: 0.95 },     // on the back wall
   rug: { x: 0.18, z: 0.22 },
+  table: { x: 1.3, z: 0.42, r: 0.3, h: 0.5 },       // skirted side table on the right wall: a hidey hole underneath
+  cushions: [{ x: 1.2, z: -0.42, r: 0.21 }, { x: -1.12, z: 1.0, r: 0.21 }], // floor cushions: more nap spots
   tub: { x: 0.35, z: 0.55 },                         // bath tub appears here
   tug: { x: 0.35, z: 0.2 },
   front: { x: 0.1, z: 1.0 },                          // where called dogs line up
   center: { x: 0.05, z: 0.15 },
 };
 
+// Every solid floor obstacle as { k, x, z, r, h } (cushions are soft: dogs may step on them, so not listed).
+let _furn = null;
+export function furniture() {
+  if (!_furn) {
+    const R = ROOM, hs = { bed: 0.24, food: 0.08, water: 0.08, basket: 0.24, plant: 1.1, lamp: 1.45, table: R.table.h };
+    _furn = ['bed', 'food', 'water', 'basket', 'plant', 'lamp', 'table'].map(k => ({ k, x: R[k].x, z: R[k].z, r: R[k].r, h: hs[k] }));
+  }
+  return _furn;
+}
 // Is a floor point free of furniture? (dogs never wander through the bed, bowls, basket, tub)
 export function freeSpot(x, z, pad = 0.12, extra = null) {
   const R = ROOM, w = R.walk;
   if (x < w.x0 || x > w.x1 || z < w.z0 || z > w.z1) return false;
-  for (const k of ['bed', 'food', 'water', 'basket', 'plant', 'lamp']) { const f = R[k]; if (Math.hypot(x - f.x, z - f.z) < f.r + pad) return false; }
+  for (const f of furniture()) if (Math.hypot(x - f.x, z - f.z) < f.r + pad) return false;
   if (extra) for (const f of extra) if (Math.hypot(x - f.x, z - f.z) < (f.r || 0.3) + pad) return false;
   return true;
 }
 // Push a point out of furniture (for walkers), returns {x,z}.
 export function pushOut(x, z, rad, skip = null) {
   const R = ROOM;
-  for (const k of ['bed', 'food', 'water', 'basket', 'plant', 'lamp']) {
-    if (skip && skip.includes(k)) continue;
-    const f = R[k], dx = x - f.x, dz = z - f.z, d = Math.hypot(dx, dz), need = f.r + rad;
+  for (const f of furniture()) {
+    if (skip && skip.includes(f.k)) continue;
+    const dx = x - f.x, dz = z - f.z, d = Math.hypot(dx, dz), need = f.r + rad;
     if (d < need) { const s = (need - d) / Math.max(0.001, d); x += (dx || 0.01) * s; z += dz * s; }
   }
   const w = R.walk;
@@ -55,8 +66,18 @@ export function randomSpot(tries = 14, { front = false, back = false, others = n
   }
   return best || { x: ROOM.center.x + R_(-0.3, 0.3), z: ROOM.center.z + R_(-0.2, 0.2) };
 }
-// Each hiding dog has its own gloomy corner (behind the basket, beside the bed, far right).
-export const hideSpot = (i = 0) => [{ x: 1.32, z: -0.62 }, { x: -0.48, z: -1.1 }, { x: 1.3, z: 0.75 }][i % 3];
+// Hiding places for a neglected dog: under the skirted table (small and medium dogs: only a nose peeks out),
+// squeezed into the corner between the bed and the lamp, or tucked behind the toy basket. Each hider gets its own.
+//   hideSpot(i, h) -> { x, z, face, under }   i = hider index (0..2), h = dog height (m)
+export const HIDES = [
+  { x: 1.36, z: 0.42, face: -Math.PI / 2, under: 'table', maxH: 0.42 },
+  { x: -1.32, z: -0.5, face: Math.PI * 0.82, under: null },
+  { x: 1.34, z: -0.72, face: Math.PI * 0.9, under: null },
+];
+export function hideSpot(i = 0, h = 0.3, taken = []) {
+  const ok = HIDES.filter(s => !(s.maxH && h > s.maxH) && !taken.includes(s));
+  return ok[i % Math.max(1, ok.length)] || HIDES[1];
+}
 
 // Legacy 2D poop coordinates (logical px from the old flat room) -> floor metres.
 export function legacyToFloor(p, H = 1200) {

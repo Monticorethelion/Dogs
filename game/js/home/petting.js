@@ -87,6 +87,10 @@ export function createPetting(env) {
       const cuddly = (P.cuddly ?? 0.5);
       if (!this.rolled && !a.dog.hiding && this.base !== 'lie' && this.backRub > 450 + (1 - cuddly) * 500 + (shy ? 400 : 0)) {
         this.rolled = true; v.pose = 'roll'; env.sfx('yip'); a.squashImpulse(0.3); this.rollT = 0.9;
+        // it flops over a little 3/4 to you, so its happy upside-down face and the tummy both show; the camera tilts down
+        const cam = env.camPos && env.camPos(), toCam = cam ? Math.atan2(cam.x - a.x, cam.z - a.z) : a.heading;
+        v.face = toCam + (Math.sin(a.t * 7) > 0 ? 0.4 : -0.4);
+        if (env.onRoll) env.onRoll(a, true);
         env.fx.text3(up(pt, 0.1), 'Belly rubs?', '#e05a7a', 24);
       }
       if (region !== 'tail' && a.dog.bond > 25 && Math.random() < d / 1400) { env.sfx('lick'); env.fx.text3(up(pt, 0.06), 'lick!', '#e05a7a', 20); v.expression = 'excited'; }
@@ -123,8 +127,9 @@ export function createPetting(env) {
       a.d3.pet(null);
       if (this.units >= 4) { a.dog.stats.pets = (a.dog.stats.pets || 0) + 1; env.save(); }
       this.task = null;
-      if (silent) return;
+      if (silent) { if (this.rolled) { this.rolled = false; if (env.onRoll) env.onRoll(a, false); } return; }
       if (this.rolled) {
+        if (env.onRoll) env.onRoll(a, false);
         a.plan([{ type: 'pose', pose: 'belly', dur: 0.9, expression: 'blissful', tailWag: 1, tag: 'held' }, { type: 'do', fn: x => x.hop(70) },
           { type: 'pose', pose: 'sit', dur: 1.6, expression: 'happy', tailWag: 1, lookAt: 'camera', tag: 'near' }]);
       } else if (this.units > 2) {

@@ -14,8 +14,9 @@ import * as town from '../walk/town.js';
 import { drawSpotIcon } from '../walk/town.js';
 import { buildTrack } from '../walk/events.js';
 import { drawItemArt } from '../walk/people.js';
-import { createWalk, disposeWalk, walkUpdate, walkDraw, walkDown, walkMove, walkUp, simulate, camOrbit, camZoom, camCycle, CAMS, maybeFork } from '../walk3d/run.js';
+import { createWalk, disposeWalk, walkUpdate, walkDraw, walkDown, walkMove, walkUp, simulate, camOrbit, camZoom, camCycle, CAMS, maybeFork, camGuard } from '../walk3d/run.js';
 import { DISP, wp, frameAt, V } from '../walk3d/core.js';
+import { EV } from '../walk3d/events3d.js';
 import { PXM, WALK_U } from '../walk3d/world.js';
 
 // Per growth stage: comfortable range (m), energy per 100 m, rest minutes after a walk.
@@ -123,7 +124,8 @@ function finishWalk(early) {
   const w = S.w; if (!w || S.mode !== 'walk') return;
   const st = game.state, dog = w.dog, r = w.res, now = game.now();
   // the distance shown is the route you drew (same number as on the map) unless you head home early
-  const dist = early ? Math.round(Math.min(w.prog, w.total) * DISP / 10) * 10 : w.routeM;
+  const walkedM = Math.round(Math.min(w.prog, w.total) * DISP / 10) * 10;
+  const dist = early || w.prog < w.total - 12 ? walkedM : w.routeM;
   if (early && dist < 150) { S.mode = 'map'; disposeWalk(w); S.w = null; game.save(); note('Walk cancelled. Maybe later!'); return; }
   if (!early) r.fun += 4;
   if (r.scooped > 0 && r.missed === 0) r.bond += 1;
@@ -145,7 +147,7 @@ function finishWalk(early) {
     dog, early, dist, pp, finds: r.finds.slice(), friends: r.friends.slice(), places: r.places.slice(), scooped: r.scooped, missed: r.missed,
     heel: r.heel, dragged: r.dragged, splashes: r.splashes, lost: r.lost, tags: r.tags,
     d: { bond: dog.bond - before.bond, fun: dog.needs.fun - before.fun, energy: dog.needs.energy - before.energy, thirst: dog.needs.thirst - before.thirst, clean: dog.needs.clean - before.clean },
-    t: 0, restMin, shopAfter: w.shopAfter, nose: r.nose,
+    t: 0, restMin, shopAfter: w.shopAfter, nose: r.nose, hearts: [], win: null,
     alerts: walkAlerts(dog, { thirst: dog.needs.thirst - before.thirst, energy: dog.needs.energy - before.energy, clean: dog.needs.clean - before.clean }, r),
   };
   w.done = true; w.sumT = 0;
@@ -155,16 +157,33 @@ function finishWalk(early) {
 // After the walk the 3D street stays behind the summary card: your dog sits at the front door, the camera drifts round.
 function summaryIdle(w, dt) {
   w.sumT = (w.sumT || 0) + dt;
-  const door = w.world.places.home.door, d3 = w.d3;
-  w.dpos.lerp(door, Math.min(1, dt * 2)); w.dpos.y = w.world.groundY(w.dpos.x, w.dpos.z);
-  d3.root.position.copy(w.dpos); d3.root.rotation.y = Math.atan2(w.rig.camera.position.x - w.dpos.x, w.rig.camera.position.z - w.dpos.z);
+  const home = w.world.places.home, door = home.door, d3 = w.d3, H0 = d3.height || 0.4;
+  // your dog sits on the doorstep, you stand just behind with a hand on its head
+  let first = false;
+  const spot = w.sumSpot || (first = true, w.sumSpot = door.clone().add(V(Math.sin(home.ry) * 0.9, 0, Math.cos(home.ry) * 0.9)));
+  if (first && flat3(w.dpos, spot) > 3) { w.dpos.copy(spot); w.opos.copy(door); } // walked home off-screen
+  w.dpos.lerp(spot, Math.min(1, dt * 2)); w.dpos.y = w.world.groundY(w.dpos.x, w.dpos.z);
+  const cam = w.rig.camera;
+  d3.root.position.copy(w.dpos); d3.root.rotation.y = Math.atan2(cam.position.x - w.dpos.x, cam.position.z - w.dpos.z);
   if (w.curAct !== 'sit') { d3.setAction('sit'); w.curAct = 'sit'; }
-  d3.setSpeed(0); d3.setExpression('blissful'); d3.setWag(1); d3.lookAt(w.rig.camera.position); d3.update(dt, game.now());
-  w.owner.update(dt, 0);
-  const g = w.rig.goal; g.target.set(w.dpos.x, w.dpos.y + (d3.height || 0.4) * 1.2, w.dpos.z); g.yaw = w.world.places.home.ry + Math.PI + 0.6 + Math.sin(w.sumT * 0.15) * 0.5; g.pitch = 0.32; g.dist = w.camBase * 1.25;
-  w.world.update(dt, w.dpos, w.rig.camera);
+  d3.setSpeed(0); d3.setExpression('blissful'); d3.setWag(1); d3.lookAt(cam.position); d3.update(dt, game.now());
+  const o = w.owner, op = door.clone().add(V(Math.sin(home.ry + 0.9) * 0.55, 0, Math.cos(home.ry + 0.9) * 0.55));
+  w.opos.lerp(op, Math.min(1, dt * 2)); o.root.position.copy(w.opos); o.root.rotation.y = Math.atan2(w.dpos.x - w.opos.x, w.dpos.z - w.opos.z);
+  o.armOnly(false); o.leashArm = 0; o.pose = 'stand'; o.pet = 0.8 + Math.sin(w.sumT * 3) * 0.2; o.petTarget = d3.anchor('head', V()); o.fade(1); o.root.visible = true;
+  o.update(dt, 0); w.leash.mesh.visible = false;
+  // frame the dog inside the card's round window (S.sum.win), sized to fill it
+  const win = S.sum && S.sum.win;
+  const g = w.rig.goal; g.target.set(w.dpos.x, w.dpos.y + H0 * 0.95, w.dpos.z); if (w.cam) (w.cam.focus || (w.cam.focus = V())).copy(g.target);
+  g.yaw = home.ry + 0.35 + Math.sin(w.sumT * 0.35) * 0.25; g.pitch = 0.22;
+  const px = win ? win.r * 2.5 : 220;
+  g.dist = Math.max(0.9, (H0 * 1.75 + 0.1) * H / (2 * Math.tan(cam.fov * Math.PI / 360) * px));
+  if (win) cam.setViewOffset(W, H, W / 2 - win.x, H / 2 - win.y, W, H); else cam.clearViewOffset();
+  if (first) { if (w.cam) w.cam.gather(spot); w.rig.snap(); }
+  if (Math.random() < dt * 1.5) S.sum.hearts.push({ x: (win ? win.x : W / 2) + (Math.random() - 0.5) * 80, y: (win ? win.y : H / 2) - 20, vy: -40 - Math.random() * 30, life: 1.6 });
+  w.world.update(dt, w.dpos, cam);
 }
-function leaveSummary(to) { S.mode = 'map'; S.sum = null; if (S.w) { disposeWalk(S.w); S.w = null; } if (to) game.go(to); }
+const flat3 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+function leaveSummary(to) { S.mode = 'map'; S.sum = null; if (S.w) { S.w.rig.camera.clearViewOffset(); disposeWalk(S.w); S.w = null; } if (to) game.go(to); }
 
 
 function confirmEnd() {
@@ -210,10 +229,20 @@ function drawSummary(ctx) {
   // ribbon header
   ctx.fillStyle = PAL.coral; roundRect(ctx, cx + 40, cy - 22, cw - 80, 58, 18); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.stroke();
   text(ctx, s.early ? 'Home a bit early' : 'Back home!', W / 2, cy + 8, { size: 30, color: '#fff' });
-  // dog portrait
-  ctx.fillStyle = '#fde9cf'; ctx.beginPath(); ctx.arc(cx + 104, cy + 140, 78, 0, 7); ctx.fill();
-  drawDog(ctx, s.dog, { x: cx + 100, y: cy + 206, scale: 1.0, facing: 1, pose: 'sit', t: game.time, expression: s.alerts.length ? 'sleepy' : 'blissful', tailWag: 1, now: game.now() });
-  for (let i = 0; i < 3; i++) icon(ctx, 'heart', cx + 168 + i * 4, cy + 120 - i * 26 + Math.sin(game.time * 3 + i) * 5, 16 + i * 3);
+  // the dog itself, live in 3D on your doorstep, seen through a round window in the card
+  const wr = 84, wx = cx + 104, wy = cy + 138;
+  if (S.w) {
+    s.win = { x: wx, y: wy, r: wr };
+    ctx.save(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'destination-out'; ctx.beginPath(); ctx.arc(wx, wy, wr, 0, 7); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(wx, wy, wr + 2, 0, 7); ctx.stroke();
+    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(wx, wy, wr + 6, 0, 7); ctx.stroke();
+    for (const h of s.hearts) { h.life -= 1 / 60; h.y += h.vy / 60; ctx.save(); ctx.globalAlpha = ease * Math.max(0, Math.min(1, h.life)); icon(ctx, 'heart', h.x, h.y, 20); ctx.restore(); }
+    s.hearts = s.hearts.filter(h => h.life > 0);
+  } else {
+    ctx.fillStyle = '#fde9cf'; ctx.beginPath(); ctx.arc(wx, wy, 78, 0, 7); ctx.fill();
+    drawDog(ctx, s.dog, { x: cx + 100, y: cy + 206, scale: 1.0, facing: 1, pose: 'sit', t: game.time, expression: s.alerts.length ? 'sleepy' : 'blissful', tailWag: 1, now: game.now() });
+  }
+  for (let i = 0; i < 3; i++) icon(ctx, 'heart', cx + 186 + i * 4, cy + 112 - i * 26 + Math.sin(game.time * 3 + i) * 5, 16 + i * 3);
   text(ctx, s.dog.name, cx + 290, cy + 70, { size: 28, color: PAL.terracotta });
   text(ctx, `walked ${fmtDist(s.dist)}`, cx + 290, cy + 104, { size: 22, color: PAL.ink });
   text(ctx, `Walk #${s.dog.stats.walks}`, cx + 290, cy + 134, { size: 17, color: PAL.cocoa, weight: 700 });
@@ -521,11 +550,11 @@ walk.debug = {
     // skip what comes before it
     for (const ev of w.events) if (!ev.started && ev !== e && ev.s < e.s) { ev.started = true; ev.done = true; ev.skipped = true; }
     w.evI = w.events.indexOf(e);
-    const s0 = Math.max(0, e.s - Math.max(4, (e.type === 'friend' ? 15 : 0)) - 1.5);
+    const s0 = Math.max(0, e.s - (EV[e.type] && EV[e.type].pre || 0) + 0.2);
     w.prog = w.lastProg = s0; w.forkS = s0 + 1;
     w.dpos.copy(wp(w, s0, WALK_U - 0.3)); w.opos.copy(wp(w, s0 - 1.3, WALK_U + 0.5)); w.dvel.set(0, 0, 0); w.ovel.set(0, 0, 0); w.leadTo = null;
     const f = frameAt(w, s0); w.dyaw = w.oyaw = w.camHead = Math.atan2(f.tx, f.tz);
-    w.rig.goal.target.copy(w.dpos); w.rig.goal.yaw = w.camHead + Math.PI + w.yawOff; w.rig.snap();
+    w.rig.goal.target.copy(w.dpos); w.rig.goal.yaw = w.camHead + Math.PI - CAMS[0].yaw; w.rig.snap();
     w.leash.snapTo(w.owner.hand(V()), w.d3.anchor('collar', V()));
     simulate(w, 0.6, { lead: false });
     return this.info();
@@ -535,7 +564,7 @@ walk.debug = {
   tap(x, y, z) { const w = S.w; if (!w) return; const s = gfx.toLogical(V(x, y, z)); game.debug.tap(s.x, s.y); return s; },
   tapDog() { const w = S.w; if (!w) return; const s = gfx.toLogical(w.d3.anchor('head', V())); game.debug.tap(s.x, s.y); return s; },
   tapItem() { const w = S.w; const o = w && w.items.find(i => !i.got); if (!o) return 'none'; const s = gfx.toLogical(o.m.position.clone().setY(o.m.position.y + 0.2)); game.debug.tap(s.x, s.y); return s; },
-  cam(yawOff, pitch, distK) { const w = S.w; if (!w) return; if (yawOff != null) w.yawOff = yawOff; if (pitch != null) w.pitch = pitch; if (distK != null) w.distK = distK; for (let i = 0; i < 40; i++) { w.rig.update(1 / 20); } return { yawOff: w.yawOff, pitch: w.pitch, distK: w.distK }; },
+  cam(yawOff, pitch, distK) { const w = S.w; if (!w) return; if (yawOff != null) w.yawOff = yawOff; if (pitch != null) w.pitch = pitch; if (distK != null) w.distK = distK; for (let i = 0; i < 40; i++) { walkUpdate(w, 1 / 60); w.rig.update(1 / 20); camGuard(w); } return { yawOff: w.yawOff, pitch: w.pitch, distK: w.distK }; },
   camMode(i) { const w = S.w; if (!w) return; w.camMode = ((i % CAMS.length) + CAMS.length) % CAMS.length - 1; camCycle(w); return CAMS[w.camMode].name; },
   orbit(dx, dy) { if (S.w) camOrbit(S.w, dx, dy); }, zoom(f) { if (S.w) camZoom(S.w, f); },
   tod(t) { if (S.w) { S.w.world.setTod(t); S.w.todLock = true; } return t; },
@@ -545,6 +574,7 @@ walk.debug = {
     const w = S.w; if (!w) return { mode: S.mode };
     const e = w.active;
     return { mode: S.mode, prog: +w.prog.toFixed(1), total: +w.total.toFixed(1), active: e ? e.type + (e.kind ? ':' + e.kind : '') + (e.phase ? '/' + e.phase : '') : null, next: (w.events[w.evI] || {}).type,
-      events: w.events.map(ev => ev.type + (ev.kind ? ':' + ev.kind : '') + '@' + Math.round(ev.s) + (ev.done ? '✓' : '')).join(' '), tens: +w.tens.toFixed(2), gfx: { ...gfx.stats }, tod: w.world.tod };
+      events: w.events.map(ev => ev.type + (ev.kind ? ':' + ev.kind : '') + '@' + Math.round(ev.s) + (ev.done ? '✓' : '')).join(' '), tens: +w.tens.toFixed(2), gfx: { ...gfx.stats }, tod: w.world.tod,
+      cam: w.rig ? w.rig.camera.position.toArray().map(v => +v.toFixed(2)) : null, dog: w.dpos.toArray().map(v => +v.toFixed(2)), camDbg: w.camDbg };
   },
 };

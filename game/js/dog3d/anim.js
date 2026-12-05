@@ -17,7 +17,7 @@ const bump = (t, a, b) => sm((t - a) / ((b - a) * 0.3)) * sm((b - t) / ((b - a) 
 
 export const CH = ['px', 'py', 'pz', 'pitch', 'yaw', 'roll', 'arch', 'bend', 'twist', 'breath', 'neckP', 'neckY', 'headP', 'headY', 'headR', 'headPush',
   'jaw', 'tongue', 'droop', 'lap', 'sniff', 'scapL', 'scapR', 'eyeY', 'eyeP', 'lidUL', 'lidUR', 'lidDL', 'lidDR', 'browL', 'browR', 'browIn',
-  'earUp', 'earL', 'earR', 'earFold', 'tailUp', 'tailCurl', 'tailSide', 'wag', 'wagHz', 'quiet'];
+  'earUp', 'earL', 'earR', 'earFold', 'tailUp', 'tailCurl', 'tailSide', 'wag', 'wagHz', 'quiet', 'breathK', 'lipUp', 'lipW'];
 const ANGLES = { yaw: 1, roll: 1 };
 const LCH = ['x', 'y', 'z', 'flat', 'pt', 'hk'];
 
@@ -42,7 +42,7 @@ function neutral(c, P) {
   P.tailUp = lk.tailUp ?? 0.3; P.tailCurl = lk.tailCurl ?? 0.3; P.tailSide = lk.tailSide ?? 0;
   P.earFold = c.foldBase;
   P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.33);
-  P.wag = 0.3; P.wagHz = 2.2;
+  P.wag = 0.3; P.wagHz = 2.2; P.breathK = 1;
   for (let i = 0; i < 4; i++) { const r = restLeg(c, i), l = P.legs[i]; l.x = r[0]; l.y = r[1]; l.z = r[2]; l.flat = 1; l.pt = 0; l.hk = 0; }
 }
 // rotate a rest-space point by the pose's pelvis transform (approximation that ignores spine bends)
@@ -57,6 +57,12 @@ function bodyPt(c, P, p, out = [0, 0, 0]) {
   const cy = Math.cos(P.yaw), sy = Math.sin(P.yaw);
   out[0] = x2 * cy + z2 * sy + pr[0] + P.px; out[1] = y2 + pr[1] + P.py; out[2] = -x2 * sy + z2 * cy + pr[2] + P.pz;
   return out;
+}
+// occasional paw twitches / kicks (0..1) for leg i: mostly still, now and then a quick flick
+function kick(T, i) {
+  const a = Math.sin(T * 0.83 + i * 2.1) * Math.sin(T * 0.37 + i * 1.3 + 0.5);
+  const e = Math.max(0, a - 0.55) / 0.45;
+  return e * (0.6 + 0.4 * Math.sin(T * 13 + i)) + 0.12 * Math.sin(T * 1.7 + i * 1.9);
 }
 function setLegBody(c, P, i, off, o = {}) {
   const r = restLeg(c, i), l = P.legs[i];
@@ -95,7 +101,7 @@ export function gait(c, P, dt, w = 1) {
   const gw = sm(v / (lg * 0.35)); // 0 = standing still
   st.gw = gw;
   const ph = st.gph;
-  const lift = lg * (0.17 + 0.08 * gt + 0.12 * gg) * gw * (1 + 0.25 * c.D.pp);
+  const lift = lg * (0.17 + 0.08 * gt + 0.12 * gg) * gw * (1 + 0.25 * c.D.pp) * (1 - 0.4 * c.D.sen); // seniors shuffle
   for (let i = 0; i < 4; i++) {
     const o = mixPhase(mixPhase(OFF.walk[i], OFF.trot[i], gt), OFF.gallop[i], gg);
     const phi = fract(ph + o);
@@ -204,23 +210,38 @@ const POSES = {
     P.roll += 0.02 * Math.sin(c.T * 1.7);
   },
   belly(c, P) {
-    const L = c.L, pr = c.rest.pelvis;
-    P.roll = Math.PI * 0.86; P.py = L.rRy * 0.95 - pr[1]; P.pitch = 0.08; P.bend = 0.25;
-    for (const i of [0, 1]) setLegBody(c, P, i, [0, -c.lgF * 0.25 + 0.0, c.lgF * 0.25], { flat: 0, pt: -1.4 });
-    for (const i of [2, 3]) setLegBody(c, P, i, [(i === 2 ? 1 : -1) * 0.25 * c.h, -c.lgF * 0.05, 0.3 * c.lgF], { flat: 0, pt: -0.6, hk: 1.0 });
-    P.legs[0].y += 0.015 * c.h * Math.sin(c.T * 2); P.legs[1].y += 0.015 * c.h * Math.sin(c.T * 2 + 1);
-    P.headR = -0.5; P.neckP = 0.2; P.headP = 0.25; P.neckY = 0.25;
-    P.tailUp = -0.2; P.tailCurl *= 0.2; P.tailSide = 0.6;
-    P.earUp = -0.5;
+    // relaxed belly-up: slightly to one side, spine in a soft C, elbows and wrists bent with curled paws,
+    // frog-legged hind legs, head turned to look at the person; paws twitch and kick, chest heaves
+    const L = c.L, pr = c.rest.pelvis, T = c.T, h = c.h, lgF = c.lgF;
+    P.roll = Math.PI * 0.84 + 0.04 * Math.sin(T * 0.7); P.py = L.rRy * 0.9 - pr[1]; P.pitch = 0.05; P.bend = 0.3; P.arch = -0.12;
+    for (const i of [0, 1]) {
+      const s = i ? -1 : 1, tw = kick(T, i);
+      setLegBody(c, P, i, [s * 0.03 * h, lgF * (0.55 + 0.1 * tw), lgF * (0.34 + 0.12 * tw)], { flat: 0, pt: -1.25 - 0.35 * tw });
+    }
+    for (const i of [2, 3]) {
+      const s = i === 2 ? 1 : -1, tw = kick(T, i);
+      setLegBody(c, P, i, [s * (0.2 * h + 0.03 * h * tw), lgF * (0.32 + 0.15 * tw), lgF * (0.38 + 0.2 * tw)], { flat: 0, pt: -0.7 - 0.5 * tw, hk: 0.95 - 0.3 * tw });
+    }
+    // head rolls toward the side the belly faces, so face and belly are seen together (upside-down grin)
+    P.neckP = -0.2; P.headP = -0.25; P.neckY = -0.35; P.headY = -0.3; P.headR = 0.6;
+    P.tailUp = -0.35; P.tailCurl *= 0.25; P.tailSide = 0.7;
+    P.earUp = -0.35;
+    P.jaw = 0.3; P.tongue = 0.45; P.droop = -0.35;
+    P.breath = 0.5 + 0.5 * Math.sin(T * TAU * 1.6); P.breathK = 2.4;
   },
   playdead(c, P) {
-    const L = c.L, pr = c.rest.pelvis;
-    P.roll = Math.PI / 2 * 0.97; P.py = L.rRx * 1.0 - pr[1]; P.pitch = 0.02;
-    for (const i of [0, 1, 2, 3]) setLegBody(c, P, i, [0, i < 2 ? 0.02 * c.h : 0, i < 2 ? 0.08 * c.lgF : -0.05 * c.lgF], { flat: 0, pt: 0.3, hk: 0.2 });
-    P.neckP = 0.05; P.neckY = 0.35; P.headY = 0.25; P.headR = -0.2; P.headP = 0.1;
-    P.lidUL = P.lidUR = 1; P.tongue = 0.7; P.droop = 1; P.jaw = 0.28; P.quiet = 1;
-    P.tailUp = -0.4; P.tailCurl *= 0.1; P.wag = 0; P.earUp = -0.3;
+    // flopped on its side: legs loose and slightly bent, paws curled, tongue out, eyes shut (one peeks)
+    const L = c.L, pr = c.rest.pelvis, h = c.h, lgF = c.lgF;
+    P.roll = Math.PI / 2 * 0.98; P.py = L.rRx * 0.9 - pr[1]; P.pitch = 0.02; P.bend = -0.1;
+    for (const i of [0, 1]) setLegBody(c, P, i, [(i ? -1 : 1) * 0.02 * h, lgF * (0.2 + 0.06 * i), lgF * (0.3 - 0.05 * i)], { flat: 0, pt: -0.9, hk: 0 });
+    for (const i of [2, 3]) setLegBody(c, P, i, [(i === 2 ? 1 : -1) * 0.03 * h, lgF * (0.12 + 0.05 * (i - 2)), lgF * (0.2 - 0.04 * (i - 2))], { flat: 0, pt: -0.5, hk: 0.75 });
+    P.neckP = 0.08; P.neckY = 0.15; P.headY = 0.1; P.headR = 0.05; P.headP = 0.12;
+    P.lidUL = P.lidUR = 1; P.tongue = 0.85; P.droop = 1; P.jaw = 0.3; P.quiet = 1;
+    P.tailUp = -0.5; P.tailCurl *= 0.1; P.wag = 0; P.earUp = -0.4;
     P.breath *= 0.3;
+    // a peek: one eye opens for a moment now and then
+    const pk = bump(fract(c.T / 5.5), 0.55, 0.7);
+    P.lidUR = 1 - 0.75 * pk;
   },
   roll(c, P) {
     const k = c.t / ONE_SHOTS.roll;

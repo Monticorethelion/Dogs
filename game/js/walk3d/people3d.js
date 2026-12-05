@@ -40,7 +40,8 @@ export function makePerson(spec = {}, { scale = 1 } = {}) {
   const torsoGeo = g.build();
   const torso = new THREE.Mesh(torsoGeo, MAT); torso.castShadow = true; body.add(torso);
   // limbs (pivot at the joint)
-  const lg = new Geo(); lg.add(P.cyl, { p: [0, -0.74, 0], s: [0.13, 0.74, 0.13] }, pants); lg.add(P.box, { p: [0, -0.74, 0.04], s: [0.14, 0.09, 0.24] }, spec.shoes || '#4a3a34');
+  const lg = new Geo(); lg.add(P.cyl, { p: [0, -0.7, 0], s: [0.14, 0.7, 0.14] }, pants); lg.add(P.sph, { p: [0, -0.36, 0], s: [0.135, 0.16, 0.135] }, pants);
+  lg.add(P.sph, { p: [0, -0.72, 0.05], s: [0.15, 0.1, 0.27] }, spec.shoes || '#4a3a34'); lg.add(P.sph, { p: [0, -0.76, 0.06], s: [0.16, 0.05, 0.29] }, '#f3ede4');
   const ag = new Geo(); ag.add(P.cyl, { p: [0, -0.54, 0], s: [0.1, 0.54, 0.1] }, coat); ag.add(P.sph, { p: [0, -0.58, 0], s: 0.11 }, skin);
   const legGeo = lg.build(), armGeo = ag.build();
   const limb = (geo, x, y) => { const p = new THREE.Group(); p.position.set(x, y, 0); const m = new THREE.Mesh(geo, MAT); m.castShadow = true; p.add(m); body.add(p); return p; };
@@ -75,11 +76,17 @@ export function makePerson(spec = {}, { scale = 1 } = {}) {
     head(out = new THREE.Vector3()) { torso.updateWorldMatrix(true, false); return out.set(0, 1.75, 0).applyMatrix4(torso.matrixWorld); },
     hitMeshes: [torso],
     // fade(a): 1 = solid; <1 swaps to a private see-through material (used when the person blocks the camera's view of the dog)
+    // armOnly(true): only the leash arm shows (the rest of you is out of shot, behind the lens)
+    armOnly(on) {
+      if (on === this._armOnly) return; this._armOnly = on;
+      torso.visible = legL.visible = legR.visible = armR.visible = !on;
+      if (on) armL.children[0].material = MAT;
+    },
     fade(a) {
       a = Math.max(0, Math.min(1, a));
       if (a >= 0.99) { if (fadeMat) { meshes.forEach(m => m.material = MAT); meshes.forEach(m => m.castShadow = true); } return; }
       if (!fadeMat) { fadeMat = MAT.clone(); fadeMat.transparent = true; fadeMat.depthWrite = false; }
-      fadeMat.opacity = a; meshes.forEach(m => { m.material = fadeMat; });
+      fadeMat.opacity = a; meshes.forEach(m => { m.material = fadeMat; }); if (this._armOnly) armL.children[0].material = MAT;
     },
     dispose() { if (fadeMat) fadeMat.dispose(); torsoGeo.dispose(); legGeo.dispose(); armGeo.dispose(); root.removeFromParent(); if (--users <= 0 && MAT) { MAT.dispose(); MAT = null; users = 0; } },
   };

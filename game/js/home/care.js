@@ -10,14 +10,15 @@ import { clamp, useItem } from '../state.js';
 import { ITEMS } from '../data/items.js';
 import { coatOf } from '../dog/proportions.js';
 import { ROOM, freeSpot, pushOut } from '../room3d/layout.js';
-import { jugMesh, bagMesh, boneMesh, brushMesh, spongeMesh, towelMesh, showerMesh, tubMesh, tuftGeometry } from '../room3d/props.js';
+import { jugMesh, bagMesh, boneMesh, brushMesh, spongeMesh, towelMesh, showerMesh, tubMesh, tuftGeometry, foamGeometry } from '../room3d/props.js';
 import { disposeTree } from '../room3d/kit.js';
 import { foodColor, goEat, goDrink } from './brain.js';
+import { drawGrip } from './closeup.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 const wrapA = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 function shadeHex(hex, amt) {
   if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return hex || '#8a5a39';
@@ -31,7 +32,7 @@ export function createPour(env, kind, itemId) {
   const bowl = kind === 'water' ? ROOM.water : ROOM.food;
   const mesh = kind === 'water' ? jugMesh() : bagMesh(itemId === 'premium_food' ? '#7fb2d9' : itemId === 'puppy_food' ? '#f4a7b9' : (ITEMS[itemId]?.c1 || '#f2c14e'));
   env.scene.add(mesh);
-  env.focus({ target: [bowl.x + 0.2, 0.1, bowl.z], dist: env.fit(0.5), pitch: 0.85, yaw: 0.95 }, 0.7);
+  env.focus({ target: [bowl.x + 0.18, 0.12, bowl.z], dist: Math.max(1.1, env.fit(0.42)), pitch: 0.62, yaw: -0.3 }, 0.7);
   const p = {
     kind, itemId, t: 0, dur: 1.6, done: false, poured: false, mesh,
     update(dt) {
@@ -89,10 +90,10 @@ export function giveTreat(env, itemId) {
   // the dog comes right up to the front of the room, sits up and begs; the biscuit flies from your hand
   const g = env.planePoint({ x: W / 2 + 30, y: env.bottom() - 170 }, 0) || v3(0, 0, 0.9);
   let spot = pushOut(g.x, g.z, a.rad);
-  spot = { x: clamp(spot.x, -1.0, 1.0), z: clamp(spot.z, -0.75, 0.8) }; // off the walls: the wall stubs must not hide the dog
+  spot = env.nearSpot ? env.nearSpot(a, spot) : { x: clamp(spot.x, -1.0, 1.0), z: clamp(spot.z, -0.75, 0.8) }; // open floor, off the walls
   const bone = boneMesh(it.c1 || '#e8c08c'); env.scene.add(bone); bone.visible = false;
   const fly = { t: -1, from: new THREE.Vector3(), done: false };
-  env.followDog && env.followDog(a, 'near');
+  env.followDog && env.followDog(a, 'near', spot);
   a.plan([
     { type: 'goto', x: spot.x, z: spot.z, run: true, stop: 0.06, expression: 'excited', tailWag: 1, tag: 'treat', face: 'camera' },
     { type: 'pose', pose: 'beg', dur: 1.0, expression: 'excited', tailWag: 1, face: 'camera', lookAt: () => bone.visible ? bone.position : 'camera', tag: 'treat', onStart: () => { env.sfx('yip'); fly.t = 0; } },
@@ -106,15 +107,28 @@ export function giveTreat(env, itemId) {
     { type: 'pose', pose: 'sit', dur: 1.5, expression: 'happy', tailWag: 1, lookAt: 'camera', face: 'camera', onStart: () => env.sfx('lick') },
   ]);
   return {
-    fly, done: false,
+    fly, done: false, spot, age: 0,
     update(dt) {
-      const hand = env.rayPoint({ x: W / 2 - 80, y: env.bottom() - 60 }, 0.7);
-      if (fly.t < 0) { bone.visible = true; bone.position.copy(hand); bone.position.y += Math.sin(env.time() * 4) * 0.01; bone.rotation.set(0.3, env.time(), 0); fly.from.copy(bone.position); return; }
+      this.age += dt;
+      if (this.age > 0.4 && fly.t < 0 && !a.isDoing('treat')) { this.done = true; return; } // interrupted: put it away
+      if (fly.t < 0) { this.late(); return; }
       fly.t += dt;
       const k = ease(fly.t / 0.45); a.mouth(_v);
       bone.position.lerpVectors(fly.from, _v, k); bone.position.y += Math.sin(k * Math.PI) * 0.15; bone.rotation.z = k * 8;
       if (fly.t > 0.45) { bone.visible = false; }
       if (fly.t > 0.5) this.done = true;
+    },
+    // held in your hand in camera space: placed after the camera has moved this frame (render3), so it never lags behind
+    late() {
+      if (fly.t >= 0 || this.done) return;
+      const hand = env.rayPoint({ x: W / 2 - 90, y: env.bottom() - 190 }, 0.95);
+      bone.visible = true; bone.position.copy(hand); bone.position.y += Math.sin(env.time() * 4) * 0.01; bone.rotation.set(0.3, env.time(), 0); fly.from.copy(bone.position);
+    },
+    // your hand holding the biscuit out, until it is tossed
+    draw2d(ctx) {
+      if (fly.t >= 0 || !bone.visible) return;
+      const q = gfx.toLogical(bone.position); if (q.behind) return;
+      drawGrip(ctx, q.x + 6, q.y + 22, 1.25, -0.25 + Math.sin(env.time() * 3) * 0.05);
     },
     dispose() { env.scene.remove(bone); disposeTree(bone); },
   };
@@ -177,11 +191,11 @@ export function createBrush(env) {
   const mat = new THREE.Mesh(new THREE.CircleGeometry(0.5 * Math.max(0.8, size), 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#a9d6f0', roughness: 1 }));
   mat.position.set(spot.x, 0.01, spot.z); mat.receiveShadow = true; mat.scale.setScalar(0.01); scene.add(mat);
   const brush = brushMesh(); brush.scale.setScalar(clamp(size, 0.7, 1.3)); scene.add(brush);
-  const tuftMat = new THREE.MeshStandardMaterial({ color: dark, roughness: 0.9 });
+  const tuftMat = new THREE.MeshStandardMaterial({ color: shadeHex(coat.base, 0.3), roughness: 0.95 }); // loose, fluffy undercoat (not dark spikes)
   const tufts = coatInstances(a, tuftGeometry(), tuftMat, 220);
   const ang0 = Math.atan2(env.camera.position.x - spot.x, env.camera.position.z - spot.z);
   const b = {
-    kind: 'brush', progress: 0, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean, t: 0,
+    kind: 'brush', spot, progress: 0, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean, t: 0,
     cells: null, bliss: 0, kick: 0, kickT: 0, shook: false, last: null, hit: null, upT: 0,
     stages: [
       { pose: 'sit', face: 0, label: 'Chest and ears', keep: h => h.region !== 'chin' },
@@ -342,20 +356,22 @@ export function createBath(env) {
   const sponge = spongeMesh(), towel = towelMesh(), shower = showerMesh();
   const tsz = clamp(a.h / 0.4, 0.7, 1.4); sponge.scale.setScalar(tsz); towel.scale.setScalar(tsz); shower.scale.setScalar(tsz);
   scene.add(sponge, towel, shower); sponge.visible = towel.visible = shower.visible = false;
-  const latherMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3, transparent: true, opacity: 0.95 });
-  const lather = coatInstances(a, new THREE.IcosahedronGeometry(1, 1), latherMat, 240);
+  // foam: soft white clumps (several puffs each) that pile up and grow where you keep scrubbing
+  const latherMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, emissive: '#ffffff', emissiveIntensity: 0.32 });
+  const FOAM_MAX = 120;
+  const lather = coatInstances(a, foamGeometry(), latherMat, FOAM_MAX);
   const streamMat = new THREE.MeshBasicMaterial({ color: '#bfe6fa', transparent: true, opacity: 0.45, depthWrite: false });
   const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 1, 12, 1, true), streamMat); stream.visible = false; scene.add(stream);
   const from = { x: a.x, z: a.z };
   const bath = {
-    kind: 'bath', phase: 'enter', t: 0, progress: 0, rinseP: 0, blobs: [], cells: null, done: false, startClean: a.dog.needs.clean,
+    kind: 'bath', spot: { x: T.x, z: T.z }, phase: 'enter', t: 0, progress: 0, rinseP: 0, blobs: [], cells: null, done: false, startClean: a.dog.needs.clean,
     last: null, down: false, snd: 0, nozzle: null, idleT: 0, total: 0, shakeT: 0, splats: [], hit: null, towelT: 0,
     start() {
       a.plan([]); a.noFloorClamp = true;
       this.task = { type: 'pose', pose: 'stand', dur: Infinity, tag: 'bath', ignoreFinger: true, expression: shy ? 'sad' : 'curious', tailWag: shy ? 0.2 : 0.7, face: ang0 + 0.85, lookAt: () => this.look(), noTurn: true };
       a.plan([this.task]);
       env.sfx(shy ? 'whine' : 'yip');
-      env.focus({ target: [T.x, floorY + a.h * 0.75, T.z], dist: env.fit(Math.max(a.h * 1.2 + 0.12, 0.42)), pitch: 0.42 }, 0.8);
+      env.focus({ target: [T.x, floorY + a.h * 0.7, T.z], dist: env.fit(Math.max(a.h * 0.95 + 0.1, 0.34)), pitch: 0.4 }, 0.8);
     },
     look() { return this.phase === 'rinse' && this.nozzle ? this.nozzle : this.hit && this.down ? this.hit.point : 'camera'; },
     grid() {
@@ -367,8 +383,13 @@ export function createBath(env) {
           c.v = best ? best.v : 0;
         }
       }
+      if (this.phase === 'enter') return this.cells || []; // still hopping in: sample once it stands in the tub
+      if (this.cells && this.cells.length < 40 && (this.resamples || 0) < 3 && this.t - (this.cellT || 0) > 0.6) { this.resamples = (this.resamples || 0) + 1; // sampled mid-hop or mid-camera move: sample again
+        const old = this.cells; this.cells = null; this.grid();
+        for (const c of this.cells) { let best = null, bd = 1e9; for (const o of old) { const d = o.local.distanceTo(c.local); if (d < bd) { bd = d; best = o; } } c.v = best && bd < 0.05 ? best.v : 0; }
+      }
       if (!this.cells) {
-        this.cellPose = a.pose;
+        this.cellPose = a.pose; this.cellT = this.t;
         const hy = a.head(v3(0, 0, 0)).applyMatrix4(_m.copy(a.holder.matrixWorld).invert()).y;
         this.cells = sampleCoat(env, a, h => h.region !== 'chin' && h.point.y > a.base + floorY * 0.2 + 0.02 && (h.region !== 'head' || h.point.clone().applyMatrix4(_m.copy(a.holder.matrixWorld).invert()).y > hy + 0.01));
         if (this.cells.length < 6) this.cells = sampleCoat(env, a, null);
@@ -396,14 +417,22 @@ export function createBath(env) {
       const face = h.region === 'chin' || (h.region === 'head' && cur.y < a.head(v3(0, 0, 0)).applyMatrix4(_m.copy(a.holder.matrixWorld).invert()).y + 0.01);
       if (face) { if (Math.random() < 0.3) env.fx.spawn3('bubble', h.point, { v: [R(-0.1, 0.1), R(0.2, 0.4), R(-0.1, 0.1)], life: 1.2, size: R(14, 24) }); }
       else {
-        const steps = Math.max(1, Math.floor(d / 0.012));
-        for (let i = 0; i < steps && this.blobs.length < 240; i++) {
-          const q = prev.clone().lerp(cur, (i + 1) / steps).add(v3(R(-0.01, 0.01), R(-0.01, 0.01), R(-0.01, 0.01)).multiplyScalar(size));
-          this.blobs.push({ p: q, r: R(0.016, 0.03) * size, r0: 0, n: h.normal ? h.normal.clone() : v3(0, 1, 0) });
+        // foam builds up under the sponge: grow the clump already there, or start a new one beside the stroke
+        this.foamAcc = (this.foamAcc || 0) + d;
+        const nrm = h.normal ? h.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(_m.copy(a.holder.matrixWorld).invert())).normalize() : v3(0, 1, 0);
+        while (this.foamAcc > 0.018 * size) {
+          this.foamAcc -= 0.018 * size;
+          const q = cur.clone().add(v3(R(-1, 1), R(-0.6, 1), R(-1, 1)).multiplyScalar(0.018 * size));
+          let near = null, nd = 0.03 * size;
+          for (const l of this.blobs) { const e = l.p.distanceTo(q); if (e < nd) { nd = e; near = l; } }
+          const rMax = 0.034 * size;
+          if (near && near.r < rMax) near.r = Math.min(rMax, near.r + 0.004 * size);
+          else if (this.blobs.length < FOAM_MAX) this.blobs.push({ p: q, r: R(0.009, 0.016) * size, r0: 0, n: nrm.clone().lerp(v3(0, 1, 0), 0.35).normalize(), spin: R(0, 6.28), sq: R(0.75, 1.15) });
+          else if (near) near.r = Math.min(rMax * 1.15, near.r + 0.002 * size);
         }
       }
       sweepLocal(this.grid(), prev, cur, Math.max(0.035, 0.07 * size), (c, w) => { c.v = Math.min(1, c.v + Math.max(w, 0.3) * d / (0.035 * size)); });
-      this.progress = Math.min(1, this.cells.reduce((s, c) => s + Math.min(1, c.v * 1.25), 0) / this.cells.length / 0.92);
+      this.progress = Math.min(1, this.cells.reduce((s, c) => s + Math.min(1, c.v * 1.25), 0) / this.cells.length / 0.86);
       a.dog.needs.clean = clamp(Math.max(a.dog.needs.clean, this.startClean + (90 - this.startClean) * this.progress));
       if (Math.random() < d / 0.03) env.fx.spawn3('bubble', h.point, { v: [R(-0.15, 0.15), R(0.2, 0.5), R(-0.15, 0.15)], life: R(1.2, 2), size: R(16, 34) });
       this.snd -= d / 0.3; if (this.snd <= 0) { this.snd = 0.2; env.sfx(Math.random() < 0.5 ? 'brush' : 'pop'); }
@@ -463,7 +492,11 @@ export function createBath(env) {
       }
       // lather blobs on the coat
       let i = 0;
-      for (const l of this.blobs) { l.r0 = Math.min(1, l.r0 + dt * 6); setInst(lather, i++, l.p, l.n, Math.max(0.0001, l.r * l.r0)); }
+      for (const l of this.blobs) {
+        l.r0 = Math.min(1, l.r0 + dt * 5); const s = Math.max(0.0001, l.r * (0.4 + 0.6 * ease(l.r0)) * (1 + 0.04 * Math.sin(this.t * 3 + l.spin)));
+        _q.setFromUnitVectors(_up, l.n); _q2.setFromAxisAngle(_up, l.spin); _q.multiply(_q2);
+        _m.compose(l.p, _q, _v.set(s, s * l.sq, s)); lather.setMatrixAt(i++, _m);
+      }
       lather.count = i; lather.instanceMatrix.needsUpdate = true;
       for (const sp of this.splats) sp.t += dt; this.splats = this.splats.filter(sp => sp.t < sp.life);
       // tools
@@ -484,17 +517,24 @@ export function createBath(env) {
         const n = this.nozzle;
         if (n) {
           shower.position.copy(n); shower.rotation.set(0, 0, 0);
-          const sw = 0.07 * clamp(a.h / 0.35, 0.7, 1.5);
-          for (const l of this.blobs) { _v.copy(l.p).applyMatrix4(a.holder.matrixWorld); if (Math.hypot(_v.x - n.x, _v.z - n.z) < sw + l.r) { l.r -= dt * 0.08; l.p.y -= dt * 0.05; } }
-          this.blobs = this.blobs.filter(l => l.r > 0.004);
+          const sw = 0.1 * clamp(a.h / 0.35, 0.7, 1.5), late = this.rinseP > 0.8 ? 3 : 1;
+          for (const l of this.blobs) {
+            _v.copy(l.p).applyMatrix4(a.holder.matrixWorld);
+            const dd = Math.hypot(_v.x - n.x, _v.z - n.z);
+            // under the stream foam melts fast; the run-off carries some away everywhere, so it never stalls
+            const k = dd < sw + l.r ? 0.09 : dd < sw * 2.2 ? 0.035 : 0.012;
+            l.r -= dt * k * late * clamp(a.h / 0.35, 0.7, 1.5); l.p.y -= dt * 0.05 * (k > 0.02 ? 1 : 0.3);
+            if (k > 0.02 && Math.random() < dt * 3) env.fx.spawn3('bubble', _v, { v: [R(-0.1, 0.1), R(-0.2, 0.1), R(-0.1, 0.1)], life: 0.8, size: R(12, 20) });
+          }
+          this.blobs = this.blobs.filter(l => l.r > 0.003);
           const left = this.blobs.reduce((s, l) => s + l.r * l.r, 0);
-          this.rinseP = clamp(1 - left / this.total, 0, 1); this.progress = this.rinseP;
+          this.rinseP = Math.max(this.rinseP, clamp(1 - left / this.total, 0, 1)); this.progress = this.rinseP;
           const top = n.y - 0.03, bot = floorY + 0.1, len = Math.max(0.05, top - bot);
           stream.visible = true; stream.scale.set(1, len, 1); stream.position.set(n.x, bot + len / 2, n.z);
           for (let k = 0; k < 3; k++) env.fx.spawn3('drop', v3(n.x + R(-sw, sw), bot + 0.05, n.z + R(-sw, sw)), { v: [R(-0.8, 0.8), R(0.3, 0.9), R(-0.8, 0.8)], g: 7, floor: floorY + 0.12, life: 0.7, size: R(10, 16), color: '#bfe6fa' });
           if (Math.random() < dt * 4) env.sfx('splash');
         }
-        if (this.rinseP >= 0.97 || this.rinseT > 14) { stream.visible = false; this.shakeOff(); }
+        if (this.rinseP >= 0.97 || !this.blobs.length || this.rinseT > 16) { this.rinseP = this.progress = 1; stream.visible = false; this.shakeOff(); }
       } else stream.visible = false;
       if (this.phase === 'shake') {
         this.shakeT += dt;
