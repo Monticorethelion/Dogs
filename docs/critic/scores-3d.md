@@ -1,10 +1,10 @@
 # 3D critic scores per piece (1-10 vs the reference; 7 = on par, 9+ = beats it)
 
-| Piece | Round 1 | Round 2 | Round 3 |
-|---|---|---|---|
-| 3D dog art and animation | 6 | 6 | 6 |
-| Home room and care (3D) | 6 | 6 | 6 |
-| Walks (3D) | 5 | 6 | 6 |
+| Piece | Round 1 | Round 2 | Round 3 | Round 4 |
+|---|---|---|---|---|
+| 3D dog art and animation | 6 | 6 | 6 | 6 |
+| Home room and care (3D) | 6 | 6 | 6 | 6 |
+| Walks (3D) | 5 | 6 | 6 | 5 |
 
 ## Round 1 biggest flaws
 - Dog (6): up close the dog stops looking alive: sinks into the floor on its back, stiff stick limbs belly-up, wire mouth line, jagged pug mask, expressions too subtle; young and adult look alike.
@@ -20,3 +20,8 @@
 - Dog (6): faces up close: closed eyes read as flat discs, the mouth barely opens (no hinged jaw), collie fur cards spike, pug ears shard in sleep; growth stages too similar; dogs read as clay plush rather than lifelike.
 - Home (6): default view is a far-off diorama with small dogs and an empty band; close-up poses (back pet, belly roll, brush tummy) turn dogs into legless blobs; bath rinse skips itself; neglect toasts contradict each other.
 - Walks (6): the blocky owner figure hides the dog or pushes it off screen; props clip (tree through bench); night is only a tint; leash attaches at the belly; events staged off camera; people look much rougher than the dogs.
+
+## Round 4 biggest flaws (after fix loop 3; paused here at Monti's request)
+- Dog (6): the new hinged jaw made resting/happy faces look like a grimace: teeth row, torn jaw corners, tongue floating on the chin; husky ages look alike; beagle/dachshund ears and husky tail weak; patch edges jagged.
+- Home (6): same grimace in every close-up; camera can end inside a dog (Play menu); bed and polygonal props crowd close-ups; faceted bath foam; dirt looks like mould; toasts cover the dog.
+- Walks (5): follow camera loses event targets (poop, puddle, bowl, squirrel, friend); NPC legs fill the screen; Side/High modes and park entry frame badly; close cam shows bare pavement and a giant shoe; leash looks like it comes from the rump; 2D icons for finds.
