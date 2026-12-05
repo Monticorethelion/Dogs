@@ -93,7 +93,7 @@ export function gait(c, P, dt, w = 1) {
   const vn = v / Math.sqrt(9.8 * lg);
   const gt = sm((vn - 0.42) / 0.3), gg = sm((vn - 1.15) / 0.35); // walk->trot, trot->gallop
   const duty = lerp(lerp(0.64, 0.44, gt), 0.32, gg);
-  let sw = lg * clamp(0.5 + 0.28 * vn, 0.45, 0.78) * (1 - 0.15 * c.D.pp);
+  let sw = lg * clamp(0.5 + 0.28 * vn, 0.45, 0.78) * (1 - 0.15 * c.D.pp) * (1 - 0.25 * c.D.sen); // seniors: short, stiff steps
   const fmin = 0.75 * Math.sqrt(0.32 / lg) * c.D.walkHz;
   let f = v > 1e-4 ? v * duty / sw : 0;
   if (f < fmin) { f = fmin; sw = v * duty / f; }
@@ -112,7 +112,7 @@ export function gait(c, P, dt, w = 1) {
       dz = sw * (-0.5 + e);
       const sn = Math.sin(Math.PI * s);
       dy = lift * sn * (i < 2 ? 1 : 0.85);
-      pt = -(i < 2 ? 1.1 : 0.6) * sn * gw; flat = 1 - 0.9 * sn * gw;
+      pt = -(i < 2 ? 1.1 : 0.6) * sn * gw * (1 - 0.55 * c.D.sen); flat = 1 - 0.9 * sn * gw * (1 - 0.4 * c.D.sen);
     }
     const l = P.legs[i];
     const front = i < 2;
@@ -125,7 +125,8 @@ export function gait(c, P, dt, w = 1) {
   // body motion
   const bob = lg * (0.022 * (1 - gg) + 0.012 * c.D.pp) * gw * Math.min(1, vn * 2);
   P.py += -bob * Math.cos(ph * TAU * 2) - 0.03 * lg * gg * gw;
-  P.roll += 0.035 * (1 - gt) * gw * Math.sin(ph * TAU);
+  P.roll += (0.035 + 0.04 * c.D.sen) * (1 - gt) * gw * Math.sin(ph * TAU);
+  P.neckP -= 0.07 * c.D.sen * gw * Math.abs(Math.sin(ph * TAU * 2)); // old dogs nod with each step
   P.headY += 0.05 * (1 - gt) * gw * Math.sin(ph * TAU);
   P.neckP += 0.06 * gw * Math.cos(ph * TAU * 2) * (1 - gg) - 0.12 * gt * gw - 0.1 * gg * gw;
   if (gg > 0) {
@@ -395,13 +396,13 @@ export class Animator {
     this.override = null; // { name, t, dur } internal (idle sit, petting belly...)
     this.idle = { next: 2 + Math.random() * 3, kind: null, t: 0, dur: 0, look: null };
     this.ctx = { L, D, rest, st: this.st, h: L.withers, lg: L.front[0].S[1], lgF: L.front[0].S[1] - L.front[0].W[1], sp: 0, turn: 0, T: 0, t: 0,
-      foldBase: D.earType === 'tipped' ? 1.7 * D.stiff + 0.6 * (1 - D.stiff) : D.earType === 'prick' ? (1 - D.stiff) * 1.5 : 0 };
+      foldBase: D.earType === 'tipped' ? 1.05 * D.stiff + 0.6 * (1 - D.stiff) : D.earType === 'prick' ? (1 - D.stiff) * 1.5 : 0 };
     this.first = true;
   }
   setLayout(D, L, rest) {
     this.D = D; this.L = L; this.rest = rest;
     Object.assign(this.ctx, { L, D, rest, h: L.withers, lg: L.front[0].S[1], lgF: L.front[0].S[1] - L.front[0].W[1],
-      foldBase: D.earType === 'tipped' ? 1.7 * D.stiff + 0.6 * (1 - D.stiff) : D.earType === 'prick' ? (1 - D.stiff) * 1.5 : 0 });
+      foldBase: D.earType === 'tipped' ? 1.05 * D.stiff + 0.6 * (1 - D.stiff) : D.earType === 'prick' ? (1 - D.stiff) * 1.5 : 0 });
   }
   setAction(name, o = {}) {
     if (!POSES[name] || name[0] === '_') name = 'stand';

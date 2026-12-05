@@ -23,7 +23,8 @@ export function createPetting(env) {
       const was = actor.pose;
       const base = this.rolled ? 'belly' : (was === 'sleep' || was === 'lie') ? 'lie' : 'sit';
       this.base = base === 'belly' ? 'sit' : base;
-      this.task = actor.hold(base, { tag: 'held', ignoreFinger: true, expression: 'happy', tailWag: 0.8, lookAt: () => this.lookPoint(), noTurn: true });
+      const nd = actor.dog.needs, needy = Math.min(nd.hunger, nd.thirst) < 25;
+      this.task = actor.hold(base, { tag: 'held', ignoreFinger: true, expression: needy ? 'sad' : 'happy', tailWag: needy ? 0.25 : 0.8, lookAt: () => this.lookPoint(), noTurn: true });
       actor.memo.sat = actor.memo.sat || 0;
       if (was === 'sleep') actor.emote('heart', 1.4);
       if (hit) actor.d3.pet({ point: hit.point, region: hit.region });
@@ -66,6 +67,19 @@ export function createPetting(env) {
       if (isRough) return;
       this.acc += d;
       const v = this.task;
+      // a starving / parched dog takes comfort from you, but it can't really enjoy a fuss until it has eaten
+      const nd = a.dog.needs, needy = Math.min(nd.hunger, nd.thirst) < 25;
+      if (needy) {
+        v.expression = 'sad'; v.tailWag = 0.25; this.backRub = 0;
+        while (this.acc > 70) {
+          this.acc -= 70; this.units++;
+          a.dog.bond = clamp(a.dog.bond + 0.3 * (1 - a.dog.bond / 130)); a.dog.needs.fun = clamp(a.dog.needs.fun + 0.3);
+          if (env.onPetUnit) env.onPetUnit(a, { region, speed, units: this.units });
+          if (this.units % 3 === 1) env.fx.hearts3(up(pt, 0.03), 1);
+          if (this.units % 6 === 2) { env.sfx('whine'); a.emote(nd.hunger < nd.thirst ? 'food' : 'water', 1.8); env.fx.text3(up(pt, 0.12), nd.hunger < nd.thirst ? 'So hungry...' : 'So thirsty...', '#6a7fb0', 22); }
+        }
+        return;
+      }
       switch (region) {
         case 'head': case 'chin': case 'chest':
           v.expression = 'blissful'; v.tailWag = 1;

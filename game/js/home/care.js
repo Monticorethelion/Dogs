@@ -32,7 +32,16 @@ export function createPour(env, kind, itemId) {
   const bowl = kind === 'water' ? ROOM.water : ROOM.food;
   const mesh = kind === 'water' ? jugMesh() : bagMesh(itemId === 'premium_food' ? '#7fb2d9' : itemId === 'puppy_food' ? '#f4a7b9' : (ITEMS[itemId]?.c1 || '#f2c14e'));
   env.scene.add(mesh);
-  env.focus({ target: [bowl.x + 0.18, 0.12, bowl.z], dist: Math.max(1.1, env.fit(0.42)), pitch: 0.62, yaw: -0.3 }, 0.7);
+  // the active dog hears the bag / jug and trots straight over, sits by the bowl wagging, and tucks in once it is full
+  const a0 = env.active(), keen = a0 && !a0.isDoing('bath') && (kind === 'water' ? a0.dog.needs.thirst < 92 : a0.dog.needs.hunger < 92);
+  const pourItem = () => mesh.visible ? [mesh.position] : [];
+  if (keen) {
+    a0.emote(kind === 'water' ? 'water' : 'food', 1.2);
+    if (kind === 'water') goDrink(a0, env.world(), { fromPlayer: true, waitFor: () => p.poured });
+    else goEat(a0, env.world(), { fromPlayer: true, waitFor: () => p.poured });
+    const tag = kind === 'water' ? 'drink' : 'eat';
+    if (env.shot) env.shot('meal', a0, { bowl, item: pourItem, body: 'whole', fill: 0.5, fillW: 0.68, pitch: 0.24, until: x => !x.isDoing(tag) && p.done });
+  } else env.focus({ target: [bowl.x + 0.18, 0.12, bowl.z], dist: Math.max(1.1, env.fit(0.42)), pitch: 0.62, yaw: -0.3 }, 0.7);
   const p = {
     kind, itemId, t: 0, dur: 1.6, done: false, poured: false, mesh,
     update(dt) {
@@ -69,10 +78,11 @@ export function createPour(env, kind, itemId) {
         env.fx.burst3('sparkle', v3(bowl.x, 0.12, bowl.z), 5, { speed: [0.2, 0.5], size: 16 });
         const a = env.active(); if (!a) return;
         const n = a.dog.needs;
+        if (keen && a === a0) { if (!a.isDoing(kind === 'water' ? 'drink' : 'eat')) { if (kind === 'water') goDrink(a, env.world(), { fromPlayer: true }); else goEat(a, env.world(), { fromPlayer: true }); } return; }
         if (kind === 'water') {
-          if (n.thirst < 92) { a.emote('water', 1.2); goDrink(a, env.world(), { fromPlayer: true }); env.followDog && env.followDog(a, 'meal'); } else env.toast(`${a.dog.name} isn't thirsty right now.`);
+          if (n.thirst < 92) { a.emote('water', 1.2); goDrink(a, env.world(), { fromPlayer: true }); env.shot && env.shot('meal', a, { bowl, body: 'whole', fill: 0.5, fillW: 0.68, pitch: 0.24, until: x => !x.isDoing('drink') }); } else env.toast(`${a.dog.name} isn't thirsty right now.`);
         } else {
-          if (n.hunger < 92) { a.emote('food', 1.2); env.sfx('bark'); goEat(a, env.world(), { fromPlayer: true }); env.followDog && env.followDog(a, 'meal'); }
+          if (n.hunger < 92) { a.emote('food', 1.2); env.sfx('bark'); goEat(a, env.world(), { fromPlayer: true }); env.shot && env.shot('meal', a, { bowl, body: 'whole', fill: 0.5, fillW: 0.68, pitch: 0.24, until: x => !x.isDoing('eat') }); }
           else { env.toast(`${a.dog.name} is full. The food will wait in the bowl.`); a.plan([{ type: 'goto', x: bowl.x + 0.45, z: bowl.z, stop: 0.05 }, { type: 'pose', pose: 'sniff', dur: 1.2, expression: 'curious', face: { x: bowl.x, z: bowl.z } }]); }
         }
       }
@@ -93,18 +103,20 @@ export function giveTreat(env, itemId) {
   spot = env.nearSpot ? env.nearSpot(a, spot) : { x: clamp(spot.x, -1.0, 1.0), z: clamp(spot.z, -0.75, 0.8) }; // open floor, off the walls
   const bone = boneMesh(it.c1 || '#e8c08c'); env.scene.add(bone); bone.visible = false;
   const fly = { t: -1, from: new THREE.Vector3(), done: false };
-  env.followDog && env.followDog(a, 'near', spot);
+  if (env.shot) env.shot('treat', a, { body: 'whole', fill: 0.56, fillW: 0.62, pitch: 0.3, until: x => !x.isDoing('treat') });
+  else env.followDog && env.followDog(a, 'near', spot);
   a.plan([
     { type: 'goto', x: spot.x, z: spot.z, run: true, stop: 0.06, expression: 'excited', tailWag: 1, tag: 'treat', face: 'camera' },
-    { type: 'pose', pose: 'beg', dur: 1.0, expression: 'excited', tailWag: 1, face: 'camera', lookAt: () => bone.visible ? bone.position : 'camera', tag: 'treat', onStart: () => { env.sfx('yip'); fly.t = 0; } },
-    { type: 'pose', pose: 'eat', dur: 1.2, expression: 'blissful', tailWag: 1, tag: 'treat', face: 'camera', onStart: x => {
+    { type: 'pose', pose: 'sit', dur: 0.9, expression: 'excited', tailWag: 1, face: 'camera', lookAt: () => bone.visible ? bone.position : 'camera', tag: 'treat', onStart: x => { env.sfx('yip'); x.squashImpulse(0.2); } },
+    { type: 'pose', pose: 'beg', dur: 1.1, expression: 'excited', tailWag: 1, face: 'camera', lookAt: () => bone.visible ? bone.position : 'camera', tag: 'treat', onStart: () => { env.sfx('yip'); fly.t = 0; } },
+    { type: 'pose', pose: 'eat', dur: 2.2, expression: 'blissful', tailWag: 1, tag: 'treat', face: 'camera', onTick: x => { x.d3.chew && x.d3.chew(0.8); }, onEnd: x => { x.d3.chew && x.d3.chew(0); }, onStart: x => {
       env.sfx('eat'); const n = x.dog.needs;
       n.hunger = clamp(n.hunger + (it.fill || 5)); n.fun = clamp(n.fun + (it.happy || 3));
       x.dog.bond = clamp(x.dog.bond + 1 * (1 - x.dog.bond / 130));
       x.head(_v); env.fx.hearts3(_v, 3); env.fx.text3(_v.clone().setY(_v.y + 0.12), 'Yum!', '#c8644a', 26);
       env.save();
     } },
-    { type: 'pose', pose: 'sit', dur: 1.5, expression: 'happy', tailWag: 1, lookAt: 'camera', face: 'camera', onStart: () => env.sfx('lick') },
+    { type: 'pose', pose: 'sit', dur: 2.2, expression: 'happy', tailWag: 1, lookAt: 'camera', face: 'camera', tag: 'treat', onStart: () => env.sfx('lick') },
   ]);
   return {
     fly, done: false, spot, age: 0,
@@ -174,10 +186,18 @@ function setInst(im, i, pos, n, s) { _q.setFromUnitVectors(_up, n); _m.compose(p
 
 // stage spot: where grooming happens (wherever the dog is, nudged off furniture)
 function stageSpot(a, r = 0.45) {
-  let p = pushOut(a.x, a.z, r);
-  const w = ROOM.walk; p = { x: clamp(p.x, w.x0 + 0.2, w.x1 - 0.2), z: clamp(p.z, w.z0 + 0.25, w.z1 - 0.15) };
-  if (!freeSpot(p.x, p.z, r * 0.6)) p = { x: ROOM.center.x, z: ROOM.center.z + 0.2 };
-  return p;
+  // open floor near the dog: off the furniture, the floor cushions, the bowls' mat and the walls
+  const extra = ROOM.cushions.map(c => ({ x: c.x, z: c.z, r: c.r + 0.1 })).concat([{ x: ROOM.food.x, z: (ROOM.food.z + ROOM.water.z) / 2, r: 0.45 }]);
+  const w = ROOM.walk, ok = (x, z) => freeSpot(x, z, r * 0.6, extra);
+  let best = null, bs = -1e9;
+  for (let i = 0; i < 60; i++) {
+    const rr = i ? 0.08 + (i % 8) * 0.1 : 0, an = i * 2.39996;
+    const x = clamp(a.x + Math.cos(an) * rr, w.x0 + 0.25, w.x1 - 0.25), z = clamp(a.z + Math.sin(an) * rr, w.z0 + 0.3, w.z1 - 0.2);
+    if (!ok(x, z)) continue;
+    const sc = -Math.hypot(x - a.x, z - a.z) - Math.abs(x) * 0.15;
+    if (sc > bs) { bs = sc; best = { x, z }; }
+  }
+  return best || { x: ROOM.center.x, z: ROOM.center.z + 0.2 };
 }
 
 // ---------------------------------------------------------------- brushing (close-up on a towel mat)
@@ -191,7 +211,7 @@ export function createBrush(env) {
   const mat = new THREE.Mesh(new THREE.CircleGeometry(0.5 * Math.max(0.8, size), 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#a9d6f0', roughness: 1 }));
   mat.position.set(spot.x, 0.01, spot.z); mat.receiveShadow = true; mat.scale.setScalar(0.01); scene.add(mat);
   const brush = brushMesh(); brush.scale.setScalar(clamp(size, 0.7, 1.3)); scene.add(brush);
-  const tuftMat = new THREE.MeshStandardMaterial({ color: shadeHex(coat.base, 0.3), roughness: 0.95 }); // loose, fluffy undercoat (not dark spikes)
+  const tuftMat = new THREE.MeshStandardMaterial({ color: shadeHex(coat.base, 0.42), vertexColors: true, roughness: 1, emissive: shadeHex(coat.base, 0.2), emissiveIntensity: 0.35 }); // soft matted knots of the coat's own (lighter) undercoat
   const tufts = coatInstances(a, tuftGeometry(), tuftMat, 220);
   const ang0 = Math.atan2(env.camera.position.x - spot.x, env.camera.position.z - spot.z);
   const b = {
@@ -207,7 +227,9 @@ export function createBrush(env) {
     start() {
       env.sfx('pant');
       a.plan([{ type: 'goto', x: spot.x, z: spot.z, run: true, stop: 0.04, tag: 'groom', ignoreFinger: true, noAvoid: true }, this.makeTask()]);
-      env.focus({ target: [spot.x, a.h * 0.7, spot.z], dist: env.fit(a.h * 1.0 + 0.1), pitch: 0.34 }, 0.8);
+      // live close framing: the whole dog fills most of the screen whatever its size or pose (sitting, side-on, belly up)
+      if (env.shot) env.shot('brush', a, { body: 'whole', fill: 0.74, fillW: 0.84, pitch: 0.36, minD: 0.35 + a.h * 1.1, freeze: () => this.ready() || this.down });
+      else env.focus({ target: [spot.x, a.h * 0.7, spot.z], dist: env.fit(a.h * 1.0 + 0.1), pitch: 0.34 }, 0.8);
     },
     makeTask() {
       const st = this.stages[this.si];
@@ -371,7 +393,8 @@ export function createBath(env) {
       this.task = { type: 'pose', pose: 'stand', dur: Infinity, tag: 'bath', ignoreFinger: true, expression: shy ? 'sad' : 'curious', tailWag: shy ? 0.2 : 0.7, face: ang0 + 0.85, lookAt: () => this.look(), noTurn: true };
       a.plan([this.task]);
       env.sfx(shy ? 'whine' : 'yip');
-      env.focus({ target: [T.x, floorY + a.h * 0.7, T.z], dist: env.fit(Math.max(a.h * 0.95 + 0.1, 0.34)), pitch: 0.4 }, 0.8);
+      if (env.shot) env.shot('bath', a, { body: 'whole', fill: 0.7, fillW: 0.82, pitch: 0.4, minD: 0.4 + a.h * 1.1, item: () => [new THREE.Vector3(T.x, floorY + 0.02, T.z)], freeze: () => this.down || ((this.phase === 'scrub' || this.phase === 'towel') && this.t > 2.5 && !a.moving) });
+      else env.focus({ target: [T.x, floorY + a.h * 0.7, T.z], dist: env.fit(Math.max(a.h * 0.95 + 0.1, 0.34)), pitch: 0.4 }, 0.8);
     },
     look() { return this.phase === 'rinse' && this.nozzle ? this.nozzle : this.hit && this.down ? this.hit.point : 'camera'; },
     grid() {

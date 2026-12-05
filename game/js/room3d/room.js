@@ -332,7 +332,8 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
     sun.intensity = 0.55 + 1.65 * day; sun.color.set('#b9c6ff').lerp(new THREE.Color('#fff0d6'), day);
     lamp.intensity = 0.6 + 4.2 * night;
     shadeMat.emissiveIntensity = 0.15 + 0.9 * night; halo.material.opacity = 0.12 + 0.55 * night;
-    beam.material.opacity = 0.28 * day; beam.visible = day > 0.05;
+    beam.material.opacity = 0.28 * day; beam.visible = day > 0.05 && !closeup; // no light wedges cutting through close-ups
+    halo.visible = !closeup;
     // clock
     const d = new Date(now), mins = d.getMinutes() + d.getSeconds() / 60, hrs = (d.getHours() % 12) + mins / 60;
     room.minHand.rotation.z = -mins / 60 * TAU; room.hourHand.rotation.z = -hrs / 12 * TAU;

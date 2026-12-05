@@ -99,6 +99,16 @@ export function createFx(project = null) {
           p.x = q.x; p.y = q.y + (p.dy || 0) * Math.min(1, p.age * 4); p.sx = p.x; p.sy = p.y;
           scl = p.kind === 'text' ? 1 : Math.max(0.35, Math.min(2.2, 1.5 / Math.max(0.2, q.dist)));
         }
+        if (p.kind === 'text' && fx.avoid) { // floating words never sit on a dog's face: lift them above it (or beside it)
+          ctx.font = font(p.size, 900); const tw = ctx.measureText(p.text).width;
+          for (const c of fx.avoid()) {
+            if (Math.abs(p.x - c.x) < tw / 2 + c.r * 0.9 && Math.abs(p.y - c.y) < p.size * 0.6 + c.r * 0.9) {
+              const upY = c.y - c.r * 0.9 - p.size * 0.75;
+              if (upY > (fx.top || 0) + p.size) p.y = upY; else p.x = c.x + (p.x >= c.x ? 1 : -1) * (c.r * 0.9 + tw / 2 + 8);
+            }
+          }
+          p.sx = p.x; p.sy = p.y;
+        }
         ctx.save(); ctx.globalAlpha = Math.max(0, a); ctx.translate(p.x, p.y);
         if (scl !== 1) ctx.scale(scl, scl);
         switch (p.kind) {

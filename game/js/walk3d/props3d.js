@@ -28,21 +28,23 @@ export class Props {
     const tex = this.texOf('item:' + id, 128, 128, (ctx) => { ctx.translate(64, 70); drawItemArt(ctx, id, 0, 0, 2.6); });
     const g = new THREE.Group(), s = this.sprite(tex, size); s.position.y = size * 0.5; g.add(s);
     const glow = this.sprite(this.texOf('glow', 64, 64, (ctx) => { const gr = ctx.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(255,230,150,0.95)'); gr.addColorStop(1, 'rgba(255,217,122,0)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, 64, 64); }), size * 2.2);
-    glow.position.y = size * 0.5; glow.renderOrder = -1; g.add(glow); g.userData.glow = glow; g.userData.spr = s;
+    glow.position.y = size * 0.5; glow.renderOrder = -1; g.add(glow); g.userData.glow = glow; g.userData.spr = s; g.userData.size = size;
     return this.add(g);
   }
-  spot(lit = true) {
+  spot(lit = true, H = 0.4) {
     const tex = this.texOf('spot', 128, 160, (ctx) => drawSpotIcon(ctx, 64, 140, 44, 0.4, { pin: true, lit: true }));
-    const g = new THREE.Group(), s = this.sprite(tex, 0.95); s.scale.set(0.76, 0.95, 1); s.position.y = 1.0; g.add(s);
+    // the "?" pin floats a little above the dog's head height, sized to the dog, so it is in shot with it
+    const k = Math.min(1, Math.max(0.42, 0.25 + H * 1.3)), g = new THREE.Group(), s = this.sprite(tex, 0.95); s.scale.set(0.76 * k, 0.95 * k, 1); s.position.y = 0.25 + H * 1.6; g.add(s);
+    g.scale.set(k, 1, k); s.scale.x /= k;
     const ring = new THREE.Mesh(this.geo(new THREE.RingGeometry(0.42, 0.55, 28).rotateX(-Math.PI / 2)), this.keep(new THREE.MeshBasicMaterial({ color: PAL.butter, transparent: true, opacity: 0.85, depthWrite: false })));
     ring.position.y = 0.07; g.add(ring);
     const disc = new THREE.Mesh(this.geo(new THREE.CircleGeometry(0.5, 24).rotateX(-Math.PI / 2)), this.keep(new THREE.MeshBasicMaterial({ color: '#8a6040', transparent: true, opacity: 0.35, depthWrite: false })));
     disc.position.y = 0.06; g.add(disc);
-    g.userData = { spr: s, ring };
+    g.userData = { spr: s, ring, y0: s.position.y };
     g.visible = lit;
     return this.add(g);
   }
-  updateSpot(g, t) { const u = g.userData; u.spr.position.y = 1.0 + Math.sin(t * 3) * 0.08; const k = (t * 0.9) % 1; u.ring.scale.setScalar(0.6 + k * 1.4); u.ring.material.opacity = 0.9 * (1 - k); }
+  updateSpot(g, t) { const u = g.userData; u.spr.position.y = u.y0 + Math.sin(t * 3) * 0.05; const k = (t * 0.9) % 1; u.ring.scale.setScalar(0.6 + k * 1.4); u.ring.material.opacity = 0.9 * (1 - k); }
   puddle(rx = 1.2, rz = 0.8) {
     const g = new THREE.Group();
     const w = new THREE.Mesh(this.geo(new THREE.CircleGeometry(1, 26).rotateX(-Math.PI / 2)), this.keep(new THREE.MeshStandardMaterial({ color: '#7fb8dc', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.85 })));
@@ -82,6 +84,20 @@ export class Props {
     return this.add(this.mesh((g, P) => {
       g.add(P.boxB, { p: [0, 0.42, 0], s: [1.6, 0.07, 0.45] }, '#c98e5a'); g.add(P.boxB, { p: [0, 0.55, -0.22], s: [1.6, 0.38, 0.06], r: [-0.18, 0, 0] }, '#c98e5a');
       for (const sx of [-0.65, 0.65]) g.add(P.boxB, { p: [sx, 0, 0], s: [0.08, 0.44, 0.42] }, '#5a4a40');
+    }));
+  }
+  ball(H = 0.4) { // a tennis-ball-green toy with a cream seam, sized for this dog's mouth
+    const r = Math.min(0.065, Math.max(0.032, 0.02 + H * 0.1));
+    const m = new THREE.Mesh(this.geo(new THREE.SphereGeometry(r, 14, 10)), this.keep(new THREE.MeshStandardMaterial({ color: '#d7e85a', roughness: 0.75, emissive: '#3a4010' })));
+    const seam = new THREE.Mesh(this.geo(new THREE.TorusGeometry(r * 1.005, r * 0.08, 4, 18)), this.keep(new THREE.MeshStandardMaterial({ color: '#fff6e0', roughness: 0.6 })));
+    seam.rotation.x = 0.5; m.add(seam); m.castShadow = true; m.userData.r = r;
+    return this.add(m);
+  }
+  tree(s = 0.8) {
+    return this.add(this.mesh((g, P) => {
+      g.add(P.trunk, { p: [0, 0, 0], s: [0.32 * s, 2.1 * s, 0.32 * s] }, '#8a5a3c', 0.1);
+      g.add(P.ico, { p: [0, 2.9 * s, 0], s: [2.9 * s, 2.5 * s, 2.9 * s] }, '#6fae55', 0.12);
+      g.add(P.ico0, { p: [0.7 * s, 2.3 * s, 0.3 * s], s: 1.8 * s }, '#5f9f4c', 0.18);
     }));
   }
   critter(kind) {

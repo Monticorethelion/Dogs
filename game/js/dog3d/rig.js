@@ -91,13 +91,7 @@ export class Rig {
     // face
     for (const [k, E] of this.eyes.entries()) {
       const e = E.e, side = k ? -1 : 1;
-      // gaze: yaw about up, pitch about the eye's x axis
-      _q.setFromAxisAngle(Y, P.eyeY); _q2.setFromAxisAngle(e.x ? _x.fromArray(e.x) : X, -P.eyeP);
-      bs[E.eye].quaternion.multiplyQuaternions(_q, _q2);
-      const ax = _x.fromArray(e.x);
-      const lu = (k ? P.lidUR : P.lidUL), ld = (k ? P.lidDR : P.lidDL);
-      bs[E.up].quaternion.setFromAxisAngle(ax, -0.34 + lu * (1.64 - 0.72 * ld));
-      bs[E.dn].quaternion.setFromAxisAngle(ax, -ld * 0.75);
+      // gaze and eyelids are drawn by the eye shader (dog3d.js sets its uniforms from P)
       const bu = k ? P.browR : P.browL;
       bs[E.brow].position.copy(rp[E.brow]).add(_t.set(0, bu * this.L.re * 0.32, 0));
       bs[E.brow].quaternion.setFromAxisAngle(_y.fromArray(e.f), -side * P.browIn * 0.42);

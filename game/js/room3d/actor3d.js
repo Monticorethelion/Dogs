@@ -192,26 +192,36 @@ export class Actor3D {
     this.lastLook = L ? (this.lastLook || new THREE.Vector3()).copy(L) : null;
     d3.lookAt(this.lastLook);
     if (dt > 0) d3.update(dt, now);
-    if (this.carryMesh && this.carryLoose) this.mouth(this.carryMesh.position);
+    if (this.carryWrap && this.carryLoose) this.mouth(this.carryWrap.position);
   }
 
   // ---------------------------------------------------------- carried toys
+  // Toys are sized to the dog's mouth (a puppy carries a smaller-looking duck that never hides its face) and held
+  // centred on the muzzle. The toy's own mesh is wrapped, so it comes back unscaled when it is dropped.
   setCarry(id, mesh = null) {
     if (this.carryMesh) {
       if (!this.carryLoose) this.d3.holdItem(null);
-      if (this.carryMesh.parent) this.carryMesh.parent.remove(this.carryMesh);
+      const w = this.carryWrap; if (w && w.parent) w.parent.remove(w);
+      if (w) w.remove(this.carryMesh);
       if (this.carryOwned) disposeObj(this.carryMesh);
     }
-    this.carry = id || null; this.carryMesh = null; this.carryLoose = false; this.carryOwned = false;
+    this.carry = id || null; this.carryMesh = null; this.carryWrap = null; this.carryLoose = false; this.carryOwned = false;
     if (!id) return null;
     const m = mesh || toyMesh(id); this.carryOwned = !mesh;
-    this.d3.holdItem(m);
-    if (!m.parent && this.parent) { this.parent.add(m); this.carryLoose = true; this.mouth(m.position); }
-    this.carryMesh = m;
+    const r = m.userData.r || 0.05, k = Math.min(1, clamp(this.h * 0.19, 0.024, 0.085) / r);
+    const w = new THREE.Group(); w.name = 'carry'; w.add(m);
+    m.scale.setScalar(k); m.position.set(0, -r * k * 0.45, r * k * 0.25);
+    this.d3.holdItem(w);
+    if (!w.parent && this.parent) { this.parent.add(w); this.carryLoose = true; this.mouth(w.position); }
+    this.carryMesh = m; this.carryWrap = w;
     return m;
   }
   // detach the carried mesh without disposing it (handing it to someone else)
-  dropCarry() { const m = this.carryMesh; if (m) { if (!this.carryLoose) this.d3.holdItem(null); if (m.parent) m.parent.remove(m); } this.carry = null; this.carryMesh = null; this.carryLoose = false; return m; }
+  dropCarry() {
+    const m = this.carryMesh, w = this.carryWrap;
+    if (m) { if (!this.carryLoose) this.d3.holdItem(null); if (w && w.parent) w.parent.remove(w); if (w) w.remove(m); m.scale.setScalar(1); m.position.set(0, 0, 0); }
+    this.carry = null; this.carryMesh = null; this.carryWrap = null; this.carryLoose = false; return m;
+  }
 
   // ---------------------------------------------------------- geometry
   head(out = new THREE.Vector3()) { return this.d3.anchor('head', out); }

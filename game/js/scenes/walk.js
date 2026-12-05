@@ -14,7 +14,7 @@ import * as town from '../walk/town.js';
 import { drawSpotIcon } from '../walk/town.js';
 import { buildTrack } from '../walk/events.js';
 import { drawItemArt } from '../walk/people.js';
-import { createWalk, disposeWalk, walkUpdate, walkDraw, walkDown, walkMove, walkUp, simulate, camOrbit, camZoom, camCycle, CAMS, maybeFork, camGuard } from '../walk3d/run.js';
+import { createWalk, disposeWalk, walkUpdate, walkDraw, walkDown, walkMove, walkUp, simulate, camOrbit, camZoom, camCycle, CAMS, maybeFork, camGuard, camSnap } from '../walk3d/run.js';
 import { DISP, wp, frameAt, V } from '../walk3d/core.js';
 import { EV } from '../walk3d/events3d.js';
 import { PXM, WALK_U } from '../walk3d/world.js';
@@ -167,9 +167,10 @@ function summaryIdle(w, dt) {
   d3.root.position.copy(w.dpos); d3.root.rotation.y = Math.atan2(cam.position.x - w.dpos.x, cam.position.z - w.dpos.z);
   if (w.curAct !== 'sit') { d3.setAction('sit'); w.curAct = 'sit'; }
   d3.setSpeed(0); d3.setExpression('blissful'); d3.setWag(1); d3.lookAt(cam.position); d3.update(dt, game.now());
-  const o = w.owner, op = door.clone().add(V(Math.sin(home.ry + 0.9) * 0.55, 0, Math.cos(home.ry + 0.9) * 0.55));
+  // you stand back on the garden path behind your dog (never between it and the lens), waving
+  const cy = w.rig.goal.yaw, o = w.owner, op = spot.clone().add(V(-Math.sin(cy) * 2.1 + Math.cos(cy) * 1.0, 0, -Math.cos(cy) * 2.1 - Math.sin(cy) * 1.0));
   w.opos.lerp(op, Math.min(1, dt * 2)); o.root.position.copy(w.opos); o.root.rotation.y = Math.atan2(w.dpos.x - w.opos.x, w.dpos.z - w.opos.z);
-  o.armOnly(false); o.leashArm = 0; o.pose = 'stand'; o.pet = 0.8 + Math.sin(w.sumT * 3) * 0.2; o.petTarget = d3.anchor('head', V()); o.fade(1); o.root.visible = true;
+  o.armOnly(false); o.leashArm = 0; o.pose = 'stand'; o.pet = 0; o.wave = 0.35 + Math.sin(w.sumT * 2) * 0.15; o.fade(1); o.root.visible = true;
   o.update(dt, 0); w.leash.mesh.visible = false;
   // frame the dog inside the card's round window (S.sum.win), sized to fill it
   const win = S.sum && S.sum.win;
@@ -179,7 +180,8 @@ function summaryIdle(w, dt) {
   g.dist = Math.max(0.9, (H0 * 1.75 + 0.1) * H / (2 * Math.tan(cam.fov * Math.PI / 360) * px));
   if (win) cam.setViewOffset(W, H, W / 2 - win.x, H / 2 - win.y, W, H); else cam.clearViewOffset();
   if (first) { if (w.cam) w.cam.gather(spot); w.rig.snap(); }
-  if (Math.random() < dt * 1.5) S.sum.hearts.push({ x: (win ? win.x : W / 2) + (Math.random() - 0.5) * 80, y: (win ? win.y : H / 2) - 20, vy: -40 - Math.random() * 30, life: 1.6 });
+  // little hearts drift up beside the dog's face, never over its eyes
+  if (Math.random() < dt * 1.5) { const r = win ? win.r : 90, sd = Math.random() < 0.5 ? -1 : 1; S.sum.hearts.push({ x: (win ? win.x : W / 2) + sd * r * (0.55 + Math.random() * 0.3), y: (win ? win.y : H / 2) + r * 0.25, vy: -40 - Math.random() * 30, life: 1.6 }); }
   w.world.update(dt, w.dpos, cam);
 }
 const flat3 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -271,7 +273,7 @@ function drawSummary(ctx) {
   if (s.lost) { text(ctx, `${s.lost} find${s.lost === 1 ? '' : 's'} rolled away (tap faster!)`, cx + 34, y - 8, { size: 16, align: 'left', color: PAL.terracotta }); y += 42; }
   row('Friends met', friendsL);
   if (visited.length) row('Visited', visited);
-  if (s.nose) row('Followed the nose', `${s.nose} time${s.nose === 1 ? '' : 's'}`, '#3c7a46');
+  if (s.nose) row(`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, '#3c7a46');
   if (s.scooped || s.missed) row('Good citizen', s.missed ? `${s.scooped} scooped, ${s.missed} missed` : `${s.scooped} scooped!`, s.missed ? PAL.terracotta : '#3c7a46');
   if (s.tags) row('Park chase', `${s.tags} tag${s.tags === 1 ? '' : 's'} with new pals`, '#3c7a46');
   if (s.heel || s.dragged) row('Leash manners', [s.heel ? `${s.heel} good heel${s.heel === 1 ? '' : 's'}` : '', s.dragged ? `pulled ahead ${s.dragged}x` : ''].filter(Boolean).join(', '), s.dragged > s.heel ? PAL.terracotta : '#3c7a46');
@@ -530,6 +532,7 @@ const DEBUG_EVENT = {
 };
 import { NEIGHBOURS as NEIGHBOURS_ } from '../walk/people.js';
 walk.debug = {
+  get w() { return S.w; },
   start(route) {
     if (game.sceneName !== 'walk') game.go('walk');
     const dog = selDog(); if (!dog) return 'no dog';
@@ -539,7 +542,12 @@ walk.debug = {
   },
   walk(sec = 5) { if (S.w) simulate(S.w, sec); return this.info(); },
   jump(type, kind) {
-    const w = S.w; if (!w) return 'no walk';
+    let w = S.w; if (!w) return 'no walk';
+    // the park lives in one place: if this loop never passes it, set off on a loop that does
+    if (type === 'park' && !w.events.some(ev => ev.type === 'park' && !ev.started)) {
+      const there = town.shortestPath(town.HOME, 'K'), back = town.shortestPath('K', town.HOME);
+      if (there && back) { const tod = w.todLock ? w.world.tod : null; this.start(there.concat(back.slice(1))); w = S.w; if (tod) this.tod(tod); }
+    }
     if (w.active) { w.active.finish = true; walkUpdate(w, 1 / 30); }
     if (type === 'fork') { // walk on to the next junction with a choice
       for (let i = 0; i < 900 && !(w.active && w.active.type === 'fork'); i++) { simulate(w, 0.2); if (w.active && w.active.type !== 'fork') { w.active.finish = true; walkUpdate(w, 1 / 30); } if (w.ending) break; }
@@ -556,7 +564,7 @@ walk.debug = {
     const f = frameAt(w, s0); w.dyaw = w.oyaw = w.camHead = Math.atan2(f.tx, f.tz);
     w.rig.goal.target.copy(w.dpos); w.rig.goal.yaw = w.camHead + Math.PI - CAMS[0].yaw; w.rig.snap();
     w.leash.snapTo(w.owner.hand(V()), w.d3.anchor('collar', V()));
-    simulate(w, 0.6, { lead: false });
+    simulate(w, 0.6, { lead: false }); camSnap(w);
     return this.info();
   },
   // lead toward a world point for N seconds (to make the dog walk somewhere specific)

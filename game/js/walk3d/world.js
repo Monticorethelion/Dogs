@@ -61,12 +61,25 @@ export function walkable(x, z) {
   if (nearestStreet(x, z, _ns).d <= PAVE_HW) return true;
   return inParkW(x, z) || inHillW(x, z) || beachK(x, z) > -26;
 }
-// push a point back into the walkable area (slides along the pavement edge)
-export function clampWalk(v) {
-  if (walkable(v.x, v.z)) return v;
-  const n = nearestStreet(v.x, v.z, _ns), dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz) || 1;
-  if (beachK(v.x, v.z) > -2 && d < PAVE_HW) { v.x -= 0.3; return v; }
-  v.x = n.x + dx / d * (PAVE_HW - 0.05); v.z = n.z + dz / d * (PAVE_HW - 0.05);
+// junctions: the only places people (and dogs on leads) step off the kerb; zebra crossings are painted there
+const NODEW = Object.values(town.NODES).map(n => toWorld(n.x, n.y));
+export const CROSS_D = ROAD_HW * 1.25 + 1.5, JUNCTION_R = CROSS_D + 1.0;
+export function nearJunction(x, z, r = JUNCTION_R) { for (const p of NODEW) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r && Math.hypot(p.x - x, p.z - z) < r) return true; return false; }
+export const KERB_U = ROAD_HW + 0.34;
+// push a point back into the walkable area (slides along the pavement edge), and off the road except at crossings
+export function clampWalk(v, laneOK = null) {
+  if (!walkable(v.x, v.z)) {
+    const n = nearestStreet(v.x, v.z, _ns), dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz) || 1;
+    if (beachK(v.x, v.z) > -2 && d < PAVE_HW) { v.x -= 0.3; return v; }
+    v.x = n.x + dx / d * (PAVE_HW - 0.05); v.z = n.z + dz / d * (PAVE_HW - 0.05);
+    return v;
+  }
+  const n = nearestStreet(v.x, v.z, _ns);
+  if (n.d < KERB_U && !nearJunction(v.x, v.z) && !(laneOK && laneOK(v.x, v.z))) {
+    let dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz);
+    if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
+    v.x = n.x + dx / d * KERB_U; v.z = n.z + dz / d * KERB_U;
+  }
   return v;
 }
 
@@ -130,7 +143,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
     return c;
   };
   const gy = groundY;
-  const lamps = [], trees = [], houses = [], flowerSpots = [], places = {};
+  const lamps = [], trees = [], houses = [], walls = [], flowerSpots = [], places = {};
 
   // ---- ground (per cell patches, coloured by zone) ----
   const X0 = -110, X1 = 110, Z0 = -130, Z1 = 130, ST = 4;
@@ -204,6 +217,18 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
     const w = toWorld(n.x, n.y), c = cellOf(w.x, w.z).flat, y = gy(w.x, w.z);
     c.add(P.disc, { p: [w.x, y + 0.035, w.z], s: [PAVE_HW * 2.15, 1, PAVE_HW * 2.15] }, C.pave);
     c.add(P.disc, { p: [w.x, y + 0.05, w.z], s: [ROAD_HW * 2.5, 1, ROAD_HW * 2.5] }, C.road);
+    // a zebra crossing over every street that meets here
+    const dirs = (town.ADJ[id] || []).map(m => { const q = town.edgePoint(id, m, 0.05), qw = toWorld(q.x, q.y); return Math.atan2(qw.x - w.x, qw.z - w.z); });
+    for (const da of dirs) {
+      // streets meeting at a tight angle share one crossing (no stripes painted over each other)
+      if (dirs.some(db => db !== da && Math.abs(Math.atan2(Math.sin(db - da), Math.cos(db - da))) < 0.95)) continue;
+      const tx = Math.sin(da), tz = Math.cos(da), nx = -tz, nz = tx;
+      for (let k = -3; k <= 3; k++) {
+        const u0 = k * 0.74 - 0.22, u1 = u0 + 0.44, a0 = CROSS_D - 0.6, a1 = CROSS_D + 0.6;
+        const P4 = (a, u) => { const x = w.x + tx * a + nx * u, z = w.z + tz * a + nz * u; return [x, gy(x, z) + 0.058, z]; };
+        c.ribbon([[P4(a0, u0), P4(a0, u1)], [P4(a1, u0), P4(a1, u1)]], '#f7f1e6');
+      }
+    }
   }
 
   // ---- places: anchors in the widest gap between a node's streets ----
@@ -312,7 +337,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
     }
     const doorW = new THREE.Vector3(dxo, 0, d / 2 + 0.6).applyMatrix4(M);
     houses.push({ x, z, rad: Math.max(w, d) * 0.62, ry, hw: w / 2 + 0.35, hd: d / 2 + 0.45, y0: y, y1: y + h + rh });
-    return { door: doorW, w, d, M, c };
+    return { door: doorW, w, d, M, c, ry };
   }
   // the front garden between the pavement and the house: fence/hedge with a gate, path, flowers
   function garden(H, gd, rnd = r()) {
@@ -322,6 +347,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
     const segs = [[-half, dxo - 0.6], [dxo + 0.6, half]];
     for (const [a, b] of segs) {
       if (b - a < 0.2) continue;
+      { const cw = new THREE.Vector3((a + b) / 2, 0, fz).applyMatrix4(M); walls.push({ x: cw.x, z: cw.z, ry: H.ry ?? 0, hw: (b - a) / 2 + 0.05, hd: 0.35, y0: gy(cw.x, cw.z) - 0.1, y1: gy(cw.x, cw.z) + (kind === 'hedge' ? 1.2 : kind === 'wall' ? 0.72 : 1.0) }); }
       if (kind === 'picket') {
         for (let x = a + 0.1; x < b; x += 0.32) c.solid.add(P.picket, { p: [x, 0, fz], s: [0.1, 0.95, 0.035], parent: M }, C.fence);
         for (const yy of [0.3, 0.68]) c.solid.add(P.boxB, { p: [(a + b) / 2, yy, fz - 0.03], s: [b - a, 0.07, 0.035], parent: M }, C.fence);
@@ -419,8 +445,34 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
     for (let i = 0; i < 6; i++) {
       const a = r() * Math.PI * 2, k = r() * 0.6, x = PARK.x + Math.cos(a) * PARK.rx * k, z = PARK.z + Math.sin(a) * PARK.rz * k;
       if (nearestStreet(x, z).d < PAVE_HW + 2) continue;
-      const c = cellOf(x, z).solid; c.add(P.cyl12, { p: [x, gy(x, z), z], s: [2.6, 0.18, 2.6] }, '#9a6b4a');
-      flowers(c, x, z, 12, 1.0);
+      const c = cellOf(x, z).solid; c.add(P.cyl12, { p: [x, gy(x, z), z], s: [2.9, 0.1, 2.9] }, C.stone); c.add(P.cyl12, { p: [x, gy(x, z), z], s: [2.6, 0.13, 2.6] }, '#7a5a40');
+      flowers(c, x, z, 16, 1.0); (places.beds || (places.beds = [])).push({ x, z, r: 1.5 });
+    }
+    // a gravel loop path with benches and lamps, and a fountain in the middle
+    const ring = (k, i, n) => { const a = i / n * Math.PI * 2; return { x: PARK.x + Math.cos(a) * PARK.rx * k, z: PARK.z + Math.sin(a) * PARK.rz * k, a }; };
+    const NR = 72;
+    for (let i = 0; i < NR; i++) {
+      const A = ring(0.56, i, NR), B = ring(0.56, i + 1, NR);
+      if (nearestStreet(A.x, A.z).d < PAVE_HW + 1.2 || nearestStreet(B.x, B.z).d < PAVE_HW + 1.2) continue;
+      const P4 = (q, u) => { const nx = Math.cos(q.a), nz = Math.sin(q.a); return [q.x + nx * u, gy(q.x + nx * u, q.z + nz * u) + 0.03, q.z + nz * u]; };
+      cellOf(A.x, A.z).flat.ribbon([[P4(A, -0.8), P4(A, 0.8)], [P4(B, -0.8), P4(B, 0.8)]], C.path);
+    }
+    for (let i = 0; i < 7; i++) {
+      const q = ring(0.56, i + 0.5, 7), bx = q.x + Math.cos(q.a) * 1.4, bz = q.z + Math.sin(q.a) * 1.4;
+      if (nearestStreet(bx, bz).d < PAVE_HW + 2) continue;
+      bench(bx, bz, Math.atan2(PARK.x - bx, PARK.z - bz));
+      if (i % 2 === 0) { const lx = q.x + Math.cos(q.a + 0.12) * 1.3, lz = q.z + Math.sin(q.a + 0.12) * 1.3; lamp(lx, lz); }
+    }
+    {
+      const fx = PARK.x, fz = PARK.z, y = gy(fx, fz), c = cellOf(fx, fz);
+      c.solid.add(P.cyl12, { p: [fx, y, fz], s: [3.4, 0.45, 3.4] }, C.stone, 0.05);
+      c.solid.add(P.cyl12, { p: [fx, y, fz], s: [0.5, 1.3, 0.5] }, '#e2d6c4');
+      c.solid.add(P.cyl12, { p: [fx, y + 1.25, fz], s: [1.4, 0.18, 1.4] }, C.stone);
+      c.water.add(P.disc, { p: [fx, y + 0.42, fz], s: [3.1, 1, 3.1] }, '#ffffff');
+      c.water.add(P.disc, { p: [fx, y + 1.44, fz], s: [1.2, 1, 1.2] }, '#ffffff');
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; flowers(c.solid, fx + Math.cos(a) * 3.1, fz + Math.sin(a) * 3.1, 3, 0.3); }
+      places.fountain = { x: fx, z: fz, r: 2.2 };
+      houses.push({ x: fx, z: fz, rad: 1.8, ry: 0, hw: 1.75, hd: 1.75, y0: y, y1: y + 1.6 }); // the camera keeps out of it too
     }
     const pond = places.pond;
     if (pond) {
@@ -528,8 +580,8 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   const hemi = new THREE.HemisphereLight('#dff1ff', '#7aa35a', 1.2); scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff2dc', 2.2);
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
-  const sc = sun.shadow.camera; sc.left = -13; sc.right = 13; sc.top = 13; sc.bottom = -13; sc.near = 1; sc.far = 80;
-  sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.03;
+  const sc = sun.shadow.camera; sc.left = -9; sc.right = 9; sc.top = 9; sc.bottom = -9; sc.near = 10; sc.far = 75; // tight round you two: ~1.8 cm texels
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.025; sun.shadow.radius = 2;
   scene.add(sun, sun.target);
   const lampLights = [0, 1].map(() => { const l = new THREE.PointLight('#ffcf8a', 0, 11, 1.6); scene.add(l); return l; });
   scene.fog = new THREE.Fog('#cfe7f5', 28, 78);
@@ -557,7 +609,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   const SKY = {
     morning: { top: '#8fcdf2', hor: '#ffe7c7', fog: '#f4e6d4', sun: ['#ffe2b8', 2.0], hemi: ['#e8f3ff', '#8aa86a', 1.25], glow: '#d8e6ee', el: 0.45, az: -0.9, lamp: 0, cloud: '#c7cddc', star: false },
     day: { top: '#69b9ee', hor: '#d9f0fb', fog: '#cfe7f5', sun: ['#fff4e0', 2.4], hemi: ['#e3f2ff', '#86a861', 1.3], glow: '#cfe1ef', el: 0.95, az: 0.4, lamp: 0, cloud: '#b8c4d8', star: false },
-    evening: { top: '#7d79c4', hor: '#ffc89a', fog: '#e9b9a0', sun: ['#ffb27a', 1.7], hemi: ['#ffd9c8', '#6f7f5a', 1.0], glow: '#ffe2a6', el: 0.25, az: 2.2, lamp: 0.6, cloud: '#e6a6a0', star: false },
+    evening: { top: '#7d79c4', hor: '#ffd0a8', fog: '#e6c9bd', sun: ['#ffd2a4', 1.75], hemi: ['#e6e0f0', '#7c9a5e', 1.15], glow: '#ffe2a6', el: 0.4, az: 2.2, lamp: 0.6, cloud: '#e6a6a0', star: false },
     night: { top: '#1b2550', hor: '#5a64a0', fog: '#46508a', sun: ['#b8c8ff', 1.1], hemi: ['#8a9ad8', '#3a4a3a', 1.05], glow: '#ffd98a', el: 0.9, az: -0.6, lamp: 1, cloud: '#4a5488', star: true },
   };
   let cur = null;
@@ -579,7 +631,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   let time = 0;
   const _v = new THREE.Vector3(), _bc = new THREE.Color();
   const world = {
-    scene, places, lamps, trees, houses, flowerSpots, signs, groundY, walkable, clampWalk, nearestStreet, park: PARK, hill: HILL,
+    scene, places, lamps, trees, houses, walls, flowerSpots, signs, groundY, walkable, clampWalk, nearestStreet, park: PARK, hill: HILL, inPark: inParkW, PAVE_HW,
     get tod() { return cur.id; }, setTod,
     // focus: the dog's position (shadows, lamp pools and culling follow it)
     update(dt, focus, camera) {

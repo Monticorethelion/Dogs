@@ -21,17 +21,19 @@ import { makeLeash } from './leash3d.js';
 import { Props } from './props3d.js';
 import { Npc } from './npc.js';
 import { EV } from './events3d.js';
-import { makeCamBrain } from './cam3d.js';
+import { makeCamBrain, camPos } from './cam3d.js';
 import { PACE, DISP, V, wp, frameAt, scr, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, collectItem, curNeeds, nameOf, itemName, dogHead, flat, ease } from './core.js';
 
 const HURRY_S = 2.6, MAX_FORKS = 2, FORK_MIN_T = 10;
 const SHORT = { bakery: 'Bakery', pond: 'Pond', park: 'Park', cafe: 'Café', shop: 'Market Lane', foster: 'Foster Centre', hill: 'Lookout Hill', beach: 'Beach', garden: 'Daisy Row', home: 'Home' };
 const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _h = new THREE.Vector3(), _c = new THREE.Vector3();
+// which street the loop runs along at route distance s
+function keyAt(w, s) { const a = w.path.at(s, {}); return w.world.nearestStreet(a.x, a.z, {}).key; }
 const angTo = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 // yaw: how far the lens swings off "right behind" toward the road side (rad); pitch; k: distance factor
-const CAMS = [{ name: 'Follow', yaw: 1.0, pitch: 0.3, k: 1, auto: true }, { name: 'Side', yaw: 1.5, pitch: 0.22, k: 0.95 }, { name: 'High', yaw: 0.5, pitch: 0.88, k: 1.3 }, { name: 'Face', yaw: 2.5, pitch: 0.14, k: 0.75 }];
+const CAMS = [{ name: 'Follow', yaw: 1.1, pitch: 0.56, k: 1, auto: true }, { name: 'Side', yaw: 1.45, pitch: 0.32, k: 0.95 }, { name: 'High', yaw: 0.75, pitch: 0.92, k: 1.25 }, { name: 'Face', yaw: 2.45, pitch: 0.2, k: 0.8 }];
 const _T = new THREE.Vector3(), _CH = new THREE.Vector3();
-const _pov = new THREE.Vector3();
+const _hip = new THREE.Vector3(), _feet = new THREE.Vector3();
 
 // ===================================================================== create / dispose
 export function createWalk({ dog, P, stage, seed, track, route, routeM, hooks }) {
@@ -59,8 +61,8 @@ export function createWalk({ dog, P, stage, seed, track, route, routeM, hooks })
     world, props, d3, owner, leash, path, rig, trail, ringM, camBase: base,
     events: [], evI: 0, active: null, forks: 0, forkS: 0,
     t: 0, prog: 0, lastProg: 0, total: path.total,
-    opos: wp({ path, world }, 0.2, WALK_U + 0.5), ovel: V(), oyaw: 0,
-    dpos: wp({ path, world }, 1.6, WALK_U - 0.3), dvel: V(), dyaw: 0, dspeed: 0,
+    opos: wp({ path, world }, 3.4, WALK_U + 0.5), ovel: V(), oyaw: 0,
+    dpos: wp({ path, world }, 4.8, WALK_U - 0.3), dvel: V(), dyaw: 0, dspeed: 0,
     fingerLead: false, leadTo: null, finger: null, ptrs: new Map(),
     tens: 0, strain: 0, brace: false, hand: V(), yank: 0, shake: 0, hurry: 0,
     act: 'stand', curAct: 'stand', expr: 'happy', curExpr: '', wag: 0.7, look: null,
@@ -70,8 +72,11 @@ export function createWalk({ dog, P, stage, seed, track, route, routeM, hooks })
     camMode: 0, yawOff: 0, pitch: CAMS[0].pitch, cam: makeCamBrain(world), distK: 1, camHead: 0, camUser: -9,
     flopCD: 10, whiffT: 7 + Math.random() * 4, idleT: 0, ending: 0, shopAfter: false, startedAt: now, offLeash: false, pantT: 0,
   };
+  // the walking lane of the loop (pavement, and the short hops where it crosses a side street) is always fine
+  w.laneOK = (x, z) => { const pr = w.path.project(x, z, w.prog - 15, w.prog + 25), f = w.path.at(pr.s, {}), u = (x - f.x) * f.nx + (z - f.z) * f.nz; return pr.d < 9 && Math.abs(u - WALK_U) < 1.3 && w.world.nearestStreet(x, z, {}).key !== keyAt(w, pr.s); };
+  w.clampW = (v) => w.world.clampWalk(v, w.laneOK);
   w.groundAt = (p) => { const g = gfx.view ? gfx.groundPoint(p, w.dpos.y) : null; if (!g || g.distanceTo(w.dpos) > 45) return null; return g; };
-  w.takeFork = (e, k, walked) => takeFork(w, e, k, walked);
+  w.takeFork = (e, k, walked, auto) => takeFork(w, e, k, walked, auto);
   // face along the route
   const f0 = frameAt(w, 1); w.oyaw = w.dyaw = w.camHead = Math.atan2(f0.tx, f0.tz);
   for (const e of track.events) w.events.push(conv(w, e));
@@ -80,6 +85,7 @@ export function createWalk({ dog, P, stage, seed, track, route, routeM, hooks })
   syncBodies(w, 0);
   w.owner.hand(w.hand); d3.anchor('collar', _c); leash.snapTo(w.hand, _c);
   gfx.use({ scene: world.scene, camera: rig.camera, update: (dt) => { rig.update(dt); camGuard(w); } });
+  camSnap(w);
   return w;
 }
 // walk/events.js positions are track px: give each event its route distance (m) and 3D bits
@@ -120,7 +126,7 @@ export function walkUpdate(w, dt) {
     const g = w.groundAt(w.finger);
     if (g) {
       const dx = g.x - w.opos.x, dz = g.z - w.opos.z, d = Math.hypot(dx, dz);
-      if (d > 0.35) { const L = Math.max(3, d); w.leadTo = w.world.clampWalk(V(w.opos.x + dx / d * L, 0, w.opos.z + dz / d * L)); }
+      if (d > 0.35) { const L = Math.max(3, d); w.leadTo = w.clampW(V(w.opos.x + dx / d * L, 0, w.opos.z + dz / d * L)); }
     }
   }
 
@@ -241,7 +247,7 @@ function bodyUpdate(w, dt) {
   const still = !w.leadTo && w.ovel.length() < 0.1 && !ae && !w.ending && !w.whiff;
   w.idleT = still ? w.idleT + dt : 0;
   if (still && w.idleT > 1.8) {
-    if (!w.idleSpot || w.idleT > w.idleSpot.until) { const a = w.oyaw + (Math.random() - 0.5) * 2.2, r = 0.8 + Math.random() * 0.6; w.idleSpot = { p: w.world.clampWalk(V(w.opos.x + Math.sin(a) * r, 0, w.opos.z + Math.cos(a) * r)), until: w.idleT + 3.5 + Math.random() * 2 }; }
+    if (!w.idleSpot || w.idleT > w.idleSpot.until) { const a = w.oyaw + (Math.random() - 0.5) * 2.2, r = 0.8 + Math.random() * 0.6; w.idleSpot = { p: w.clampW(V(w.opos.x + Math.sin(a) * r, 0, w.opos.z + Math.cos(a) * r)), until: w.idleT + 3.5 + Math.random() * 2 }; }
     attract(w, w.idleSpot.p, 0.15, 0.1);
     if (flat(w.d3.anchor('nose', _v), w.idleSpot.p) < 0.35) { setAct(w, 'sniff'); w.expr = 'curious'; if ((w.res.noseFun || 0) < 5) { w.res.noseFun = (w.res.noseFun || 0) + dt * 0.4; w.res.fun += dt * 0.4; } }
   } else if (!still) w.idleSpot = null;
@@ -273,7 +279,7 @@ function moveOwner(w, dt) {
   const k = Math.min(1, dt * 5);
   w.ovel.x += (vx - w.ovel.x) * k; w.ovel.z += (vz - w.ovel.z) * k;
   if (w.ownerSit) { w.opos.lerp(w.ownerSit.at, Math.min(1, dt * 4)); w.oyaw += angTo(w.oyaw, w.ownerSit.yaw) * Math.min(1, dt * 5); w.ovel.set(0, 0, 0); }
-  else { w.opos.x += w.ovel.x * dt; w.opos.z += w.ovel.z * dt; if (!w.noClamp) w.world.clampWalk(w.opos); }
+  else { w.opos.x += w.ovel.x * dt; w.opos.z += w.ovel.z * dt; if (!w.noClamp) w.clampW(w.opos); }
   const sp = Math.hypot(w.ovel.x, w.ovel.z);
   if (sp > 0.25 && !w.ownerSit) w.oyaw += angTo(w.oyaw, Math.atan2(w.ovel.x, w.ovel.z)) * Math.min(1, dt * 7);
   else if (!w.ownerSit) w.oyaw += angTo(w.oyaw, Math.atan2(w.dpos.x - w.opos.x, w.dpos.z - w.opos.z)) * Math.min(1, dt * 2.5);
@@ -305,7 +311,7 @@ function moveDog(w, dt) {
   w.dvel.x += (vx - w.dvel.x) * k; w.dvel.z += (vz - w.dvel.z) * k;
   const px = w.dpos.x, pz = w.dpos.z;
   w.dpos.x += w.dvel.x * dt; w.dpos.z += w.dvel.z * dt;
-  if (!w.offLeash && !w.noClamp) w.world.clampWalk(w.dpos);
+  if (!w.offLeash && !w.noClamp) w.clampW(w.dpos);
   // the leash: the collar can't get further from your hand than the leash allows
   w.strain = 0;
   if (!w.offLeash) {
@@ -359,18 +365,9 @@ function syncBodies(w, dt) {
   // the leash
   o.hand(w.hand);
   w.leash.mesh.visible = !w.offLeash;
-  if (!w.offLeash) {
-    const col = d3.anchor('collar', _c), f = w.ownerFade == null ? 1 : w.ownerFade;
-    if (f < 0.999 && w.rig) {
-      // you are out of shot: the leash runs from your hand just below the bottom of the screen (first person)
-      const cam = w.rig.camera, span = w.hand.distanceTo(col);
-      // depth: about half-way to the dog, so the rope enters from the bottom edge without filling the frame
-      const zd = Math.max(1.2, cam.position.distanceTo(col) * 0.5), ty = Math.tan(cam.fov * Math.PI / 360);
-      _pov.set(zd * 0.12, -zd * ty * 1.08, -zd).applyMatrix4(cam.matrixWorld);
-      _pov.lerp(w.hand, f);
-      w.tens = w.leash.update(dt, _pov, col, gy, span);
-    } else w.tens = w.leash.update(dt, w.hand, col, gy);
-  } else w.tens = 0;
+  // the leash always runs from your real hand (you are always in shot) to the collar
+  if (!w.offLeash) w.tens = w.leash.update(dt, w.hand, d3.anchor('collar', _c), gy);
+  else w.tens = 0;
 }
 
 // ===================================================================== camera
@@ -390,7 +387,7 @@ function camSubjects(w, e) {
     case 'gift': if (e.npc) { add(e.npc.pos, 0); add(e.npc.p.head(V()), 0.75); kind = 'person'; } break;
     case 'find': case 'sniff': case 'water': case 'gross': case 'puddle': if (e.pos && !(e.type === 'sniff' && !e.prop && e.phase !== 'pop')) add(e.pos, 0.05); break;
     case 'poop': if (e.poop && e.phase === 'after') add(e.poop.position, 0.05); break;
-    case 'pull': if (e.c) add(e.c.position, 0.15); break;
+    case 'pull': if (e.c) { add(e.c.position, 0.15); add(e.c.position, -0.05); } break;
     case 'bench': if (e.m) { add(e.m.position, 0.9); if (e.seated) add(w.owner.head(V()), 0.2); kind = 'person'; } break;
     case 'fork': if (e.sign) add(e.sign.position, 2.4); break;
     case 'ambient':
@@ -404,8 +401,11 @@ function camSubjects(w, e) {
       else if (e.phase === 'enter' && e.gate) { if (flat(e.gate, w.dpos) < 5) add(e.gate, 0); kind = 'dog'; yaw = Math.atan2(w.dpos.x - e.field.x, w.dpos.z - e.field.z) + 0.5; }
       else if (e.pals && e.field && e.phase !== 'leave') {
         // the dog plus the nearest (or chased) pal; the view looks across the field from your side
-        const tgt = e.chase || e.pals.reduce((b, p) => (!b || flat(p.n.dpos, w.dpos) < flat(b.n.dpos, w.dpos) ? p : b), null);
-        if (tgt && flat(tgt.n.dpos, w.dpos) < 9) add(tgt.n.dpos, 0.1);
+        const b = e.ball;
+        if (b && (b.state === 'flying' || b.state === 'ground')) add(b.state === 'flying' ? b.to : b.m.position, 0.05);
+        else if (b && b.state === 'hand' && flat(w.opos, w.dpos) < 6) add(w.opos, 1.0);
+        const tgt = e.chase || e.pals.reduce((bb, p) => (!bb || flat(p.n.dpos, w.dpos) < flat(bb.n.dpos, w.dpos) ? p : bb), null);
+        if (tgt && flat(tgt.n.dpos, w.dpos) < 9 && !(b && b.state !== 'hand' && b.state !== 'mouth')) add(tgt.n.dpos, 0.1);
         yaw = Math.atan2(w.opos.x - e.field.x, w.opos.z - e.field.z);
       }
       break;
@@ -427,7 +427,7 @@ function camera(w, dt) {
   const pr = frameAt(w, w.path.project(w.dpos.x, w.dpos.z, w.prog - 6, w.prog + 12).s), u = (w.dpos.x - pr.x) * pr.nx + (w.dpos.z - pr.z) * pr.nz;
   const roadSide = u >= 0 ? -1 : 1; // sign for a yaw offset that swings the lens over the road
   // stopped for a while: swing round to see your dog's face
-  const idle = !e && !w.ending && w.dspeed < 0.2 && w.idleT > 1.6 && mode.auto;
+  const idle = !w.ending && w.dspeed < 0.25 && Math.hypot(w.ovel.x, w.ovel.z) < 0.2 && (e ? w.ownerHold || w.ownerSit : w.idleT > 1.6) && mode.auto;
   w.faceK = clamp((w.faceK || 0) + (idle ? dt * 0.5 : -dt * 1.2), 0, 1);
   const H0 = w.d3.height || 0.4, base = w.camBase;
   // the dog's body points (whole dog must be in the clear part of the screen)
@@ -436,17 +436,26 @@ function camera(w, dt) {
   d3.anchor('head', dogPts[0]).y += H0 * 0.35; d3.anchor('nose', dogPts[1]); d3.anchor('tail', dogPts[2]); dogPts[3].copy(w.dpos);
   const safe = SAFE();
   (cc.focus || (cc.focus = V())).copy(chest);
-  let T, yaw, pitch, dist;
+  // you: your legs and the hand holding the leash share the frame with your dog (you are walking it, not watching it)
+  const withYou = !w.offLeash && !w.ownerSit && flat(w.opos, w.dpos) < 4.2 && mode.name !== 'Face' && w.distK > 0.7;
+  const youPts = withYou ? [_hip.copy(w.hand).setY(w.hand.y + 0.08), _feet.copy(w.opos).setY(w.opos.y + 0.05)] : [];
+  let T, yaw, pitch, dist, searched = false;
+  // other dogs and people near the lens are solid to it
+  const bodies = cc.bodies || (cc.bodies = []); bodies.length = 0;
+  const addBody = (n) => { if (n.d3 && n.dpos && flat(n.dpos, w.dpos) < 14) { const h = n.d3.height || 0.4; bodies.push({ x: n.dpos.x, y: n.dpos.y + h * 0.6, z: n.dpos.z, r: (n.d3.length || 0.6) * 0.75 + 0.35 }); } if (n.p && n.pos && flat(n.pos, w.dpos) < 14) bodies.push({ x: n.pos.x, y: n.pos.y + 1.0, z: n.pos.z, r: 0.85 }); };
+  for (const n of w.npcs.concat(w.passers)) addBody(n);
+  if (e && e.pals) for (const p of e.pals) addBody(p.n);
+  { const h = w.d3.height || 0.4; bodies.push({ x: w.dpos.x, y: w.dpos.y + h * 0.6, z: w.dpos.z, r: (w.d3.length || 0.6) * 0.6 + 0.3 }); }
   const sub = !recent || e ? camSubjects(w, e) : null;
   if (sub && (sub.pts.length || sub.yaw != null)) {
     // frame the dog with its subject(s)
     // near subjects are framed together with the dog; far ones only steer the view (over the dog's shoulder)
-    const others = sub.pts.filter(p => flat(p, w.dpos) < (sub.kind === 'wide' || sub.kind === 'person' ? 9 : 4));
+    const others = sub.pts.filter(p => flat(p, w.dpos) < (sub.kind === 'person' ? 13 : sub.kind === 'wide' ? 9 : 7.5));
     let mx = 0, mz = 0, my = 0; for (const p of others) { mx += p.x; my += p.y; mz += p.z; }
     const n = others.length;
     T = _T.copy(chest);
     if (n) { T.x = chest.x * 0.62 + mx / n * 0.38; T.z = chest.z * 0.62 + mz / n * 0.38; T.y = Math.max(chest.y, (chest.y * 0.62 + my / n * 0.38)); }
-    pitch = clamp(w.pitch, 0.3, 0.75) + (sub.kind === 'wide' ? 0.18 : 0.04);
+    pitch = sub.kind === 'wide' ? clamp(w.pitch - 0.08, 0.36, 0.7) : clamp(w.pitch, 0.3, 0.75) + 0.04;
     if (sub.yaw != null) yaw = sub.yaw + (w.camMode ? (mode.yaw - CAMS[0].yaw) * 0.5 : 0) + w.yawOff;
     else {
       const all = sub.pts, an = all.length;
@@ -458,29 +467,45 @@ function camera(w, dt) {
       if (key.camSide == null || (n && Math.abs(angTo(key.camA ?? a, a)) > 1.2)) {
         // pick the side with the clearer, road-side view (and stick with it for this moment)
         cc.gather(T);
-        const tryS = (s) => { const p = cc.pick(T, a + Math.PI + s * off, pitch, base * 1.2, { spread: 0, avoid: null }); return p.dist + (s === roadSide ? 0.25 : 0); };
+        // ...and where you (holding the leash) stand beyond your dog, not in front of the lens
+        const tryS = (s) => { const y = a + Math.PI + s * off, p = cc.pick(T, y, pitch, base * 1.2, { spread: 0, avoid: null }); const ox = w.opos.x - w.dpos.x, oz = w.opos.z - w.dpos.z, ol = Math.hypot(ox, oz) || 1; return p.dist + (s === roadSide ? 0.25 : 0) - (ox * Math.sin(y) + oz * Math.cos(y)) / ol * 0.6; };
         key.camSide = tryS(1) >= tryS(-1) ? 1 : -1; key.camA = a;
       }
       yaw = a + Math.PI + key.camSide * off + w.yawOff;
       if (!n && sd > 0.5) { const k = Math.min(0.6, sd * 0.2) / sd; T.x += (sx - w.dpos.x) * k; T.z += (sz - w.dpos.z) * k; }
     }
-    const dMax = (base * 1.9 + 1.2) * (sub.kind === 'wide' ? 1.25 : 1) * Math.max(1, w.distK);
-    dist = cc.fit(dogPts.concat(others), T, yaw, pitch, base * 0.85 * w.distK, dMax, safe, rig.camera.fov);
+    const dMax = Math.max(8.5, base * 1.9 + 1.2) * (sub.kind === 'wide' ? 1.25 : 1) * Math.max(1, w.distK);
+    const youIn = sub.kind !== 'wide' && !w.ownerStar ? youPts : [];
+    if (!recent) { const bv = bestView(w, T, dogPts.concat(others, youIn), yaw, pitch, base * (sub.kind === 'wide' ? 1.5 : 0.85) * w.distK, dMax, safe, e || w); yaw = bv.yaw; dist = bv.dist; searched = true; }
+    else dist = cc.fit(dogPts.concat(others, youIn), T, yaw, pitch, base * 0.85 * w.distK, dMax, safe, rig.camera.fov);
+    if (dist >= dMax * 0.99 && youIn.length) dist = cc.fit(dogPts.concat(others), T, yaw, pitch, base * 0.85 * w.distK, dMax, safe, rig.camera.fov);
     // can't fit everyone: the dog wins (slide the aim toward it until it is whole in the shot)
-    for (let i = 0; i < 3 && dist >= dMax * 0.99; i++) { T.lerp(chest, 0.5); dist = cc.fit(dogPts, T, yaw, pitch, base * 0.85 * w.distK, dMax, safe, rig.camera.fov); }
+    // (and hold the current distance: no pumping in and out as a pal or the ball drifts out of reach)
+    if (dist >= dMax * 0.99) { T.lerp(chest, 0.7); dist = cc.fit(dogPts, T, yaw, pitch, clamp(rig.goal.dist, base * 0.85 * w.distK, dMax * 0.8), dMax, safe, rig.camera.fov); }
   } else {
     w.camSide = null;
     const modeYaw = mode.yaw + (2.35 - mode.yaw) * ease(w.faceK);
-    yaw = w.camHead + Math.PI + roadSide * modeYaw * (mode.auto || w.camMode ? 1 : 1) + w.yawOff;
+    // which side of the walk the lens sits: over the road if it can, but never with you between it and your dog
+    const ox = w.opos.x - w.dpos.x, oz = w.opos.z - w.dpos.z, ol = Math.hypot(ox, oz) || 1;
+    const sideScore = (sd) => { const y = w.camHead + Math.PI + sd * modeYaw; return (sd === roadSide ? 0.3 : 0) - (ox * Math.sin(y) + oz * Math.cos(y)) / ol * Math.min(1, ol); };
+    if (w.followSide == null) w.followSide = roadSide;
+    if (sideScore(-w.followSide) > sideScore(w.followSide) + 0.45 && w.t - (w.followSwapT || -9) > 2.5) { w.followSide = -w.followSide; w.followSwapT = w.t; }
+    yaw = w.camHead + Math.PI + w.followSide * modeYaw + w.yawOff;
     pitch = w.pitch - 0.12 * ease(w.faceK);
     T = _T.copy(chest);
-    if (!w.offLeash) { T.x += Math.sin(w.camHead) * 0.35 + w.dvel.x * 0.18; T.z += Math.cos(w.camHead) * 0.35 + w.dvel.z * 0.18; }
-    dist = Math.max(base * mode.k * w.distK * (1 - 0.15 * ease(w.faceK)), cc.fit(dogPts, T, yaw, pitch, base * 0.5 * w.distK, base * 3, safe, rig.camera.fov));
+    // aim between your dog and your leash hand (a little more on the dog), leading slightly into the walk
+    if (withYou) { _c.copy(w.hand).lerp(w.opos, 0.45); T.x += (_c.x - T.x) * 0.3; T.z += (_c.z - T.z) * 0.3; T.y = Math.max(chest.y, T.y + (_c.y - T.y) * 0.2); }
+    if (!w.offLeash) { T.x += Math.sin(w.camHead) * 0.3 + w.dvel.x * 0.15; T.z += Math.cos(w.camHead) * 0.3 + w.dvel.z * 0.15; }
+    dist = Math.max(base * mode.k * w.distK * (1 - 0.15 * ease(w.faceK)), cc.fit(dogPts.concat(youPts), T, yaw, pitch, base * 0.5 * w.distK, Math.max(base * 3.2, 7) * Math.max(1, w.distK), safe, rig.camera.fov));
+    // never straight up your dog's tail: keep at least a 3/4 view of it
+    if (!recent && w.dspeed > 0.3) { const o = angTo(w.dyaw + Math.PI, yaw); if (Math.abs(o) < 0.6) yaw += (o >= 0 ? 1 : -1) * (0.6 - Math.abs(o)); }
+    // standing together (a sniff, a poop, a chat): look for the best clear view with both of you in it
+    if (!recent && w.faceK > 0.2) { const bv = bestView(w, T, dogPts.concat(youPts), yaw, pitch, base * 0.5 * w.distK, Math.max(base * 3.2, 7), safe, w); yaw = bv.yaw; dist = Math.max(dist * 0.8, bv.dist); searched = true; }
   }
   if (w.shake > 0) { T.x += (Math.random() - 0.5) * w.shake * 0.08; T.z += (Math.random() - 0.5) * w.shake * 0.08; }
   // clearance: swing to the nearest clear viewpoint (only a little while the player is steering the camera)
   cc.gather(T);
-  const pk = cc.pick(T, yaw, pitch, dist, { spread: recent ? 0 : 1.3, avoid: w.opos, prev: w.camPick ?? null });
+  const pk = cc.pick(T, yaw, pitch, dist, { spread: recent || searched ? 0 : 1.3, avoid: w.opos, prev: w.camPick ?? null });
   w.camDbg = { want: +yaw.toFixed(2), got: +pk.yaw.toFixed(2), off: pk.off, dist: +pk.dist.toFixed(2), sub: sub ? sub.kind + ':' + sub.pts.length : null, head: +w.camHead.toFixed(2) };
   w.camPick = pk.off; yaw = pk.yaw; dist = pk.dist;
   const kk = Math.min(1, dt * 3.2);
@@ -489,14 +514,48 @@ function camera(w, dt) {
   rig.goal.dist += (clamp(dist, 0.9, 22) - rig.goal.dist) * Math.min(1, dt * (dist < rig.goal.dist ? 6 : 2.5));
   const g = rig.goal.target, kt = Math.min(1, dt * 7);
   g.x += (T.x - g.x) * kt; g.y += (T.y - g.y) * kt; g.z += (T.z - g.z) * kt;
-  // you: up close to the lens only the leash in your hand shows (a big pair of legs filling the frame reads badly);
-  // a few metres off, or when you are part of the moment (bench, home, the park gate), you are there in full
-  const cp = rig.camera.position, od = Math.hypot(w.opos.x - cp.x, w.opos.z - cp.z), star = w.ownerStar || w.ownerSit || w.offLeash;
-  // hidden when you stand nearer the lens than your dog does (you'd be a pair of giant legs in the foreground)
-  const dd = Math.hypot(w.dpos.x - cp.x, w.dpos.z - cp.z), hide = !star && (od < dd + 0.6 || od < 3.1);
-  w.ownerFade = clamp((w.ownerFade == null ? 1 : w.ownerFade) + (hide ? -dt * 6 : dt * 4), 0, 1);
+  // you are always in the scene; only if you stand right between the lens and your dog do you go see-through
+  const cp = rig.camera.position, star = w.ending || (w.ownerSit && !w.offLeash);
+  let hide = false;
+  if (!star) {
+    const ax = chest.x - cp.x, az = chest.z - cp.z, L2 = ax * ax + az * az || 1, bx = w.opos.x - cp.x, bz = w.opos.z - cp.z;
+    const k = (bx * ax + bz * az) / L2, off = Math.abs(bx * az - bz * ax) / Math.sqrt(L2), ly = cp.y + (chest.y - cp.y) * k - w.opos.y;
+    hide = k > 0.04 && k < 0.92 && off < 0.42 && ly < 1.75;
+    if (Math.hypot(bx, bz) < 1.1 && cp.y - w.opos.y < 2.1) hide = 2; // right up against the lens: gone
+  }
+  w.ownerFade = clamp((w.ownerFade == null ? 1 : w.ownerFade) + (hide ? -dt * 5 : dt * 4), hide === 2 ? 0 : 0.3, 1);
   w.owner.fade(w.ownerFade); w.owner.root.visible = w.ownerFade > 0.02;
 }
+// Score a ring of viewpoints around the nominal one and take the best: everyone in shot (dog, you, the subject),
+// nothing in the way, not crammed in a tree, you not blocking your dog, never straight up its tail; sticky.
+const BV_OFF = [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4, 1.75, -1.75, 2.1, -2.1];
+const _bc = new THREE.Vector3();
+function bestView(w, T, pts, yaw0, pitch, dMin, dMax, safe, key) {
+  const cc = w.cam, fov = w.rig.camera.fov; cc.gather(T);
+  let best = null;
+  const offs = key.bvYaw != null ? BV_OFF.concat([angTo(yaw0, key.bvYaw)]) : BV_OFF;
+  for (const o of offs) {
+    const yaw = yaw0 + o, d = cc.fit(pts, T, yaw, pitch, dMin, dMax, safe, fov), ok = d < dMax * 0.99;
+    camPos(T, yaw, pitch, d, _bc);
+    const clr = Math.min(cc.clear(T, _bc), cc.clear(cc.focus || T, _bc));
+    let sc = -Math.abs(o) * 0.22 - (ok ? d * 0.04 : 0.5 + 0.45 * cc.outside(pts, T, yaw, pitch, d, safe)) - (1 - clr) * 2.2 - cc.crowd(_bc);
+    // you between the lens and your dog
+    const ax = T.x - _bc.x, az = T.z - _bc.z, L2 = ax * ax + az * az || 1, bx = w.opos.x - _bc.x, bz = w.opos.z - _bc.z, k = (bx * ax + bz * az) / L2;
+    if (k > 0.05 && k < 0.95 && Math.abs(bx * az - bz * ax) / Math.sqrt(L2) < 0.5) sc -= 0.9;
+    { const od = Math.hypot(bx, bz); if (od < 2.4 && _bc.y - w.opos.y < 2.4) sc -= 1.2 * (2.4 - od); }
+    // nor anyone else (a gift-giver, a neighbour) standing in front of the lens
+    for (const b of cc.bodies || []) if (b.r >= 0.85) { const px = b.x - _bc.x, pz = b.z - _bc.z, kb = (px * ax + pz * az) / L2; if (kb > 0.02 && kb < 0.92 && Math.abs(px * az - pz * ax) / Math.sqrt(L2) < 0.55) sc -= 0.9; }
+    if (!w.offLeash) sc -= clamp((Math.hypot(ax, az) - Math.hypot(bx, bz)) * 0.45, 0, 0.7); // you looming nearer the lens than your dog
+    if (Math.abs(angTo(w.dyaw + Math.PI, yaw)) < 0.5) sc -= 0.45;
+    if (key.bvYaw != null && Math.abs(angTo(key.bvYaw, yaw)) < 0.05) sc += 0.35; // sticky: only move for a clearly better view
+    if (!best || sc > best.sc) best = { sc, yaw, dist: d, ok };
+    if (w.dbgBV) w.dbgBV.push([o, +sc.toFixed(2), +d.toFixed(1), ok, +clr.toFixed(2)]);
+  }
+  key.bvYaw = best.yaw;
+  return best;
+}
+// settle the follow camera on its real framing at once (no swoop through your legs)
+export function camSnap(w) { for (let i = 0; i < 4; i++) { camera(w, 0.5); if (w.camDbg) w.rig.goal.dist = w.camDbg.dist; w.rig.snap(); camGuard(w); } }
 // after the rig moved this frame: nothing may sit between the lens and the dog
 function camGuard(w) { if (!w.disposed && w.cam) w.cam.guard(w.rig.camera, w.rig.state.target, w.world.groundY); }
 export function camOrbit(w, dx, dy) { w.yawOff -= dx * 0.008; w.pitch = clamp(w.pitch + dy * 0.005, 0.08, 1.25); w.camUser = w.t; }
@@ -513,7 +572,7 @@ function updateItems(w, dt) {
       o.m.position.lerpVectors(o.from, o.to, o.k); o.m.position.y += Math.sin(o.k * Math.PI) * o.arc;
       if (o.k >= 1) { o.landed = true; o.landAt = w.t; o.m.position.y = w.world.groundY(o.to.x, o.to.z) + 0.02; audio.play('tap'); }
     } else {
-      const s = 1 + Math.sin(w.t * 6) * 0.08; o.m.userData.spr.scale.set(0.38 * s, 0.38 * s, 1);
+      const s = 1 + Math.sin(w.t * 6) * 0.08; const z = o.m.userData.size || 0.38; o.m.userData.spr.scale.set(z * s, z * s, 1);
       o.m.userData.glow.material.opacity = 0.6 + Math.sin(w.t * 5) * 0.3;
     }
   }
@@ -607,11 +666,11 @@ function maybeFork(w, force = false) {
   }
   return false;
 }
-function takeFork(w, e, k, walked) {
+function takeFork(w, e, k, walked, auto = false) {
   if (e.finish) return true;
   e.finish = true; e.choice = k;
   const opt = e.opts[k];
-  if (k === e.nose) { w.res.fun += 3; w.res.bond += 0.5; w.res.nose++; hearts(w, 2); floater(w, `Following ${nameOf(w)}'s nose!`, null, '#3c7a46'); audio.play('success'); }
+  if (k === e.nose && !auto) { w.res.fun += 3; w.res.bond += 0.5; w.res.nose++; hearts(w, 2); floater(w, `Following ${nameOf(w)}'s nose!`, null, '#3c7a46'); audio.play('success'); }
   else { floater(w, `This way: ${opt.label}!`, null, PAL.cocoa); audio.play('tap'); }
   if (k !== e.planned) reroute(w, e.idx, opt.path);
   return true;
@@ -642,7 +701,7 @@ export function walkDown(w, p) {
   const g = w.groundAt(p);
   if (!g) { w.ptrs.get(id).cam = true; w.camGesture = snap(w); return; }
   if (w.ownerSit || w.offLeash || w.ending) { w.ptrs.get(id).used = true; return; }
-  w.fingerLead = true; w.finger = { x: p.x, y: p.y }; w.leadTo = w.world.clampWalk(g);
+  w.fingerLead = true; w.finger = { x: p.x, y: p.y }; w.leadTo = w.clampW(g);
 }
 export function walkMove(w, p) {
   const id = p.id ?? 1, ptr = w.ptrs.get(id); if (!ptr) return;
@@ -671,12 +730,12 @@ export function walkUp(w, p) {
     const rt = ptr.hist.length > 1 ? ptr.hist[ptr.hist.length - 1].t - ptr.hist[0].t : 0;
     if (rt > 25 && moved / rt > 1.4) { hurry(w); return; } // a real, fast flick (not a slow drag)
   }
-  if (held < 0.3 && moved < 18) { const g = w.groundAt(p); if (g) { w.leadTo = w.world.clampWalk(g); w.ring = { at: w.leadTo.clone(), t: 0 }; } return; }
+  if (held < 0.3 && moved < 18) { const g = w.groundAt(p); if (g) { w.leadTo = w.clampW(g); w.ring = { at: w.leadTo.clone(), t: 0 }; } return; }
   // let go after leading: you carry on to where your finger was
   const g = w.groundAt(p) || lastG;
   if (!g) { w.leadTo = null; return; }
   const gx = g.x - w.opos.x, gz = g.z - w.opos.z, gd = Math.hypot(gx, gz) || 1, L = clamp(gd, 3, 9);
-  w.leadTo = w.world.clampWalk(V(w.opos.x + gx / gd * L, 0, w.opos.z + gz / gd * L)); w.ring = { at: w.leadTo.clone(), t: 0 };
+  w.leadTo = w.clampW(V(w.opos.x + gx / gd * L, 0, w.opos.z + gz / gd * L)); w.ring = { at: w.leadTo.clone(), t: 0 };
 }
 function snap(w) {
   const a = [...w.ptrs.values()], n = a.length; if (!n) return null;
@@ -717,13 +776,13 @@ function hurry(w) {
   if (w.offLeash || w.ending || w.ownerSit) return;
   w.hurry = HURRY_S; audio.play('whistle'); oneShot(w, 'jump');
   floater(w, 'Come on, quick!', null, PAL.terracotta);
-  const f = frameAt(w, w.prog + 6); w.leadTo = w.world.clampWalk(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U));
+  const f = frameAt(w, w.prog + 6); w.leadTo = w.clampW(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U));
 }
 
 // ===================================================================== debug: walk the route for N seconds (no rendering)
 export function simulate(w, seconds, { lead = true, step = 1 / 30 } = {}) {
   for (let t = 0; t < seconds && !w.disposed && !w.done; t += step) {
-    if (lead && (!w.active || !w.ownerHold) && !w.ending) { const f = frameAt(w, w.prog + 7); w.leadTo = w.world.clampWalk(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)); }
+    if (lead && (!w.active || !w.ownerHold) && !w.ending) { const f = frameAt(w, w.prog + 7); w.leadTo = w.clampW(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)); }
     walkUpdate(w, step);
     if (!w.disposed) { w.rig.update(step); camGuard(w); }
   }
@@ -737,10 +796,10 @@ export function walkDraw(ctx, w) {
   const edge = [];
   for (const tg of targets) {
     const s = scr(tg.v);
-    if (s.behind || s.x < 24 || s.x > W - 24 || s.y < 180 || s.y > H - 200) { edge.push({ tg, s }); continue; }
+    if (s.behind || s.x < 24 || s.x > W - 24 || s.y < 180 || s.y > H - 200) { if (!tg.onlyOn) edge.push({ tg, s }); continue; }
     const pr = (w.t * 1.3) % 1;
     ctx.save(); ctx.strokeStyle = `rgba(255,217,122,${0.9 * (1 - pr)})`; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(s.x, s.y, 26 + pr * 30, 0, 7); ctx.stroke(); ctx.restore();
-    if (tg.label) label(ctx, tg.label, s.x, clamp(s.y - 62, 230, H - 240)); // keep clear of the HUD
+    if (tg.label) label(ctx, tg.label, s.x, tg.onlyOn ? s.y - 34 : clamp(s.y - 62, 230, H - 240)); // keep clear of the HUD
   }
   // off-screen targets: a little arrow on the edge of the view pointing at them (stacked, never piled up)
   const used = [];
@@ -787,6 +846,7 @@ export function walkDraw(ctx, w) {
     else if (e.type === 'fork') e.opts.forEach((o, i) => ui.button(ctx, { id: 'walk_fork' + i, x: i ? xB : xA, y: y1, w: bw, h: bhh, size: 18, label: o.label, icon: e.nose === i ? 'paw' : 'map', style: e.nose === i ? undefined : 'secondary', onTap: () => { if (takeFork(w, e, i)) endEvent(w, e); } }));
     else if (e.type === 'gift') two({ id: 'walk_market', label: 'After the walk!', icon: 'bag', onTap: () => { w.shopAfter = true; e.finish = true; floater(w, 'See you soon!', e.npc.p.head(_v), '#3c7a46'); audio.play('coin'); } }, { id: 'walk_nomarket', label: 'Not today', onTap: () => { e.finish = true; } });
   }
+  if (e && e.type === 'park' && e.phase === 'free' && e.t - e.at > 3 && !e.done2) ui.button(ctx, { id: 'walk_parkdone', x: pad.x1 - 150, y: pad.chY - 66, w: 150, h: 48, size: 16, label: 'Clip lead on', icon: 'paw', style: 'secondary', onTap: () => { e.done2 = true; audio.play('tap'); } });
   drawTrophies(ctx, w);
 }
 function countFriend2(w, e) { if (!e.counted) { e.counted = true; const wk = game.state.walk; wk.friends[e.npc.id] = (wk.friends[e.npc.id] || 0) + 1; if (!w.res.friends.includes(e.npc.dog.name)) w.res.friends.push(e.npc.dog.name); w.res.fun += 3; w.res.pp += 1; if (e.spotId) markSpot(e.spotId); } }
@@ -803,7 +863,7 @@ function drawFloaters(ctx, w) {
     const s = scr(p.wpos); if (s.behind) continue;
     const rise = (p.max - p.life) * 22, hw = ctx.measureText(p.msg).width / 2 + 12;
     const x = clamp(s.x, hw, W - hw); let y = Math.max(170, s.y - rise);
-    for (const b of boxes) if (Math.abs(b.x - x) < b.hw + hw - 10 && y > b.y - 30) y = b.y - 30;
+    for (let k = 0; k < 3; k++) for (const b of boxes) if (Math.abs(b.x - x) < b.hw + hw - 6 && Math.abs(y - b.y) < 32) y = b.y - 34;
     boxes.push({ x, y, hw, p });
   }
   for (const b of boxes.reverse()) {
@@ -839,7 +899,7 @@ function drawHints(ctx, w) {
   const e = w.active, t = w.t, want = e && EV[e.type].hint ? EV[e.type].hint(w, e) : null;
   const dg = scr(_v.copy(w.dpos).setY(w.dpos.y + (w.d3.height || 0.4) * 0.7)), ow = scr(_u.copy(w.opos).setY(w.opos.y + 0.2));
   // first steps: how to lead
-  if (!w.interacted && w.t > 1.2 && !e) {
+  if (!w.interacted && w.t > 1.2 && !e && w.prog < 12 && w.moved < 6) {
     const f = frameAt(w, w.prog + 7), ah = scr(V(f.x + f.nx * WALK_U, w.dpos.y, f.z + f.nz * WALK_U));
     ghostFinger(ctx, clamp(ah.x, 80, W - 80), clamp(ah.y + 40, 260, H - 330), t, 'drag', 'Drag ahead to lead the way', { x: (ah.x - dg.x) / (Math.hypot(ah.x - dg.x, ah.y - dg.y) || 1) * 0.6, y: -0.8 });
     return;
@@ -850,6 +910,7 @@ function drawHints(ctx, w) {
   const since = e.t || 0;
   if (want === 'brace' && !w.brace && since > 0.3) { const dx = ow.x - dg.x, dy = ow.y - dg.y, l = Math.hypot(dx, dy) || 1; ghostFinger(ctx, ow.x, ow.y, t, 'drag', 'Press & drag back!', { x: dx / l, y: dy / l }); return; }
   if (want === 'tug' && since > 0.25 && !e.finish) { const dx = ow.x - dg.x, dy = ow.y - dg.y, l = Math.hypot(dx, dy) || 1; ghostFinger(ctx, (dg.x + ow.x) / 2, (dg.y + ow.y) / 2, t * 1.6, 'drag', 'Flick back: Leave it!', { x: dx / l, y: dy / l }); return; }
+  if (want === 'throw' && since > 0.6) { const f = e.field ? scr(e.field) : null; if (f && !f.behind) ghostFinger(ctx, clamp(f.x, 90, W - 90), clamp(f.y, 300, H - 330), t, 'tap', 'Tap the grass to throw!'); return; }
   if (want === 'lead' && e.dry && !w.fingerLead) { const s = scr(e.dry); ghostFinger(ctx, s.x, s.y, t, 'tap', 'Lead round the dry side'); return; }
   if (want === 'wait' && w.fingerLead) { label(ctx, 'Stop and let them sniff!', dg.x, dg.y - 80, '#5f9e54'); return; }
   if (want !== 'tap') return;

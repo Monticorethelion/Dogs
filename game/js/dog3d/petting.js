@@ -15,15 +15,19 @@ export class Petting {
     this.active = false; this.region = null; this.w = 0;
     this.rw = Object.fromEntries(REGIONS.map(r => [r, 0]));
     this.p = [0, 0, 0]; this.prev = null; this.vel = [0, 0, 0]; this.strokes = 0; this.dur = 0; this.bellyHold = 0;
+    this.grace = 0; this.lickT = 1.2; this.lick = -1;
   }
   set(localPoint, region) {
-    if (!localPoint) { this.active = false; this.prev = null; return; }
+    // a finger that slips off the coat for a moment (or a missed pick) must not break the moment: keep going briefly
+    if (!localPoint) { if (this.active) this.grace = 0.45; this.prev = null; return; }
+    this.grace = 0;
     this.active = true; this.region = REGIONS.includes(region) ? region : 'body';
     this.p[0] = localPoint.x; this.p[1] = localPoint.y; this.p[2] = localPoint.z;
   }
   // P: pose to modify; A: animator; ctx: { T, L, rest, headPos (model) }
   update(dt, P, A, ctx) {
-    const k = 1 - Math.exp(-dt * (this.active ? 3.2 : 2.2));
+    if (this.grace > 0) { this.grace -= dt; if (this.grace <= 0) { this.grace = 0; this.active = false; } }
+    const k = 1 - Math.exp(-dt * (this.active ? 4.5 : 1.6));
     this.w += ((this.active ? 1 : 0) - this.w) * k;
     for (const r of REGIONS) this.rw[r] += ((this.active && this.region === r ? 1 : 0) - this.rw[r]) * (1 - Math.exp(-dt * 3));
     // stroke velocity (for sway)
@@ -41,22 +45,28 @@ export class Petting {
     // direction from head to the hand -> yaw/pitch
     const hp = ctx.headPos;
     const dx = this.p[0] - hp[0], dy = this.p[1] - hp[1], dz = this.p[2] - hp[2];
-    const yawTo = clamp(Math.atan2(dx, Math.max(0.02, dz) + Math.abs(dz) * 0.2), -1.1, 1.1);
+    // a hand right above the head must not swing it round: the turn only grows with real sideways offset
+    const yawTo = clamp(Math.atan2(dx, Math.max(0.3 * h, dz)), -0.9, 0.9);
     const pitchTo = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.6, 0.8);
     const nuz = Math.sin(T * TAU * 0.75);
     const headish = rw.head + rw.ears;
     if (headish > 0.001) {
-      P.headY += (yawTo * 0.45 + 0.14 * nuz) * headish;
-      P.neckY += yawTo * 0.2 * headish;
-      P.headP += (0.12 + pitchTo * 0.35) * headish;
-      P.headR += (side * 0.22 + 0.08 * nuz) * headish;
-      P.headPush += 0.025 * h * headish;
+      // lean the whole head (and a little of the body) into the hand, rubbing against it
+      // lean (tilt) into the hand rather than turning the face away from the person
+      P.headY += (yawTo * 0.22 + 0.1 * nuz) * headish;
+      P.neckY += yawTo * 0.1 * headish;
+      P.headP += (0.16 + pitchTo * 0.35) * headish;
+      const sd = clamp(dx / (0.12 * h), -1, 1) * 0.6 + side * 0.4; // tilt toward the hand (gently when it is centred)
+      P.headR += (sd * 0.36 + 0.1 * nuz) * headish;
+      P.neckP += 0.08 * headish;
+      P.headPush += 0.04 * h * headish;
+      P.roll += side * 0.05 * headish; P.px += side * 0.012 * h * headish;
       P.earUp -= 0.55 * headish;
       if (rw.ears > 0.01) { if (side > 0) P.earL -= 0.5 * rw.ears; else P.earR -= 0.5 * rw.ears; }
     }
     if (rw.chin > 0.001) {
       const c = rw.chin;
-      P.headP += 0.6 * c; P.neckP += 0.28 * c; P.headPush += 0.02 * h * c; P.headY += 0.08 * nuz * c;
+      P.headP += 0.38 * c; P.neckP += 0.22 * c; P.headPush += 0.03 * h * c; P.headY += 0.1 * nuz * c; P.headR += 0.12 * nuz * c;
       P.jaw = Math.max(P.jaw, 0.22 * c); P.earUp -= 0.35 * c;
     }
     if (rw.back > 0.001) {
@@ -82,6 +92,15 @@ export class Petting {
       P.jaw = Math.max(P.jaw, 0.35 * b); P.tongue = Math.max(P.tongue, 0.7 * b);
       P.headR -= 0.15 * b; P.roll -= side * 0.15 * b;
     }
+    // happy licks now and then (head, chin, chest rubs): tongue flicks out toward the hand
+    const lickW = (rw.head + rw.ears + rw.chin + rw.chest) * w;
+    if (this.lick >= 0) {
+      this.lick += dt;
+      const q = this.lick / 0.55, e = Math.sin(Math.PI * clamp(q, 0, 1));
+      P.jaw = Math.max(P.jaw, 0.42 * e * lickW); P.tongue = Math.max(P.tongue, 1.0 * e * lickW); P.droop = Math.max(P.droop, 0.2);
+      P.lap += Math.sin(q * Math.PI * 2) * 0.9 * e * lickW; P.headP += 0.08 * e * lickW;
+      if (q >= 1) { this.lick = -1; this.lickT = 1.3 + Math.random() * 1.8; }
+    } else if (lickW > 0.5) { this.lickT -= dt; if (this.lickT <= 0) this.lick = 0; }
     if (rw.tail > 0.001) {
       const t = rw.tail;
       P.headY += side * 0.7 * t; P.neckY += side * 0.5 * t; P.bend += side * 0.35 * t; P.tailUp += 0.2 * t;

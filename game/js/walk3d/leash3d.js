@@ -19,14 +19,14 @@ export function makeLeash({ length = 1.7, n = 22, radius = 0.016, color = '#ef8a
   const pos = new Float32Array(n * sides * 3), nor = new Float32Array(n * sides * 3), idx = [];
   for (let i = 0; i < n - 1; i++) for (let j = 0; j < sides; j++) {
     const a = i * sides + j, b = i * sides + (j + 1) % sides, c = a + sides, d = b + sides;
-    idx.push(a, c, b, b, c, d);
+    idx.push(a, b, c, b, d, c);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setIndex(idx);
   const base = new THREE.Color(color), red = new THREE.Color('#e0412a');
-  const mat = new THREE.MeshStandardMaterial({ color: base.clone(), roughness: 0.55, emissive: base.clone().multiplyScalar(0.3), side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: base.clone(), roughness: 0.55, emissive: base.clone().multiplyScalar(0.3), side: THREE.FrontSide });
   const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.frustumCulled = false;
   const clip = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.009, 5, 10), new THREE.MeshStandardMaterial({ color: '#c9c4bd', metalness: 0.6, roughness: 0.3 }));
   mesh.add(clip);
@@ -82,8 +82,12 @@ export function makeLeash({ length = 1.7, n = 22, radius = 0.016, color = '#ef8a
       // rebuild tube
       for (let i = 0; i < n; i++) {
         const p = pts[i];
-        t.copy(pts[Math.min(n - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]).normalize();
-        nA.crossVectors(t, up); if (nA.lengthSq() < 1e-6) nA.set(1, 0, 0); nA.normalize(); nB.crossVectors(t, nA).normalize();
+        t.copy(pts[Math.min(n - 1, i + 1)]).sub(pts[Math.max(0, i - 1)]); if (t.lengthSq() < 1e-10) t.set(0, 0, 1); t.normalize();
+        // parallel-transported frame: no twisting or flipped faces where the rope hangs straight down
+        if (i === 0) { nA.crossVectors(t, up); if (nA.lengthSq() < 1e-4) nA.set(1, 0, 0).addScaledVector(t, -t.x); }
+        else nA.addScaledVector(t, -nA.dot(t));
+        if (nA.lengthSq() < 1e-8) nA.set(t.y, -t.x, 0).lengthSq() < 1e-8 && nA.set(0, t.z, -t.y);
+        nA.normalize(); nB.crossVectors(t, nA).normalize();
         const wob = buzz * Math.sin(time * 70) * Math.sin(Math.PI * i / (n - 1));
         for (let j = 0; j < sides; j++) {
           const ang = j / sides * Math.PI * 2, c = Math.cos(ang), s = Math.sin(ang), k = (i * sides + j) * 3;

@@ -131,7 +131,13 @@ export function buildModel(D) {
   const nR = D.neckR;
   S.cone(N0, Nm, nR * 1.12, nR * 0.98, { k: 0.06, tag: 'neck', bones: [B.neck1, B.neck2], t0: 0.4, t1: 1.4, curl, curlF });
   S.cone(Nm, N1, nR * 1.02, nR * 0.92, { k: 0.05, tag: 'neck', bones: [B.neck2, B.head], t0: 0.45, t1: 1.3, curl, curlF });
-  if (look.ruff) S.ell(add(N0, mul(nDir, D.neckLen * 0.25)), [nR * 1.95, nR * 1.85, nR * 1.6], { k: 0.05, tag: 'ruff', bones: [B.neck1], curl: 0.006, curlF: 150, rot: [-(Math.PI / 2 - neckA) * 0.6, 0, 0] });
+  if (look.ruff) {
+    // sheepdog mane: a full ruff round the neck flowing down over the chest
+    const rk = look.ruffK || 1;
+    S.ell(add(N0, mul(nDir, D.neckLen * 0.3)), [nR * 2.0 * rk, nR * 1.9 * rk, nR * 1.65 * rk], { k: 0.05, tag: 'ruff', bones: [B.neck1], curl: 0.007, curlF: 130, rot: [-(Math.PI / 2 - neckA) * 0.6, 0, 0] });
+    S.ell([0, yc + cRy * 0.05, zC + cRz * 0.75], [cRx * 0.85 * rk, cRy * 0.95 * rk, cRz * 0.7], { k: 0.05, tag: 'ruff', bones: [B.spine3], curl: 0.008, curlF: 120 });
+  }
+  if (look.mane) S.ell([0, yc + cRy * 0.12, zC + cRz * 0.1], [cRx * 1.12, cRy * 1.1, cRz * 1.15], { k: 0.04, tag: 'chest', bones: [B.ribs], curl: 0.01, curlF: 140 });
   if (D.fur === 'plush') S.ell(add(N0, mul(nDir, D.neckLen * 0.15)), [nR * 1.45, nR * 1.4, nR * 1.35], { k: 0.05, tag: 'ruff', bones: [B.neck1], curl: 0.003, curlF: 170 });
   // head
   const hw = D.breed === 'pug' ? 1.1 : D.breed === 'poodle' ? 0.92 : 1;
@@ -154,17 +160,21 @@ export function buildModel(D) {
   }
   // brow ridge
   for (const s of SIDES) S.ell([hR * 0.36 * s, Hc[1] + hR * 0.22, Hc[2] + hR * 0.62], [hR * 0.3, hR * 0.16, hR * 0.22], { k: 0.04, tag: 'head', bones: [B.head] });
-  if (look.topknot) S.ell([0, Hc[1] + hR * 0.62, Hc[2] - hR * 0.02], [hR * 0.82, hR * 0.6, hR * 0.85], { k: 0.04, tag: 'topknot', bones: [B.head], curl: 0.009, curlF: 150 });
+  if (look.topknot) {
+    S.ell([0, Hc[1] + hR * 0.72, Hc[2] - hR * 0.05], [hR * 0.86, hR * 0.72, hR * 0.88], { k: 0.04, tag: 'topknot', bones: [B.head], curl: 0.012, curlF: 120 });
+    S.ell([0, Hc[1] + hR * 1.12, Hc[2] - hR * 0.12], [hR * 0.55, hR * 0.42, hR * 0.55], { k: 0.05, tag: 'topknot', bones: [B.head], curl: 0.012, curlF: 120 });
+  }
   // front legs
   for (const [i, s] of SIDES.entries()) {
     const n = i ? 'R' : 'L', f = front[i];
     S.cone(f.Sc, f.S, lr * 1.5, lr * 1.45, { k: 0.05, tag: 'shoulder', bones: [B['scap' + n], B['arm' + n]], t0: 0.3, t1: 1.2, curl, curlF });
-    S.cone(f.S, f.E, lr * 1.4, lr * 1.05, { k: 0.04, tag: 'legF', bones: [B['arm' + n], B['fore' + n]], t0: 0.55, t1: 1.45, curl, curlF });
-    S.cone(f.E, f.W, lr * 1.02, lr * 0.88, { k: 0.03, tag: 'legF', bones: [B['fore' + n], B['paw' + n]], t0: 0.6, t1: 1.4, curl, curlF });
-    S.ell(f.Pc, [pw * 0.92, pw * 0.58, pw * 1.12], { k: 0.025, tag: 'paw', bones: [B['paw' + n]], curl, curlF });
+    const lc = look.poms ? 0 : curl, lk = look.poms ? 0.8 : 1; // poodle clip: shaved slim legs between body and pompoms
+    S.cone(f.S, f.E, lr * 1.4 * lk, lr * 1.05 * lk, { k: 0.04, tag: 'legF', bones: [B['arm' + n], B['fore' + n]], t0: 0.55, t1: 1.45, curl: lc, curlF });
+    S.cone(f.E, f.W, lr * 1.02 * lk, lr * 0.88 * lk, { k: 0.03, tag: 'legF', bones: [B['fore' + n], B['paw' + n]], t0: 0.6, t1: 1.4, curl: lc, curlF });
+    S.ell(f.Pc, [pw * 0.92, pw * 0.58, pw * 1.12], { k: 0.025, tag: 'paw', bones: [B['paw' + n]], curl: look.poms ? 0 : curl, curlF });
     for (let t = -1; t <= 1; t++) S.ell(add(f.Pc, [t * pw * 0.42, -pw * 0.1, pw * 0.78 - Math.abs(t) * pw * 0.12]), [pw * 0.33, pw * 0.36, pw * 0.34], { k: 0.012, tag: 'toe', bones: [B['paw' + n]] });
     if (D.fur === 'long') S.ell(add(lerpv(f.E, f.W, 0.3), [0, 0, -lr * 1.2]), [lr * 0.7, lr * 2.3, lr * 1.05], { k: 0.03, tag: 'feather', bones: [B['fore' + n]], rot: [0.2, 0, 0], curl: 0.003, curlF: 160 });
-    if (look.poms) S.ell(lerpv(f.E, f.W, 0.78), [lr * 1.8, lr * 1.8, lr * 1.8], { k: 0.02, tag: 'pom', bones: [B['fore' + n]], curl: 0.008, curlF: 170 });
+    if (look.poms) S.ell(lerpv(f.E, f.W, 0.72), [lr * 1.75, lr * 1.6, lr * 1.75], { k: 0.015, tag: 'pom', bones: [B['fore' + n]], curl: 0.011, curlF: 140 });
   }
   // hind legs
   for (const [i, s] of SIDES.entries()) {
@@ -172,11 +182,12 @@ export function buildModel(D) {
     const thc = lerpv(h.H, h.K, 0.42);
     const ang = Math.atan2(h.K[2] - h.H[2], h.H[1] - h.K[1]);
     S.ell(thc, [lr * 1.62 * (D.fur === 'long' ? 1.12 : 1), len(sub(h.K, h.H)) * 0.72, lr * 2.05], { k: 0.05, tag: 'thigh', bones: [B['thigh' + n]], rot: [-ang, 0, 0], curl, curlF });
-    S.cone(h.K, h.Hk, lr * 1.12, lr * 0.82, { k: 0.035, tag: 'legH', bones: [B['shin' + n], B['meta' + n]], t0: 0.6, t1: 1.4, curl, curlF });
-    S.cone(h.Hk, h.A, lr * 0.8, lr * 0.82, { k: 0.025, tag: 'legH', bones: [B['meta' + n], B['pawH' + n]], t0: 0.6, t1: 1.4, curl, curlF });
-    S.ell(h.Pc, [pw * 0.9, pw * 0.56, pw * 1.08], { k: 0.025, tag: 'paw', bones: [B['pawH' + n]], curl, curlF });
+    const lc = look.poms ? 0 : curl, lk = look.poms ? 0.82 : 1;
+    S.cone(h.K, h.Hk, lr * 1.12 * lk, lr * 0.82 * lk, { k: 0.035, tag: 'legH', bones: [B['shin' + n], B['meta' + n]], t0: 0.6, t1: 1.4, curl: lc, curlF });
+    S.cone(h.Hk, h.A, lr * 0.8 * lk, lr * 0.82 * lk, { k: 0.025, tag: 'legH', bones: [B['meta' + n], B['pawH' + n]], t0: 0.6, t1: 1.4, curl: lc, curlF });
+    S.ell(h.Pc, [pw * 0.9, pw * 0.56, pw * 1.08], { k: 0.025, tag: 'paw', bones: [B['pawH' + n]], curl: look.poms ? 0 : curl, curlF });
     for (let t = -1; t <= 1; t++) S.ell(add(h.Pc, [t * pw * 0.4, -pw * 0.1, pw * 0.74 - Math.abs(t) * pw * 0.12]), [pw * 0.32, pw * 0.34, pw * 0.33], { k: 0.012, tag: 'toe', bones: [B['pawH' + n]] });
-    if (look.poms) S.ell(lerpv(h.Hk, h.A, 0.6), [lr * 1.7, lr * 1.7, lr * 1.7], { k: 0.02, tag: 'pom', bones: [B['meta' + n]], curl: 0.008, curlF: 170 });
+    if (look.poms) S.ell(lerpv(h.Hk, h.A, 0.55), [lr * 1.7, lr * 1.55, lr * 1.7], { k: 0.015, tag: 'pom', bones: [B['meta' + n]], curl: 0.011, curlF: 140 });
   }
 
   // extents -> grid
@@ -218,7 +229,7 @@ export function buildModel(D) {
     m.muzzle = headish ? ed(-dm + sR * 0.42, sR * 0.5) * ed(z - (Mb[2] - sR * 0.6), sR * 0.6) : 0;
     if (headish) { // the flews belong to the muzzle patch too
       const dl = Math.min(segDist(p, flewsF[0], lipC[0]), segDist(p, flewsF[1], lipC[1])) - sR * 0.4;
-      m.muzzle = Math.max(m.muzzle, ed(-dl + sR * 0.2, sR * 0.4));
+      m.muzzle = Math.max(m.muzzle, ed(-dl + sR * 0.5, sR * 0.4));
     }
     if (tag === 'chin') m.muzzle = Math.max(m.muzzle, 0.85);
     m.cheekLow = headish ? ed(Hc[1] - hR * 0.12 - y, hR * 0.25) * ed(z - Hc[2] + hR * 0.2, hR * 0.3) : 0;
@@ -228,7 +239,7 @@ export function buildModel(D) {
     m.bib = Math.max(m.bib, m.throat * 0.95);
     m.socks = legs ? ed(legF * 0.42 + pw - y, legF * 0.22 + 0.015) : 0;
     m.socksHigh = legs ? ed(legF * 0.85 + pw - y, legF * 0.2 + 0.01) : 0;
-    m.blaze = headish ? ed(hR * (0.13 + 0.12 * sm((eyeY - y) / hR)) - ax, hR * 0.06) * ed(z - Hc[2] - hR * 0.1, hR * 0.25) * ed(Hc[1] + hR * 1.0 - y, hR * 0.2) : 0;
+    m.blaze = headish ? ed(hR * (0.17 + 0.12 * sm((eyeY - y) / hR)) - ax, hR * 0.06) * ed(z - Hc[2] - hR * 0.1, hR * 0.25) * ed(Hc[1] + hR * 1.0 - y, hR * 0.2) : 0;
     const es = [hR * 0.3, eyeY + hR * 0.3, Hc[2] + hR * 0.78];
     m.browSpot = headish ? ed(hR * 0.12 - len(sub([ax, y, z], es)), hR * 0.05) : 0;
     m.collar = tag === 'neck' || tag === 'ruff' ? ed(dot(sub(p, N0), nDir) + nR, 0.02) * ed(D.neckLen * 0.7 - dot(sub(p, N0), nDir), 0.03) : 0;
@@ -313,8 +324,9 @@ export function buildModel(D) {
     c = mul(c, ao); cb = mul(cb, ao);
     // lip: the underside of the upper muzzle darkens into the mouth line
     if (tag === 'muzzle') {
-      const under = sm((-n[1] - 0.45) / 0.3) * sm((p[2] - J[2] - sR * 0.2) / (sR * 0.6)) * sm((sR * 1.05 - Math.abs(p[0])) / (sR * 0.3)) * sm((lipY - sR * 0.12 - p[1]) / (sR * 0.14));
-      if (under > 0) { c = mixc(c, pal.lip, under * 0.8); cb = mixc(cb, pal.lip, under * 0.8); }
+      // only the hidden underside of the flews darkens (the visible lip line is its own clean stroke)
+      const under = sm((-n[1] - 0.72) / 0.2) * sm((p[2] - J[2] - sR * 0.2) / (sR * 0.6)) * sm((sR * 1.05 - Math.abs(p[0])) / (sR * 0.3)) * sm((lipY - sR * 0.2 - p[1]) / (sR * 0.1));
+      if (under > 0) { c = mixc(c, pal.lip, under * 0.25); cb = mixc(cb, pal.lip, under * 0.25); }
     }
     fieldA.push(fa);
     pushV(p, n, c, wtmp.bones.map((b, k) => [b, wtmp.w[k]]), 0, cb, fa);
@@ -383,6 +395,18 @@ export function buildModel(D) {
     tris = out;
   }
   for (const i of tris) G.idx.push(i);
+  { // smooth the pattern field over the surface (a few Laplacian passes): patch edges become soft organic curves
+    // instead of following triangle edges (no stair-steps / torn-paper outlines)
+    const nv = vcount(), nb = Array.from({ length: nv }, () => []);
+    for (let i = 0; i < tris.length; i += 3) { const a = tris[i], b = tris[i + 1], c = tris[i + 2]; nb[a].push(b, c); nb[b].push(a, c); nb[c].push(a, b); }
+    let f = new Float32Array(nv), g2 = new Float32Array(nv);
+    for (let i = 0; i < nv; i++) f[i] = G.colB[i * 4 + 3];
+    for (let it = 0; it < 3; it++) {
+      for (let i = 0; i < nv; i++) { const n = nb[i]; if (!n.length) { g2[i] = f[i]; continue; } let sum = 0; for (const j of n) sum += f[j]; g2[i] = f[i] * 0.5 + 0.5 * sum / n.length; }
+      [f, g2] = [g2, f];
+    }
+    for (let i = 0; i < nv; i++) G.colB[i * 4 + 3] = f[i];
+  }
   const vtag = Uint8Array.from(vtagA);
   const bodyTris = G.idx.length / 3;
   L.body = { vcount: vtag.length, icount: G.idx.length, vtag, TAGS };
@@ -467,23 +491,12 @@ export function buildModel(D) {
     bone('lidU' + n, 'head', e.c);
     bone('lidD' + n, 'head', e.c);
   }
-  // eyelid shells: partial spheres (rl) around the eye; the lid edge is a rolled rim with a dark lash line
-  const lidCol = (p) => coatMix(p, [0, 0, 1], 'head');
-  for (const [i, e] of eyes.entries()) {
-    const n = i ? 'R' : 'L';
-    for (const up of [1, -1]) {
-      const b = B[(up > 0 ? 'lidU' : 'lidD') + n];
-      const rl = re * (up > 0 ? 1.045 : 1.028), edge = up > 0 ? 1.12 : 0.95; // polar extent from the pole (rad)
-      const ax = mul(e.y, up);
-      grid(seg(11), seg(6), (u, v) => {
-        const ph = (u - 0.5) * Math.PI * 1.3;
-        let th = v * edge, r = rl;
-        if (v > 0.84) { const k = (v - 0.84) / 0.16; th = edge + Math.sin(k * Math.PI) * 0.07; r = rl + Math.sin(k * Math.PI) * re * 0.025 - k * k * re * 0.08; }
-        const lx = Math.sin(th) * Math.sin(ph), lz = Math.sin(th) * Math.cos(ph), ly = Math.cos(th);
-        return add(e.c, add(add(mul(e.x, lx * r), mul(ax, ly * r)), mul(e.f, lz * r)));
-      }, (p, u, v) => { const lc = mixc(lidCol(p), pal.shade, 0.25); return v > 0.6 ? mixc(lc, [0.1, 0.06, 0.05], sm((v - 0.6) / 0.14) * (up > 0 ? 1 : 0.35)) : lc; }, one(b), { center: e.c });
-    }
-  }
+  // eyelids are drawn by the eye shader (materials.js); here only their colours (coat just above / below each eye)
+  // (both lids mostly take the colour above the eye: a mask or patch below the eye must not make dark "bags")
+  L.lidCol = eyes.map(e => {
+    const [cu, cd] = [1, -1].map(up => coatMix(add(e.c, add(mul(e.f, re * 0.75), mul(e.y, up * re * 0.95))), e.f, 'head'));
+    return [mixc(cu, [1, 0.97, 0.94], 0.04).map(lin), mixc(cu, cd, 0.2).map(lin)];
+  });
   // brows
   for (const [i, e] of eyes.entries()) {
     const n = i ? 'R' : 'L', s = e.s;
@@ -530,6 +543,21 @@ export function buildModel(D) {
     const phil = [];
     for (let k = 0; k <= 3; k++) { const q = k / 3; const p = [0, lerp(nb[1] - sR * 0.3, lipY + sR * 0.05, q), Mt[2] + sR * 0.5]; phil.push(onSurf(p, [0, p[1], Mt[2] - sR * 0.6], sR * 0.02)); }
     tube(phil, (v) => sR * 0.04 * (1 - 0.3 * v), (p) => mixc(pal.lip, coatMix(p, [0, 0, 1], 'muzzle'), 0.25), one(B.head), 4);
+    // lip line: one clean dark stroke along the lower edge of the flews, corner to corner (a soft "w" smile that
+    // follows the mouth-corner bones), so a closed mouth reads as a line, never a smudge
+    for (const [i, s] of SIDES.entries()) {
+      const pts = [], NL = 7;
+      const fr = flewsF[i], lc = lipC[i];
+      for (let k = 0; k <= NL; k++) {
+        const u = k / NL;
+        const A = u < 0.2 ? lerpv([0, fr[1], fr[2] + sR * 0.05], fr, u / 0.2) : lerpv(fr, lc, (u - 0.2) / 0.8 * 1.02);
+        const dir = norm([s * 0.25 * u, -1, 0.35 * (1 - u)]);
+        const q = S.surfaceFrom(A, dir, sR * 1.1);
+        pts.push(add(q, mul(dir, -sR * 0.03)));
+      }
+      tube(pts, (v) => sR * (0.06 - 0.025 * v) * (v > 0.9 ? 0.6 + 0.4 * (1 - v) / 0.1 : 1), () => pal.lip,
+        (p, u, v) => { const w = sm((v - 0.25) / 0.6); return [[B.head, 1 - w], [B[i ? 'lipR' : 'lipL'], w]]; }, 5);
+    }
   }
   if (look.wrinkles) {
     // soft forehead folds: fur-coloured rolls half sunk into the skin, a little darker in the crease below
@@ -553,14 +581,20 @@ export function buildModel(D) {
     const chinTop = (p) => (p[1] - cy) / cr[1];
     blob([0, cy, cz], [cr[0], 0, 0], [0, cr[1], 0], [0, 0, cr[2]], seg(14), seg(9), (p) => {
       const t = chinTop(p);
-      if (t > 0.55) return pal.mouth;
+      if (t > 0.62) return mixc(pal.mouth, [0.3, 0.09, 0.1], 0.35);
       const c = coatMix(p, [0, -1, 0], 'chin');
-      return t > 0.25 ? mixc(c, pal.lip, sm((t - 0.25) / 0.2)) : c;
+      return t > 0.28 ? mixc(c, pal.lip, sm((t - 0.28) / 0.1)) : c;
     }, one(B.jaw), { deform: (x, y, z) => [x * (1 - 0.15 * Math.max(0, z)), y < 0 ? y * (1 + 0.2 * (1 - z * z)) : y * 0.6, z] });
     // mouth bag: upper half rides with the head, lower half with the jaw (stretches when the mouth opens)
     const bc = [0, lerp(cy, Mb[1], 0.42), lerp(J[2], Mt[2], 0.45)];
     const bh = (Mb[1] - cy) * 0.55;
-    blob(bc, [sR * 0.82, 0, 0], [0, bh, 0], [0, 0, (Mt[2] - J[2]) * 0.55], seg(12), seg(8), (p) => mixc(pal.mouth, [0.5, 0.17, 0.2], sm((bc[2] - p[2]) / (jawLen * 0.5))),
+    blob(bc, [sR * 0.82, 0, 0], [0, bh, 0], [0, 0, (Mt[2] - J[2]) * 0.55], seg(12), seg(8), (p) => {
+      // dark only inside / at the front of the mouth; the sides are cheek skin in the muzzle colour, so a raised lip
+      // corner never uncovers a dark blotch
+      const inner = mixc(mixc(pal.mouth, [0.3, 0.09, 0.1], 0.45), [0.16, 0.05, 0.06], sm((bc[2] - p[2] + jawLen * 0.2) / (jawLen * 0.5)));
+      const side = sm((Math.abs(p[0]) / (sR * 0.82) - 0.45) / 0.3);
+      return mixc(inner, mul(coatMix(p, [Math.sign(p[0]), 0, 0], 'muzzle'), 0.9), side);
+    },
       (p) => { const w = sm((p[1] - bc[1] + bh * 0.4) / (bh * 0.8)); return [[B.head, w], [B.jaw, 1 - w]]; }, { aux: () => 0.6 });
     // tongue (two bones so it can loll and droop)
     const tl = (Mt[2] - J[2]) * 0.92 + sR * 0.2, tw = sR * 0.6, tt = sR * 0.26;
@@ -592,7 +626,7 @@ export function buildModel(D) {
     const n = i ? 'R' : 'L';
     const dir = norm([earBase[0] * s * hw, earBase[1], earBase[2]]);
     const ps = S.surfaceFrom(Hc, dir, hR * 2);
-    const base = sub(ps, mul(dir, hR * 0.14));
+    const base = sub(ps, mul(dir, hR * 0.2));
     // centreline + width axis per type (rest shape)
     let pts = [], wAx;
     const N = 8;
@@ -608,8 +642,8 @@ export function buildModel(D) {
     } else {
       // hanging ears: go outward a little, then fold down
       // hanging ears: rise a little out of the skull, then hang down hugging the side of the head
-      const lift = earT === 'flop' ? 0.22 : 0.12;
-      const gap = eW * (earT === 'fluffy' ? 0.2 : 0.09);
+      const lift = earT === 'flop' ? 0.2 : 0.1;
+      const gap = eW * (earT === 'fluffy' ? 0.16 : 0.05);
       let px = Math.abs(base[0]);
       for (let k = 0; k <= N; k++) {
         const t = k / N;
@@ -617,7 +651,7 @@ export function buildModel(D) {
         const z = base[2] + eL * (earT === 'flop' ? 0.1 : 0.04) * t;
         const hit = S.surfaceFrom([0, y, z], [s, 0, 0], hR * 2.5);
         const sx = Math.abs(hit[0]);
-        px = k === 0 ? px : Math.max(px * 0.97, sx + gap * (1 + 2.2 * t * t));
+        px = k === 0 ? px : Math.max(px * 0.97, sx + gap * (1 + 1.1 * t * t));
         pts.push([s * px, y, z]);
       }
       wAx = [0, 0, 1];
@@ -625,10 +659,11 @@ export function buildModel(D) {
     const b1 = bone('ear' + n + '0', 'head', base);
     bone('ear' + n + '1', 'ear' + n + '0', pts[Math.round(N * 0.5)]);
     L.ears.push({ base, pts, wAx, s, n });
-    const thick = (earT === 'fluffy' ? 0.42 : earT === 'prick' || earT === 'tipped' ? 0.3 : earT === 'button' ? 0.22 : 0.22) * (D.earThick || 1);
-    const cup = earT === 'prick' || earT === 'tipped' ? 0.45 : earT === 'fluffy' ? 0 : 0.05;
+    // plush ears: real thickness, rounded rims, a soft round tip (no paper triangles / cardboard flaps)
+    const thick = (look.curly ? 0.85 : earT === 'fluffy' ? 0.46 : earT === 'prick' || earT === 'tipped' ? 0.44 : earT === 'button' ? 0.3 : 0.3) * Math.max(1, D.earThick || 1);
+    const cup = earT === 'prick' || earT === 'tipped' ? 0.26 : earT === 'fluffy' ? 0 : 0.04;
     const prof = (v) => {
-      if (earT === 'prick' || earT === 'tipped') return Math.pow(1 - v, 0.85) * (1 - 0.15 * v) + 0.06 * Math.sin(v * Math.PI);
+      if (earT === 'prick' || earT === 'tipped') return (1 - 0.8 * Math.pow(v, 1.1)) * (v > 0.8 ? Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.8) / 0.2, 2))) : 1);
       if (earT === 'button') return 0.75 + 0.35 * Math.sin(v * Math.PI) - 0.5 * Math.max(0, v - 0.75) / 0.25 * (v > 0.75 ? 1 : 0);
       // soft leaf: narrow at the root, widest low down, a round tip
       return (0.5 + 0.55 * Math.sin(Math.min(v / 0.62, 1) * Math.PI / 2)) * (v > 0.62 ? Math.sqrt(Math.max(0.0, 1 - Math.pow((v - 0.62) / 0.38, 2))) : 1);
@@ -641,21 +676,28 @@ export function buildModel(D) {
     const innerDir = earT === 'prick' || earT === 'tipped' ? [0, 0, 1] : [s, 0, 0];
     const outerCol = D.look.darkEars ? mixc(pal.acc, pal.base, 0.1) : (D.breed === 'husky' ? mixc(pal.base, [0.1, 0.1, 0.1], 0.25) : mixc(pal.base, pal.shade, hangEar ? 0.35 : 0));
     const outerColSen = sen ? mixc(outerCol, pal.grey, sen * 0.25) : outerCol;
-    const innerFur = D.breed === 'husky' || D.breed === 'shiba' ? mixc(pal.acc, pal.inner, 0.35) : pal.inner;
+    const innerFur = mixc(D.breed === 'husky' || D.breed === 'shiba' ? mixc(pal.acc, pal.inner, 0.45) : pal.inner, [1, 0.93, 0.9], 0.18);
     const nu = seg(12), nv = NN - 1;
     grid(nu, nv * 2, (u, v) => {
       const kf = v * (NN - 1), k = Math.min(NN - 2, Math.floor(kf)), f = kf - k;
       const c = lerpv(pts[k], pts[k + 1], f);
       const [w, nn] = nAx[Math.round(kf)];
       const sgn = dot(nn, innerDir) >= 0 ? 1 : -1;
-      const a = u * Math.PI * 2, wv = eW * 0.5 * prof(v), th = (eW * thick * 0.5 * (1 - 0.45 * v) + eW * 0.03) * Math.min(1, prof(v) * 1.6 + 0.2);
+      const rootK = 0.3 + 0.7 * sm(v / 0.14); // the root is pinched and buried in the skull: no open tube end
+      const a = u * Math.PI * 2, wv = eW * 0.5 * prof(v) * rootK, th = rootK * (eW * thick * 0.5 * (1 - 0.4 * v) + eW * 0.04) * Math.min(1, prof(v) * 1.8 + 0.3);
       const ca = Math.cos(a), sa = Math.sin(a);
-      const cw = Math.sign(ca) * Math.pow(Math.abs(ca), hangEar ? 0.8 : 0.65), sw = Math.sign(sa) * Math.pow(Math.abs(sa), hangEar ? 1 : 0.8);
-      const curlB = earT === 'fluffy' ? 1 + 0.12 * Math.sin(u * 40) * Math.sin(v * 25) : 1;
+      const cw = Math.sign(ca) * Math.pow(Math.abs(ca), 0.9), sw = Math.sign(sa) * Math.pow(Math.abs(sa), 0.85);
+      // a hint of fur along the rim: small soft tufts
+      const tuft = 1 + 0.045 * Math.pow(Math.abs(ca), 6) * Math.sin(v * 46 + (ca > 0 ? 0 : 1.7)) * Math.min(1, v * 4);
+      const curlB = (look.curly ? 1 + 0.16 * Math.sin(u * 23) * Math.sin(v * 17) + 0.25 * Math.sin(Math.PI * Math.min(1, v * 1.2)) : earT === 'fluffy' ? 1 + 0.12 * Math.sin(u * 40) * Math.sin(v * 25) : 1) * tuft;
       return add(c, add(mul(w, cw * wv * curlB), mul(nn, sgn * (sw * th * curlB + cup * wv * (1 - ca * ca) * 0.5))));
     }, (p, u, v) => {
       const a = u * Math.PI * 2, sw = Math.sin(a), cw = Math.abs(Math.cos(a));
-      if ((earT === 'prick' || earT === 'tipped') && sw > 0.15 && cw < 0.82 && v < 0.9) return mixc(innerFur, outerColSen, sm((cw - 0.55) / 0.27) + 0.1);
+      // soft pink inner ear: strongest deep in the cup, fading to fur toward the rim, the tip and the root
+      if ((earT === 'prick' || earT === 'tipped') && sw > 0) {
+        const k = sm((0.78 - cw) / 0.45) * sm((sw - 0.05) / 0.4) * sm((0.88 - v) / 0.3) * sm((v - 0.04) / 0.15);
+        return mixc(outerColSen, innerFur, 0.85 * k);
+      }
       if (earT === 'tipped' && v > 0.7) return outerColSen;
       return outerColSen;
     }, (p, u, v) => { const w = sm((v - 0.25) / 0.5); return [[B['ear' + n + '0'], 1 - w], [B['ear' + n + '1'], w]]; }, { wrapU: true });
@@ -678,7 +720,7 @@ export function buildModel(D) {
       // rounded tip
       if (v > 0.84) r *= Math.sqrt(Math.max(0.0, 1 - Math.pow((v - 0.84) / 0.16, 2)));
       if (v < 0.01) r *= 0.9;
-      const fluffB = bushy ? 1 + bushy * 0.35 * Math.max(0, -Math.sin(a)) : 1;
+      const fluffB = bushy ? 1 + bushy * (D.fur === 'long' ? 0.9 * Math.min(1, v * 2.5) : 0.35) * Math.max(0, -Math.sin(a)) : 1;
       const fz = D.fur === 'plush' || D.fur === 'long' ? 1 + 0.06 * Math.sin(a * 7 + v * 30) : 1;
       return add(c, add(mul(side, Math.cos(a) * r * fz), mul(upv, Math.sin(a) * r * fluffB * fz)));
     }, (p, u, v) => {
@@ -700,6 +742,44 @@ export function buildModel(D) {
     }
   }
 
+  // fur tufts (plush / long / curly coats, full detail only): small tapered wedges lying along the hair flow, in the
+  // coat colour and skinned like the skin under them; they break up the smooth silhouette into soft fur.
+  if (!lod && (D.fur === 'plush' || D.fur === 'long')) {
+    const OK = { rump: 1, waist: 1, chest: 1, brisket: 1, neck: 1, ruff: 1.4, thigh: 1, shoulder: 0.8, cheek: 1.2, head: 0.5, topknot: 1.5, pom: 1.5, feather: 1.3 };
+    const curlyF = D.fur === 'curly';
+    const tl = (curlyF ? 0.014 : D.fur === 'long' ? 0.026 : 0.02) * (1 + 0.15 * pp), tw = curlyF ? 0.011 : 0.008;
+    const eyeTris = 2 * seg(24) * seg(14) * 2 + 70; // eye + highlight meshes (built below)
+    const budget = Math.min(curlyF ? 200 : 300, Math.floor((11800 - (G.idx.length / 3 + eyeTris)) / 3));
+    const cand = [];
+    for (let i = 0; i < vtag.length; i++) { const w = OK[TAGS[vtag[i]]]; if (w) cand.push(i, w); }
+    const nC = cand.length / 2, step = Math.max(1, nC / Math.max(1, budget));
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let q = 0; q < nC && budget > 0; q += step) {
+      const k = Math.floor(q + rnd() * step * 0.9) % nC, i = cand[k * 2], wgt = cand[k * 2 + 1];
+      const p = [G.pos[i * 3], G.pos[i * 3 + 1], G.pos[i * 3 + 2]], n = [G.nrm[i * 3], G.nrm[i * 3 + 1], G.nrm[i * 3 + 2]];
+      // hair flow: back along the body and down, mostly lying on the coat
+      let fl = [0, -0.55, -0.85]; fl = norm(sub(fl, mul(n, dot(fl, n))));
+      const dir = norm(add(mul(n, curlyF ? 0.75 : 0.45), mul(fl, curlyF ? 0.4 : 0.9)));
+      const L1 = tl * wgt * (0.7 + 0.6 * rnd()), sideA = norm(cross(n, fl));
+      const c = [lin2(G.col[i * 3]), lin2(G.col[i * 3 + 1]), lin2(G.col[i * 3 + 2])];
+      const cB = [lin2(G.colB[i * 4]), lin2(G.colB[i * 4 + 1]), lin2(G.colB[i * 4 + 2])], fa = G.colB[i * 4 + 3];
+      const bw = [0, 1, 2, 3].map(a => [G.si[i * 4 + a], G.sw[i * 4 + a]]).filter(x => x[1] > 0);
+      const base = add(p, mul(n, -tw * 0.6));
+      const v0 = vcount();
+      const tip = add(base, mul(dir, L1 + tw * 0.6));
+      for (let a = 0; a < 3; a++) {
+        const ang = a / 3 * Math.PI * 2;
+        const off = add(mul(sideA, Math.cos(ang) * tw * 1.2), mul(norm(cross(dir, sideA)), Math.sin(ang) * tw * 0.7));
+        pushV(add(base, off), norm(add(n, mul(off, 30))), c, bw, 0, cB, fa);
+      }
+      pushV(tip, norm(add(n, mul(dir, 0.5))), mixc(c, [1, 0.97, 0.92], 0.06), bw, 0, mixc(cB, [1, 0.97, 0.92], 0.06), fa);
+      const P3 = (j) => [G.pos[j * 3], G.pos[j * 3 + 1], G.pos[j * 3 + 2]];
+      for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+        const A = P3(v0 + a), Bp = P3(v0 + b), f = cross(sub(Bp, A), sub(tip, A));
+        if (dot(f, sub(lerpv(A, Bp, 0.5), base)) >= 0) G.idx.push(v0 + a, v0 + b, v0 + 3); else G.idx.push(v0 + b, v0 + a, v0 + 3);
+      }
+    }
+  }
   // ---------------- scale to metres & create geometry ----------------
   const sc = D.sc;
   const pos = new Float32Array(G.pos); for (let i = 0; i < pos.length; i++) pos[i] *= sc;
@@ -742,6 +822,7 @@ export function makeBones(model) {
 }
 
 function z_(p) { return p[2]; }
+function lin2(c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
 function lin(c) { c = c < 0 ? 0 : c > 1 ? 1 : c; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 function lerpv(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 
@@ -765,8 +846,8 @@ function scaleLayout(L, s) {
 }
 
 function eyeGeometry(eyes, re, sc, B, seg) {
-  const pos = [], nrm = [], uv = [], si = [], sw = [], idx = [];
-  const nu = seg(16), nv = seg(10);
+  const pos = [], nrm = [], uv = [], si = [], sw = [], idx = [], el = [], ef = [];
+  const nu = seg(24), nv = seg(14);
   for (const [i, e] of eyes.entries()) {
     const b = B[i ? 'eyeR' : 'eyeL'];
     const v0 = pos.length / 3;
@@ -778,6 +859,7 @@ function eyeGeometry(eyes, re, sc, B, seg) {
       pos.push(p[0] * sc, p[1] * sc, p[2] * sc); nrm.push(n[0], n[1], n[2]);
       // planar front projection of the iris texture
       uv.push(lz > 0 ? 0.5 + lx * 0.5 : 0.02, lz > 0 ? 0.5 + ly * 0.5 : 0.02);
+      el.push(lx, ly, lz, i); ef.push(e.f[0], e.f[1], e.f[2]);
       si.push(b, 0, 0, 0); sw.push(1, 0, 0, 0);
     }
     for (let j = 0; j < nv; j++) for (let k = 0; k < nu; k++) {
@@ -789,6 +871,8 @@ function eyeGeometry(eyes, re, sc, B, seg) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('eyeL', new THREE.Float32BufferAttribute(el, 4));
+  g.setAttribute('eyeF', new THREE.Float32BufferAttribute(ef, 3));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   g.setIndex(idx); g.computeBoundingSphere();
@@ -796,19 +880,20 @@ function eyeGeometry(eyes, re, sc, B, seg) {
 }
 
 function highlightGeometry(eyes, re, sc, B) {
-  const pos = [], nrm = [], si = [], sw = [], idx = [];
-  for (const e of eyes) {
+  const pos = [], nrm = [], si = [], sw = [], idx = [], el = [];
+  for (const [ei, e] of eyes.entries()) {
+    const toE = (p) => { const q = sub(p, e.c); el.push(dot(q, e.x) / re, dot(q, e.y) / re, dot(q, e.f) / re, ei); };
     const spots = [[norm(add(add(mul(e.f, 0.78), mul(e.y, 0.5)), mul(e.x, 0.3))), 0.2], [norm(add(add(mul(e.f, 0.9), mul(e.y, -0.32)), mul(e.x, -0.22))), 0.09]];
     for (const [d, r] of spots) {
       const c = add(e.c, mul(d, re * 1.005));
       const v0 = pos.length / 3, nu = 16;
       const xa = norm(cross(d, [0, 1, 0])), ya = cross(xa, d);
-      pos.push(c[0] * sc, c[1] * sc, c[2] * sc); nrm.push(d[0], d[1], d[2]); si.push(B.head, 0, 0, 0); sw.push(1, 0, 0, 0);
+      pos.push(c[0] * sc, c[1] * sc, c[2] * sc); nrm.push(d[0], d[1], d[2]); si.push(B.head, 0, 0, 0); sw.push(1, 0, 0, 0); toE(c);
       for (let k = 0; k < nu; k++) {
         const a = k / nu * Math.PI * 2;
         const p = add(add(c, mul(xa, Math.cos(a) * re * r * 1.15)), mul(ya, Math.sin(a) * re * r));
         const pin = add(p, mul(d, -re * r * r * 0.5));
-        pos.push(pin[0] * sc, pin[1] * sc, pin[2] * sc); nrm.push(d[0], d[1], d[2]); si.push(B.head, 0, 0, 0); sw.push(1, 0, 0, 0);
+        pos.push(pin[0] * sc, pin[1] * sc, pin[2] * sc); nrm.push(d[0], d[1], d[2]); si.push(B.head, 0, 0, 0); sw.push(1, 0, 0, 0); toE(pin);
         idx.push(v0, v0 + 1 + (k + 1) % nu, v0 + 1 + k);
       }
     }
@@ -818,6 +903,7 @@ function highlightGeometry(eyes, re, sc, B) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  g.setAttribute('eyeL', new THREE.Float32BufferAttribute(el, 4));
   g.setIndex(idx); g.computeBoundingSphere();
   return g;
 }

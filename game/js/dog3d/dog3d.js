@@ -54,7 +54,7 @@ import { Animator, ONE_SHOTS } from './anim.js';
 import { Face, EXPR } from './face.js';
 import { Petting, REGIONS } from './petting.js';
 import { buildAccessories } from './accessories.js';
-import { makeFurMaterial, eyeMaterial, highlightMaterial, proxyMaterial } from './materials.js';
+import { makeFurMaterial, eyeMaterial, eyeUniforms, highlightMaterial, proxyMaterial } from './materials.js';
 
 export const ACTIONS = ['stand', 'sit', 'lie', 'sleep', 'beg', 'roll', 'belly', 'jump', 'eat', 'drink', 'shake', 'spin',
   'playdead', 'bow', 'dig', 'sniff', 'scratch', 'shakeoff', 'paw'];
@@ -132,6 +132,7 @@ export function createDog3D(dog, opts = {}) {
   const root = new THREE.Group();
   root.name = 'dog3d';
   const furMat = makeFurMaterial();
+  const eyeU = eyeUniforms(), hlMat = highlightMaterial(eyeU);
   const st = {
     lod: opts.lod || 0, idle: opts.idle !== false, now: opts.now ?? Date.now(),
     speed: 0, turn: 0, wagSet: null, dirtSet: null, look: null, lookV: new THREE.Vector3(), held: null, chew: 0,
@@ -142,7 +143,7 @@ export function createDog3D(dog, opts = {}) {
   const anim0 = { pers: dog.personality };
   // tail motion-blur ribbon: rows = recent frames, columns = tail joints (dynamic, one small draw call)
   const tailBlur = (() => {
-    const H = 9, n = 6, geo = new THREE.BufferGeometry();
+    const H = 5, n = 6, geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(H * n * 3), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(H * n * 4), 4));
     const idx = [];
@@ -173,9 +174,10 @@ export function createDog3D(dog, opts = {}) {
     body.bind(skeleton, new THREE.Matrix4());
     body.castShadow = opts.shadows !== false; body.receiveShadow = false; body.frustumCulled = false;
     body.userData.region = 'body';
-    const eyeM = eyeMaterial(D.eyeColor, D.sen);
+    const eyeM = eyeMaterial(D.eyeColor, D.sen, eyeU);
+    for (let i = 0; i < 2; i++) { eyeU.uLidUp.value[i].fromArray(M.L.lidCol[i][0]); eyeU.uLidDn.value[i].fromArray(M.L.lidCol[i][1]); }
     const eyes = new THREE.SkinnedMesh(M.eyeGeo, eyeM.material); eyes.bind(skeleton, body.bindMatrix); eyes.frustumCulled = false;
-    const hl = new THREE.SkinnedMesh(M.hlGeo, highlightMaterial()); hl.bind(skeleton, body.bindMatrix); hl.frustumCulled = false;
+    const hl = new THREE.SkinnedMesh(M.hlGeo, hlMat); hl.bind(skeleton, body.bindMatrix); hl.frustumCulled = false;
     root.add(body, eyes, hl);
     furMat.userData.u.uScale.value = D.sc;
     const rig = new Rig(M, bones);
@@ -278,7 +280,7 @@ export function createDog3D(dog, opts = {}) {
       } else if (st.glance) { ty = st.glance.y; tp = st.glance.p; has = true; }
       const lookW = has ? (animator.eff === 'sleep' || animator.eff === 'playdead' ? 0 : animator.eff === 'belly' || animator.eff === 'roll' ? 0.3 : 1) : 0;
       const kh = 1 - Math.exp(-dt * 5);
-      const wantY = clamp(ty, -1.25, 1.25) * lookW, wantP = clamp(tp, -0.6, 0.65) * lookW;
+      const wantY = clamp(ty, -1.25, 1.25) * lookW, wantP = clamp(tp, -0.6, 0.65) * lookW * (tp > 0 ? 1 - 0.45 * inst.D.sen : 1); // old dogs barely lift the head
       st.headY += (wantY - st.headY) * kh; st.headP += (wantP - st.headP) * kh;
       P.neckY += st.headY * 0.4; P.headY += st.headY * 0.6;
       P.neckP += st.headP * 0.35; P.headP += st.headP * 0.65;
@@ -287,6 +289,11 @@ export function createDog3D(dog, opts = {}) {
       // face
       face.update(dt, P, { T: animator.T, h: L.withers, petW: pw, eyeYaw: has ? clamp((wantY - st.headY) * 1.3, -0.5, 0.5) : 0, eyePitch: has ? clamp((wantP - st.headP) * 1.3, -0.35, 0.4) : 0, chew: st.chew * (0.2 + 0.2 * Math.sin(animator.T * TAU * 2.5)) });
       if (st.held) P.jaw = Math.max(P.jaw, 0.28);
+      { // eyelids + gaze (eye shader)
+        const U = eyeU.uLid.value, G = eyeU.uGaze.value;
+        U[0].set(P.lidUL, P.lidDL, P.browIn, 0); U[1].set(P.lidUR, P.lidDR, P.browIn, 0);
+        G[0].set(P.eyeY, P.eyeP); G[1].set(P.eyeY, P.eyeP);
+      }
       // while petted upright, never tip the head back so far that the face turns away from the person
       if (pw > 0.01 && !FLOOR_POSES[animator.override ? animator.override.name : animator.eff]) {
         const up = P.pitch + P.neckP + P.headP, cap = 0.45; // world-ish nose-up angle (a sitting body is pitched up too)
@@ -295,17 +302,17 @@ export function createDog3D(dog, opts = {}) {
       // senior: lower head carriage
       const sen = I.D.sen;
       // senior: lower head carriage, a slight sag in the back, ears and tail carried lower
-      if (sen) { P.neckP -= 0.22 * sen; P.headP += 0.06 * sen; P.arch -= 0.12 * sen; P.earUp -= 0.25 * sen; P.tailUp -= 0.3 * sen; }
+      if (sen) { P.neckP -= 0.38 * sen; P.headP += 0.1 * sen; P.arch -= 0.26 * sen; P.py -= 0.02 * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= 0.45 * sen; P.tailCurl *= 1 - 0.4 * sen; }
       // wag
       let wag = Math.max(st.wagSet ?? 0, face.wagExpr || 0, pw * 0.95);
       if (P.wag <= 0) wag *= 0.05; else wag = Math.max(wag, P.wag > 0.35 ? P.wag : 0);
       const wagHz = (1.6 + 4.2 * wag + 2.2 * pw * pw) * (P.wagHz > 2.3 ? P.wagHz / 2.3 : 1) * (1 - 0.25 * sen);
       st.wagPh += wagHz * TAU * dt;
       const curly = Math.min(1, Math.abs(P.tailCurl) / 3);
-      const amp = (0.08 + 0.6 * wag) * (1 - 0.5 * curly) * (I.D.tailType === 'stub' ? 0.6 : 1);
+      const amp = (0.08 + 0.6 * wag) * (1 + 0.45 * pw) * (1 - 0.5 * curly) * (I.D.tailType === 'stub' ? 0.6 : 1);
       // happy whole-body wiggle with the wag (strong while petted, reads from play distance)
       const wig = wag * wag * (0.6 + 0.8 * pw);
-      P.bend += 0.12 * wig * Math.sin(st.wagPh + Math.PI); P.px += 0.006 * wig * L.withers * Math.sin(st.wagPh); P.yaw += 0.05 * wig * Math.sin(st.wagPh + Math.PI);
+      P.bend += 0.14 * wig * Math.sin(st.wagPh + Math.PI); P.px += 0.01 * wig * L.withers * Math.sin(st.wagPh); P.yaw += 0.06 * wig * Math.sin(st.wagPh + Math.PI); P.roll += 0.025 * wig * Math.sin(st.wagPh);
       // secondary motion
       this._secondary(dt, P, amp);
       rig.apply(P, sec);
@@ -345,7 +352,7 @@ export function createDog3D(dog, opts = {}) {
     },
 
     _blur(speed, rig) {
-      const k = clamp((speed - 9) / 10, 0, 1), TB = tailBlur;
+      const k = clamp((speed - 12) / 10, 0, 1), TB = tailBlur;
       const B = inst.M.B, n = inst.M.L.NT;
       // newest sample first: tail joints 1..n-1 plus the tip
       TB.hist.unshift(TB.hist.pop());
@@ -360,7 +367,8 @@ export function createDog3D(dog, opts = {}) {
       for (let r = 0; r < H; r++) for (let j = 0; j < n; j++) {
         const o = (r * n + j) * 3, src = TB.hist[r];
         pos[o] = src[j * 3]; pos[o + 1] = src[j * 3 + 1]; pos[o + 2] = src[j * 3 + 2];
-        col[(r * n + j) * 4 + 3] = TB.w * 0.42 * Math.pow((j + 1) / n, 0.7) * (1 - r / H) * (r ? 1 : 0.6);
+        // only a faint smear near the tip, close behind the tail (never a translucent sail across the whole arc)
+        col[(r * n + j) * 4 + 3] = TB.w * 0.22 * sm((j - n * 0.4) / (n * 0.6)) * Math.pow(1 - r / H, 2) * (r ? 1 : 0.5);
       }
       TB.geo.attributes.position.needsUpdate = true; TB.geo.attributes.color.needsUpdate = true;
       TB.geo.computeBoundingSphere();
@@ -476,13 +484,14 @@ export function createDog3D(dog, opts = {}) {
       return out.setFromMatrixPosition(a.matrixWorld);
     },
     _rig() { return inst.rig; },
+    _eyeU: eyeU,
     headLocal(out = new THREE.Vector3()) { return inst.rig.modelPos(inst.M.B.head, out); },
     holdItem(obj) {
       if (st.held && st.held !== obj && st.held.parent === inst.anchors.mouth) inst.anchors.mouth.remove(st.held);
       st.held = obj || null;
       if (obj) { inst.anchors.mouth.add(obj); obj.position.set(0, 0, 0); }
     },
-    dispose() { teardown(); furMat.dispose(); tailBlur.geo.dispose(); tailBlur.mat.dispose(); if (root.parent) root.parent.remove(root); },
+    dispose() { teardown(); furMat.dispose(); hlMat.dispose(); tailBlur.geo.dispose(); tailBlur.mat.dispose(); if (root.parent) root.parent.remove(root); },
   };
   build(st.now);
   void anim0;

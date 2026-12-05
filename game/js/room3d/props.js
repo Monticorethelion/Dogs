@@ -88,8 +88,6 @@ export function tubMesh() {
   k.add(new THREE.TorusGeometry(0.345, 0.012, 6, 40).rotateX(Math.PI / 2), '#8fd0f2', { p: [0, 0.27, 0], s: [1.45, 1, 1] });
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) k.add(blob(0.035, 0.05, 0.035, 10, 8), '#e6c27a', { p: [sx * 0.34, 0.04, sz * 0.18] });
   k.add(roundedBox(1.3, 0.016, 0.8, 0.008), '#a9d6f0', { p: [0, 0.008, 0] });
-  k.add(cyl(0.012, 0.012, 0.18, 8), '#e6c27a', { p: [-0.5, 0.42, -0.12] });
-  k.add(cyl(0.012, 0.012, 0.1, 8).rotateZ(Math.PI / 2), '#e6c27a', { p: [-0.46, 0.51, -0.12] });
   const body = mk(k, { roughness: 0.35 }); body.castShadow = true; body.receiveShadow = true; g.add(body);
   const water = new THREE.Mesh(new THREE.CircleGeometry(0.31, 32).rotateX(-Math.PI / 2).scale(1.42, 1, 0.98), new THREE.MeshStandardMaterial({ color: '#bfe6fa', roughness: 0.15, transparent: true, opacity: 0.78, emissive: '#5aa0c8', emissiveIntensity: 0.12 }));
   water.position.y = 0.28; g.add(water); g.userData.water = water;
@@ -171,9 +169,14 @@ export function gloomMesh(r = 0.5) {
   m.renderOrder = 1; return m;
 }
 // Fur tufts (InstancedMesh) for brushing: 3 little cones fanned out, pointing +Y.
+// A matted tangle of fur (unit-ish size, sits on +Y): a few soft, squashed curls knotted together, so a mat reads
+// as a fuzzy knot in the coat (not a burr or a thorn). Used instanced on the coat while brushing.
 export function tuftGeometry() {
   const k = kit();
-  for (let i = -1; i <= 1; i++) k.add(new THREE.ConeGeometry(0.006, 0.03, 5), '#ffffff', { p: [i * 0.005, 0.012, 0], r: [0, 0, -i * 0.5] });
+  k.add(new THREE.SphereGeometry(0.011, 7, 5), '#ffffff', { p: [0, 0.006, 0], s: [1.3, 0.7, 1] });
+  k.add(new THREE.TorusGeometry(0.008, 0.0035, 5, 10), '#f4efe8', { p: [0.006, 0.01, 0.002], r: [0.9, 0.4, 0] });
+  k.add(new THREE.TorusGeometry(0.007, 0.003, 5, 10), '#ece4da', { p: [-0.006, 0.009, -0.003], r: [0.3, 1.2, 0.5] });
+  k.add(new THREE.SphereGeometry(0.007, 6, 4), '#f7f3ee', { p: [-0.004, 0.013, 0.006], s: [1, 0.8, 1.2] });
   return k.geometry();
 }
 // A soft clump of soap foam (unit size, sits on +Y): one big puff and a few smaller ones, white with a faint blue

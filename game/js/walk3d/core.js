@@ -71,7 +71,7 @@ export function countFriend(w, e, n = e.npc) {
 // An item in the world (a find, a sniffed-up trinket, a tossed treat): it flies from `from` to `to`, lands, glows
 // and waits to be tapped. obj.got / obj.lost are set by collectItem / loseItem.
 export function popItem(w, e, id, from, to, { n = 1, gift = false, life = 4.5, arc = 1.4 } = {}) {
-  const m = w.props.item(id, 0.36 + (gift ? 0.04 : 0));
+  const m = w.props.item(id, clamp(0.13 + (w.d3.height || 0.4) * 0.75, 0.2, 0.42)); // sized to the dog: a treat, not a billboard
   m.position.copy(from);
   const obj = { id, n, m, from: from.clone(), to: to.clone(), k: 0, landed: false, born: w.t, life, gift, ev: e, arc, got: false, lost: false };
   w.items.push(obj); e && (e.obj = obj);

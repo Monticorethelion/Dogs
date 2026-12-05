@@ -28,6 +28,12 @@ function itemTick(w, e) { // shared "item waiting to be tapped" step: true when 
   if (o.landed && w.t - o.landAt > o.life) { loseItem(w, o); return true; }
   return false;
 }
+// small clods of earth flicked back from between the front paws (sized to the dog)
+function digDirt(w, n) {
+  const H = w.d3.height || 0.4, a = w.d3.anchor('pawL', _w).add(w.d3.anchor('pawR', _v)).multiplyScalar(0.5);
+  a.y = w.world.groundY(a.x, a.z) + 0.02;
+  w.props.fx.burst(a, n, { color: n > 4 ? '#7a5236' : '#8a6040', speed: 0.5 + H * 2, up: 0.8 + H * 3, size: 0.012 + H * 0.06, life: 0.6 });
+}
 const pickNeighbour = () => NEIGHBOURS[Math.floor(Math.random() * NEIGHBOURS.length)];
 
 export const EV = {
@@ -67,27 +73,44 @@ export const EV = {
   pull: {
     pre: 0, hint: (w, e) => (e.res ? null : 'brace'),
     start(w, e) {
-      const f = frameAt(w, e.s + 4.5);
-      e.c = w.props.critter(e.critter); e.cpos = wp(w, e.s + 4.5, 6.0); e.c.position.copy(e.cpos); e.c.rotation.y = yawTo(e.cpos, w.dpos);
-      e.run = V(-f.nx * 14 + f.tx * 6, 0, -f.nz * 14 + f.tz * 6); // dash across the road and away
-      w.prompt = `${e.critter === 'cat' ? 'A cat' : 'A squirrel'}! Press and drag back to hold the leash`; audio.play('bark'); e.braced = 0; e.tension = 0;
-      w.d3.bark && w.d3.bark();
+      // it pops out on the pavement a few steps ahead, freezes, then bolts for the nearest tree (a cat: over the garden wall)
+      const H = w.d3.height || 0.4, sq = e.critter !== 'cat';
+      e.cpos = wp(w, w.prog + 2.6 + H * 2, 4.7); e.cpos.y = w.world.groundY(e.cpos.x, e.cpos.z);
+      e.c = w.props.critter(e.critter); e.c.position.copy(e.cpos); e.c.rotation.y = yawTo(e.cpos, w.dpos); e.c.scale.setScalar(sq ? 1.35 : 1.15);
+      let tree = null, bd = 12;
+      for (const t of w.world.trees) { const d = Math.hypot(t.x - e.cpos.x, t.z - e.cpos.z); if (d < bd && d > 1.2 && t.kind !== 1) { bd = d; tree = t; } }
+      if (!tree) { const tp = wp(w, w.prog + 7 + H * 2, 6.6); tree = { x: tp.x, z: tp.z, s: 0.8, y: w.world.groundY(tp.x, tp.z) }; e.tm = w.props.tree(0.8); e.tm.position.set(tp.x, tree.y, tp.z); }
+      e.tree = tree;
+      const tx = e.cpos.x - tree.x, tz = e.cpos.z - tree.z, tl = Math.hypot(tx, tz) || 1, r = 0.2 * tree.s + 0.14;
+      e.base = V(tree.x + tx / tl * r, tree.y ?? 0, tree.z + tz / tl * r); e.ang0 = Math.atan2(tx, tz);
+      w.prompt = `${sq ? 'A squirrel' : 'A cat'}! Press and drag back to hold the leash`; audio.play('bark'); e.braced = 0; e.tension = 0;
+      w.d3.bark && w.d3.bark(); floater(w, sq ? 'A squirrel!' : 'A cat!', e.cpos, PAL.terracotta);
     },
     meter: (w, e) => ({ label: e.braced > e.tension ? 'Holding steady...' : 'Leash strain!', v: Math.max(e.tension, e.braced / 0.9), col: e.braced > e.tension ? '#8cc77a' : PAL.coral }),
     update(w, e, dt) {
-      const ct = e.t;
-      if (ct > 1.2) { const k = Math.min(1, (ct - 1.2) / 1.6); e.c.position.copy(e.cpos).addScaledVector(e.run, k); e.c.position.y = w.world.groundY(e.c.position.x, e.c.position.z) + Math.abs(Math.sin(ct * 14)) * 0.08; e.c.rotation.y = Math.atan2(e.run.x, e.run.z); }
-      else e.c.position.y = e.cpos.y + Math.abs(Math.sin(ct * 6)) * 0.03;
-      if (e.res) { if (e.t - e.resAt > 1.2) return true; return; }
-      attract(w, e.c.position, 1, 0.3); w.expr = 'excited'; w.wag = 1; w.look = e.c.position; w.pullBoost = 1;
+      const ct = e.t, c = e.c, tr = e.tree, top = (tr.y ?? 0) + (tr.kind === 1 ? 0.75 : 0.9) * tr.s; // just under the leaves, where you can see it
+      if (ct < 1.1) { c.position.y = e.cpos.y + Math.abs(Math.sin(ct * 9)) * 0.04; c.rotation.y = yawTo(c.position, w.dpos); } // freeze, tail flicking
+      else if (!e.atTree) { // dash to the trunk
+        const k = Math.min(1, (ct - 1.1) / 0.75); c.position.lerpVectors(e.cpos, e.base, k); c.position.y = w.world.groundY(c.position.x, c.position.z) + Math.abs(Math.sin(ct * 16)) * 0.07;
+        c.rotation.set(0, yawTo(e.cpos, e.base), 0); if (k >= 1) { e.atTree = ct; audio.play('rustle'); }
+      } else { // spiral up the trunk, then sit on a low branch scolding the dog
+        if (e.spin == null) { const ad = Math.atan2(w.dpos.x - tr.x, w.dpos.z - tr.z), m = ((ad - e.ang0) % 6.283 + 6.283) % 6.283; e.spin = m < 1.6 ? m + 6.283 : m; }
+        const k = Math.min(1, (ct - e.atTree) / 1.1), a = e.ang0 + k * e.spin, r = 0.2 * tr.s + 0.12; // ends on the dog's side of the trunk
+        c.position.set(tr.x + Math.sin(a) * r, e.base.y + 0.1 + k * (top - e.base.y), tr.z + Math.cos(a) * r);
+        c.rotation.set(k < 1 ? -Math.PI / 2 : 0, a + Math.PI / 2, 0, 'YXZ');
+        if (k >= 1) { c.rotation.set(0, yawTo(c.position, w.dpos), 0); c.position.y = top + Math.abs(Math.sin(ct * 12)) * 0.02; if (!e.chit) { e.chit = 1; floater(w, 'chitter chitter!', c.position, PAL.cocoa); } }
+      }
+      if (e.res) { if (e.t - e.resAt > 1.6) return true; w.look = c.position; return; }
+      const goal = e.atTree ? e.base : c.position;
+      attract(w, goal, 1, 0.3); w.expr = 'excited'; w.wag = 1; w.look = c.position; w.pullBoost = 1;
       if (w.brace && w.tens > 0.2) { e.braced += dt; e.tension = Math.max(0, e.tension - dt); }
       else if (w.tens > 0.4) e.tension += dt / 2.2;
       if (e.braced > 0.9) { e.res = 'heel'; e.resAt = e.t; w.res.bond += 1; w.res.heel++; w.res.pp += 1; audio.play('success'); floater(w, 'Good heel!', null, '#3c7a46'); hearts(w, 2); w.prompt = null; }
       else if (e.tension >= 1) { e.res = 'dragged'; e.resAt = e.t; w.res.bond -= 1; w.res.dragged++; w.shake = 0.6; audio.play('yip'); w.yank = 1.2; floater(w, `Whoa! ${nameOf(w)} is walking YOU!`, null, PAL.terracotta); w.prompt = null; }
-      else if (ct > 5) { e.res = 'gone'; e.resAt = e.t; floater(w, 'It got away...', null, PAL.cocoa); }
+      else if (ct > 5.5) { e.res = 'gone'; e.resAt = e.t; floater(w, 'Up the tree it went...', null, PAL.cocoa); w.prompt = null; }
     },
     onTug(w, e) { if (e.res) return false; e.braced += 0.45; e.tension = Math.max(0, e.tension - 0.3); floater(w, 'Easy...', null, PAL.cocoa); return true; },
-    cleanup(w, e) { w.props.remove(e.c); },
+    cleanup(w, e) { w.props.remove(e.c); w.props.remove(e.tm); },
   },
   // ---------------------------------------------------------------- a dropped sandwich: "Leave it!"
   gross: {
@@ -141,7 +164,7 @@ export const EV = {
   // ---------------------------------------------------------------- a "?" spot or a glint: dig it up, tap the find
   find: {
     pre: 9,
-    prep(w, e) { e.pos = wp(w, e.s, 5.0); e.spot = w.props.spot(!e.hiddenSpot); e.spot.position.copy(e.pos); },
+    prep(w, e) { e.pos = wp(w, e.s, 4.75); e.spot = w.props.spot(!e.hiddenSpot, w.d3.height || 0.4); e.spot.position.copy(e.pos); },
     hint: (w, e) => (e.phase === 'dig' ? 'tap' : e.phase === 'wait' && e.obj && e.obj.landed ? 'tap' : null),
     tapTargets: (w, e) => (e.phase === 'dig' ? [{ v: e.pos, r: 90, label: 'Tap to dig!' }] : []),
     start(w, e) { if (e.hiddenSpot) { e.spot.visible = true; floater(w, `${nameOf(w)} found a secret spot!`, null, PAL.terracotta); } audio.play('sparkle'); },
@@ -157,7 +180,7 @@ export const EV = {
       if (e.phase === 'dig') {
         holdOwner(w); w.expr = 'excited'; w.wag = 1; w.look = e.pos;
         setAct(w, e.digT > 0 ? 'dig' : 'sniff'); if (e.digT > 0) e.digT -= dt;
-        if (e.digT > 0 && Math.random() < dt * 16) w.props.fx.burst(e.pos, 2, { color: '#8a6040', speed: 1.2, up: 2.2, size: 0.05 });
+        if (e.digT > 0 && Math.random() < dt * 16) digDirt(w, 2);
         if (e.t - e.at > 6 && e.digs < 3) { e.digs += dt * 0.8; e.digT = 0.3; } // a little help if nobody taps
         if (e.digs >= 3) {
           e.phase = 'wait'; w.props.remove(e.spot); e.spot = null;
@@ -173,7 +196,7 @@ export const EV = {
       const s = scr(e.pos), d = scr(w.dpos);
       if (Math.hypot(p.x - s.x, p.y - s.y) > 95 && Math.hypot(p.x - d.x, p.y - d.y) > 80) return false;
       e.digs = Math.min(3, e.digs + 1); e.digT = 0.55; audio.play('dig');
-      w.props.fx.burst(e.pos, 10, { color: '#8a6040', speed: 1.5, up: 2.6, size: 0.06 });
+      digDirt(w, 8);
       return true;
     },
     cleanup(w, e) { w.props.remove(e.spot); },
@@ -222,23 +245,29 @@ export const EV = {
   poop: {
     pre: 0, hint: (w, e) => (e.poop && !e.got && !e.miss && e.phase === 'after' ? 'tap' : null),
     tapTargets: (w, e) => (e.poop && !e.got && e.phase === 'after' ? [{ v: e.poop.position, r: 80 }] : []),
-    start(w, e) { audio.play('whine'); e.phase = 'circle'; w.prompt = null; floater(w, `${nameOf(w)} needs to go...`, null, PAL.cocoa); },
+    start(w, e) { audio.play('whine'); e.phase = 'circle'; w.prompt = null; floater(w, `${nameOf(w)} needs to go...`, null, PAL.cocoa); e.spot = onPave(w, w.dpos.clone(), 0.9); e.spot.y = 0; },
     meter: (w, e) => (e.poop && !e.got && e.phase === 'after' ? { label: 'Scoop it!', v: clamp(1 - ownerDist(w, e.poop.position) / 9, 0, 1), col: '#9cc5a1' } : null),
     update(w, e, dt) {
-      if (e.phase === 'circle') { holdOwner(w); w.spin = 3.2; setAct(w, 'sniff'); w.expr = 'curious'; if (e.t > 1.3) { e.phase = 'squat'; e.at = e.t; w.spin = 0; } return; }
+      if (e.phase === 'circle' && e.spot && flat(w.dpos, e.spot) > 0.12 && e.t < 3) { holdOwner(w); w.dogPin = e.spot; w.dogPinSpeed = 1.2; setAct(w, 'sniff'); w.expr = 'curious'; e.t0c = e.t; return; } // off the road to a quiet bit of pavement
+      if (e.phase === 'circle') { w.dogPin = null; holdOwner(w); w.spin = 3.2; setAct(w, 'sniff'); w.expr = 'curious'; if (e.t - (e.t0c || 0) > 1.3) { e.phase = 'squat'; e.at = e.t; w.spin = 0; } return; }
       if (e.phase === 'squat') {
         holdOwner(w); setAct(w, 'sit'); w.expr = 'neutral'; w.wag = 0.1; w.squat = 1;
         if (e.t - e.at > 1.3 && !e.poop) {
-          const tail = w.d3.anchor('tail', V()); e.poop = w.props.poop(); e.poop.position.set(tail.x, w.world.groundY(tail.x, tail.z) + 0.02, tail.z); e.poop.scale.setScalar(0.4 + w.d3.height * 1.4);
+          const tail = w.d3.anchor('tail', V()), bx = -Math.sin(w.dyaw), bz = -Math.cos(w.dyaw), H = w.d3.height || 0.4;
+          e.poop = w.props.poop(); e.poop.position.set(tail.x + bx * H * 0.3, 0, tail.z + bz * H * 0.3); e.poop.position.y = w.world.groundY(e.poop.position.x, e.poop.position.z) + 0.02; e.poop.scale.setScalar(0.4 + H * 1.4);
           audio.play('pop');
         }
-        if (e.poop && e.t - e.at > 2.1) { e.phase = 'after'; e.at = e.t; w.squat = 0; w.prompt = 'Tap the poop to scoop it up!'; floater(w, 'Phew!', null, PAL.cocoa); oneShot(w, 'scratch'); }
+        if (e.poop && e.t - e.at > 2.1) {
+          e.phase = 'after'; e.at = e.t; w.squat = 0; w.prompt = 'Tap the poop to scoop it up!'; floater(w, 'Phew!', null, PAL.cocoa); oneShot(w, 'scratch');
+          const L = 0.5 + (w.d3.length || 0.5) * 0.9; e.step = V(w.dpos.x + Math.sin(w.dyaw) * L, 0, w.dpos.z + Math.cos(w.dyaw) * L); onPave(w, e.step, 0.5);
+        }
         return;
       }
       if (e.phase === 'bag') { // the bag flies up into your hand
         const k = Math.min(1, (e.t - e.at) / 0.5); e.bag.position.lerpVectors(e.from, w.owner.handR(_w), k); if (k >= 1) { w.props.remove(e.bag); return true; } return;
       }
       w.expr = 'happy'; w.wag = 1; if (e.t - e.at < 2) w.look = e.poop.position;
+      if (e.step && !e.got) { w.dogPin = e.step; w.dogPinSpeed = 0.9; if (flat(w.dpos, e.step) < 0.12) { w.dogPin = null; e.step = null; } } // a proud step away from it
       if (ownerDist(w, e.poop.position) > 9) {
         e.miss = true; w.res.missed++; w.res.pp -= 2; w.prompt = null;
         floater(w, 'Oh no, you left the poop behind!', e.poop.position, PAL.terracotta); audio.play('fail'); return true;
@@ -316,8 +345,10 @@ export const EV = {
   },
   // ---------------------------------------------------------------- Clover Park: off-leash zoomies with other dogs
   park: {
-    pre: 0, hint: (w, e) => (e.phase === 'free' && !e.chase && (e.tags || 0) < 2 && w.t - (e.lastTap || -9) > 2.5 ? 'tap' : null),
-    tapTargets: (w, e) => (e.phase === 'free' && e.pals ? e.pals.filter(p => p.flee <= 0).map(p => ({ v: p.n.dpos, r: 70, label: `Chase ${p.dog.name}!`, short: p.dog.name })) : []),
+    pre: 0,
+    hint: (w, e) => (e.phase === 'free' && !e.chase && (e.fetches || 0) < 1 && e.ball && e.ball.state === 'hand' && w.t - (e.lastTap || -9) > 2.5 ? 'throw' : null),
+    // name tags ride just above each pal's own head (and only for pals in view), so a name always sits on its dog
+    tapTargets: (w, e) => (e.phase === 'free' && e.pals && !e.chase && e.t - e.at > 2 ? e.pals.filter(p => p.flee <= 0 && flat(p.n.dpos, w.dpos) < 12).map(p => ({ v: p.n.d3.anchor('head', V()).add(V(0, 0.12, 0)), r: 70, label: `Chase ${p.dog.name}!`, short: p.dog.name, onlyOn: true })) : []),
     start(w, e) {
       e.phase = 'ask'; audio.play('bark');
       // the field: walk in from the loop's closest point toward the park centre, a few metres past the park edge
@@ -348,38 +379,57 @@ export const EV = {
       if (bestG && bg < flat(w.opos, e.gate)) { e.gate.copy(bestG); const L2 = Math.hypot(e.gate.x - w.opos.x, e.gate.z - w.opos.z) || 1; e.field.set(e.gate.x + (e.gate.x - w.opos.x) / L2 * 7, 0, e.gate.z + (e.gate.z - w.opos.z) / L2 * 7); if (!inParkW(e.field.x, e.field.z)) e.field.lerp(V(P.x, 0, P.z), 0.4); }
       e.gate.y = w.world.groundY(e.gate.x, e.gate.z);
       // the field centre sits a little further in, so the play happens on the grass in front of you
-      if (flat(e.field, e.gate) < 6) e.field.copy(e.gate).add(V(gx / gl * 6, 0, gz / gl * 6)); e.field.y = w.world.groundY(e.field.x, e.field.z);
+      if (flat(e.field, e.gate) < 6) e.field.copy(e.gate).add(V(gx / gl * 6, 0, gz / gl * 6));
+      // play on the open lawn beside the fountain, not around it
+      const fo = w.world.places.fountain;
+      if (fo && Math.hypot(e.field.x - fo.x, e.field.z - fo.z) < 7.5) { let dx = e.field.x - fo.x, dz = e.field.z - fo.z; if (Math.hypot(dx, dz) < 0.5) { dx = e.gate.x - fo.x; dz = e.gate.z - fo.z; } const l = Math.hypot(dx, dz) || 1; e.field.set(fo.x + dx / l * 7.5, 0, fo.z + dz / l * 7.5); }
+      e.field.y = w.world.groundY(e.field.x, e.field.z);
     },
-    meter: (w, e) => (e.phase === 'free' ? { label: `Play time · ${e.tags || 0} tag${e.tags === 1 ? '' : 's'}`, v: 1 - (e.t - e.at) / 14, col: '#8cc77a' } : null),
+    meter: (w, e) => (e.phase === 'free' ? { label: `Fetches ${e.fetches || 0} · Tags ${e.tags || 0}`, v: Math.max(0, 1 - (e.t - e.at) / PARK_T), col: '#8cc77a' } : null),
     bubble: (w, e) => (e.phase === 'ask' ? { at: dogHead(w, _w), msg: `${e.place}! The off-leash field is open and other dogs are playing. Let ${nameOf(w)} run free?` } : null),
     update(w, e, dt) {
       if (e.phase === 'ask') { holdOwner(w); setAct(w, 'sit'); w.expr = 'excited'; w.wag = 1; w.look = w.owner.head(_w); return; }
       if (e.phase === 'enter') {
         // through the gate together, onto the grass; the clip comes off once you're both on the field
-        holdOwner(w); w.noClamp = true; w.ownerGoto = e.gate; w.expr = 'excited'; w.wag = 1; w.look = e.field; attract(w, e.field, 0.9, 1.0);
-        if (flat(w.opos, e.gate) < 0.7 || e.t - e.at > 12) {
+        holdOwner(w); w.noClamp = true; w.ownerGoto = e.gate; w.hurry = Math.max(w.hurry, 0.05); w.expr = 'excited'; w.wag = 1; w.look = e.field; attract(w, e.field, 0.9, 1.0);
+        if (flat(w.opos, e.gate) < 0.7 || e.t - e.at > 9) {
           e.phase = 'free'; e.at = e.t; w.offLeash = true; oneShot(w, 'jump'); audio.play('bark'); w.d3.bark && w.d3.bark();
-          w.prompt = 'Tap a dog to chase it, or tap the grass to zoom!'; floater(w, 'Free!', null, '#3c7a46');
+          w.prompt = 'Tap the grass to throw the ball! Tap a dog to play chase'; floater(w, 'Free!', null, '#3c7a46');
           w.ownerSit = { at: w.opos.clone(), yaw: Math.atan2(e.field.x - w.opos.x, e.field.z - w.opos.z), stand: true };
+          if (!e.pals) spawnPals(w, e);
+          e.ball = { m: w.props.ball(w.d3.height || 0.4), state: 'hand', p: V(), v: V() }; e.fetches = 0;
         }
         return;
       }
       if (e.phase === 'free') {
         holdOwner(w); w.offLeash = true;
         if (!e.pals) spawnPals(w, e);
+        if (!e.ball) { e.ball = { m: w.props.ball(w.d3.height || 0.4), state: 'hand', p: V(), v: V() }; e.fetches = 0; }
         updatePals(w, e, dt);
-        let tgt = e.chase ? e.chase.n.dpos : e.target;
-        if (!tgt || (!e.chase && flat(w.dpos, tgt) < 0.4)) { e.target = tgt = openSpot(w, e); if (Math.random() < 0.4) oneShot(w, 'jump'); }
-        w.dogPin = tgt; w.dogPinSpeed = e.chase ? w.pace.trot * 1.35 : w.pace.trot * 1.1;
-        setAct(w, 'stand'); w.expr = 'excited'; w.wag = 1; w.look = e.chase ? e.chase.n.dpos : null;
+        const b = e.ball; ballTick(w, e, b, dt);
+        let tgt = null, sp = w.pace.trot * 1.1;
+        if (b.state === 'flying' || b.state === 'ground') { tgt = b.m.position; sp = w.pace.trot * 1.4; w.look = b.m.position; e.chase = null; // fetch!
+          if (b.state === 'ground' && flat(dogNose(w, _v), b.m.position) < 0.16 + (w.d3.height || 0.4) * 0.3) { b.state = 'mouth'; w.d3.holdItem(b.m); b.m.position.set(0, 0, 0); audio.play('pop'); oneShot(w, 'jump'); hearts(w, 1); }
+        } else if (b.state === 'mouth') { // bring it back, tail going
+          tgt = V(w.opos.x + Math.sin(w.oyaw) * 0.55, 0, w.opos.z + Math.cos(w.oyaw) * 0.55); sp = w.pace.trot * 1.05; w.look = w.owner.head(_w);
+          if (flat(w.dpos, tgt) < 0.25) {
+            w.d3.holdItem(null); b.state = 'hand'; w.world.scene.add(b.m); e.fetches++; w.res.fun += 3; w.res.bond += 0.6; w.res.pp += 1; w.res.fetches = (w.res.fetches || 0) + 1;
+            hearts(w, 3); audio.play('success'); floater(w, e.fetches === 1 ? 'Good fetch!' : `Fetch x${e.fetches}!`, null, '#3c7a46'); e.target = null; e.sitT = 1.2;
+          }
+        } else if (e.chase) { tgt = e.chase.n.dpos; sp = w.pace.trot * 1.35; }
+        else if (e.sitT > 0) { e.sitT -= dt; setAct(w, 'sit'); w.look = w.owner.head(_w); w.dogFace = w.opos; } // sits for the next throw
+        else { tgt = e.target; if (!tgt || flat(w.dpos, tgt) < 0.4) { e.target = tgt = e.zoom ? openSpot(w, e) : nearOwner(w, e); e.zoom = Math.random() < 0.5; if (Math.random() < 0.3) oneShot(w, 'jump'); } }
+        w.dogPin = tgt; w.dogPinSpeed = sp;
+        if (tgt) { setAct(w, 'stand'); w.dogFace = null; }
+        w.expr = 'excited'; w.wag = 1; if (!w.look && e.chase) w.look = e.chase.n.dpos;
         if (e.chase && flat(w.dpos, e.chase.n.dpos) < 0.7) tagPal(w, e, e.chase);
-        w.res.fun += 2.2 * dt; w.res.energy -= 0.6 * dt; w.res.thirst -= 0.5 * dt;
-        if (Math.random() < dt * 4) w.props.fx.burst(w.dpos, 1, { color: '#d9c9a0', speed: 0.4, up: 0.6, size: 0.12, life: 0.6, grav: 0, grow: 1.5 });
-        if (e.t - e.at > 14) { e.phase = 'return'; w.prompt = null; e.chase = null; audio.play('whistle'); for (const p of e.pals) p.leaving = true; }
+        w.res.fun += 1.2 * dt; w.res.energy -= 0.35 * dt; w.res.thirst -= 0.3 * dt;
+        if (w.dspeed > 1.5 && Math.random() < dt * 3) w.props.fx.burst(w.dpos, 1, { color: '#b9d98a', speed: 0.3, up: 0.3, size: 0.015 + (w.d3.height || 0.4) * 0.05, life: 0.35, grav: 0, grow: 0.5 });
+        if ((e.done2 || e.t - e.at > PARK_T) && b.state !== 'mouth' && b.state !== 'flying') { e.phase = 'return'; w.prompt = null; e.chase = null; audio.play('whistle'); for (const p of e.pals) p.leaving = true; if (b.state === 'ground') b.state = 'hand'; }
         return;
       }
       if (e.phase === 'return') {
-        holdOwner(w); updatePals(w, e, dt);
+        holdOwner(w); updatePals(w, e, dt); if (e.ball) ballTick(w, e, e.ball, dt);
         w.dogPin = w.opos.clone().add(V(Math.sin(w.oyaw) * 0.9, 0, Math.cos(w.oyaw) * 0.9)); w.dogPinSpeed = w.pace.trot;
         if (flat(w.dpos, w.dogPin) < 0.3) {
           w.dogPin = null; w.offLeash = false; w.ownerSit = null; w.res.bond += 2; w.res.pp += 2 + (e.tags || 0); hearts(w, 3);
@@ -396,14 +446,19 @@ export const EV = {
       if (e.phase !== 'free') return false;
       e.lastTap = w.t;
       let best = null, bd = 80;
-      for (const pal of e.pals) { const s = scr(pal.n.dpos); const d = Math.hypot(p.x - s.x, p.y - s.y - 15); if (d < bd) { bd = d; best = pal; } }
-      if (best) { e.chase = best; audio.play('bark'); floater(w, 'Chase!', null, PAL.terracotta); return true; }
+      for (const pal of e.pals || []) { const s = scr(pal.n.dpos); const d = Math.hypot(p.x - s.x, p.y - s.y - 15); if (d < bd) { bd = d; best = pal; } }
+      const b = e.ball;
+      if (best && !(b && b.state === 'mouth')) { e.chase = best; e.sitT = 0; audio.play('bark'); floater(w, `Chase ${best.dog.name}!`, null, PAL.terracotta); return true; }
       const g = w.groundAt(p); if (!g) return false;
-      if (flat(g, e.field) > 13) g.sub(e.field).setLength(12.5).add(e.field);
-      e.chase = null; e.target = g; audio.play('whistle'); w.ring = { at: g.clone(), t: 0 };
+      // keep it on the park grass, a good throw from you
+      const ox = g.x - w.opos.x, oz = g.z - w.opos.z, od = Math.hypot(ox, oz) || 1, L = clamp(od, 3, 13); g.set(w.opos.x + ox / od * L, 0, w.opos.z + oz / od * L);
+      for (let i = 0; i < 12 && (!inParkW(g.x, g.z) || w.world.nearestStreet(g.x, g.z).d < PAVE_HW + 1.2); i++) g.lerp(e.field, 0.25);
+      g.y = w.world.groundY(g.x, g.z);
+      if (b && b.state === 'hand') { throwBall(w, e, b, g); return true; }
+      e.chase = null; e.target = g; e.sitT = 0; audio.play('whistle'); w.ring = { at: g.clone(), t: 0 };
       return true;
     },
-    cleanup(w, e) { for (const p of e.pals || []) { p.n.dispose(); } e.pals = null; },
+    cleanup(w, e) { for (const p of e.pals || []) { p.n.dispose(); } e.pals = null; if (e.ball) { w.d3.holdItem(null); w.props.remove(e.ball.m); e.ball = null; } },
   },
   // ---------------------------------------------------------------- a bench with a view: sit together a while
   bench: {
@@ -422,7 +477,7 @@ export const EV = {
         w.ownerSit = { at: e.seat, yaw: e.m.rotation.y };
         w.dogPin = e.feet; w.dogPinSpeed = 1.2; if (flat(w.dpos, e.feet) < 0.2) { setAct(w, e.petT && w.t - e.petT < 1.2 ? 'sit' : (e.t - e.at > 3.5 ? 'lie' : 'sit')); w.dogFace = e.seat; }
         w.expr = 'blissful'; w.wag = 0.6; w.look = w.owner.head(_w);
-        const gain = Math.min(dt * 2.2, 9 - (e.gained || 0)); e.gained = (e.gained || 0) + gain; w.res.energy += gain;
+        const gain = Math.max(0, Math.min(dt * 2.2, 9 - (e.gained || 0), -3 - w.res.energy)); e.gained = (e.gained || 0) + gain; w.res.energy += gain; // a rest eases the walk's cost, never more
         if (e.petT && w.t - e.petT < 0.9) w.petHit = { point: dogHead(w, V()).add(V(0, 0.05, 0)), region: 'head' };
         if (Math.random() < dt * 0.6) hearts(w, 1);
         if (e.t - e.at > 7) { w.res.bond += 2 + Math.min(2, (e.pets || 0) * 0.5); floater(w, 'Refreshed!', null, '#3c7a46'); w.prompt = null; w.ownerSit = null; w.dogPin = null; w.dogFace = null; return true; }
@@ -451,14 +506,14 @@ export const EV = {
         let best = -1, bd = 0.55; e.dirs.forEach((v, i) => { const dot = (dx * v.x + dz * v.z) / d; if (dot > bd) { bd = dot; best = i; } });
         if (best >= 0) return w.takeFork(e, best, true);
       }
-      if (e.t > 14) return w.takeFork(e, e.planned);
+      if (e.t > 14) return w.takeFork(e, e.planned, false, true);
     },
     cleanup(w, e) { w.props.remove(e.sign); },
   },
   // ---------------------------------------------------------------- the Waggle Café's water bowl
   water: {
     pre: 8,
-    prep(w, e) { e.pos = wp(w, e.s, 5.0); e.m = w.props.bowl(); e.m.position.copy(e.pos); e.level = 1; },
+    prep(w, e) { e.pos = wp(w, e.s, 4.3); e.m = w.props.bowl(); e.m.position.copy(e.pos); e.m.scale.setScalar(clamp(0.38 + (w.d3.height || 0.4) * 1.3, 0.5, 1.1)); e.level = 1; },
     hint: (w, e) => (e.phase === 'drink' ? 'wait' : null),
     start(w, e) {
       e.phase = 'go'; e.thirsty = curNeeds(w).thirst < 88;
@@ -596,12 +651,34 @@ export const EV = {
 };
 function greeting(w) { const t = w && w.world && w.world.tod; if (t) return { morning: "Morning", day: "Afternoon", evening: "Evening", night: "Evening" }[t] || "Hello"; const h = new Date(game.now()).getHours(); return h < 12 ? "Morning" : h < 18 ? "Afternoon" : "Evening"; }
 
+// ---- park: the ball ----
+const PARK_T = 45; // play until you clip the lead back on (or about this long)
+function nearOwner(w, e) { const a = w.oyaw + (Math.random() - 0.5) * 2, r = 1.5 + Math.random() * 3; const p = V(w.opos.x + Math.sin(a) * r, 0, w.opos.z + Math.cos(a) * r); return inParkW(p.x, p.z) ? p : openSpot(w, e); }
+function throwBall(w, e, b, g) {
+  w.owner.handR(b.p); b.from = b.p.clone(); b.to = g.clone(); b.k = 0; b.dur = 0.45 + flat(b.from, g) * 0.07; b.arc = 1.2 + flat(b.from, g) * 0.18; b.state = 'flying';
+  w.owner.wave = 1; w.ownerWaveT = 0.35; e.sitT = 0; e.chase = null; e.throws = (e.throws || 0) + 1;
+  audio.play('whistle'); w.ring = { at: g.clone(), t: 0 }; floater(w, e.throws === 1 ? 'Fetch!' : ['Go get it!', 'Fetch!', 'Ball!'][e.throws % 3], null, PAL.terracotta);
+}
+function ballTick(w, e, b, dt) {
+  if (b.state === 'hand') { w.owner.handR(b.m.position); return; }
+  if (b.state === 'flying') {
+    b.k = Math.min(1, b.k + dt / b.dur); b.m.position.lerpVectors(b.from, b.to, b.k); b.m.position.y += Math.sin(b.k * Math.PI) * b.arc;
+    if (b.k >= 1) { b.state = 'ground'; b.bounce = 0.35; b.v.set(b.to.x - b.from.x, 0, b.to.z - b.from.z).setLength(1.2); audio.play('tap'); }
+    return;
+  }
+  if (b.state === 'ground') { // a couple of little bounces, then it rolls to a stop
+    b.bounce = Math.max(0, b.bounce - dt * 0.8); b.m.position.addScaledVector(b.v, dt); b.v.multiplyScalar(Math.max(0, 1 - dt * 2.2));
+    const gy = w.world.groundY(b.m.position.x, b.m.position.z) + b.m.userData.r;
+    b.m.position.y = gy + Math.abs(Math.sin(w.t * 9)) * b.bounce; b.m.rotation.x += b.v.length() * dt * 10;
+  }
+}
 // ---- park pals ----
 function openSpot(w, e, self = null) {
   let best = null, bd = -1;
   for (let i = 0; i < 8; i++) {
     const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 8, p = V(e.field.x + Math.cos(a) * r, 0, e.field.z + Math.sin(a) * r);
     if (!w.world.walkable(p.x, p.z) || !inParkW(p.x, p.z) || w.world.nearestStreet(p.x, p.z).d < PAVE_HW + 1.2) continue; // on the grass, never the road
+    const fo = w.world.places.fountain; if (fo && Math.hypot(p.x - fo.x, p.z - fo.z) < fo.r + 1) continue;
     const others = [w.dpos].concat((e.pals || []).filter(q => q !== self).map(q => q.tgt || q.n.dpos));
     const d = Math.min(...others.map(o => flat(o, p)));
     if (d > bd) { bd = d; best = p; }
@@ -609,10 +686,10 @@ function openSpot(w, e, self = null) {
   return best || e.field.clone();
 }
 function spawnPals(w, e) {
-  const pool = NEIGHBOURS.slice().sort(() => Math.random() - 0.5).slice(0, 2);
+  const pool = NEIGHBOURS.slice().sort(() => Math.random() - 0.5).slice(0, 3);
   e.pals = pool.map((n, i) => {
-    const at = V(e.field.x + (i ? 7 : -7), 0, e.field.z + (i ? -3 : 4));
-    const pal = { n: new Npc(w, n, { dog: neighbourDog(n, game.now()), at, yaw: 0, person: false }), dog: neighbourDog(n, game.now()), flee: 0, bow: 0, t: i * 1.7 };
+    const a = i * 2.1 + 0.4, at = V(e.field.x + Math.sin(a) * 6, 0, e.field.z + Math.cos(a) * 6); if (!inParkW(at.x, at.z)) at.lerp(e.field, 0.6);
+    const dog = neighbourDog(n, game.now()), pal = { n: new Npc(w, n, { dog, at, yaw: 0, person: false }), dog, flee: 0, bow: 0, t: i * 1.7 };
     pal.n.d3.setExpression('excited'); pal.n.d3.setWag(1);
     return pal;
   });
@@ -625,7 +702,12 @@ function updatePals(w, e, dt) {
   for (const p of e.pals || []) {
     p.t += dt; if (p.flee > 0) p.flee -= dt; if (p.bow > 0) { p.bow -= dt; p.n.setAct('bow'); p.n.dFreeze = true; } else { p.n.setAct('stand'); p.n.dFreeze = false; }
     if (p.leaving) { const away = p.n.dpos.clone().sub(e.field).setY(0).setLength(30).add(e.field); p.n.dogGoto(away, 3.4); }
-    else if (!p.tgt || flat(p.n.dpos, p.tgt) < 0.5) { if (Math.random() < 0.35) p.bow = 0.9; p.tgt = openSpot(w, e, p); p.n.dogGoto(p.tgt, p.flee > 0 ? 4 : 3); }
+    else if (p.buddy) { p.n.dogGoto(p.buddy.n.dpos, 3.3); if (flat(p.n.dpos, p.buddy.n.dpos) < 0.8 || p.t > p.buddyT) { p.buddy.flee = 1; p.buddy.tgt = openSpot(w, e, p.buddy); p.buddy.n.dogGoto(p.buddy.tgt, 3.8); p.buddy = null; p.tgt = null; } }
+    else if (!p.tgt || flat(p.n.dpos, p.tgt) < 0.5) {
+      const others = (e.pals || []).filter(q => q !== p && !q.leaving && !q.buddy);
+      if (others.length && Math.random() < 0.35) { p.buddy = others[Math.floor(Math.random() * others.length)]; p.buddyT = p.t + 4; } // pals chase each other too
+      else { if (Math.random() < 0.35) p.bow = 0.9; p.tgt = openSpot(w, e, p); p.n.dogGoto(p.tgt, p.flee > 0 ? 4 : 3); }
+    }
     p.n.dFace = p.bow > 0 ? w.dpos : null;
     p.n.update(dt);
   }

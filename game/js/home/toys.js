@@ -138,7 +138,12 @@ export function createThrow(env, id) {
         for (const o of env.actors()) if (o !== a && o.isDoing('fetch')) o.plan([{ type: 'pose', pose: 'bow', dur: 0.6, expression: 'excited', tailWag: 1, lookAt: () => a.head() }, { type: 'pose', pose: 'sit', dur: 1.2, lookAt: () => a.head() }]);
         const self = this;
         a.plan([{ type: 'pose', pose: 'stand', dur: 0.25, expression: 'excited', tailWag: 1, tag: 'fetch' },
-          { type: 'do', tag: 'fetch', fn: x => { if (env.nearUp) env.nearUp(x, { expression: 'excited', fetch: true, onArrive: y => self.offer(y) }); else self.drop(x); } }]);
+          { type: 'do', tag: 'fetch', fn: x => {
+            if (!env.nearUp) return self.drop(x);
+            env.nearUp(x, { expression: 'excited', fetch: true, onArrive: y => self.offer(y) });
+            // the camera stays on its face and the toy in its mouth all the way back to you
+            if (env.shot) env.shot('fetch', x, { body: 'front', fill: 0.5, fillW: 0.62, pitch: 0.34, until: () => self.state !== 'carried' || self.carrier !== x, onEnd: () => env.playView && env.playView() });
+          } }]);
         return true;
       }
       return false;
@@ -249,7 +254,9 @@ export function createTug(env) {
         { type: 'do', tag: 'tug', fn: (x) => { x.setCarry('rope_end', knotProxy()); x.carryOwned = true; env.sfx('yip'); x.hop(60); } }]);
       this.task = { type: 'pose', pose: 'bow', dur: Infinity, tag: 'tug', expression: 'excited', tailWag: 1, face: 'camera', ignoreFinger: true, lookAt: () => this.look(), noTurn: true };
       a.queue(this.task);
-      env.focus({ target: [A.x, a.h * 0.7, A.z], dist: env.fit(a.h * 1.4 + 0.3), pitch: 0.32 }, 0.8);
+      // live framing on the dog (it may still be trotting over from across the room) and the tug spot
+      if (env.shot) env.shot('tug', a, { body: 'whole', fill: 0.5, fillW: 0.6, pitch: 0.3, item: x => Math.hypot(x.x - A.x, x.z - A.z) > 0.35 ? [new THREE.Vector3(A.x, 0.02, A.z)] : [] });
+      else env.focus({ target: [A.x, a.h * 0.7, A.z], dist: env.fit(a.h * 1.4 + 0.3), pitch: 0.32 }, 0.8);
     },
     look() { return this.hand3; },
     ready() { return a.carry === 'rope_end' && a.isDoing('tug') && a.cur === this.task; },
@@ -257,7 +264,8 @@ export function createTug(env) {
     down(p) {
       if (this.over) return false;
       if (!this.ready()) { this.pending = { x: p.x, y: p.y }; return true; }
-      if (Math.hypot(p.x - this.handS.x, p.y - this.handS.y) < 140) { this.grab(p); return true; }
+      // forgiving: a press anywhere in the room view takes the rope end into your hand
+      if (Math.hypot(p.x - this.handS.x, p.y - this.handS.y) < 140 || (p.y > HUD_H && p.y < env.bottom())) { this.grab(p); return true; }
       return false;
     },
     grab(p) { this.grabbed = true; this.pending = null; if (!this.started) { this.started = true; env.sfx('bark'); } this.move(p); },

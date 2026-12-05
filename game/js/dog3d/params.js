@@ -28,11 +28,11 @@ const LOOK = {   // tailUp / tailCurl / tailSide: tail carriage in radians (base
   corgi:     { earLen: 1.05, earW: 0.78, fluffBum: true, tailUp: 0.2, tailCurl: 0 },
   shiba:     { earLen: 0.62, earW: 0.64, cheekFluff: 1, browSpots: true, tailUp: 1.0, tailCurl: 3.3, tailSide: 0.45 },
   dachshund: { earLen: 1.25, earW: 0.72, earThick: 1.3, tailUp: -0.1, tailCurl: 0.5, bodyK: 1.24, legK: 0.78, chestK: 1.1, neckK: 1.15 },
-  poodle:    { earLen: 1.05, earW: 0.62, topknot: true, poms: true, tailUp: 0.85, tailCurl: 0.2, curly: true },
+  poodle:    { earLen: 1.0, earW: 0.66, topknot: true, poms: true, mane: true, tailUp: 0.85, tailCurl: 0.2, curly: true },
   husky:     { earLen: 0.72, earW: 0.64, cheekFluff: 1.2, browSpots: true, cap: true, tailUp: 0.85, tailCurl: 2.4, tailSide: 0.4, eyeColor: '#5ea6d6' },
   beagle:    { earLen: 1.08, earW: 0.74, earThick: 1.35, tailUp: 0.85, tailCurl: 0.7, tailTip: true },
   pug:       { earLen: 0.5, earW: 0.55, tailUp: 1.15, tailCurl: 4.6, wrinkles: true, darkEars: true, tailSide: 0.35 },
-  collie:    { resK: 0.93, earLen: 0.72, earW: 0.55, ruff: true, cheekFluff: 0.8, tailUp: -1.1, tailCurl: 1.2, tailTip: true },
+  collie:    { resK: 0.9, earLen: 0.98, earW: 0.6, ruff: true, ruffK: 1.18, snoutK: 1.3, snoutRK: 0.9, cheekFluff: 0.8, tailUp: -1.1, tailCurl: 1.2, tailTip: true },
 };
 // Tail: [length (m, size-1 dog), base radius, tip radius, bushy]
 const TAIL = { curl: [0.26, 0.035, 0.022, 0.4], otter: [0.34, 0.042, 0.014, 0], stub: [0.05, 0.035, 0.03, 0.6], thin: [0.3, 0.02, 0.008, 0],
@@ -93,21 +93,21 @@ export function params3(dog, now, lod = 0) {
     key, breed: breedId, b, look: L, T, g, pp, lanky, sen, sc, fur, lod,
     build: b.build, earType: b.ear, tailType: b.tail, snout: b.snout, pattern: coat.pattern,
     // teen (lanky): gangly long legs, big paws, narrow chest, slightly oversized ears
-    legF: 0.25 * bm('leg') * (1 - 0.28 * pp + 0.24 * lanky) * (L.legK || 1),
+    legF: 0.25 * bm('leg') * (1 - 0.28 * pp + 0.3 * lanky) * (L.legK || 1),
     body: 0.3 * bm('body') * (1 - 0.28 * pp + 0.04 * lanky) * (L.bodyK || 1),
-    chestRy: 0.152 * bm('chest') * (1 + 0.02 * pp - 0.12 * lanky) * (L.chestK || 1),
-    chestRx: 0.128 * bm('chest') * (1 + 0.04 * pp - 0.14 * lanky),
+    chestRy: 0.152 * bm('chest') * (1 + 0.02 * pp - 0.16 * lanky) * (L.chestK || 1),
+    chestRx: 0.128 * bm('chest') * (1 + 0.04 * pp - 0.18 * lanky),
     rumpRy: 0.13 * bm('rump') * (1 + 0.03 * pp - 0.11 * lanky),
     rumpRx: 0.12 * bm('rump') * (1 + 0.04 * pp - 0.13 * lanky),
     neckLen: 0.115 * bm('neck') * (1 - 0.45 * pp + 0.08 * lanky) * (L.neckK || 1),
     neckR: 0.075 * bm('neckR') * (1 + 0.1 * pp),
-    headR: 0.118 * bm('head') * (1 + 0.42 * pp) * (T.head || 1),
-    snoutLen: 0.085 * sn[0] * (1 - 0.62 * pp) * (b.snout === 'long' ? bm('head') : 1),
-    snoutR: 0.05 * sn[1] * (1 + 0.1 * pp),
+    headR: 0.118 * bm('head') * (1 + 0.42 * pp + 0.07 * lanky) * (T.head || 1),
+    snoutLen: 0.085 * sn[0] * (1 - 0.62 * pp) * (b.snout === 'long' ? bm('head') : 1) * (L.snoutK || 1),
+    snoutR: 0.05 * sn[1] * (1 + 0.1 * pp) * (L.snoutRK || 1),
     legR: 0.044 * bm('legR') * (1 + 0.12 * pp - 0.12 * lanky),
     paw: 0.045 * bm('paw') * (1 + 0.4 * pp + 0.26 * lanky),
     tailLen: tl[0] * (1 - 0.35 * pp), tailR0: tl[1] * (1 + 0.1 * pp), tailR1: tl[2], tailBushy: tl[3],
-    earLen: L.earLen * (1 + 0.12 * pp + 0.16 * lanky), earW: L.earW * (1 + 0.1 * pp + 0.12 * lanky), earThick: L.earThick || 1,
+    earLen: L.earLen * (1 + 0.12 * pp + 0.22 * lanky), earW: L.earW * (1 + 0.1 * pp + 0.16 * lanky), earThick: L.earThick || 1,
     eyeR: 0.235 * (1 + 0.2 * pp) * (T.eye || 1),            // relative to headR
     stiff: b.ear === 'prick' ? 1 - 0.75 * pp : b.ear === 'tipped' ? 1 - 0.5 * pp : 1,  // puppy prick ears are floppy
   };

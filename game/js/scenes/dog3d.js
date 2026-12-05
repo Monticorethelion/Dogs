@@ -82,7 +82,8 @@ export const dog3d = {
       const dog = fakeDog(breed, months, s.coat, s.dogs.length);
       dog.accessory = s.extra.accessory !== undefined ? s.extra.accessory : acc;
       dog.headwear = s.extra.headwear !== undefined ? s.extra.headwear : head;
-      const d = createDog3D(dog, { now: game.now(), lod: s.lod, idle: s.mode === 'one' && !s.extra.noIdle });
+      const lod = s.lodSet ? s.lod : s.mode === 'one' ? s.lod : 1; // lineups: the crowd LOD (as the game uses for groups)
+      const d = createDog3D(dog, { now: game.now(), lod, idle: s.mode === 'one' && !s.extra.noIdle });
       d.root.position.set(x, 0, z); d.root.rotation.y = rot;
       s.scene.add(d.root); s.dogs.push(d);
       d.setAction(ACTIONS[s.action]); d.setExpression(EXPRESSIONS[s.expr]);
@@ -107,11 +108,18 @@ export const dog3d = {
   },
 
   // Fit the camera (at yaw/pitch) so every dog is inside the free part of the screen (below the header, above the buttons).
-  fit(yaw, pitch) {
+  fit(yaw, pitch, top = 1.45) {
     const s = this.s, cam = s.rig.camera, pts = [];
-    for (const d of s.dogs) {
+    if (s.mode === 'one' && s.dogs[0]) { // a single dog: its real extents (nose, tail tip, head, paws) plus a margin
+      const d = s.dogs[0], m = d.height * 0.12;
+      for (const n of ['nose', 'tail', 'head', 'back', 'pawL', 'pawR', 'pawHL', 'pawHR', 'collar']) {
+        const v = d.anchor(n, new THREE.Vector3());
+        pts.push(v.clone().add(new THREE.Vector3(0, m, 0)), v.clone().setY(Math.max(0, v.y - m)));
+        if (n === 'head') pts.push(v.clone().add(new THREE.Vector3(0, d.height * (top - 1.2), 0)));
+      }
+    } else for (const d of s.dogs) {
       const p = d.root.position, r = d.root.rotation.y, c = Math.cos(r), sn = Math.sin(r);
-      for (const [lz, ly] of [[0.6, 0], [0.6, 1.45], [-0.55, 0], [-0.55, 1.3]]) for (const lx of [-0.25, 0.25]) {
+      for (const [lz, ly] of [[0.62, 0], [0.62, top], [-0.6, 0], [-0.6, top * 0.9]]) for (const lx of [-0.25, 0.25]) {
         const x = lx * d.length * 0.6, z = lz * d.length;
         pts.push(new THREE.Vector3(p.x + x * c + z * sn, ly * d.height, p.z - x * sn + z * c));
       }
@@ -142,11 +150,19 @@ export const dog3d = {
     const cam = s.rig.camera.position;
     for (const d of s.dogs) {
       d.setSpeed(sp);
-      if (s.look === 'camera' && !s.petRegion && !s.finger) d.lookAt(cam); else if (!s.finger && !s.petRegion) d.lookAt(null);
-      if (s.petRegion) d.pet({ point: this.regionPoint(d, s.petRegion), region: s.petRegion });
+      if (s.look === 'camera' && !s.finger) d.lookAt(cam); else if (!s.finger) d.lookAt(null); // (keeps facing you while petted, as at home)
+      if (s.petRegion) { // the hand stays where it first touched (in the dog's space), it does not chase the leaning head
+        if (!d._petLocal || d._petRegion !== s.petRegion) { d._petLocal = d.root.worldToLocal(this.regionPoint(d, s.petRegion)); d._petRegion = s.petRegion; }
+        d.pet({ point: d.root.localToWorld(d._petLocal.clone()), region: s.petRegion });
+      } else d._petLocal = null;
       d.update(dt, game.now());
     }
     if (s.spin) s.rig.goal.yaw += dt * 0.5;
+    if (s.frame && s.dogs[0]) { // framed: keep a jumping dog's head in view
+      const d = s.dogs[0], v = d.anchor('back', new THREE.Vector3());
+      const want = s.frame.y + Math.max(0, v.y - s.frame.h * 1.02) * 0.85;
+      s.rig.goal.target.y += (want - s.rig.goal.target.y) * Math.min(1, dt * 8);
+    }
     if (s.mode === 'one' && s.dogs[0] && !s.lockCam) { const d = s.dogs[0]; s.rig.goal.target.y += (d.height * 0.62 - s.rig.goal.target.y) * Math.min(1, dt * 2); }
   },
   speedValue() {
@@ -177,8 +193,10 @@ export const dog3d = {
     if (o.months !== undefined) { s.months = o.months; re = true; }
     if (o.stage) { s.stage = o.stage; s.months = null; re = true; }
     if (o.coat !== undefined) { s.coat = o.coat; re = true; }
-    if (o.mode && o.mode !== s.mode) { s.mode = o.mode; re = true; }
-    if (o.lod !== undefined) { s.lod = o.lod; re = true; }
+    // the view mode is per call: lineups only when asked for ('one' otherwise, so a later single-dog call never stays in a lineup)
+    const mode = o.mode || 'one';
+    if (mode !== s.mode) { s.mode = mode; re = true; }
+    if (o.lod !== undefined) { if (o.lod !== s.lod) re = true; s.lod = o.lod; s.lodSet = true; }
     if (o.acc !== undefined) { s.acc = o.acc; re = true; }
     if ('accessory' in o) { s.extra.accessory = o.accessory; re = true; }
     if ('headwear' in o) { s.extra.headwear = o.headwear; re = true; }
@@ -190,8 +208,8 @@ export const dog3d = {
       if (o.wag !== undefined) d.setWag(o.wag);
       if (o.panting !== undefined) d.setPanting(o.panting);
       if (o.dirty !== undefined) d.setDirty(o.dirty);
-      if (o.bark) d.bark(); if (o.yawn) d.yawn(); if (o.sneeze) d.sneeze();
     }
+    const overlays = () => { for (const d of s.dogs) { if (o.bark) d.bark(); if (o.yawn) d.yawn(); if (o.sneeze) d.sneeze(); } };
     if (o.action) s.action = Math.max(0, ACTIONS.indexOf(o.action));
     if (o.expression) s.expr = Math.max(0, EXPRESSIONS.indexOf(o.expression));
     if (o.speed !== undefined) s.speed = typeof o.speed === 'number' ? (SPEEDS.indexOf(o.speed) >= 0 ? SPEEDS.indexOf(o.speed) : 0) : Math.max(0, SPEEDS.indexOf(o.speed));
@@ -201,10 +219,24 @@ export const dog3d = {
     if (o.yaw !== undefined) f.yaw = o.yaw; if (o.pitch !== undefined) f.pitch = o.pitch; if (o.dist !== undefined) f.dist = o.dist;
     if (o.target) f.target = o.target;
     if (o.target) s.lockCam = true;
-    if (o.frame && s.dogs[0]) { const d = s.dogs[0]; f.target = [0, d.height * 0.62, d.length * 0.18]; f.dist = (o.frame === true ? 1 : o.frame) * Math.max(d.height * 3.4, d.length * 3.1); s.lockCam = true; }
-    if (o.face && s.dogs[0]) { // frame the head (after simulating, so the pose is settled)
-      const d = s.dogs[0]; if (o.t) { this.step(o.t); o = { ...o, t: 0 }; }
-      const v = d.anchor('head', new THREE.Vector3()), w = d.anchor('nose', new THREE.Vector3()); f.target = [(v.x + w.x) / 2, (v.y + w.y) / 2 - d._rig().L.hR * 0.55, (v.z + w.z) / 2]; f.dist = (o.face === true ? 1 : o.face) * d._rig().L.hR * 8.5; s.lockCam = true;
+    s.frame = null;
+    if (o.face && s.dogs[0]) { // close-up: aim at the head, let the dog turn toward the camera first (before bark / yawn
+      const d = s.dogs[0];      // overlays and the simulated t), then simulate and aim again at the settled head
+      const aim = () => { const v = d.anchor('head', new THREE.Vector3()), w = d.anchor('nose', new THREE.Vector3()); f.target = [(v.x + w.x) / 2, (v.y + w.y) / 2 - d._rig().L.hR * 0.55, (v.z + w.z) / 2]; };
+      aim(); f.dist = (o.face === true ? 1 : o.face) * d._rig().L.hR * 8.5; s.lockCam = true;
+      s.rig.focus(f, 0); s.rig.snap(); this.step(0.6); aim();
+      overlays();
+      if (o.t) { this.step(o.t); o = { ...o, t: 0 }; aim(); }
+    } else overlays();
+    if (o.frame && s.dogs[0]) {
+      // fit the whole dog (any length, any yaw) into the free part of the screen, then follow it up into jumps
+      if (o.t) { this.step(o.t); o = { ...o, t: 0 }; }
+      const st = s.rig.state || {}, yaw = o.yaw ?? s.rig.goal.yaw ?? st.yaw ?? 0.75, pitch = o.pitch ?? s.rig.goal.pitch ?? st.pitch ?? 0.3;
+      this.fit(yaw, pitch, 1.3);
+      const k = o.frame === true ? 1 : o.frame;
+      if (k !== 1) { s.rig.goal.dist *= k; s.rig.snap && s.rig.snap(); }
+      s.lockCam = true; s.frame = { y: s.rig.goal.target.y, h: s.dogs[0].height };
+      delete f.yaw; delete f.pitch; delete f.dist;
     }
     if (Object.keys(f).length) { s.rig.focus(f, 0); s.rig.snap(); }
     if (o.spin !== undefined) s.spin = !!o.spin;
@@ -267,7 +299,7 @@ export const dog3d = {
       text(ctx, s.fingerHit.region, s.fingerHit.p.x, s.fingerHit.p.y - 32, { size: 15 });
     }
     if (s.petRegion && d) {
-      const v = this.regionPoint(d, s.petRegion); const q = gfx.toLogical(v);
+      const v = d._petLocal ? d.root.localToWorld(d._petLocal.clone()) : this.regionPoint(d, s.petRegion); const q = gfx.toLogical(v);
       ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.strokeStyle = 'rgba(90,61,49,0.55)'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.ellipse(q.x, q.y, 20, 15, 0, 0, 7); ctx.fill(); ctx.stroke();
     }
