@@ -25,3 +25,8 @@
 - Dog (6): the new hinged jaw made resting/happy faces look like a grimace: teeth row, torn jaw corners, tongue floating on the chin; husky ages look alike; beagle/dachshund ears and husky tail weak; patch edges jagged.
 - Home (6): same grimace in every close-up; camera can end inside a dog (Play menu); bed and polygonal props crowd close-ups; faceted bath foam; dirt looks like mould; toasts cover the dog.
 - Walks (5): follow camera loses event targets (poop, puddle, bowl, squirrel, friend); NPC legs fill the screen; Side/High modes and park entry frame badly; close cam shows bare pavement and a giant shoe; leash looks like it comes from the rump; 2D icons for finds.
+
+## Calm-motion fix (Monti's queue item 1, 2026-12-05)
+Critic score for "dog motion calmness": before 3/10, after fix 7/10, after follow-up 7/10. Head jitter fell ~100x
+(e.g. corgi head-pet 126 -> 0.7). Remaining: hips/rump barely sway with a happy wag, shake-off now too muted,
+small pops at the end of spin and on the belly roll-over, landing squash a bit soft.
