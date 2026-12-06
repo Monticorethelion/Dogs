@@ -30,3 +30,8 @@
 Critic score for "dog motion calmness": before 3/10, after fix 7/10, after follow-up 7/10. Head jitter fell ~100x
 (e.g. corgi head-pet 126 -> 0.7). Remaining: hips/rump barely sway with a happy wag, shake-off now too muted,
 small pops at the end of spin and on the belly roll-over, landing squash a bit soft.
+
+## Mouth fix (Monti's queue item 2, 2026-12-06)
+Critic "dog mouths and faces up close": before 3-4/10, after pass 1 6/10, after pass 2 6/10. Resting faces are soft
+closed smiles (no teeth row), corners sealed, tongue drapes from inside. Remaining: open mouths look boxy (thin
+lip frame, flat interior panels, roof seam), side-on lower jaw is a slab, pug/poodle-puppy panting tongue too long.
