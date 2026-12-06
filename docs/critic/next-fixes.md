@@ -11,3 +11,11 @@ Also: wave 2 scenes (tricks, contests, shop, foster, title/intro) are still 2D.
 Found while fixing Monti's tongue-through-ball and tail-gap report (12/6): see-through slivers at the mouth corners
 (corgi, shiba, beagle), long-muzzle open mouth shows a flat red interior, faceted tail roots/stubs (corgi stub,
 lab puppy), curled tails (husky, shiba) look flat. Fold into item 2 (mouth) and item 4 (tail).
+
+### Tail leftovers (after step 4, critic 5.5/10)
+- Straight tails stick out like stiff rods in sit/lie/sleep/beg; should drape along body/floor.
+- Husky curl short, faceted, dark tip; lies sideways from rear. Shiba reads as sideways hook.
+- Curled tails barely wag (2-12 mm) when excited.
+- Mutt tail never curls.
+- Collie tip sharp white cone; lab wag wiper-like.
+- Occasional full dark-brown frame in screenshots (both builds; investigate).

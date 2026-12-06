@@ -35,3 +35,10 @@ small pops at the end of spin and on the belly roll-over, landing squash a bit s
 Critic "dog mouths and faces up close": before 3-4/10, after pass 1 6/10, after pass 2 6/10. Resting faces are soft
 closed smiles (no teeth row), corners sealed, tongue drapes from inside. Remaining: open mouths look boxy (thin
 lip frame, flat interior panels, roof seam), side-on lower jaw is a slab, pug/poodle-puppy panting tongue too long.
+
+## Tail step (12/6)
+| Round | NEW | OLD | Notes |
+|---|---|---|---|
+| Loop 1 | 6 | 4 | clipping frames 6,042 -> 2 |
+| Loop 2 | 5 | 3 | probe 0; curls straighten in lying poses |
+| Loop 3 (final) | 5.5 | 4 | 0 clips in 180 poses; curls hold in every pose. Open: stiff rod tails at rest (mutt/lab/poodle/collie), husky curl faceted/sideways from rear, curls barely wag, mutt never curls, collie tip cone + lab wiper wag |
