@@ -301,7 +301,7 @@ export function createDog3D(dog, opts = {}) {
       // face
       face.update(dt, P, { T: animator.T, h: L.withers, petW: pw, eyeYaw: has ? clamp((wantY - st.headY) * 1.3, -0.5, 0.5) : 0, eyePitch: has ? clamp((wantP - st.headP) * 1.3, -0.35, 0.4) : 0, chew: st.chew * (0.2 + 0.2 * Math.sin(animator.T * TAU * 2.5)) });
       // holding a toy: jaw closes around it and the tongue stays inside the mouth (never pokes through the toy)
-      if (st.held) { P.jaw = Math.max(P.jaw, st.heldJaw || 0.28); P.tongue = 0; if ('lap' in P) P.lap = 0; }
+      if (st.held) { P.jaw = st.heldJaw || 0.28; if ("pant" in P) P.pant = 0; P.tongue = 0; if ('lap' in P) P.lap = 0; }
       { // eyelids + gaze (eye shader)
         const U = eyeU.uLid.value, G = eyeU.uGaze.value;
         U[0].set(P.lidUL, P.lidDL, P.browIn, 0); U[1].set(P.lidUR, P.lidDR, P.browIn, 0);
@@ -555,7 +555,7 @@ export function createDog3D(dog, opts = {}) {
         const kind = grip.kind || 'ball';
         // target size (as a radius) relative to the muzzle, where the centre sits above the lower jaw, jaw opening
         const G = {
-          ball:  { size: 0.78, up: 0.9, fwd: 0.35, jaw: 0.34, rot: [0, 0, 0] },
+          ball:  { size: 0.74, up: 0.7, fwd: 0.3, jaw: 0.3, rot: [0, 0, 0] },
           plush: { size: 0.95, up: 0.55, fwd: 0.55, jaw: 0.3, rot: [0, Math.PI / 2, 0] },
           disc:  { size: 2.3, up: 0.2, fwd: 0.9, jaw: 0.22, rot: [-0.25, 0, 0] },
           ring:  { size: 1.4, up: 0.3, fwd: 0.8, jaw: 0.24, rot: [-0.25, 0, 0] },
