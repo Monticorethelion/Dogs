@@ -839,6 +839,7 @@ export function buildModel(D) {
 
   // ---- tail ----
   {
+    const ROOT_IN = 0.28; // share of the tail length buried inside the rump
     const NTv = seg(18), bushy = D.tailBushy;
     const tb = Tb, td = tailDir;
     const side = norm(cross(td, [0, 1, 0])), upv = cross(side, td);
@@ -848,12 +849,16 @@ export function buildModel(D) {
     const tc = (D.pattern === 'mask' && D.breed !== 'pug') || D.pattern === 'tan' ? pal.acc : null;
     grid(seg(12), NTv, (u, v) => {
       const a = u * Math.PI * 2;
-      const c = add(tb, mul(td, (v * 1.02 - 0.06) * tLen));
-      let r = lerp(r0, r1, Math.pow(v, 0.8)) * (1 + bushy * 0.7 * Math.sin(Math.min(1, v * 1.3) * Math.PI) * (D.fur === 'long' || D.fur === 'plush' ? 1 : 0.5));
+      // The tube starts well inside the rump (t < 0) with a closed, rounded root, so when the tail lifts or wags the
+      // base never pulls out of the body and no open ring or see-through gap shows.
+      const t = v * (1.02 + ROOT_IN) - ROOT_IN, vt = Math.max(0, t);
+      const c = add(tb, mul(td, t * tLen));
+      let r = lerp(r0, r1, Math.pow(vt, 0.8)) * (1 + bushy * 0.7 * Math.sin(Math.min(1, v * 1.3) * Math.PI) * (D.fur === 'long' || D.fur === 'plush' ? 1 : 0.5));
       if (isStub) r = r0 * (1.1 - 0.2 * v);
       // rounded tip
-      if (v > 0.84) r *= Math.sqrt(Math.max(0.0, 1 - Math.pow((v - 0.84) / 0.16, 2)));
-      if (v < 0.01) r *= 0.9;
+      if (vt > 0.84) r *= Math.sqrt(Math.max(0.0, 1 - Math.pow((vt - 0.84) / 0.16, 2)));
+      if (t < 0) r *= 1 + 0.15 * Math.min(1, -t / ROOT_IN); // a touch thicker where it is buried
+      if (v < 0.06) r *= Math.sqrt(Math.max(0, v / 0.06)); // closed root cap
       const fluffB = bushy ? 1 + bushy * (D.fur === 'long' ? 0.9 * Math.min(1, v * 2.5) : 0.35) * Math.max(0, -Math.sin(a)) : 1;
       const fz = D.fur === 'plush' || D.fur === 'long' ? 1 + 0.06 * Math.sin(a * 7 + v * 30) : 1;
       return add(c, add(mul(side, Math.cos(a) * r * fz), mul(upv, Math.sin(a) * r * fluffB * fz)));
@@ -865,7 +870,9 @@ export function buildModel(D) {
       if (D.pattern === 'tricolor' && v < 0.6 && !(v > 0.78)) c = mixc(c, pal.saddle, sm((0.6 - v) / 0.1) * 0.85);
       return c;
     }, (p, u, v) => {
-      const f = clamp(v * (NT - 1), 0, NT - 1), k = Math.min(NT - 2, Math.floor(f)), w = sm(f - k);
+      const t = v * (1.02 + ROOT_IN) - ROOT_IN;
+      if (t < 0) { const w = sm(Math.min(1, -t / (ROOT_IN * 0.6))); return [[B.pelvis, w], [B.tail0, 1 - w]]; }
+      const f = clamp(t * (NT - 1), 0, NT - 1), k = Math.min(NT - 2, Math.floor(f)), w = sm(f - k);
       return [[B['tail' + k], 1 - w], [B['tail' + (k + 1)], w]];
     }, { wrapU: true, flip: true });
     if (isPom) {

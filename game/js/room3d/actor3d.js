@@ -216,7 +216,7 @@ export class Actor3D {
     const m = mesh || toyMesh(id); this.carryOwned = !mesh;
     const r = m.userData.r || 0.05, k = Math.min(1, clamp(this.h * 0.19, 0.024, 0.085) / r);
     const w = new THREE.Group(); w.name = 'carry'; w.add(m);
-    m.scale.setScalar(k); m.position.set(0, -r * k * 0.6, r * k * 0.6); // out in front of the lips and a little low: it never sinks into the chin or hides the face
+    m.scale.setScalar(k); m.position.set(0, -r * k * 0.15, r * k * 0.7); // out in front of the lips and a little low: it never sinks into the chin or hides the face
     this.d3.holdItem(w);
     if (!w.parent && this.parent) { this.parent.add(w); this.carryLoose = true; this.mouth(w.position); }
     this.carryMesh = m; this.carryWrap = w;

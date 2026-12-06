@@ -300,7 +300,8 @@ export function createDog3D(dog, opts = {}) {
       const pw = pet.update(dt, P, animator, { T: animator.T, L, rest: I.M.rest, headPos: [hp.x, hp.y, hp.z] }) || 0;
       // face
       face.update(dt, P, { T: animator.T, h: L.withers, petW: pw, eyeYaw: has ? clamp((wantY - st.headY) * 1.3, -0.5, 0.5) : 0, eyePitch: has ? clamp((wantP - st.headP) * 1.3, -0.35, 0.4) : 0, chew: st.chew * (0.2 + 0.2 * Math.sin(animator.T * TAU * 2.5)) });
-      if (st.held) P.jaw = Math.max(P.jaw, 0.28);
+      // holding a toy: jaw closes around it and the tongue stays inside the mouth (never pokes through the toy)
+      if (st.held) { P.jaw = Math.max(P.jaw, st.heldJaw || 0.28); P.tongue = 0; if ('lap' in P) P.lap = 0; }
       { // eyelids + gaze (eye shader)
         const U = eyeU.uLid.value, G = eyeU.uGaze.value;
         U[0].set(P.lidUL, P.lidDL, P.browIn, 0); U[1].set(P.lidUR, P.lidDR, P.browIn, 0);
@@ -541,7 +542,14 @@ export function createDog3D(dog, opts = {}) {
     holdItem(obj) {
       if (st.held && st.held !== obj && st.held.parent === inst.anchors.mouth) inst.anchors.mouth.remove(st.held);
       st.held = obj || null;
-      if (obj) { inst.anchors.mouth.add(obj); obj.position.set(0, 0, 0); }
+      if (obj) {
+        inst.anchors.mouth.add(obj);
+        obj.position.set(0, 0, 0);
+        // the caller positions the toy relative to the mouth anchor; open the jaw enough to fit it
+        obj.updateMatrixWorld(true);
+        const r = new THREE.Box3().setFromObject(obj).getBoundingSphere(new THREE.Sphere()).radius || 0.03;
+        st.heldJaw = clamp(0.25 + r / Math.max(0.02, inst.M.L.withers) * 1.2, 0.28, 0.5);
+      }
     },
     dispose() { teardown(); furMat.dispose(); hlMat.dispose(); tailBlur.geo.dispose(); tailBlur.mat.dispose(); if (root.parent) root.parent.remove(root); },
   };
