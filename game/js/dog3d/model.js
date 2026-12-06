@@ -981,7 +981,7 @@ export function buildModel(D) {
     const curlT = Math.abs(look.tailCurl || 0) >= 2;
     // feathered plume (long coats): tapers to a fine tip, with a fringe of feathering hanging from the underside
     const feather = D.tailType === 'plume' && D.fur === 'long';
-    const r0 = D.tailR0, r1 = D.tailR1 * (feather ? 0.5 : 1);
+    const r0 = D.tailR0, r1 = D.tailR1 * (feather ? 0.72 : 1);
     const tipCol = look.tailTip ? pal.acc : null;
     const tc = (D.pattern === 'mask' && D.breed !== 'pug') || D.pattern === 'tan' ? pal.acc : null;
     const tf = clamp(2.2 * r0 / tLen, 0.12, isStub ? 0.7 : 0.45); // flare zone (share of the length)
@@ -989,8 +989,9 @@ export function buildModel(D) {
     // ring positions (t = share of the tail length from the base; < 0 buried)
     const TT = [];
     const span = (a, b, n) => { for (let k = 0; k < n; k++) TT.push(a + (b - a) * k / n); };
-    const capT = isStub ? 0.25 : 0.84;
-    const NU = seg(14), nSeam = seg(6), nCap = seg(4);
+    // (bushy plumes and curls round off over a longer cap: a soft rounded tip, never a blunt, flat-cut end)
+    const capT = isStub ? 0.25 : feather ? 0.76 : curlT || D.tailType === 'plume' ? 0.68 : 0.84;
+    const NU = seg(feather || (curlT && bushy >= 1) ? 18 : 14), nSeam = seg(6), nCap = seg(feather || curlT ? 6 : 4); // (big plumes: more sides, a smooth tip)
     // (rings along the tail: as many as wanted, but the whole dog stays inside its ~12k triangle budget)
     const room = Math.floor((11960 - (G.idx.length / 3 + 2 * seg(20) * seg(12) * 2 + 70 + (isPom ? 2 * seg(14) * seg(10) : 0))) / (2 * NU)) - (2 + nSeam + nCap);
     const nMid = Math.max(3, Math.min(seg(Math.round(9 * Math.min(1.35, tLen / 0.3))), room));
@@ -1011,7 +1012,7 @@ export function buildModel(D) {
       } else {
         r = lerp(r0, r1, Math.pow(Math.min(1, vt), 0.8));
         r *= 1 + bushy * 0.55 * Math.sin(clamp((vt + 0.12) / 1.12, 0, 1) * Math.PI) * (furry ? 1 : 0.5);
-        if (vt > capT) r *= Math.sqrt(Math.max(0, 1 - Math.pow((vt - capT) / (1.02 - capT), 2)));
+        if (vt > capT) { const q = (vt - capT) / (1.02 - capT); r *= capT < 0.75 ? Math.pow(Math.max(0, 1 - q * q), 0.5) * (1 - 0.25 * q * q) : Math.sqrt(Math.max(0, 1 - q * q)); }
       }
       // flare into the rump (smooth: zero slope where it meets the plain tube)
       const f = t <= 0 ? 1 : 1 - sm(t / tf);
@@ -1033,8 +1034,8 @@ export function buildModel(D) {
       if (feather) {
         // the fringe: longest mid-tail, gone at the root and the tip; strands break its edge into soft points
         const env = Math.pow(Math.sin(Math.PI * clamp((vt - 0.05) / 0.9, 0, 1)), 0.8) * grow;
-        const strands = 0.78 + 0.22 * Math.abs(Math.sin(a * 5 + vt * 6));
-        fluffB = 1 + 1.25 * env * Math.pow(dn, 1.4) * strands;
+        const strands = 0.9 + 0.1 * Math.sin(a * 6 + vt * 5); // (soft, wavy fringe edge: no jagged facets)
+        fluffB = 1 + 1.1 * env * Math.pow(dn, 1.6) * strands;
         kS = 0.86; // (a little narrower side to side: a plume, not a bottle brush)
       }
       if (curlT) { const g = sm((t - tf * 0.5) / Math.max(0.05, tf)); kS = 1 - 0.1 * g; kU = 1 + 0.3 * g; }
@@ -1047,11 +1048,11 @@ export function buildModel(D) {
       let c = pal.base;
       const a = u * Math.PI * 2;
       if (tc) {
-        // pale underside: for a curl that is the inside of the curl (the side that lies against the back)
-        const sa = curlT ? Math.sin(a) - 0.25 : -Math.sin(a) - 0.1;
+        // pale underside (for a curl: it faces backward on the rising root and rims the outside of the loop)
+        const sa = curlT ? -Math.sin(a) - 0.5 : -Math.sin(a) - 0.1;
         if (sa > 0) c = mixc(c, tc, sm(sa / 0.45) * (curlT ? sm((t - tf * 0.4) / tf) : 1));
       }
-      if (tipCol) { const t0 = feather ? 0.76 + 0.05 * Math.sin(a * 5 + 1) : 0.72; if (t > t0 - 0.02) c = mixc(c, tipCol, sm((t - t0) / (feather ? 0.1 : 0.14))); }
+      if (tipCol) { const t0 = feather ? 0.74 + 0.015 * Math.sin(a * 3 + 1) : 0.72; if (t > t0 - 0.02) c = mixc(c, tipCol, sm((t - t0) / (feather ? 0.16 : 0.14))); }
       if (D.pattern === 'tricolor' && t < 0.6) c = mixc(c, pal.saddle, sm((0.6 - t) / 0.1) * 0.85);
       // at the seam the tail takes the colour of the coat it grows out of
       if (t < tf * 1.6) {
@@ -1094,7 +1095,7 @@ export function buildModel(D) {
       jm.push(m);
     }
     L.tailV = isStub ? null : { v0: tv0, v1: tv1, t: tt, tf };
-    L.tailR = { r: jr, rMax: jm }; L.tailCurly = curlT;
+    L.tailR = { r: jr, rMax: jm }; L.tailCurly = curlT; L.curlTilt = look.curlTilt ?? 0.75;
     tailInfo = isStub ? null : { tv0, tv1, tt, tf, td };
     if (isPom) {
       const pc = add(tb, mul(td, tLen * 1.02));
@@ -1123,7 +1124,7 @@ export function buildModel(D) {
       cand.push(i, w);
     }
     // the tail's own fluff (plush / long coats): tufts lying along the tail toward the tip
-    if (tailInfo && D.tailType !== 'stub') for (let q = tailInfo.tv0; q < tailInfo.tv1; q++) { const t = tailInfo.tt[q - tailInfo.tv0]; if (t > tailInfo.tf * 1.3 && t < 0.93) cand.push(q, 1.15); }
+    if (tailInfo && D.tailType !== 'stub') for (let q = tailInfo.tv0; q < tailInfo.tv1; q++) { const t = tailInfo.tt[q - tailInfo.tv0]; if (t > tailInfo.tf * 1.3 && t < (D.tailType === 'plume' && D.fur === 'long' ? 0.7 : 0.93)) cand.push(q, 1.15); }
     const nC = cand.length / 2, step = Math.max(1, nC / Math.max(1, budget));
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let q = 0; q < nC && budget > 0; q += step) {

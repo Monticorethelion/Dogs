@@ -160,7 +160,10 @@ function tailColliders(M, D, rig) {
   const inv = {}; for (const b of bonesUsed) inv[b] = new THREE.Matrix4();
   for (const c of C) { c.A = new THREE.Vector3(); c.Bv = new THREE.Vector3(); }
   const NT = L.NT, rs = L.tailR ? L.tailR.r : null, rm = L.tailR ? L.tailR.rMax : null;
-  const rad = [], radF = []; for (let i = 0; i <= NT; i++) { rad.push((rs ? rs[i] : D.tailR0) * sc); radF.push((rm ? rm[i] : D.tailR0 * 1.2) * sc); }
+  // (a feathered plume's long fringe is soft hair: it may brush the thighs, so its core radius counts for less there,
+  // and the plume hangs low behind the hocks instead of being shoved up over the rump)
+  const kR = D.tailType === 'plume' && D.fur === 'long' && !L.tailCurly ? 0.5 : 1;
+  const rad = [], radF = []; for (let i = 0; i <= NT; i++) { rad.push((rs ? rs[i] : D.tailR0) * sc * kR); radF.push((rm ? rm[i] : D.tailR0 * 1.2) * sc); }
   const tip = new THREE.Vector3(...L.tailDir).multiplyScalar(L.tLen / NT);
   return { E, C, bonesUsed, inv, rad, radF, tip, rest: M.rest, B, n: NT, ids: rig.tail, stub: D.tailType === 'stub', curly: !!L.tailCurly };
 }
@@ -215,22 +218,26 @@ function refreshChain(rig, mm, bs, ids, from, n) {
 }
 function curlClear(T, rig, mm, bs, ids, n) {
   const b0 = ids[0];
-  for (let it = 0; it < 4; it++) {
+  for (let it = 0; it < 10; it++) {
     _cr.setFromMatrixPosition(mm[b0]);
     _ca.set(0, 0, 0); let wsum = 0;
-    for (let i = 1; i <= n; i++) {
+    for (let h = 2; h <= 2 * n; h++) {
+      // joints and segment middles from the second joint on (the root stays buried in the rump: it must not
+      // count as a contact, or the coil would be swung away from the body forever)
+      const i = h >> 1, f = (h & 1) * 0.5;
       if (i < n) _tp.setFromMatrixPosition(mm[ids[i]]); else _tp.copy(T.tip).applyMatrix4(mm[ids[n - 1]]);
+      if (f) { if (i + 1 < n) _cs.setFromMatrixPosition(mm[ids[i + 1]]); else _cs.copy(T.tip).applyMatrix4(mm[ids[n - 1]]); if (i >= n) continue; _tp.lerp(_cs, f); }
       _cs.copy(_tp);
-      const r = T.rad[i] * 0.8, rf = T.radF[i] + 0.002;
-      if (!tailPush(T, mm, _tp, r, 1, false, rf)) continue;
+      const ri = Math.min(n, i + f), r = (T.rad[Math.floor(ri)] + (T.rad[Math.ceil(ri)] - T.rad[Math.floor(ri)]) * f) * 0.95, rf = T.radF[Math.floor(ri)] + 0.002;
+      if (!tailPush(T, mm, _tp, r, ri >= 2 ? 1 : 0.5, false, rf)) continue;
       // rotation (about the root) that carries this joint toward its pushed-out spot
       _cc.copy(_cs).sub(_cr); const l2 = _cc.lengthSq(); if (l2 < 1e-8) continue;
       _tq.copy(_tp).sub(_cs);
       _ca.addScaledVector(_cc.cross(_tq), 1 / l2); wsum++;
     }
     if (!wsum) break;
-    _ca.multiplyScalar(1.15 / wsum); // (average rotation vector; a touch extra so it settles in a few passes)
-    const ang = Math.min(0.5, _ca.length()); if (ang < 1e-4) break;
+    _ca.multiplyScalar(1 / wsum); // (average rotation vector: small steps, so it settles at the nearest resting place)
+    const ang = Math.min(0.25, _ca.length()); if (ang < 1e-4) break;
     _cq.setFromAxisAngle(_ca.normalize(), ang);
     // model-space delta -> bone 0's local rotation (same as the per-joint pass)
     rig.modelQuat(rig.parent[b0], _tqb);
@@ -251,6 +258,9 @@ function tailSolve(I) {
   }
   if (T.curly) curlClear(T, rig, mm, bs, ids, n);
   for (let i = 0; i < n; i++) {
+    // (a coil turns as a whole, in curlClear: its own shape is never unrolled; only the root joints may still flex a
+    // little where the coil leaves the rump, which turns the rest of the coil rigidly with them)
+    if (T.curly && i > 2) { curlClear(T, rig, mm, bs, ids, n); break; }
     const bi = ids[i];
     _tj.setFromMatrixPosition(mm[bi]);
     if (i < n - 1) _tc.copy(bs[ids[i + 1]].position).applyMatrix4(mm[bi]); else _tc.copy(T.tip).applyMatrix4(mm[bi]);
@@ -288,7 +298,7 @@ function tailSolve(I) {
   }
 }
 
-const WAG_RANGE = { stub: 0.55, curl: 0.55, pom: 0.75, otter: 1.15, thin: 1.15, plume: 1.15 };
+const WAG_RANGE = { stub: 0.55, curl: 0.55, pom: 0.75, otter: 1.15, thin: 1.15, plume: 0.5 };
 const TAIL_SIT = { sit: 1, beg: 1, shake: 1, paw: 1, scratch: 1 }, TAIL_LIE = { lie: 1, sleep: 1, playdead: 1 };
 // Calm-motion tuning: tail wag speed cap, slow hip sway, body smoothing time constant.
 const WAG_HZ_MAX = 4.2, SWAY_HZ = 1.1, BODY_TAU = 0.075;
@@ -483,7 +493,8 @@ export function createDog3D(dog, opts = {}) {
       if (P.wag <= 0) wagT *= 0.05; else wagT = Math.max(wagT, P.wag > 0.35 ? P.wag : 0);
       // Wag strength and speed ease toward their targets (no sudden jumps), and the speed is capped well below
       // the old 8+ Hz so a happy wag reads as a sweep, not a buzz.
-      const hzT = Math.min(WAG_HZ_MAX, (1.3 + 2.4 * wagT + 0.8 * pw * pw) * (P.wagHz > 2.3 ? Math.min(1.25, P.wagHz / 2.3) : 1) * (1 - 0.25 * sen));
+      const hzT = Math.min(I.D.tailType === 'plume' && !I.M.L.tailCurly ? 2.0 : WAG_HZ_MAX, // (a long heavy plume swings slower)
+         (1.3 + 2.4 * wagT + 0.8 * pw * pw) * (P.wagHz > 2.3 ? Math.min(1.25, P.wagHz / 2.3) : 1) * (1 - 0.25 * sen));
       const kw = 1 - Math.exp(-dt * 2.5);
       st.wagS = (st.wagS ?? wagT) + (wagT - (st.wagS ?? wagT)) * kw;
       st.wagHzS = (st.wagHzS ?? hzT) + (hzT - (st.wagHzS ?? hzT)) * kw;
@@ -540,6 +551,14 @@ export function createDog3D(dog, opts = {}) {
       if (D.tailType === 'stub') return;
       // a long plume sitting is carried just off the floor (a soft lift toward the tip), not swept flat like a broom
       inst.tcol.lift = D.tailType === 'plume' && !inst.M.L.tailCurly ? w.sit * 0.035 * D.sc : 0;
+      if (inst.M.L.tailCurly) return this._curlCarriage(P, name);
+      if (D.tailType === 'plume') {
+        // a sheepdog carries its plume low, with a gentle upward sweep at the tip: mood and play (bow, a happy
+        // wag) lift it only a little, never up into a spike (sitting keeps the lift that follows the pitched body)
+        const lk = D.look, cap = (lk.tailUp ?? 0) + 0.4 + (P.pitch > 0 ? 0.85 : 1) * P.pitch; // (rump up in a bow: lowered to match)
+        if (P.tailUp > cap) P.tailUp = cap + 0.3 * Math.tanh((P.tailUp - cap) / 0.3) * 0.5;
+        P.tailCurl = Math.min(P.tailCurl, (lk.tailCurl ?? 1) * (1.05 + 0.6 * Math.min(0, P.pitch)));
+      }
       const curl = Math.min(1, Math.max(0, (Math.abs(D.look.tailCurl || 0) - 1.5) / 1.5)); // 0 = loose tail, 1 = tight curl
       const loose = 1 - curl;
       if (w.sit > 0.001) {
@@ -552,6 +571,27 @@ export function createDog3D(dog, opts = {}) {
         const s = w.belly;
         P.tailUp += (0.15 - P.tailUp) * s * loose; P.tailSide += (0.35 - P.tailSide) * s; P.tailCurl *= 1 - 0.5 * s * loose;
       }
+    },
+
+    // Tight curls (shiba, husky, pug) never uncurl: whatever the pose or mood asked of the tail, the coil keeps its
+    // breed curl and is only turned as a unit at the root. The pose's own tail lift is not followed (that would swing
+    // the coil into a post or a brush); instead the coil keeps riding on the back in the body frame (sitting, begging,
+    // lying, on its side) and, belly-up or flopped, is laid over to one side so it rests pressed against the hip and
+    // the floor. The collision pass then turns the whole coil (curlClear) until it rests on the coat / floor.
+    _curlCarriage(P, name) {
+      const D = inst.D, lk = D.look, w = st.tailW, sen = D.sen || 0;
+      P.tailCurl = Math.max(Math.abs(P.tailCurl), Math.abs(lk.tailCurl) * (1 - 0.12 * sen)) * Math.sign(lk.tailCurl || 1);
+      const base = (lk.tailUp ?? 0.8) - 0.25 * sen, s0 = lk.tailSide ?? 0.8;
+      const fl = w.belly, lie = w.lie * (1 - fl), sit = w.sit * (1 - fl);
+      // standing / moving: mood and action lift the coil a little (a happy shiba's curl sits higher), never to a post
+      let up = base + clamp(P.tailUp - base, -0.35, 0.18) * (1 - Math.max(sit, lie, fl)), side = s0;
+      // sitting / begging: the body is pitched up, so the coil is turned back by part of that pitch and stays on
+      // the rump (resting against it) instead of rolling down behind onto the floor
+      up += (base - 0.1 + 0.6 * Math.max(0, P.pitch) - up) * sit; side += 0.8 * sit;
+      up += (base - 0.15 - up) * lie; side += 0.3 * lie;
+      // belly-up: the back is on the floor, so the coil is turned down and over to lie flat on the floor by the hip
+      up += (base - 0.8 - up) * fl; side += (s0 + 0.3 - side) * fl;
+      P.tailUp = up; P.tailSide = side;
     },
 
     _smoothBody(dt, P) {
@@ -745,12 +785,16 @@ export function createDog3D(dog, opts = {}) {
       return out.setFromMatrixPosition(a.matrixWorld);
     },
     _rig() { return inst.rig; },
+    _look() { return inst.D.look; }, // (debug: live tail look tuning)
+    _tcol() { return inst.tcol; },
     // Debug: tail clipping probe. CPU-skins the visible tail vertices and a sample of the torso / leg skin, and
     // reports tail vertices that are behind the body surface (nearest skin point's normal) or under the floor.
-    // -> { body: count, bodyMax: metres, floor: count, floorMax: metres, n: tail verts tested }
+    // -> { body: count, bodyMax: metres, floor: count, floorMax: metres, n: tail verts tested } (stub: n 0, stub: true)
     _tailProbe(minT, eps = 0.003) {
       const I = inst, M = I.M, G = M.geo, Lb = M.L.body, TV = M.L.tailV, mm = I.rig.mm;
-      if (!TV) return null;
+      // (a stub has no tail mesh of its own: it is part of the body's SDF surface, blended into the rump, so it can
+      // never clip the body or poke through it; the probe reports that instead of returning nothing)
+      if (!TV) return { body: 0, bodyMax: 0, floor: 0, floorMax: 0, n: 0, stub: true, note: 'stub tail is part of the body surface' };
       if (minT === undefined) minT = Math.max(0.12, TV.tf || 0); // (from where the root flare has blended into the rump)
       const P = G.attributes.position.array, N = G.attributes.normal.array, SI = G.attributes.skinIndex.array, SW = G.attributes.skinWeight.array;
       const RB = M.boneDefs.map(d => M.rest[d.name]);

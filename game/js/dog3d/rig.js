@@ -145,18 +145,39 @@ export class Rig {
   }
 
   applyTail(P, S) {
-    const bs = this.bones, n = this.tail.length;
+    const bs = this.bones, n = this.tail.length, L = this.L;
+    if (L.tailCurly) {
+      // A curl is one closed, planar ring: every joint after the first turns by the same share of the curl about
+      // the same local axis, so the coil keeps its shape whatever the pose does (poses and the collision pass only
+      // turn it as a unit at the root). The axis is tilted from the side axis toward the tail's 'up', which lays the
+      // ring over to one side of the back: from behind it reads as a loop lying on the back (coat on the outside,
+      // the pale underside showing inside the loop), not as an upright column seen edge-on.
+      if (!this._cax) {
+        const td = _a.fromArray(L.tailDir).normalize(), side = _b.set(1, 0, 0), up = _c.crossVectors(side, td).normalize();
+        this._cax = { side: side.clone(), up: up.clone() };
+      }
+      const sgn = P.tailSide < 0 ? -1 : 1, tilt = L.curlTilt ?? 0.75;
+      _x.copy(this._cax.side).multiplyScalar(Math.cos(tilt)).addScaledVector(this._cax.up, -sgn * Math.sin(tilt)).normalize();
+      const sx0 = S ? S.tail[0].x : 0, sy0 = S ? S.tail[0].y : 0;
+      _e.set(P.tailUp + sx0, sy0 + 0.4 * P.tailSide, 0, 'XYZ'); bs[this.tail[0]].quaternion.setFromEuler(_e);
+      // (joint 1 rises a little straight out of the rump first, so the closed curl sits on the hip, not in it; after
+      // that the curl tightens toward the tip, so it reads as a spiral / snail curl rather than a flat closed ring)
+      let wsum = 0; for (let i = 2; i < n; i++) wsum += 0.55 + 0.9 * (i - 2) / (n - 3);
+      for (let i = 1; i < n; i++) {
+        const k = i === 1 ? 0.15 : 0.85 * (0.55 + 0.9 * (i - 2) / (n - 3)) / wsum;
+        bs[this.tail[i]].quaternion.setFromAxisAngle(_x, P.tailCurl * k);
+      }
+      return;
+    }
+    // Loose tails: lift / curl about the side axis, and the wag (and sideways lay) about the tail's own 'up' normal
+    // (perpendicular to the tail, not the vertical): a hanging tail then sweeps side to side at its own height,
+    // instead of swinging up and over the rump like a wiper.
+    if (!this._tU) this._tU = _c.crossVectors(X, _a.fromArray(L.tailDir)).normalize().clone();
     for (let i = 0; i < n; i++) {
       const sx = S ? S.tail[i].x : 0, sy = S ? S.tail[i].y : 0;
-      let rx, ry, rz = 0;
-      if (i === 0) { rx = P.tailUp + sx; ry = sy + (this.L.tailCurly ? 0.4 * P.tailSide : 0); } // (a curl leans over to one hip)
-      else if (this.L.tailCurly) {
-        // a tight curl first rises a little straight out of the rump (joint 1), then rolls up over the rest, so the
-        // closed curl sits on top of the hip instead of wrapping back into it
-        const k = i === 1 ? 0.15 : 0.85 * (n - 1) / (n - 2);
-        rx = P.tailCurl * k / (n - 1) + sx; ry = 0.6 * P.tailSide * k / (n - 1) + sy;
-      } else { rx = P.tailCurl / (n - 1) + sx; ry = P.tailSide / (n - 1) + sy; }
-      _e.set(rx, ry, rz, 'XYZ'); bs[this.tail[i]].quaternion.setFromEuler(_e);
+      const rx = (i === 0 ? P.tailUp : P.tailCurl / (n - 1)) + sx, ry = (i === 0 ? 0 : P.tailSide / (n - 1)) + sy;
+      _q.setFromAxisAngle(X, rx); _q2.setFromAxisAngle(this._tU, ry);
+      bs[this.tail[i]].quaternion.multiplyQuaternions(_q, _q2);
     }
   }
 
