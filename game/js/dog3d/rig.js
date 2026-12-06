@@ -79,9 +79,15 @@ export class Rig {
     const T = this.L.tongue, jw = P.jaw || 0;
     const tOut = (P.tongue || 0) * Math.min(1, Math.max(0, (jw - 0.12) / 0.26));
     const lap = (P.lap || 0) * Math.min(1, Math.max(0, (jw - 0.08) / 0.2));
-    bs[B.tongue0].position.copy(rp[B.tongue0]).add(_t.set(0, T.tt * 0.25 * tOut, T.tl * 0.52 * tOut));
-    _e.set(tOut * 0.12 + lap * 0.3, 0, 0, 'YXZ'); bs[B.tongue0].quaternion.setFromEuler(_e);
-    _e.set(tOut * 0.75 * (P.droop || 0) * Math.min(1, tOut * 1.6) - lap * 0.6, 0, 0, 'YXZ'); bs[B.tongue1].quaternion.setFromEuler(_e);
+    // (out: it slides forward and rises onto the lower lip, then bends down over the lip's front edge)
+    // (the root mostly tips up rather than rising, so it stays down on the floor of the mouth)
+    const lift = T.lift || T.tt * 0.25, tilt = Math.atan2(lift * 0.65, T.tl * 0.6);
+    bs[B.tongue0].position.copy(rp[B.tongue0]).add(_t.set(0, lift * 0.4 * tOut, (T.slide || T.tl * 0.52) * tOut));
+    _e.set(-tilt * tOut + lap * 0.3, 0, 0, 'YXZ'); bs[B.tongue0].quaternion.setFromEuler(_e);
+    // (once it is out past the lip it always lolls down over it a little: a tongue never sticks straight out)
+    const dr = tOut * 1.05 * Math.max(P.droop || 0, 0.6 - 0.6 * lap) * Math.min(1, tOut * 1.6);
+    _e.set(dr * 0.55 - lap * 0.4, 0, 0, 'YXZ'); bs[B.tongue1].quaternion.setFromEuler(_e);
+    if (B.tongue2 !== undefined) { _e.set(dr * 0.45 - lap * 0.3, 0, 0, 'YXZ'); bs[B.tongue2].quaternion.setFromEuler(_e); }
     // canines grow out of the gums only when the mouth is fairly open (no teeth in a smile, never a grimace)
     const tk = Math.min(1, Math.max(0, (jw - 0.3) / 0.3)), ts = 0.001 + tk * tk * (3 - 2 * tk);
     for (const k of ['fangUL', 'fangUR', 'fangLL', 'fangLR']) if (B[k] !== undefined) bs[B[k]].scale.setScalar(ts);

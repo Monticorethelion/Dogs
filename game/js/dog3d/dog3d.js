@@ -63,6 +63,7 @@ export const EXPRESSIONS = ['happy', 'neutral', 'sad', 'excited', 'sleepy', 'cur
 export { REGIONS };
 
 const TAU = Math.PI * 2;
+const BOWL_NOSE_Y = 0.08; // eat / drink: nose height (m) the head-down pose settles at (bowls are ~8 cm tall)
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 // ---------- geometry cache (shared between dogs with the same look; ref-counted) ----------
@@ -342,6 +343,12 @@ export function createDog3D(dog, opts = {}) {
       this._secondary(dt, P, amp);
       rig.apply(P, sec);
       this._ground(P, rig);
+      if (animator.eff === 'eat' || animator.eff === 'drink') {
+        // muzzle into the bowl, not the head: ease the head-down amount until the nose sits just inside a ~8 cm rim
+        const na = I.anchors.nose; na.updateWorldMatrix(true, false); root.updateWorldMatrix(true, false);
+        const ny = root.worldToLocal(_v3.setFromMatrixPosition(na.matrixWorld)).y, as = animator.st;
+        as.bowlK = clamp((as.bowlK ?? 0.95) + (ny - BOWL_NOSE_Y) / L.withers * Math.min(dt, 0.1) * 5, 0.3, 1.6);
+      }
       this._eyesShut(P);
       // fast wags leave a soft motion-blur fan behind the tail
       this._blur(amp * wagHz * TAU * (P.wag <= 0 ? 0 : 1), rig);

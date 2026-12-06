@@ -414,7 +414,7 @@ export function buildModel(D) {
   // --- adaptive refinement: split triangles that a pattern edge crosses, and the muzzle / mouth (finer
   // silhouette and lip line). Red-green splitting keeps the surface crack-free; new vertices sit on the SDF surface.
   {
-    const faceTag = new Set(['muzzle'].map(t => TAGS.indexOf(t)));
+    const faceTag = new Set(['muzzle', 'chin'].map(t => TAGS.indexOf(t)));
     const ekey = (u, v) => u < v ? u * 1048576 + v : v * 1048576 + u;
     const marked = new Map();
     const fa = fieldA;
@@ -554,7 +554,7 @@ export function buildModel(D) {
     for (let i = 0; i < vcount(); i++) {
       if (!(wj[i] > 0)) continue;
       const y = G.pos[i * 3 + 1], z = G.pos[i * 3 + 2], ny = G.nrm[i * 3 + 1];
-      const dy = lineYAt(z) - y, k = Math.max(sm(1 - dy / (sR * 0.28)) * sm((ny + 0.15) / 0.45), 0.9 * sm(1 - dy / (sR * 0.14)));
+      const dy = lineYAt(z) - y, k = Math.max(sm(1 - dy / (sR * 0.28)) * sm((ny + 0.15) / 0.45), 0.9 * sm(1 - dy / (sR * 0.07)));
       if (k > 0) lipDark(i, 0.9 * k);
     }
     for (let i = 0; i < vcount(); i++) {
@@ -728,10 +728,34 @@ export function buildModel(D) {
     // lip line: one clean dark stroke along the lower edge of the flews, corner to corner (a soft "w" smile that
     // follows the mouth-corner bones), so a closed mouth reads as a line, never a smudge or a torn cut edge
     for (const [i, s] of SIDES.entries()) {
-      const pts = lipPts[i]; void s;
+      const pts = lipPts[i];
       tube(pts, (v) => sR * (0.06 - 0.025 * v) * (v > 0.9 ? 0.6 + 0.4 * (1 - v) / 0.1 : 1), () => pal.lip,
         (p, u, v) => { const w = sm((v - 0.25) / 0.6); return [[B.head, 1 - w], [B[i ? 'lipR' : 'lipL'], w]]; }, 5);
     }
+    // lower lip rim: a soft rounded lip-coloured roll along the top of the lower jaw, corner to corner in one piece
+    // (hidden under the upper stroke while shut); when the mouth opens it rides down with the jaw, so the lower lip
+    // has a thick round edge (never a paper-thin cut) and the jaw keeps its volume. It follows the cut edge of the
+    // jaw skin itself, set in by its own radius so it sits flush with the skin.
+    const rimT = (t) => sR * (0.1 - 0.04 * t) * (t > 0.85 ? 0.35 + 0.65 * (1 - t) / 0.15 : 1);
+    const NR = 10, z0r = zFront - sR * 0.03, half = [];
+    for (const s of SIDES) {
+      const ex = [];
+      for (let k = 0; k <= NR; k++) {
+        const z = lerp(z0r, zCorner, k / NR), y = lineYAt(z);
+        ex.push(Math.abs(S.surfaceFrom([0, y - sR * 0.03, z], [s, 0, 0], sR * 3)[0]));
+      }
+      const exS = ex.map((x, k) => k === 0 || k === NR ? x : (ex[k - 1] + 2 * x + ex[k + 1]) / 4);
+      half.push(exS.map((x, k) => {
+        const z = lerp(z0r, zCorner, k / NR), y = lineYAt(z), r = rimT(k / NR);
+        return [s * Math.max(sR * 0.02, x - r * 0.75) * (k ? 1 : 0.3), y - r * 0.15, z];
+      }));
+    }
+    const rimPts = [...half[0].slice().reverse(), ...half[1].slice(1)];
+    tube(rimPts, (v) => rimT(Math.abs(2 * v - 1)), () => pal.lip, (p) => {
+      const t = clamp((zFront - p[2]) / (zFront - zCorner), 0, 1), w2 = sm((t - 0.25) / 0.6);
+      const wj = 0.3 + 0.7 * sm((p[2] - zCorner) / (0.5 * (zFront - zCorner)));
+      return [[B.jaw, wj], [B.head, (1 - wj) * (1 - w2)], [B[p[0] * SIDES[0] > 0 ? 'lipL' : 'lipR'], (1 - wj) * w2]];
+    }, 5);
   }
   if (look.wrinkles) {
     // soft forehead folds: fur-coloured rolls half sunk into the skin, a little darker in the crease below
@@ -753,54 +777,69 @@ export function buildModel(D) {
     // The cavity follows the mouth itself: at the lip line it is exactly as wide as the muzzle (measured on the skin),
     // all the way back past the lip corners, so every line of sight through the parted lips, corners included, ends
     // on its walls (never on the culled inside of the head skin, which would show the background through the mouth).
-    const zBk = Math.min(zB, zCorner - sR * 0.8), NW = 12, wTab = [];
+    const zBk = Math.min(zB, zCorner - sR * 0.8), NW = 16, wTab = [];
+    // (measured on the skin at and just above / below the line, all the way back past the corners, and kept a hair
+    // inside it: the cavity never pokes through the cheeks behind the corners as red ticks)
+    const wz0 = zBk, wz1 = zFront - sR * 0.05;
     for (let k = 0; k <= NW; k++) {
-      const z = lerp(zCorner, zFront - sR * 0.05, k / NW), y = lineYAt(z);
-      wTab.push(Math.max(sR * 0.3, Math.abs(S.surfaceFrom([0, y, z], [1, 0, 0], sR * 3)[0])));
+      const z = lerp(wz0, wz1, k / NW), y = lineYAt(z);
+      let w = Infinity;
+      for (const dy of [-0.12, 0, 0.12]) w = Math.min(w, Math.abs(S.surfaceFrom([0, y + dy * sR, z], [1, 0, 0], sR * 3)[0]));
+      wTab.push(Math.max(sR * 0.3, w * (0.97 - 0.12 * sm((zCorner - z) / (sR * 0.5))))); // (narrower behind the corners, where the skin web stretches)
     }
-    const wAt = (z) => { const f = clamp((z - zCorner) / (zFront - sR * 0.05 - zCorner), 0, 1) * NW, k = Math.min(NW - 1, Math.floor(f)); return lerp(wTab[k], wTab[k + 1], f - k); };
+    const wAt = (z) => { const f = clamp((z - wz0) / (wz1 - wz0), 0, 1) * NW, k = Math.min(NW - 1, Math.floor(f)); return lerp(wTab[k], wTab[k + 1], f - k); };
     const zMidC = (zBk + zFr) / 2, hzC = (zFr - zBk) / 2, hUp = sR * 0.55, hDn = sR * (flat ? 0.6 : 0.52);
-    grid(seg(14), seg(12), (u, v) => {
-      const th = v * Math.PI, ph = u * Math.PI * 2, lz = Math.cos(th);
+    grid(seg(18), seg(12), (u, v) => {
+      const th = v * Math.PI, ph = u * Math.PI * 2 - 0.15 * Math.sin(u * Math.PI * 4), lz = Math.cos(th); // (denser on the side walls)
       const r = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(lz), 4)), 0.25), z = zMidC + lz * hzC;
       const cx = Math.cos(ph), sy = Math.sin(ph);
       // flat at the lip line (full width there), rounded roof and floor
-      const wx = wAt(z) * 1.02 * r * Math.pow(Math.abs(cx), 0.7) * Math.sign(cx) * (sy < 0 ? 1 - 0.3 * sm((-sy - 0.3) / 0.6) : 1); // the floor narrows inside the slim jaw
+      const wx = wAt(z) * r * Math.pow(Math.abs(cx), 0.7) * Math.sign(cx) * (sy < 0 ? 1 - 0.3 * sm((-sy - 0.3) / 0.6) : 1); // the floor narrows inside the slim jaw
       return [wx, lineYAt(z) + r * sy * (sy > 0 ? hUp : hDn), z];
     }, (p, u) => {
       // graded like a real mouth: warm rose just inside the lips, deepening to a dark maroon throat; the roof is a
       // little darker than the floor and carries soft palate ridges, so an open mouth never reads as a flat red fill
-      const deep = sm((zFr - p[2]) / (zFr - zBk)), roof = sm((p[1] - lineYAt(p[2]) + sR * 0.05) / (sR * 0.25));
-      let c = mixc(mixc(pal.mouth, [0.86, 0.46, 0.46], 0.35), [0.52, 0.16, 0.19], sm(deep * 1.5));
-      c = mixc(c, [0.16, 0.04, 0.06], 0.9 * sm((deep - 0.4) / 0.55));
+      const deep = sm((zFr - p[2]) / (zFr - zBk)) * (flat ? 0.7 : 1), roof = sm((p[1] - lineYAt(p[2]) + sR * 0.05) / (sR * 0.25));
+      let c = mixc(mixc(pal.mouth, [0.86, 0.46, 0.46], 0.35), [0.52, 0.16, 0.19], sm(deep * 1.3) * (1 - 0.35 * roof));
+      c = mixc(c, [0.16, 0.04, 0.06], 0.9 * sm((deep - 0.5) / 0.45) * (1 - 0.3 * roof));
       const ridge = roof * (1 - sm((deep - 0.2) / 0.6)) * Math.pow(0.5 + 0.5 * Math.cos((zFr - p[2]) / sR * 16), 3);
       c = mixc(c, [0.8, 0.42, 0.44], 0.35 * ridge);
-      c = mixc(c, [0.3, 0.08, 0.1], 0.3 * roof * (1 - deep));
+      c = mixc(c, [0.9, 0.52, 0.55], 0.5 * roof * (1 - 0.7 * deep)); // (a soft pink palate, never a dark box over the tongue)
+      // inner cheeks: a soft shadow toward the back of the side walls (they read as rounded pockets, not flat planes)
+      const phS = u * Math.PI * 2 - 0.15 * Math.sin(u * Math.PI * 4), side = Math.pow(Math.abs(Math.cos(phS)), 3);
+      c = mixc(c, [0.36, 0.1, 0.13], 0.45 * side * sm((deep - 0.15) / 0.6));
       // the side walls at the lip line (where they meet the lips) carry the dark lip colour, so the lip edges read
       // as one soft rim
-      const ph = u * Math.PI * 2, rim = sm((0.4 - Math.abs(Math.sin(ph))) / 0.3) * sm((Math.abs(Math.cos(ph)) - 0.6) / 0.3);
+      const ph = phS, rim = sm((0.4 - Math.abs(Math.sin(ph))) / 0.3) * sm((Math.abs(Math.cos(ph)) - 0.6) / 0.3);
       return mixc(c, mixc(pal.lip, pal.mouth, 0.25), 0.85 * rim);
     }, (p, u) => {
       // roof on the head; the floor rides on the jaw with exactly the weights of the skin around it (less toward the
       // corners, fully deeper down), so the walls stay glued to the lips as the mouth opens (no slivers between them)
-      const sy = Math.sin(u * Math.PI * 2), z = p[2];
+      const sy = Math.sin(u * Math.PI * 2 - 0.15 * Math.sin(u * Math.PI * 4)), z = p[2];
       const w = sm((0.12 - sy) / 0.24) * jawWp(p[0], Math.min(p[1], lineYAt(z) - sR * 0.04), z);
       return [[B.head, 1 - w], [B.jaw, w]];
     }, { aux: () => 0.55, inward: true, wrapU: true, center: [0, yM, zMidC] });
     // tongue (two bones so it can loll and droop): lies on the floor of the lower jaw
-    const tz0 = J[2] + sR * 0.15, tl = Math.max(sR * 0.8, zFront - sR * 0.2 - tz0), tw = sR * (flat ? 0.5 : 0.42), tt = sR * 0.2;
+    const tz0 = J[2] + sR * 0.15, tl = Math.max(sR * 0.8, zFront - sR * 0.2 - tz0), tw = sR * (flat ? 0.52 : 0.5), tt = sR * 0.17;
     const ty = yM - sR * 0.2;
     bone('tongue0', 'jaw', [0, ty, tz0]);
     bone('tongue1', 'tongue0', [0, ty, tz0 + tl * 0.55]);
-    L.tongue = { tl, tw, tt, ty, tz0 };
-    grid(seg(16), seg(12), (u, v0) => {
-      const v = Math.sin(v0 * Math.PI / 2); // rows bunch up toward the round tip
-      const a = u * Math.PI * 2, z = tz0 + v * tl;
-      const wv = tw * (0.75 + 0.25 * Math.sin(Math.min(1, v * 1.4) * Math.PI / 2)) * (v > 0.7 ? Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.7) / 0.3, 2))) : 1);
+    bone('tongue2', 'tongue1', [0, ty, tz0 + tl * 0.8]); // a third joint: the tongue curves over the lip, never kinks
+    // when it comes out it slides forward until its bend (tongue1) sits just past the front of the lower lip and lifts
+    // so its underside clears the lip: it drapes OVER the lower lip, never out through the chin
+    const slide = Math.max(tl * 0.3, zFront + sR * 0.12 - (tz0 + tl * 0.55)), lift = Math.max(0, yF + tt * 1.15 - ty);
+    L.tongue = { tl, tw, tt, ty, tz0, slide, lift };
+    // (the root runs on back and down into the throat and closes there, so a tongue slid forward never shows an end)
+    const bk = 0.3, fOf = (v0) => -bk + (1 + bk) * Math.sin(v0 * Math.PI / 2);
+    grid(seg(16), seg(14), (u, v0) => {
+      const v = fOf(v0); // rows bunch up toward the round tip
+      const a = u * Math.PI * 2, z = tz0 + v * tl, back = v < 0 ? Math.sqrt(Math.max(0, 1 - Math.pow(v / bk, 2))) : 1;
+      const wv = back * tw * (0.75 + 0.25 * Math.sin(clamp(v * 1.4, 0, 1) * Math.PI / 2)) * (v > 0.7 ? Math.sqrt(Math.max(0, 1 - Math.pow((v - 0.7) / 0.3, 2))) : 1);
       const groove = 1 - 0.35 * Math.pow(Math.max(0, Math.sin(a)), 8);
-      return [Math.cos(a) * wv, ty + Math.sin(a) * tt * groove * (v > 0.7 ? Math.max(0.25, Math.sqrt(wv / tw)) : 1), z];
-    }, (p, u, v) => mixc(pal.tongue, [0.85, 0.36, 0.42], 0.3 * (1 - v)), (p, u, v) => {
-      const w = sm((Math.sin(v * Math.PI / 2) - 0.35) / 0.35); return [[B.tongue0, 1 - w], [B.tongue1, w]];
+      return [Math.cos(a) * wv, ty + Math.min(0, v) * tl * 0.2 + Math.sin(a) * tt * groove * (v > 0.7 ? Math.max(0.25, Math.sqrt(wv / tw)) : Math.max(0.3, back)), z];
+    }, (p, u, v0) => mixc(pal.tongue, [0.85, 0.36, 0.42], 0.3 * (1 - clamp(fOf(v0), 0, 1))), (p, u, v0) => {
+      const q = fOf(v0), a = sm((q - 0.38) / 0.32), b = sm((q - 0.66) / 0.26);
+      return [[B.tongue0, 1 - a], [B.tongue1, a * (1 - b)], [B.tongue2, a * b]];
     }, { wrapU: true, aux: () => 0.8, flip: true });
     // teeth: four small rounded canines only (no incisor row), set outside the tongue so they never cover it. Each
     // sits on its own bone, which the rig grows from zero as the jaw opens: shut / smiling mouths show no teeth at all,

@@ -279,18 +279,21 @@ const POSES = {
     P.jaw = 0.3 * inAir;
   },
   eat(c, P) {
-    POSES._headDown(c, P, 0.95);
+    // (how far the head goes down is tuned live by the dog (st.bowlK) so the muzzle ends just inside a bowl rim
+    // whatever the size of the dog: big dogs reach right down, small ones keep their eyes above the rim)
+    POSES._headDown(c, P, c.st.bowlK ?? 0.95);
     const ch = Math.sin(c.T * TAU * 2.6);
     P.jaw = 0.12 + 0.16 * (0.5 + 0.5 * ch); P.headP += 0.05 * ch; P.earUp = 0.15; P.wag = 0.6;
     P.headY = 0.08 * Math.sin(c.T * 1.3);
   },
   drink(c, P) {
-    POSES._headDown(c, P, 0.95);
+    POSES._headDown(c, P, c.st.bowlK ?? 0.95);
     const lp = Math.sin(c.T * TAU * 3.2);
     P.jaw = 0.3; P.tongue = 0.55 + 0.25 * lp; P.lap = 0.5 + 0.5 * lp; P.droop = 0.4; P.headP += 0.03 * lp;
   },
   _headDown(c, P, k) {
-    P.neckP = -0.62 * k; P.headP = -0.75 * k; P.pitch = -0.2 * k; P.py = -0.06 * c.h * k; P.arch = -0.05 * k; P.pz = -0.04 * c.h * k;
+    // past the usual reach the neck and shoulders go lower but the head keeps its nose-down angle (never curls under)
+    P.neckP = -0.62 * k; P.pitch = -0.2 * k; P.headP = -1.51 * Math.min(1, k / 0.95) - P.pitch - P.neckP; P.py = -0.06 * c.h * k; P.arch = -0.05 * k; P.pz = -0.04 * c.h * k;
     for (const i of [0, 1]) { P.legs[i].x *= 1.2; P.legs[i].z -= 0.02 * c.h; }
     P.legs[2].z -= 0.02 * c.h; P.legs[3].z -= 0.02 * c.h;
   },

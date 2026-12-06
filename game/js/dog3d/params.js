@@ -30,7 +30,7 @@ const LOOK = {   // tailUp / tailCurl / tailSide: tail carriage in radians (base
   dachshund: { earLen: 1.25, earW: 0.72, earThick: 1.3, tailUp: -0.1, tailCurl: 0.5, bodyK: 1.24, legK: 0.78, chestK: 1.1, neckK: 1.15 },
   poodle:    { earLen: 1.0, earW: 0.66, topknot: true, poms: true, mane: true, tailUp: 0.85, tailCurl: 0.2, curly: true },
   husky:     { resK: 0.95, earLen: 0.72, earW: 0.64, cheekFluff: 1.2, browSpots: true, cap: true, tailUp: 0.85, tailCurl: 2.4, tailSide: 0.4, eyeColor: '#5ea6d6' },
-  beagle:    { earLen: 1.08, earW: 0.74, earThick: 1.35, tailUp: 0.85, tailCurl: 0.7, tailTip: true },
+  beagle:    { resK: 0.97, earLen: 1.08, earW: 0.74, earThick: 1.35, tailUp: 0.85, tailCurl: 0.7, tailTip: true },
   pug:       { earLen: 0.5, earW: 0.55, tailUp: 1.15, tailCurl: 4.6, wrinkles: true, darkEars: true, tailSide: 0.35 },
   collie:    { resK: 0.9, earLen: 0.98, earW: 0.6, ruff: true, ruffK: 1.18, snoutK: 1.3, snoutRK: 0.9, cheekFluff: 0.8, tailUp: -1.1, tailCurl: 1.2, tailTip: true },
 };
