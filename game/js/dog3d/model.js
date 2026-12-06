@@ -974,8 +974,14 @@ export function buildModel(D) {
     const bushy = D.tailBushy, furry = D.fur === 'long' || D.fur === 'plush';
     const tb = Tb, td = tailDir;
     const side = norm(cross(td, [0, 1, 0])), upv = cross(side, td);
-    const r0 = D.tailR0, r1 = D.tailR1;
     const isStub = D.tailType === 'stub', isPom = D.tailType === 'pom';
+    // curled tails (shiba, husky, pug): carried as a closed curl over the back. Their cross-section is deeper in the
+    // curl plane than it is wide (a round, plump curl seen from behind, not a flat strap), and the pale underside
+    // fur is on the inside of the curl (against the back) while the coat colour is on top.
+    const curlT = Math.abs(look.tailCurl || 0) >= 2;
+    // feathered plume (long coats): tapers to a fine tip, with a fringe of feathering hanging from the underside
+    const feather = D.tailType === 'plume' && D.fur === 'long';
+    const r0 = D.tailR0, r1 = D.tailR1 * (feather ? 0.5 : 1);
     const tipCol = look.tailTip ? pal.acc : null;
     const tc = (D.pattern === 'mask' && D.breed !== 'pug') || D.pattern === 'tan' ? pal.acc : null;
     const tf = clamp(2.2 * r0 / tLen, 0.12, isStub ? 0.7 : 0.45); // flare zone (share of the length)
@@ -1020,9 +1026,19 @@ export function buildModel(D) {
       const c = add(tb, mul(td, t * tLen));
       const r = radAt(t);
       const grow = sm((t - tf * 0.5) / Math.max(0.05, tf)); // fur detail only away from the seam
-      const fluffB = bushy ? 1 + bushy * (D.fur === 'long' ? 0.45 * Math.min(1, vt * 2.5) : 0.12) * Math.max(0, -Math.sin(a)) * grow : 1;
-      const fz = furry || D.fur === 'curly' ? 1 + 0.07 * grow * Math.sin(a * 7 + t * 31) * (0.6 + 0.4 * Math.sin(a * 3 - t * 17)) : 1;
-      return add(c, add(mul(side, Math.cos(a) * r * fz), mul(upv, Math.sin(a) * r * fluffB * fz)));
+      const dn = Math.max(0, -Math.sin(a));
+      let fluffB = bushy ? 1 + bushy * (D.fur === 'long' ? 0.45 * Math.min(1, vt * 2.5) : 0.12) * dn * grow : 1;
+      let fz = furry || D.fur === 'curly' ? 1 + 0.07 * grow * Math.sin(a * 7 + t * 31) * (0.6 + 0.4 * Math.sin(a * 3 - t * 17)) : 1;
+      let kS = 1, kU = 1;
+      if (feather) {
+        // the fringe: longest mid-tail, gone at the root and the tip; strands break its edge into soft points
+        const env = Math.pow(Math.sin(Math.PI * clamp((vt - 0.05) / 0.9, 0, 1)), 0.8) * grow;
+        const strands = 0.78 + 0.22 * Math.abs(Math.sin(a * 5 + vt * 6));
+        fluffB = 1 + 1.25 * env * Math.pow(dn, 1.4) * strands;
+        kS = 0.86; // (a little narrower side to side: a plume, not a bottle brush)
+      }
+      if (curlT) { const g = sm((t - tf * 0.5) / Math.max(0.05, tf)); kS = 1 - 0.1 * g; kU = 1 + 0.3 * g; }
+      return add(c, add(mul(side, Math.cos(a) * r * fz * kS), mul(upv, Math.sin(a) * r * fluffB * fz * kU)));
     };
     const tv0 = vcount();
     const gB = [0, 0, 0];
@@ -1030,8 +1046,12 @@ export function buildModel(D) {
       const t = TT[Math.round(v * NTv)];
       let c = pal.base;
       const a = u * Math.PI * 2;
-      if (tc && Math.sin(a) < -0.1) c = mixc(c, tc, sm((-Math.sin(a) - 0.1) / 0.45));
-      if (tipCol && t > 0.7) c = mixc(c, tipCol, sm((t - 0.72) / 0.14));
+      if (tc) {
+        // pale underside: for a curl that is the inside of the curl (the side that lies against the back)
+        const sa = curlT ? Math.sin(a) - 0.25 : -Math.sin(a) - 0.1;
+        if (sa > 0) c = mixc(c, tc, sm(sa / 0.45) * (curlT ? sm((t - tf * 0.4) / tf) : 1));
+      }
+      if (tipCol) { const t0 = feather ? 0.76 + 0.05 * Math.sin(a * 5 + 1) : 0.72; if (t > t0 - 0.02) c = mixc(c, tipCol, sm((t - t0) / (feather ? 0.1 : 0.14))); }
       if (D.pattern === 'tricolor' && t < 0.6) c = mixc(c, pal.saddle, sm((0.6 - t) / 0.1) * 0.85);
       // at the seam the tail takes the colour of the coat it grows out of
       if (t < tf * 1.6) {
@@ -1074,7 +1094,7 @@ export function buildModel(D) {
       jm.push(m);
     }
     L.tailV = isStub ? null : { v0: tv0, v1: tv1, t: tt, tf };
-    L.tailR = { r: jr, rMax: jm };
+    L.tailR = { r: jr, rMax: jm }; L.tailCurly = curlT;
     tailInfo = isStub ? null : { tv0, tv1, tt, tf, td };
     if (isPom) {
       const pc = add(tb, mul(td, tLen * 1.02));

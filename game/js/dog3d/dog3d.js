@@ -162,7 +162,7 @@ function tailColliders(M, D, rig) {
   const NT = L.NT, rs = L.tailR ? L.tailR.r : null, rm = L.tailR ? L.tailR.rMax : null;
   const rad = [], radF = []; for (let i = 0; i <= NT; i++) { rad.push((rs ? rs[i] : D.tailR0) * sc); radF.push((rm ? rm[i] : D.tailR0 * 1.2) * sc); }
   const tip = new THREE.Vector3(...L.tailDir).multiplyScalar(L.tLen / NT);
-  return { E, C, bonesUsed, inv, rad, radF, tip, rest: M.rest, B, n: NT, ids: rig.tail, stub: D.tailType === 'stub' };
+  return { E, C, bonesUsed, inv, rad, radF, tip, rest: M.rest, B, n: NT, ids: rig.tail, stub: D.tailType === 'stub', curly: !!L.tailCurly };
 }
 const _tp = new THREE.Vector3(), _tq = new THREE.Vector3(), _tj = new THREE.Vector3(), _tc = new THREE.Vector3(), _td0 = new THREE.Vector3(), _td = new THREE.Vector3();
 const _tcp = new THREE.Vector3(), _tqa = new THREE.Quaternion(), _tqb = new THREE.Quaternion(), _tm = new THREE.Matrix4();
@@ -203,6 +203,42 @@ function tailPush(T, mm, p, r, g, skipRoot, rf) {
   if (p.y < rf + fe) { p.y = softOut(p.y, rf, fe); moved = true; }
   return moved;
 }
+// A closed curl is kept closed: instead of unrolling joint by joint where it meets the back, the whole curl is
+// turned at the root (a rigid rotation) until it rests on the coat; the per-joint pass then only mops up leftovers.
+const _cs = new THREE.Vector3(), _cr = new THREE.Vector3(), _cc = new THREE.Vector3(), _ca = new THREE.Vector3(), _cq = new THREE.Quaternion();
+function refreshChain(rig, mm, bs, ids, from, n) {
+  for (let k = from; k < n; k++) {
+    const b = bs[ids[k]];
+    _tm.compose(b.position, b.quaternion, b.scale);
+    mm[ids[k]].multiplyMatrices(mm[rig.parent[ids[k]]], _tm);
+  }
+}
+function curlClear(T, rig, mm, bs, ids, n) {
+  const b0 = ids[0];
+  for (let it = 0; it < 4; it++) {
+    _cr.setFromMatrixPosition(mm[b0]);
+    _ca.set(0, 0, 0); let wsum = 0;
+    for (let i = 1; i <= n; i++) {
+      if (i < n) _tp.setFromMatrixPosition(mm[ids[i]]); else _tp.copy(T.tip).applyMatrix4(mm[ids[n - 1]]);
+      _cs.copy(_tp);
+      const r = T.rad[i] * 0.8, rf = T.radF[i] + 0.002;
+      if (!tailPush(T, mm, _tp, r, 1, false, rf)) continue;
+      // rotation (about the root) that carries this joint toward its pushed-out spot
+      _cc.copy(_cs).sub(_cr); const l2 = _cc.lengthSq(); if (l2 < 1e-8) continue;
+      _tq.copy(_tp).sub(_cs);
+      _ca.addScaledVector(_cc.cross(_tq), 1 / l2); wsum++;
+    }
+    if (!wsum) break;
+    _ca.multiplyScalar(1.15 / wsum); // (average rotation vector; a touch extra so it settles in a few passes)
+    const ang = Math.min(0.5, _ca.length()); if (ang < 1e-4) break;
+    _cq.setFromAxisAngle(_ca.normalize(), ang);
+    // model-space delta -> bone 0's local rotation (same as the per-joint pass)
+    rig.modelQuat(rig.parent[b0], _tqb);
+    _cq.premultiply(_tqb.clone().invert()).multiply(_tqb);
+    bs[b0].quaternion.premultiply(_cq);
+    refreshChain(rig, mm, bs, ids, 0, n);
+  }
+}
 function tailSolve(I) {
   const T = I.tcol, rig = I.rig, mm = rig.mm, bs = rig.bones, ids = T && T.ids, n = ids ? ids.length : 0;
   if (!T || !n || T.stub) return; // (a stub is part of the rump surface: nothing to collide)
@@ -213,6 +249,7 @@ function tailSolve(I) {
     c.A.set(c.a[0] - r[0], c.a[1] - r[1], c.a[2] - r[2]).applyMatrix4(mm[c.b]);
     c.Bv.set(c.e[0] - r[0], c.e[1] - r[1], c.e[2] - r[2]).applyMatrix4(mm[c.b]);
   }
+  if (T.curly) curlClear(T, rig, mm, bs, ids, n);
   for (let i = 0; i < n; i++) {
     const bi = ids[i];
     _tj.setFromMatrixPosition(mm[bi]);
@@ -226,7 +263,7 @@ function tailSolve(I) {
         const g = sm((i + s) / 3);
         _tp.copy(_tj).addScaledVector(_td, len * s);
         const r = (T.rad[i] + (T.rad[i + 1] - T.rad[i]) * s) * 0.8; // (the fluffy outside may press into the coat a little)
-        const rf = T.radF[i] + (T.radF[i + 1] - T.radF[i]) * s + 0.002;
+        const rf = T.radF[i] + (T.radF[i + 1] - T.radF[i]) * s + 0.002 + (T.lift || 0) * sm((i + s) / (n * 0.5));
         if (tailPush(T, mm, _tp, r, g, i === 0 && s < 1, rf)) {
           _tp.sub(_tj); const l = _tp.length();
           if (l > 1e-6) { _td.copy(_tp).multiplyScalar(1 / l); moved = true; any = true; }
@@ -251,6 +288,7 @@ function tailSolve(I) {
   }
 }
 
+const WAG_RANGE = { stub: 0.55, curl: 0.55, pom: 0.75, otter: 1.15, thin: 1.15, plume: 1.15 };
 const TAIL_SIT = { sit: 1, beg: 1, shake: 1, paw: 1, scratch: 1 }, TAIL_LIE = { lie: 1, sleep: 1, playdead: 1 };
 // Calm-motion tuning: tail wag speed cap, slow hip sway, body smoothing time constant.
 const WAG_HZ_MAX = 4.2, SWAY_HZ = 1.1, BODY_TAU = 0.075;
@@ -452,8 +490,7 @@ export function createDog3D(dog, opts = {}) {
       const wag = st.wagS, wagHz = st.wagHzS;
       st.wagPh += wagHz * TAU * dt;
       st.swayPh = (st.swayPh || 0) + SWAY_HZ * TAU * dt;
-      const curly = Math.min(1, Math.abs(P.tailCurl) / 3);
-      const amp = (0.08 + 0.6 * wag) * (1 + 0.45 * pw) * (1 - 0.5 * curly) * (I.D.tailType === 'stub' ? 0.6 : 1);
+      const amp = (0.08 + 0.6 * wag) * (1 + 0.45 * pw) * this._wagRange(P);
       // happy whole-body wiggle with the wag (strong while petted, reads from play distance)
       // A slow, gentle hip sway on its own clock (not locked to the tail), so the body never buzzes with the wag.
       // Hips go with the tail, but at half the wag rate (about 1-2 Hz) and only gently, so the dog reads as one happy
@@ -484,6 +521,15 @@ export function createDog3D(dog, opts = {}) {
     // rump and lies along the floor beside the dog (a wag sweeps it there); lying, it rests curved round beside the
     // body; belly-up, it lies out behind between the hind legs. Tight curls stay curled (they rest on the back).
     // The collision pass (tailSolve) then keeps whatever carriage results out of the body and the floor.
+    // Wag range by tail type: stubs and curls small (a closed curl only rocks; a pug's corkscrew just twitches), poms
+    // small-medium, otter / thin / plume tails sweep wide. Sitting, a long tail sweeps a little less.
+    _wagRange(P) {
+      const D = inst.D, c = Math.abs(D.look.tailCurl || 0);
+      let k = WAG_RANGE[D.tailType] ?? 1;
+      if (inst.M.L.tailCurly) k = clamp(0.36 - 0.06 * (c - 2), 0.16, 0.36); // husky ~0.35, shiba ~0.23, pug ~0.2
+      const w = st.tailW; if (w && k > 0.9) k *= 1 - 0.25 * w.sit;
+      return k;
+    },
     _tailCarriage(dt, P) {
       const A = animator, name = A.override ? A.override.name : A.eff, D = inst.D;
       const w = st.tailW || (st.tailW = { sit: 0, lie: 0, belly: 0 });
@@ -492,6 +538,8 @@ export function createDog3D(dog, opts = {}) {
       w.lie += ((TAIL_LIE[name] ? 1 : 0) - w.lie) * k;
       w.belly += ((name === 'belly' ? 1 : 0) - w.belly) * k;
       if (D.tailType === 'stub') return;
+      // a long plume sitting is carried just off the floor (a soft lift toward the tip), not swept flat like a broom
+      inst.tcol.lift = D.tailType === 'plume' && !inst.M.L.tailCurly ? w.sit * 0.035 * D.sc : 0;
       const curl = Math.min(1, Math.max(0, (Math.abs(D.look.tailCurl || 0) - 1.5) / 1.5)); // 0 = loose tail, 1 = tight curl
       const loose = 1 - curl;
       if (w.sit > 0.001) {
@@ -612,11 +660,14 @@ export function createDog3D(dog, opts = {}) {
       const pa = pv.clone().sub(sec.pv).divideScalar(dt); sec.pv.copy(pv);
       sec.pa.lerp(pa.clampLength(0, 60), 0.3);
       const n = sec.tail.length, kn = 5 / Math.max(1, n - 1); // (tuned for 6 bones: same sweep with more joints)
+      // a curled tail moves as one closed curl: the wag only rocks it at the root (no travelling wave that would
+      // unroll it), and bounce barely flexes it
+      const curly = I.M.L.tailCurly;
       for (let i = 0; i < n; i++) {
         const s = sec.tail[i];
-        s.vx += (-300 * s.x - 9 * s.vx - sec.pa.y * 0.03 * (i ? 0.5 * kn : 1)) * dt;
+        s.vx += (-300 * s.x - 9 * s.vx - sec.pa.y * 0.03 * (i ? 0.5 * kn : 1) * (curly ? 0.25 : 1)) * dt;
         s.x = clamp(s.x + s.vx * dt, -0.6, 0.6);
-        s.y = amp * Math.sin(st.wagPh - i * 0.75 * kn) * (i === 0 ? 1 : 0.42 * kn);
+        s.y = curly ? (i === 0 ? amp * Math.sin(st.wagPh) : 0) : amp * Math.sin(st.wagPh - i * 0.75 * kn) * (i === 0 ? 1 : 0.42 * kn);
       }
     },
 
@@ -724,6 +775,34 @@ export function createDog3D(dog, opts = {}) {
       const B = I.probeB, nb = B.length, bp = new Float32Array(nb * 3), bn = new Float32Array(nb * 3), o = [0, 0, 0], on = [0, 0, 0];
       for (let k = 0; k < nb; k++) { skin(B[k], o, on); bp.set(o, k * 3); bn.set(on, k * 3); }
       const R = { body: 0, bodyMax: 0, floor: 0, floorMax: 0, n: 0 };
+      // (root check, confirmed by rays: the nearest-skin test alone is fooled where a flexed leg's skin dips inside the
+      // rump, so a root vertex only counts as out when a share of rays from it escapes the whole posed body skin)
+      let SK = null;
+      const escapes = (p) => {
+        if (!SK) {
+          const nv = Lb.vcount; SK = new Float32Array(nv * 3); const t = [0, 0, 0];
+          for (let i = 0; i < nv; i++) { skin(i, t); SK[i * 3] = t[0]; SK[i * 3 + 1] = t[1]; SK[i * 3 + 2] = t[2]; }
+        }
+        const ID = G.index.array, ni = Lb.icount, nv = Lb.vcount;
+        let esc = 0, nd = 0;
+        for (let a = 0; a < 26; a++) {
+          const z = 1 - 2 * (a + 0.5) / 26, rr = Math.sqrt(1 - z * z), ph = a * 2.39996;
+          const dx = rr * Math.cos(ph), dy = z, dz = rr * Math.sin(ph); nd++;
+          let hit = false;
+          for (let f = 0; f < ni && !hit; f += 3) {
+            const i0 = ID[f], i1 = ID[f + 1], i2 = ID[f + 2]; if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+            const ax = SK[i0 * 3], ay = SK[i0 * 3 + 1], az = SK[i0 * 3 + 2];
+            const e1x = SK[i1 * 3] - ax, e1y = SK[i1 * 3 + 1] - ay, e1z = SK[i1 * 3 + 2] - az, e2x = SK[i2 * 3] - ax, e2y = SK[i2 * 3 + 1] - ay, e2z = SK[i2 * 3 + 2] - az;
+            const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz;
+            if (Math.abs(det) < 1e-12) continue;
+            const inv = 1 / det, tx = p[0] - ax, ty = p[1] - ay, tz = p[2] - az, u = (tx * px + ty * py + tz * pz) * inv; if (u < 0 || u > 1) continue;
+            const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, v = (dx * qx + dy * qy + dz * qz) * inv; if (v < 0 || u + v > 1) continue;
+            if ((e2x * qx + e2y * qy + e2z * qz) * inv > 1e-4) hit = true;
+          }
+          if (!hit) esc++;
+        }
+        return esc / nd;
+      };
       for (let j = 0; j < TV.t.length; j++) {
         if (TV.t[j] < minT) {
           // the buried root must stay inside the body (no root cap poking out of the rump / belly)
@@ -732,7 +811,7 @@ export function createDog3D(dog, opts = {}) {
           let bd = 1e9, bk = -1;
           for (let k = 0; k < nb; k++) { const dx = o[0] - bp[k * 3], dy = o[1] - bp[k * 3 + 1], dz = o[2] - bp[k * 3 + 2], d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; bk = k; } }
           const dp = (o[0] - bp[bk * 3]) * bn[bk * 3] + (o[1] - bp[bk * 3 + 1]) * bn[bk * 3 + 1] + (o[2] - bp[bk * 3 + 2]) * bn[bk * 3 + 2];
-          if (dp > eps) { R.rootOut = (R.rootOut || 0) + 1; R.rootOutMax = Math.max(R.rootOutMax || 0, dp); }
+          if (dp > eps && escapes(o) > 0.2) { R.rootOut = (R.rootOut || 0) + 1; if (dp > (R.rootOutMax || 0)) { R.rootOutMax = dp; R.tRoot = TV.t[j]; R.rootTag = Lb.TAGS[Lb.vtag[B[bk]]]; R.rootP = o.map(v => +v.toFixed(3)); R.rootNear = [bp[bk * 3], bp[bk * 3 + 1], bp[bk * 3 + 2]].map(v => +v.toFixed(3)); } }
           continue;
         }
         R.n++; skin(TV.v0 + j, o);

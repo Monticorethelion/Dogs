@@ -31,7 +31,7 @@ const LOOK = {   // tailUp / tailCurl / tailSide: tail carriage in radians (base
   poodle:    { earLen: 1.0, earW: 0.66, topknot: true, poms: true, mane: true, tailUp: 0.85, tailCurl: 0.2, curly: true },
   husky:     { resK: 0.95, earLen: 0.72, earW: 0.64, cheekFluff: 1.2, browSpots: true, cap: true, tailUp: 0.85, tailCurl: 2.4, tailSide: 0.7, eyeColor: '#5ea6d6' },
   beagle:    { resK: 0.97, earLen: 1.08, earW: 0.74, earThick: 1.35, tailUp: 0.85, tailCurl: 0.7, tailTip: true },
-  pug:       { earLen: 0.5, earW: 0.55, tailUp: 1.15, tailCurl: 4.6, tailLK: 1.15, wrinkles: true, darkEars: true, tailSide: 0.35 },
+  pug:       { earLen: 0.5, earW: 0.55, tailUp: 0.4, tailCurl: 6.2, tailLK: 1.05, wrinkles: true, darkEars: true, tailSide: 0.9 },
   collie:    { resK: 0.9, earLen: 0.98, earW: 0.6, ruff: true, ruffK: 1.18, snoutK: 1.3, snoutRK: 0.9, cheekFluff: 0.8, tailUp: -1.1, tailCurl: 1.2, tailTip: true },
 };
 // tailLK: tail length factor (tight curls need the length to form a real ring over the back)

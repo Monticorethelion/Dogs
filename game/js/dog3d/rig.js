@@ -149,8 +149,13 @@ export class Rig {
     for (let i = 0; i < n; i++) {
       const sx = S ? S.tail[i].x : 0, sy = S ? S.tail[i].y : 0;
       let rx, ry, rz = 0;
-      if (i === 0) { rx = P.tailUp + sx; ry = sy; }
-      else { rx = P.tailCurl / (n - 1) + sx; ry = P.tailSide / (n - 1) + sy; }
+      if (i === 0) { rx = P.tailUp + sx; ry = sy + (this.L.tailCurly ? 0.4 * P.tailSide : 0); } // (a curl leans over to one hip)
+      else if (this.L.tailCurly) {
+        // a tight curl first rises a little straight out of the rump (joint 1), then rolls up over the rest, so the
+        // closed curl sits on top of the hip instead of wrapping back into it
+        const k = i === 1 ? 0.15 : 0.85 * (n - 1) / (n - 2);
+        rx = P.tailCurl * k / (n - 1) + sx; ry = 0.6 * P.tailSide * k / (n - 1) + sy;
+      } else { rx = P.tailCurl / (n - 1) + sx; ry = P.tailSide / (n - 1) + sy; }
       _e.set(rx, ry, rz, 'XYZ'); bs[this.tail[i]].quaternion.setFromEuler(_e);
     }
   }
