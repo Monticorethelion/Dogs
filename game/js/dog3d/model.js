@@ -20,6 +20,7 @@ const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 const mirror = (p, side) => [p[0] * side, p[1], p[2]];
 
 export const SIDES = [1, -1]; // L (+X), R (-X)
+export const TAIL_NT = 8; // tail bones
 
 export function buildModel(D) {
   const t0 = performance.now();
@@ -112,7 +113,7 @@ export function buildModel(D) {
     bone('pawH' + n, 'meta' + n, h.A);
   }
   // tail chain
-  const NT = 6;
+  const NT = TAIL_NT;
   const tailDir = norm([0, 0.45, -1]);
   const tLen = D.tailLen;
   for (let i = 0; i < NT; i++) bone('tail' + i, i ? 'tail' + (i - 1) : 'pelvis', add(Tb, mul(tailDir, tLen * i / NT)));
@@ -127,6 +128,10 @@ export function buildModel(D) {
   S.ell([0, lerp(yR, yc, 0.5) + 0.004, (zR + zC) / 2], [(rRx + cRx) / 2 * 0.9, (rRy + cRy) / 2 * 0.88, Math.max(0.06, (zC - zR) * 0.42)], { k: kT, tag: 'waist', bones: [B.belly], curl, curlF });
   S.ell([0, yc, zC], [cRx, cRy, cRz], { k: kT, tag: 'chest', bones: [B.ribs], curl, curlF });
   S.ell([0, yc - cRy * 0.05, zC + cRz * 0.5], [cRx * 0.8, cRy * 0.82, cRz * 0.62], { k: 0.05, tag: 'brisket', bones: [B.spine3], curl, curlF });
+  // a stub tail is part of the body surface itself (smooth-blended into the rump, so no rim or knob), skinned from
+  // the pelvis out to the first tail bone so it still wiggles with the wag
+  if (D.tailType === 'stub') S.cone(sub(Tb, mul(tailDir, D.tailLen * 0.35)), add(Tb, mul(tailDir, D.tailLen * 0.75)), D.tailR0 * 1.1, D.tailR0 * 0.85,
+    { k: 0.04, tag: 'rump', bones: [B.pelvis, B.tail0], t0: 0.35, t1: 0.95, curl: look.curly ? 0.0065 : 0.003, curlF: 160 });
   if (look.fluffBum) S.ell([0, yR + 0.005, zR - rRz * 0.55], [rRx * 0.85, rRy * 0.8, rRz * 0.55], { k: 0.04, tag: 'rump', bones: [B.pelvis], curl: 0.004, curlF: 150 });
   // neck
   const nR = D.neckR;
@@ -959,48 +964,124 @@ export function buildModel(D) {
   }
 
   // ---- tail ----
+  // One tube along the tail bones. Rings are spaced by need: a few for the closed root buried deep in the rump, many
+  // across the seam where the tail leaves the body (the tube flares into the rump there, and its normals and colour
+  // blend into the body surface, so there is no hard rim or polygon step), even spacing along the tail, and a dense,
+  // rounded cap at the tip. Stubs are a soft dome. Plush / long coats get a softly lumpy, fluffy cross-section.
+  let tailInfo = null;
   {
     const ROOT_IN = 0.28; // share of the tail length buried inside the rump
-    const NTv = seg(18), bushy = D.tailBushy;
+    const bushy = D.tailBushy, furry = D.fur === 'long' || D.fur === 'plush';
     const tb = Tb, td = tailDir;
     const side = norm(cross(td, [0, 1, 0])), upv = cross(side, td);
     const r0 = D.tailR0, r1 = D.tailR1;
     const isStub = D.tailType === 'stub', isPom = D.tailType === 'pom';
     const tipCol = look.tailTip ? pal.acc : null;
     const tc = (D.pattern === 'mask' && D.breed !== 'pug') || D.pattern === 'tan' ? pal.acc : null;
-    grid(seg(12), NTv, (u, v) => {
-      const a = u * Math.PI * 2;
-      // The tube starts well inside the rump (t < 0) with a closed, rounded root, so when the tail lifts or wags the
-      // base never pulls out of the body and no open ring or see-through gap shows.
-      const t = v * (1.02 + ROOT_IN) - ROOT_IN, vt = Math.max(0, t);
+    const tf = clamp(2.2 * r0 / tLen, 0.12, isStub ? 0.7 : 0.45); // flare zone (share of the length)
+    const flareK = isStub ? 0.7 : 0.42;
+    // ring positions (t = share of the tail length from the base; < 0 buried)
+    const TT = [];
+    const span = (a, b, n) => { for (let k = 0; k < n; k++) TT.push(a + (b - a) * k / n); };
+    const capT = isStub ? 0.25 : 0.84;
+    const NU = seg(14), nSeam = seg(6), nCap = seg(4);
+    // (rings along the tail: as many as wanted, but the whole dog stays inside its ~12k triangle budget)
+    const room = Math.floor((11960 - (G.idx.length / 3 + 2 * seg(20) * seg(12) * 2 + 70 + (isPom ? 2 * seg(14) * seg(10) : 0))) / (2 * NU)) - (2 + nSeam + nCap);
+    const nMid = Math.max(3, Math.min(seg(Math.round(9 * Math.min(1.35, tLen / 0.3))), room));
+    span(-ROOT_IN, -0.08, 2);
+    span(-0.08, tf, nSeam);
+    span(tf, capT, nMid);
+    span(capT, 1.02, nCap);
+    TT.push(1.02);
+    const NTv = TT.length - 1;
+    // radius profile (size-1 units)
+    const radAt = (t) => {
+      const vt = clamp(t, 0, 1.02);
+      let r;
+      if (isStub) {
+        // a soft dome: widest at the body, round on top (no knob, no flat cap)
+        const q = clamp(vt / 1.02, 0, 1);
+        r = r0 * 0.95 * Math.sqrt(Math.max(0, 1 - q * q));
+      } else {
+        r = lerp(r0, r1, Math.pow(Math.min(1, vt), 0.8));
+        r *= 1 + bushy * 0.55 * Math.sin(clamp((vt + 0.12) / 1.12, 0, 1) * Math.PI) * (furry ? 1 : 0.5);
+        if (vt > capT) r *= Math.sqrt(Math.max(0, 1 - Math.pow((vt - capT) / (1.02 - capT), 2)));
+      }
+      // flare into the rump (smooth: zero slope where it meets the plain tube)
+      const f = t <= 0 ? 1 : 1 - sm(t / tf);
+      r *= 1 + flareK * f * f;
+      if (t < 0) r *= 1 - 0.45 * sm(-t / ROOT_IN); // the buried part tapers inward (stays well inside the rump)
+      // closed, rounded root deep inside the body
+      const rc = clamp((t + ROOT_IN) / 0.09, 0, 1);
+      return r * Math.sqrt(rc * (2 - rc));
+    };
+    const tubePt = (u, v) => {
+      const j = Math.round(v * NTv), t = TT[j], vt = Math.max(0, t), a = u * Math.PI * 2;
       const c = add(tb, mul(td, t * tLen));
-      let r = lerp(r0, r1, Math.pow(vt, 0.8)) * (1 + bushy * 0.7 * Math.sin(Math.min(1, v * 1.3) * Math.PI) * (D.fur === 'long' || D.fur === 'plush' ? 1 : 0.5));
-      if (isStub) r = r0 * (1.1 - 0.2 * v);
-      // rounded tip
-      if (vt > 0.84) r *= Math.sqrt(Math.max(0.0, 1 - Math.pow((vt - 0.84) / 0.16, 2)));
-      if (t < 0) r *= 1 + 0.15 * Math.min(1, -t / ROOT_IN); // a touch thicker where it is buried
-      if (v < 0.06) r *= Math.sqrt(Math.max(0, v / 0.06)); // closed root cap
-      const fluffB = bushy ? 1 + bushy * (D.fur === 'long' ? 0.9 * Math.min(1, v * 2.5) : 0.35) * Math.max(0, -Math.sin(a)) : 1;
-      const fz = D.fur === 'plush' || D.fur === 'long' ? 1 + 0.06 * Math.sin(a * 7 + v * 30) : 1;
+      const r = radAt(t);
+      const grow = sm((t - tf * 0.5) / Math.max(0.05, tf)); // fur detail only away from the seam
+      const fluffB = bushy ? 1 + bushy * (D.fur === 'long' ? 0.45 * Math.min(1, vt * 2.5) : 0.12) * Math.max(0, -Math.sin(a)) * grow : 1;
+      const fz = furry || D.fur === 'curly' ? 1 + 0.07 * grow * Math.sin(a * 7 + t * 31) * (0.6 + 0.4 * Math.sin(a * 3 - t * 17)) : 1;
       return add(c, add(mul(side, Math.cos(a) * r * fz), mul(upv, Math.sin(a) * r * fluffB * fz)));
-    }, (p, u, v) => {
+    };
+    const tv0 = vcount();
+    const gB = [0, 0, 0];
+    if (!isStub) grid(NU, NTv, tubePt, (p, u, v) => {
+      const t = TT[Math.round(v * NTv)];
       let c = pal.base;
       const a = u * Math.PI * 2;
-      if (tc && Math.sin(a) < 0.1) c = mixc(c, tc, sm((-Math.sin(a) + 0.1) / 0.4));
-      if (tipCol && v > 0.78) c = mixc(c, tipCol, sm((v - 0.78) / 0.07));
-      if (D.pattern === 'tricolor' && v < 0.6 && !(v > 0.78)) c = mixc(c, pal.saddle, sm((0.6 - v) / 0.1) * 0.85);
+      if (tc && Math.sin(a) < -0.1) c = mixc(c, tc, sm((-Math.sin(a) - 0.1) / 0.45));
+      if (tipCol && t > 0.7) c = mixc(c, tipCol, sm((t - 0.72) / 0.14));
+      if (D.pattern === 'tricolor' && t < 0.6) c = mixc(c, pal.saddle, sm((0.6 - t) / 0.1) * 0.85);
+      // at the seam the tail takes the colour of the coat it grows out of
+      if (t < tf * 1.6) {
+        const d = S.grad(p[0], p[1], p[2], h * 0.3, gB), w = (1 - sm(d / (r0 * 0.9))) * (1 - sm((t - tf * 0.6) / tf));
+        if (w > 0) c = mixc(c, coatMix(p, gB, 'rump'), w * 0.85);
+      }
       return c;
     }, (p, u, v) => {
-      const t = v * (1.02 + ROOT_IN) - ROOT_IN;
-      if (t < 0) { const w = sm(Math.min(1, -t / (ROOT_IN * 0.6))); return [[B.pelvis, w], [B.tail0, 1 - w]]; }
+      const t = TT[Math.round(v * NTv)];
+      // the buried root and the flare ride partly on the pelvis, so the seam stays glued to the rump as the tail moves
+      if (t < tf) {
+        const wp = t < 0 ? 0.45 + 0.55 * sm(-t / 0.1) : 0.45 * (1 - sm(t / tf));
+        const f = clamp(Math.max(0, t) * (NT - 1), 0, 1);
+        return [[B.pelvis, wp], [B.tail0, (1 - wp) * (1 - f)], [B.tail1, (1 - wp) * f]].filter(x => x[1] > 0);
+      }
       const f = clamp(t * (NT - 1), 0, NT - 1), k = Math.min(NT - 2, Math.floor(f)), w = sm(f - k);
       return [[B['tail' + k], 1 - w], [B['tail' + (k + 1)], w]];
     }, { wrapU: true, flip: true });
+    // soften the seam: near the body surface the tube's normals turn toward the body's, so the light (and the
+    // velvet rim) flows across the join instead of outlining it
+    const tv1 = vcount(), tt = new Float32Array(tv1 - tv0);
+    for (let q = tv0; q < tv1; q++) {
+      const t = TT[Math.floor((q - tv0) / NU)]; tt[q - tv0] = t;
+      if (t > tf * 1.6 && !isStub) continue;
+      const p = [G.pos[q * 3], G.pos[q * 3 + 1], G.pos[q * 3 + 2]];
+      const d = S.grad(p[0], p[1], p[2], h * 0.3, gB);
+      // (a stub is all seam: its whole dome leans its shading toward the rump, so it reads as a soft fluffy mound)
+      const w = isStub ? 0.7 * (1 - sm(t / 0.95)) : (1 - sm(d / (r0 * 1.1))) * (1 - sm((t - tf * 0.7) / tf)) * 0.9;
+      if (w <= 0) continue;
+      const n = norm(lerpv([G.nrm[q * 3], G.nrm[q * 3 + 1], G.nrm[q * 3 + 2]], gB, w));
+      G.nrm[q * 3] = n[0]; G.nrm[q * 3 + 1] = n[1]; G.nrm[q * 3 + 2] = n[2];
+    }
+    // radii at the joints (+ tip) for the runtime collision model (size-1 units, bushy coat included)
+    // (r: core radius for the body colliders, rMax: furthest the fluffy outside reaches, for the floor)
+    const jr = [], jm = [];
+    for (let i = 0; i <= NT; i++) {
+      const t = Math.max(Math.min(1, i / NT), tf);
+      jr.push(radAt(t) * (1 + bushy * (D.fur === 'long' ? 0.3 : 0.08)));
+      let m = 0; for (let k = 0; k < NU; k++) { const q = sub(tubePt(k / NU, (TT.findIndex(x => x >= t - 1e-9) / NTv)), add(tb, mul(td, (TT.find(x => x >= t - 1e-9)) * tLen))); m = Math.max(m, len(q)); }
+      jm.push(m);
+    }
+    L.tailV = isStub ? null : { v0: tv0, v1: tv1, t: tt, tf };
+    L.tailR = { r: jr, rMax: jm };
+    tailInfo = isStub ? null : { tv0, tv1, tt, tf, td };
     if (isPom) {
       const pc = add(tb, mul(td, tLen * 1.02));
       const pr = 0.045 * (1 + 0.2 * pp);
       blob(pc, [pr, 0, 0], [0, pr, 0], [0, 0, pr], seg(14), seg(10), () => pal.base, one(B['tail' + (NT - 1)]), {
         deform: (x, y, z, u, v) => { const k = 1 + 0.13 * Math.sin(u * 37) * Math.sin(v * 23); return [x * k, y * k, z * k]; } });
+      L.tailR.r[NT] = Math.max(L.tailR.r[NT], pr); L.tailR.rMax[NT] = Math.max(L.tailR.rMax[NT], pr * 1.1);
     }
   }
 
@@ -1013,14 +1094,23 @@ export function buildModel(D) {
     const eyeTris = 2 * seg(20) * seg(12) * 2 + 70; // eye + highlight meshes (built below)
     const budget = Math.min(curlyF ? 200 : 300, Math.floor((11800 - (G.idx.length / 3 + eyeTris)) / 3));
     const cand = [];
-    for (let i = 0; i < vtag.length; i++) { const w = OK[TAGS[vtag[i]]]; if (w) cand.push(i, w); }
+    // (none right round the tail root: there the tail lies on / sweeps over the coat, and tufts would poke through it)
+    const tR = D.tailR0 * 2.4 + 0.02, tR2 = tR * tR;
+    for (let i = 0; i < vtag.length; i++) {
+      const w = OK[TAGS[vtag[i]]]; if (!w) continue;
+      const dx = G.pos[i * 3] - Tb[0], dy = G.pos[i * 3 + 1] - Tb[1], dz = G.pos[i * 3 + 2] - Tb[2];
+      if (dx * dx + dy * dy + dz * dz < tR2) continue;
+      cand.push(i, w);
+    }
+    // the tail's own fluff (plush / long coats): tufts lying along the tail toward the tip
+    if (tailInfo && D.tailType !== 'stub') for (let q = tailInfo.tv0; q < tailInfo.tv1; q++) { const t = tailInfo.tt[q - tailInfo.tv0]; if (t > tailInfo.tf * 1.3 && t < 0.93) cand.push(q, 1.15); }
     const nC = cand.length / 2, step = Math.max(1, nC / Math.max(1, budget));
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let q = 0; q < nC && budget > 0; q += step) {
       const k = Math.floor(q + rnd() * step * 0.9) % nC, i = cand[k * 2], wgt = cand[k * 2 + 1];
       const p = [G.pos[i * 3], G.pos[i * 3 + 1], G.pos[i * 3 + 2]], n = [G.nrm[i * 3], G.nrm[i * 3 + 1], G.nrm[i * 3 + 2]];
       // hair flow: back along the body and down, mostly lying on the coat
-      let fl = [0, -0.55, -0.85]; fl = norm(sub(fl, mul(n, dot(fl, n))));
+      let fl = tailInfo && i >= tailInfo.tv0 && i < tailInfo.tv1 ? tailInfo.td : [0, -0.55, -0.85]; fl = norm(sub(fl, mul(n, dot(fl, n))));
       // tufts lie almost flat along the coat (soft scallops on the silhouette, never spikes)
       const dir = norm(add(mul(n, curlyF ? 0.6 : 0.2), mul(fl, curlyF ? 0.5 : 1)));
       const L1 = tl * wgt * (0.55 + 0.4 * rnd()), sideA = norm(cross(n, fl));
