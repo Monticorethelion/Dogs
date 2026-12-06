@@ -7,3 +7,7 @@
 6. Room too small for one dog and very small with more: scale up floor and walls, adjust details to fit.
 7. General animation smoothing pass.
 Also: wave 2 scenes (tricks, contests, shop, foster, title/intro) are still 2D.
+
+Found while fixing Monti's tongue-through-ball and tail-gap report (12/6): see-through slivers at the mouth corners
+(corgi, shiba, beagle), long-muzzle open mouth shows a flat red interior, faceted tail roots/stubs (corgi stub,
+lab puppy), curled tails (husky, shiba) look flat. Fold into item 2 (mouth) and item 4 (tail).
