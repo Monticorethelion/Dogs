@@ -8,13 +8,13 @@ const bump = (t, a, b) => sm((t - a) / ((b - a) * 0.3)) * sm((b - t) / ((b - a) 
 // lidU 0 open..1 closed, lidD lower lid raise (happy squint), brow up/-down, browIn (inner raise = worried),
 // jaw/tongue open, ear -1 back..1 perked, wag 0..1, tail (carriage offset rad), tilt (head roll), headP (nose up)
 export const EXPR = {
-  happy:    { lidU: 0.05, lidD: 0.32, brow: 0.25, browIn: 0, jaw: 0.15, tongue: 0.45, ear: 0.15, wag: 0.65, tail: 0.2, tilt: 0, headP: 0.04, lip: 0.75, neck: 0.05 },
+  happy:    { lidU: 0.05, lidD: 0.32, brow: 0.25, browIn: 0, jaw: 0.08, tongue: 0.45, ear: 0.15, wag: 0.65, tail: 0.2, tilt: 0, headP: 0.04, lip: 0.75, neck: 0.05 },
   neutral:  { lidU: 0.14, lidD: 0.05, brow: 0, browIn: 0, jaw: 0, tongue: 0, ear: 0, wag: 0.15, tail: -0.05, tilt: 0, headP: 0, lip: 0, neck: 0 },
   sad:      { lidU: 0.45, lidD: 0, brow: 0.3, browIn: 1, jaw: 0, tongue: 0, ear: -1, wag: 0.02, tail: -1.0, tilt: 0.1, headP: -0.2, lip: -0.8, neck: -0.32 },
   excited:  { lidU: -0.1, lidD: 0.15, brow: 0.6, browIn: 0, jaw: 0.6, tongue: 0.85, ear: 0.8, wag: 1, tail: 0.4, tilt: 0, headP: 0.12, lip: 1, neck: 0.12, bounce: 1 },
   sleepy:   { lidU: 0.66, lidD: 0.15, brow: -0.3, browIn: 0.35, jaw: 0, tongue: 0, ear: -0.7, wag: 0.05, tail: -0.55, tilt: 0.14, headP: -0.12, lip: -0.15, neck: -0.25, nod: 1 },
-  curious:  { lidU: -0.08, lidD: 0, brow: 0.75, browIn: 0, jaw: 0.05, tongue: 0, ear: 0.9, wag: 0.35, tail: 0.25, tilt: -0.36, headP: 0.06, asym: 1, lip: 0.1, neck: 0.1 },
-  blissful: { lidU: 0.98, lidD: 0.75, brow: 0.2, browIn: 0.2, jaw: 0.22, tongue: 0.5, ear: -0.6, wag: 0.9, tail: 0.25, tilt: 0.08, headP: 0.12, lip: 0.8, neck: 0 },
+  curious:  { lidU: -0.08, lidD: 0, brow: 0.75, browIn: 0, jaw: 0, tongue: 0, ear: 0.9, wag: 0.35, tail: 0.25, tilt: -0.36, headP: 0.06, asym: 1, lip: 0.1, neck: 0.1 },
+  blissful: { lidU: 0.98, lidD: 0.75, brow: 0.2, browIn: 0.2, jaw: 0.06, tongue: 0.5, ear: -0.6, wag: 0.9, tail: 0.25, tilt: 0.08, headP: 0.12, lip: 0.8, neck: 0 },
 };
 const KEYS = ['lidU', 'lidD', 'brow', 'browIn', 'jaw', 'tongue', 'ear', 'wag', 'tail', 'tilt', 'headP', 'asym', 'lip', 'neck', 'bounce', 'nod'];
 

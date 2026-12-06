@@ -73,7 +73,7 @@ export class Petting {
     if (rw.chin > 0.001) {
       const c = rw.chin;
       P.headP += 0.38 * c; P.neckP += 0.22 * c; P.headPush += 0.03 * h * c; P.headY += 0.1 * nuz * c; P.headR += 0.12 * nuz * c;
-      P.jaw = Math.max(P.jaw, 0.22 * c); P.earUp -= 0.35 * c;
+      P.jaw = Math.max(P.jaw, 0.08 * c); P.earUp -= 0.35 * c;
     }
     if (rw.back > 0.001) {
       const b = rw.back;

@@ -73,10 +73,18 @@ export class Rig {
     _e.set(-P.headP, P.headY, P.headR, 'YXZ'); bs[B.head].quaternion.setFromEuler(_e);
     // jaw + tongue + nose
     _e.set(P.jaw * (this.L.jawK || 0.62), 0, 0, 'YXZ'); bs[B.jaw].quaternion.setFromEuler(_e);
-    const T = this.L.tongue;
-    bs[B.tongue0].position.copy(rp[B.tongue0]).add(_t.set(0, 0, T.tl * 0.52 * P.tongue));
-    _e.set(P.tongue * 0.12 + P.lap * 0.3, 0, 0, 'YXZ'); bs[B.tongue0].quaternion.setFromEuler(_e);
-    _e.set(P.tongue * 0.75 * P.droop - P.lap * 0.6, 0, 0, 'YXZ'); bs[B.tongue1].quaternion.setFromEuler(_e);
+    // The tongue lies on the jaw floor and rides with the jaw. It only slides out over the lower lip once the mouth
+    // is open enough to let it through (a smile or a barely parted mouth keeps it inside: never poking through the
+    // chin), and it only droops once it is past the lip.
+    const T = this.L.tongue, jw = P.jaw || 0;
+    const tOut = (P.tongue || 0) * Math.min(1, Math.max(0, (jw - 0.12) / 0.26));
+    const lap = (P.lap || 0) * Math.min(1, Math.max(0, (jw - 0.08) / 0.2));
+    bs[B.tongue0].position.copy(rp[B.tongue0]).add(_t.set(0, T.tt * 0.25 * tOut, T.tl * 0.52 * tOut));
+    _e.set(tOut * 0.12 + lap * 0.3, 0, 0, 'YXZ'); bs[B.tongue0].quaternion.setFromEuler(_e);
+    _e.set(tOut * 0.75 * (P.droop || 0) * Math.min(1, tOut * 1.6) - lap * 0.6, 0, 0, 'YXZ'); bs[B.tongue1].quaternion.setFromEuler(_e);
+    // canines grow out of the gums only when the mouth is fairly open (no teeth in a smile, never a grimace)
+    const tk = Math.min(1, Math.max(0, (jw - 0.3) / 0.3)), ts = 0.001 + tk * tk * (3 - 2 * tk);
+    for (const k of ['fangUL', 'fangUR', 'fangLL', 'fangLR']) if (B[k] !== undefined) bs[B[k]].scale.setScalar(ts);
     const ns = 1 + P.sniff * 0.08; bs[B.nose].scale.set(ns, 1 - P.sniff * 0.04, 1);
     // mouth corners: smile pulls them up and back, a frown drops them; they follow the jaw a little
     // (a frown only droops the corners a little: the lips are split from the jaw there and must stay closed)
