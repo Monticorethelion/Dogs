@@ -539,17 +539,42 @@ export function createDog3D(dog, opts = {}) {
     _rig() { return inst.rig; },
     _eyeU: eyeU,
     headLocal(out = new THREE.Vector3()) { return inst.rig.modelPos(inst.M.B.head, out); },
-    holdItem(obj) {
+    // holdItem(obj, grip?) attaches obj at the mouth. With grip = { kind: 'ball'|'plush'|'disc'|'stick'|'ring', r } the
+    // dog sizes and places the toy itself so it sits between the teeth with the mouth closed around it:
+    // r = the toy's own radius (unscaled). obj should be an unparented group with identity transform.
+    holdItem(obj, grip) {
       if (st.held && st.held !== obj && st.held.parent === inst.anchors.mouth) inst.anchors.mouth.remove(st.held);
       st.held = obj || null;
-      if (obj) {
+      st.heldJaw = 0.28;
+      if (!obj) return;
+      if (grip) {
+        const L = inst.M.L, sR = L.sR;
+        obj.position.set(0, 0, 0); obj.rotation.set(0, 0, 0); obj.scale.setScalar(1); obj.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(obj), c = box.getCenter(new THREE.Vector3());
+        const r = grip.r || box.getBoundingSphere(new THREE.Sphere()).radius || 0.04;
+        const kind = grip.kind || 'ball';
+        // target size (as a radius) relative to the muzzle, where the centre sits above the lower jaw, jaw opening
+        const G = {
+          ball:  { size: 0.78, up: 0.9, fwd: 0.35, jaw: 0.34, rot: [0, 0, 0] },
+          plush: { size: 0.95, up: 0.55, fwd: 0.55, jaw: 0.3, rot: [0, Math.PI / 2, 0] },
+          disc:  { size: 2.3, up: 0.2, fwd: 0.9, jaw: 0.22, rot: [-0.25, 0, 0] },
+          ring:  { size: 1.4, up: 0.3, fwd: 0.8, jaw: 0.24, rot: [-0.25, 0, 0] },
+          stick: { size: 2.4, up: 0.45, fwd: -0.15, jaw: 0.2, rot: [0, 0, 0] },
+        }[kind] || { size: 0.85, up: 0.8, fwd: 0.4, jaw: 0.3, rot: [0, 0, 0] };
+        const k = (G.size * sR) / r, R = r * k;
+        obj.scale.setScalar(k);
+        obj.rotation.set(G.rot[0], G.rot[1], G.rot[2]);
+        // offset so the toy's own centre (c, rotated + scaled) lands at the grip point
+        const cc = c.clone().multiplyScalar(k).applyEuler(obj.rotation);
+        const fwd = kind === 'disc' || kind === 'ring' ? G.fwd * R : G.fwd * sR;
+        const up = kind === 'stick' ? Math.max(G.up * sR, 0.012) : G.up * (kind === 'disc' || kind === 'ring' ? sR : R);
+        obj.position.set(-cc.x, up - cc.y, fwd - cc.z);
+        st.heldJaw = G.jaw;
         inst.anchors.mouth.add(obj);
-        obj.position.set(0, 0, 0);
-        // the caller positions the toy relative to the mouth anchor; open the jaw enough to fit it
-        obj.updateMatrixWorld(true);
-        const r = new THREE.Box3().setFromObject(obj).getBoundingSphere(new THREE.Sphere()).radius || 0.03;
-        st.heldJaw = clamp(0.25 + r / Math.max(0.02, inst.M.L.withers) * 1.2, 0.28, 0.5);
+        return;
       }
+      inst.anchors.mouth.add(obj);
+      obj.position.set(0, 0, 0);
     },
     dispose() { teardown(); furMat.dispose(); hlMat.dispose(); tailBlur.geo.dispose(); tailBlur.mat.dispose(); if (root.parent) root.parent.remove(root); },
   };

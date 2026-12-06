@@ -431,11 +431,11 @@ export const EV = {
         const b = e.ball; ballTick(w, e, b, dt);
         let tgt = null, sp = w.pace.trot * 1.1;
         if (b.state === 'flying' || b.state === 'ground') { tgt = b.m.position; sp = w.pace.trot * 1.4; w.look = b.m.position; e.chase = null; // fetch!
-          if (b.state === 'ground' && flat(dogNose(w, _v), b.m.position) < 0.16 + (w.d3.height || 0.4) * 0.3) { b.state = 'mouth'; w.d3.holdItem(b.m); b.m.position.set(0, 0, 0); audio.play('pop'); oneShot(w, 'jump'); hearts(w, 1); }
+          if (b.state === 'ground' && flat(dogNose(w, _v), b.m.position) < 0.16 + (w.d3.height || 0.4) * 0.3) { b.state = 'mouth'; b.s0 = b.m.scale.x; w.d3.holdItem(b.m, { kind: 'ball' }); audio.play('pop'); oneShot(w, 'jump'); hearts(w, 1); }
         } else if (b.state === 'mouth') { // bring it back, tail going
           tgt = V(w.opos.x + Math.sin(w.oyaw) * 0.55, 0, w.opos.z + Math.cos(w.oyaw) * 0.55); sp = w.pace.trot * 1.05; w.look = w.owner.head(_w);
           if (flat(w.dpos, tgt) < 0.25) {
-            w.d3.holdItem(null); b.state = 'hand'; w.world.scene.add(b.m); e.fetches++; w.res.fun += 3; w.res.bond += 0.6; w.res.pp += 1; w.res.fetches = (w.res.fetches || 0) + 1;
+            w.d3.holdItem(null); b.state = 'hand'; b.m.scale.setScalar(b.s0 || 1); b.m.rotation.set(0, 0, 0); w.world.scene.add(b.m); e.fetches++; w.res.fun += 3; w.res.bond += 0.6; w.res.pp += 1; w.res.fetches = (w.res.fetches || 0) + 1;
             hearts(w, 3); audio.play('success'); floater(w, e.fetches === 1 ? 'Good fetch!' : `Fetch x${e.fetches}!`, null, '#3c7a46'); e.target = null; e.sitT = 1.2;
           }
         } else if (e.chase) { tgt = e.chase.n.dpos; sp = w.pace.trot * 1.35; }

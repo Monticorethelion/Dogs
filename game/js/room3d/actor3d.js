@@ -19,11 +19,15 @@ import { PAL } from '../ui.js';
 import { drawBubbleIcon } from '../dog/actor.js';
 import { ROOM } from './layout.js';
 import { toyMesh } from './props.js';
+import { ITEMS } from '../data/items.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrap = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const ONESHOT = new Set(['roll', 'spin', 'jump', 'shakeoff', 'scratch']);
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+
+const GRIP = { ball: 'ball', galaxyball: 'ball', disc: 'disc', rope: 'stick', driftwood: 'stick', ring: 'ring' };
+function gripKind(id) { const it = ITEMS[id] || {}; return GRIP[it.art || id] || GRIP[id] || 'plush'; }
 
 export class Actor3D {
   constructor(dog, { x = 0, z = 0, heading = 0, brain, now = Date.now(), parent = null } = {}) {
@@ -214,10 +218,11 @@ export class Actor3D {
     this.carry = id || null; this.carryMesh = null; this.carryWrap = null; this.carryLoose = false; this.carryOwned = false;
     if (!id) return null;
     const m = mesh || toyMesh(id); this.carryOwned = !mesh;
-    const r = m.userData.r || 0.05, k = Math.min(1, clamp(this.h * 0.19, 0.024, 0.085) / r);
+    const r = m.userData.r || 0.05;
     const w = new THREE.Group(); w.name = 'carry'; w.add(m);
-    m.scale.setScalar(k); m.position.set(0, -r * k * 0.15, r * k * 0.7); // out in front of the lips and a little low: it never sinks into the chin or hides the face
-    this.d3.holdItem(w);
+    m.scale.setScalar(1); m.position.set(0, 0, 0);
+    // the dog sizes and places the toy between its teeth for its own muzzle (see dog3d holdItem grip)
+    this.d3.holdItem(w, { kind: gripKind(id), r });
     if (!w.parent && this.parent) { this.parent.add(w); this.carryLoose = true; this.mouth(w.position); }
     this.carryMesh = m; this.carryWrap = w;
     return m;
