@@ -60,7 +60,7 @@ function setPose(pose) {
 }
 // Perform a trick: its pose plus any flavour (data/tricks.js act/sound): high five rears up a little,
 // crawl shuffles forward on the belly, back up walks backwards, speak barks.
-const ACT_DUR = { crawl: 1.7, backup: 1.5 };
+const ACT_DUR = { crawl: 1.7, backup: 2.6 };
 function doTrick(id, { sound = true } = {}) {
   const t = TRICKS[id], a = S.a; if (!t) return;
   setPose(t.pose); a.act = null; a.sqT = 0;
@@ -70,10 +70,22 @@ function doTrick(id, { sound = true } = {}) {
   if (t.sound === 'bark') {
     a.expr = 'excited'; a.wag = 1; a.barkT = 0;
     if (sound && game.audio) { game.audio.play('bark', { count: 2 }); }
-    const d = dog(); if (d && R3) { const m = R3.mouthPx(); S.fx.text('Woof!', clamp(m.x + a.facing * 40, 70, W - 70), m.y - 30, { size: 30, color: PAL.white }); }
+    const d = dog(); if (d && R3) { const p = wordSpot('beside'); S.fx.text('Woof!', p.x, p.y, { size: 30, color: PAL.white }); }
   }
 }
 const smoothstep = u => u * u * (3 - 2 * u);
+// Where a floating word goes so it never sits on the dog's face: beside the muzzle (bark) or above the head (ears
+// included), kept on screen and below the top HUD. If beside would run off screen it goes above instead.
+function wordSpot(kind = 'above', w = 120) {
+  const L = layout(); frame3(L);
+  const top = (L.uiBot ?? L.yardTop ?? 120) + 26;
+  if (kind === 'beside') {
+    const p = R3.besidePx(w * 0.5);
+    if (p.x > w / 2 + 8 && p.x < W - w / 2 - 8) return { x: p.x, y: Math.max(top, p.y) };
+  }
+  const p = R3.abovePx();
+  return { x: clamp(p.x, w / 2 + 10, W - w / 2 - 10), y: Math.max(top, p.y) };
+}
 
 // Layout per mode, from the live H.
 function layout() {
@@ -81,16 +93,16 @@ function layout() {
   if (S.mode === 'list') {
     const rows = Math.ceil(TRICK_IDS.length / 4), ch = H < 1000 ? 70 : 80, gridH = rows * ch + (rows - 1) * 8, gridTop = bottom - 10 - gridH;
     const yardTop = 144, ground = gridTop - 44;
-    return { yardTop, yardBot: gridTop - 12, ground, gridTop, ch, dogH: Math.min(250, (ground - yardTop) * 0.62) };
+    return { yardTop, yardBot: gridTop - 12, ground, gridTop, ch, dogH: Math.min(250, (ground - yardTop) * 0.62), freeTop: yardTop - 30, freeBot: gridTop - 8 };
   }
   // Teach / practice: the dog is big and high on the lawn; you draw your sign right over it.
   if (S.mode === 'teach') {
     const c = compact(), ground = bottom - 150;
     const uiBot = c ? 134 : 222;
-    return { yardTop: 0, yardBot: bottom, ground, uiBot, dogH: Math.min(c ? 440 : 400, (ground - uiBot - 20) * 0.78) };
+    return { yardTop: 0, yardBot: bottom, ground, uiBot, dogH: Math.min(c ? 440 : 400, (ground - uiBot - 20) * 0.78), freeTop: uiBot + 4, freeBot: bottom - 78 };
   }
   const sheet = practiceSheet(), ground = bottom - sheet.h - 34;
-  return { yardTop: 0, yardBot: bottom, ground, uiBot: 140, sheet, dogH: Math.min(430, (ground - 160) * 0.8) };
+  return { yardTop: 0, yardBot: bottom, ground, uiBot: 140, sheet, dogH: Math.min(430, (ground - 160) * 0.8), freeTop: 144, freeBot: ground + 24 };
 }
 // After the first trick is learnt (by any dog) the tutorial chrome folds away into one compact chip.
 function compact() { return (game.state.dogs || []).some(dd => TRICK_IDS.some(id => (dd.tricks?.[id] || 0) >= KNOWN)); }
@@ -105,7 +117,9 @@ function frame3(L = layout()) {
   const d = dog(); if (!R3 || !d) return null;
   R3.ensureDog(d);
   const g = d && growthOf(d, game.now());
-  R3.setLayout({ ground: L.ground, dogH: L.dogH * (0.8 + 0.2 * (g ?? 1)), maxW: S.mode === 'list' ? W * 0.62 : W * 0.78, pitch: S.mode === 'list' ? 0.24 : 0.3 });
+  R3.setLayout({ ground: L.ground, dogH: L.dogH * (0.8 + 0.2 * (g ?? 1)), maxW: S.mode === 'list' ? W * 0.62 : W * 0.78, pitch: S.mode === 'list' ? 0.24 : 0.3,
+    top: L.freeTop, bottom: L.freeBot });
+  L.ground = R3.groundY; // the stage may lift the ground row so every trick stays clear of the panels
   return R3;
 }
 // Projected box around the dog as it is right now (taps, pets, bubbles).
@@ -114,7 +128,7 @@ function dogBox() { return R3 ? R3.liveBox() : { x: W / 2 - 80, y: H / 2, w: 160
 function signZone(d, L) {
   frame3(L); const b = R3.standBox();
   const top = Math.max(L.uiBot + 8, Math.min(b.y - 70, L.ground - (L.ground - L.uiBot) * 0.62));
-  const bot = S.mode === 'teach' ? H - NAV_H - 88 : L.ground + 22;
+  const bot = S.mode === 'teach' ? H - NAV_H - 88 : L.freeBot - 2;
   return { x: 14, y: top, w: W - 28, h: bot - top, dog: b };
 }
 // Layout x that centres the dog's whole body (head included) on the lawn.
@@ -296,7 +310,9 @@ function sync3(dt) {
   const long = (a.act && (a.act.kind === 'crawl' || a.act.kind === 'backup')) || (luring && (t.lure === 'drag' || t.lure === 'push') && T.lure.progress > 0.05);
   R3.sync(dt, a, { now: game.now(), tall, long, beat: beatZoom() / 0.08, list: S.mode === 'list',
     spinU: a.pose === 'spin' && !a.motion && a.spinT != null ? a.spinT * 0.85 : 0,
-    overU: luring && t.lure === 'over' ? T.lure.progress : 0, lookToward: watching ? 0.4 : 0.12 });
+    overU: luring && t.lure === 'over' ? T.lure.progress : 0, lookToward: watching ? 0.4 : 0.12,
+    // back up: a still, wider shot centred on the whole run so the travel reads (no following)
+    longMid: a.act && a.act.kind === 'backup' && a.act.dist ? a.act.x0 - a.facing * a.act.dist / 2 : null });
   // the treat in your fingers, in the world, right where the lure is
   R3.setTreat(luring && T.lure.down && treats() && !T.butterfly ? { x: T.lure.x, y: T.lure.y } : null);
 }
@@ -317,8 +333,16 @@ function updateLogic(dt) {
     const ac = a.act; ac.t += dt; const L = layout();
     const hw = dogBox().w / 2, dir = ac.kind === 'crawl' ? a.facing : -a.facing;
     if (ac.room == null) ac.room = roomFor(d, ac.x0, dir);
-    const dist = clamp(Math.min(hw * 0.7, ac.room), 0, 140);
-    a.x = ac.x0 + dir * dist * smoothstep(clamp(ac.t / ac.dur, 0, 1)); a.tx = a.x;
+    if (ac.kind === 'backup') {
+      // back up a clear distance (most of a body length), a beat, then trot forward home again
+      // (the camera pulls back and centres on the run, see sync3, so this needs no room check)
+      const dist = ac.dist ??= clamp(hw * 1.1, 70, 170), u = ac.t / ac.dur;
+      const k = u < 0.55 ? smoothstep(u / 0.55) : u < 0.68 ? 1 : 1 - smoothstep((u - 0.68) / 0.32);
+      a.x = ac.x0 + dir * dist * k; a.tx = a.x;
+    } else {
+      const dist = clamp(Math.min(hw * 0.7, ac.room), 0, 140);
+      a.x = ac.x0 + dir * dist * smoothstep(clamp(ac.t / ac.dur, 0, 1)); a.tx = a.x;
+    }
     if (ac.kind === 'crawl' && Math.random() < dt * 9) S.fx.spawn('crumb', a.x + a.facing * hw * 0.5, L.ground - 4, { vx: -a.facing * rand(20, 60), vy: rand(-60, -20), g: 300, life: 0.5, size: 9, color: '#9cc77f' });
     if (ac.t >= ac.dur) { a.act = null; if (a.pose === 'walk') setPose('stand'); }
   }
@@ -510,8 +534,9 @@ function finishReward(d, kind) {
   const res = applyLearning(game.state, d, T.id, amount, now);
   tireDog(d); d.bond = clamp(d.bond + 0.5);
   T.reps++; T.gained += res.gain;
-  if (res.gain > 0 && !res.milestones.length) S.fx.text('+' + res.gain, g.head.x, g.head.y - 40, { size: 34, color: PAL.butter });
-  else S.fx.text('Brain full!', g.head.x, g.head.y - 40, { size: 26, color: PAL.rose });
+  const wp = wordSpot('above', 150);
+  if (res.gain > 0 && !res.milestones.length) S.fx.text('+' + res.gain, wp.x, wp.y, { size: 34, color: PAL.butter });
+  else S.fx.text('Brain full!', wp.x, wp.y, { size: 26, color: PAL.rose });
   const praise = nameFill(PRAISE[Math.floor(Math.random() * PRAISE.length)], d);
   say(res.gain > 0 ? `${praise} ${t.name} +${res.gain}.${clicked ? ' Sign-only bonus!' : ''} ${kind === 'pet' ? 'Pets help, treats work faster.' : ''}`.trim() : nameFill(`${praise} {name}'s head is full for today, new learning resumes tomorrow.`, d));
   for (const ms of res.milestones) queueCele(d, T.id, ms);
@@ -654,7 +679,7 @@ function judgeName(d) {
   if (ok && r.tap) { const b = dogBox(); ok = inBox(r, b, 40); }
   if (ok) {
     S.trail.setResult(true, game.time); play('success'); sparkleTrail();
-    S.fx.text(t.name + '!', r.cx, r.cy - 30, { size: 40, color: PAL.butter });
+    { const p = wordSpot('above', 160); S.fx.text(t.name + '!', p.x, p.y, { size: 40, color: PAL.butter }); }
     T.phase = 'reward'; T.t = 0;
     say(nameFill(`Yes! That's ${t.name}'s sign. Reward {name}: a treat, or rub {him} for a loving pet.`, d), nameFill('Yes! Reward {name}: treat, or rub {him}.', d));
   } else if (r.trick) {
@@ -692,7 +717,7 @@ function judgeNewSign(d, pts) {
   d.signs[T.id] = makeSign(pts); T.newSign = false;
   S.trail.setResult(true, game.time); play('success'); play('sparkle'); sparkleTrail(20);
   const r = recognizeGesture(pts);
-  S.fx.text(`${t.name}!`, r.cx ?? W / 2, (r.cy ?? 300) - 30, { size: 40, color: PAL.butter });
+  { const p = wordSpot('above', 160); S.fx.text(`${t.name}!`, p.x, p.y, { size: 40, color: PAL.butter }); }
   T.phase = 'reward'; T.t = 0; T.signMade = 0;
   say(nameFill(`That's ${t.name}'s sign now, made by you! Reward {name}: a treat, or rub {him} for a loving pet.`, d), nameFill(`${t.name}'s new sign! Reward {name}: treat, or rub {him}.`, d));
   game.save();
@@ -729,11 +754,11 @@ function judgePractice(d) {
     const signNote = crisp ? (clarity < 0.45 ? ' Even with a scruffy sign!' : '') : ok ? (clarity > 0.75 ? ' Clean sign, too.' : '')
       : clarity < 0.45 ? ' A neater sign helps.' : ' More practice makes it crisper.';
     const g = geom(d, L, out.pose);
-    S.fx.text(`${t.name}! ${word}`, W / 2, Math.max(L.uiBot + 30, g.head.y - 70), { size: 32, color: crisp ? PAL.butter : PAL.white });
+    { const p = wordSpot('above', 240); S.fx.text(`${t.name}! ${word}`, p.x, p.y - 10, { size: 32, color: crisp ? PAL.butter : PAL.white }); }
     if (out.quality > 0.85) S.fx.burst('star', g.center.x, g.center.y - 30, 8, { speed: [100, 240], life: [0.6, 1.1], size: [6, 10] });
     P.streak++;
     const res = applyLearning(game.state, d, id, gainFor(d, id, game.now(), { reward: 'pet', practice: true }), game.now(), { practice: true });
-    if (res.gain > 0) S.fx.text('+' + res.gain, g.head.x + 50, g.head.y - 20, { size: 24, color: PAL.mint });
+    if (res.gain > 0) { const p = wordSpot('beside', 60); S.fx.text('+' + res.gain, p.x, p.y + 20, { size: 24, color: PAL.mint }); }
     for (const ms of res.milestones) queueCele(d, id, ms);
     for (let i = 0; i < 3; i++) S.fx.spawn('heart', g.head.x + rand(-20, 20), g.head.y - 10, { vx: rand(-20, 20), vy: -70, life: 1.1, size: 10, delay: 0.3 + i * 0.1 });
     say(nameFill((crisp ? `${t.name}, ${word.toLowerCase()} ${PRAISE[P.streak % PRAISE.length]}` : `{name} did ${t.name}. ${word}`) + signNote, d));
@@ -1249,7 +1274,7 @@ function drawPractice(ctx, d) {
   drawDogFx(ctx, d, L);
   S.trail.draw(ctx, game.time);
   // sign sheet: the tricks this dog has been taught, each with its sign and mastery
-  const sh = L.sheet, top = L.ground + 30;
+  const sh = L.sheet, top = L.freeBot + 6;
   panel(ctx, 10, top, W - 20, sh.h, { fill: 'rgba(255,250,240,0.95)', r: 20 });
   if (!sh.ids.length) { text(ctx, `No tricks taught yet. Teach ${d.name} one first!`, W / 2, top + sh.h / 2, { size: 17, color: PAL.cocoa }); return; }
   const cols = 4, gap = 6, cw = (W - 36 - gap * (cols - 1)) / cols, rh = sh.rh;

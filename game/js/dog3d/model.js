@@ -53,11 +53,18 @@ export function buildModel(D) {
   // legs
   const xF = cRx * 0.56, xH = rRx * 0.6;
   const pw = D.paw, lr = D.legR;
+  // Narrow-chested dogs with big paws: left and right paws must not touch (the smooth union would web them into one
+  // surface that tears into a blade when a paw lifts). Splay the lower legs a little and slim the paws just enough.
+  const PAW_CLEAR = 0.0205; // half the paw blend radius + a small gap (model units)
+  const needF = Math.max(0, pw * 0.92 + PAW_CLEAR - xF * 1.02), needH = Math.max(0, pw * 0.9 + PAW_CLEAR - xH * 1.04);
+  const pwxF = 1 - needF * 0.4 / (pw * 0.92), pwxH = 1 - needH * 0.4 / (pw * 0.9);
+  L.pawX = [pwxF, pwxH];
   const front = SIDES.map(s => {
     const S = [xF * s, yc - cRy * 0.2, zC + cRz * 0.05];
-    const E = [xF * s * 1.02, legF + lr * 0.4, zC - cRz * 0.22];
-    const W = [xF * s * 1.02, pw * 0.85, zC + cRz * 0.02];
-    const Pc = [xF * s * 1.02, pw * 0.5, W[2] + pw * 0.5];
+    const xw = xF * 1.02 + needF * 0.6;
+    const E = [(xF * 1.02 + needF * 0.3) * s, legF + lr * 0.4, zC - cRz * 0.22];
+    const W = [xw * s, pw * 0.85, zC + cRz * 0.02];
+    const Pc = [xw * s, pw * 0.5, W[2] + pw * 0.5];
     const Sc = [xF * s * 0.55, yc + cRy * 0.45, zC - cRz * 0.12];
     return { S, E, W, Pc, Sc };
   });
@@ -66,8 +73,10 @@ export function buildModel(D) {
     const hl = H[1];
     const K = [xH * s * 1.04, H[1] - hl * 0.4, H[2] + hl * 0.2];
     const Hk = [xH * s * 1.04, hl * 0.3, H[2] - hl * 0.16];
-    const A = [xH * s * 1.04, pw * 0.85, Hk[2] + hl * 0.04];
-    const Pc = [xH * s * 1.04, pw * 0.5, A[2] + pw * 0.45];
+    const xa = xH * 1.04 + needH * 0.6;
+    Hk[0] = (xH * 1.04 + needH * 0.3) * s;
+    const A = [xa * s, pw * 0.85, Hk[2] + hl * 0.04];
+    const Pc = [xa * s, pw * 0.5, A[2] + pw * 0.45];
     return { H, K, Hk, A, Pc };
   });
   L.front = front; L.hind = hind;
@@ -244,8 +253,9 @@ export function buildModel(D) {
     const lc = look.poms ? 0 : curl, lk = look.poms ? 0.8 : 1; // poodle clip: shaved slim legs between body and pompoms
     S.cone(f.S, f.E, lr * 1.4 * lk, lr * 1.05 * lk, { k: 0.04, tag: 'legF', bones: [B['arm' + n], B['fore' + n]], t0: 0.55, t1: 1.45, curl: lc, curlF });
     S.cone(f.E, f.W, lr * 1.02 * lk, lr * 0.88 * lk, { k: 0.03, tag: 'legF', bones: [B['fore' + n], B['paw' + n]], t0: 0.6, t1: 1.4, curl: lc, curlF });
-    S.ell(f.Pc, [pw * 0.92, pw * 0.58, pw * 1.12], { k: 0.025, tag: 'paw', bones: [B['paw' + n]], curl: look.poms ? 0 : curl, curlF });
-    for (let t = -1; t <= 1; t++) S.ell(add(f.Pc, [t * pw * 0.42, -pw * 0.1, pw * 0.78 - Math.abs(t) * pw * 0.12]), [pw * 0.33, pw * 0.36, pw * 0.34], { k: 0.012, tag: 'toe', bones: [B['paw' + n]] });
+    const qF = L.pawX[0];
+    S.ell(f.Pc, [pw * 0.92 * qF, pw * 0.58, pw * 1.12], { k: 0.025, tag: 'paw', bones: [B['paw' + n]], curl: look.poms ? 0 : curl, curlF });
+    for (let t = -1; t <= 1; t++) S.ell(add(f.Pc, [t * pw * 0.42 * qF, -pw * 0.1, pw * 0.78 - Math.abs(t) * pw * 0.12]), [pw * 0.33 * qF, pw * 0.36, pw * 0.34], { k: 0.012, tag: 'toe', bones: [B['paw' + n]] });
     if (D.fur === 'long') S.ell(add(lerpv(f.E, f.W, 0.3), [0, 0, -lr * 1.2]), [lr * 0.7, lr * 2.3, lr * 1.05], { k: 0.03, tag: 'feather', bones: [B['fore' + n]], rot: [0.2, 0, 0], curl: 0.003, curlF: 160 });
     if (look.poms) S.ell(lerpv(f.E, f.W, 0.72), [lr * 1.75, lr * 1.6, lr * 1.75], { k: 0.015, tag: 'pom', bones: [B['fore' + n]], curl: 0.011, curlF: 140 });
   }
@@ -258,8 +268,9 @@ export function buildModel(D) {
     const lc = look.poms ? 0 : curl, lk = look.poms ? 0.82 : 1;
     S.cone(h.K, h.Hk, lr * 1.12 * lk, lr * 0.82 * lk, { k: 0.035, tag: 'legH', bones: [B['shin' + n], B['meta' + n]], t0: 0.6, t1: 1.4, curl: lc, curlF });
     S.cone(h.Hk, h.A, lr * 0.8 * lk, lr * 0.82 * lk, { k: 0.025, tag: 'legH', bones: [B['meta' + n], B['pawH' + n]], t0: 0.6, t1: 1.4, curl: lc, curlF });
-    S.ell(h.Pc, [pw * 0.9, pw * 0.56, pw * 1.08], { k: 0.025, tag: 'paw', bones: [B['pawH' + n]], curl: look.poms ? 0 : curl, curlF });
-    for (let t = -1; t <= 1; t++) S.ell(add(h.Pc, [t * pw * 0.4, -pw * 0.1, pw * 0.74 - Math.abs(t) * pw * 0.12]), [pw * 0.32, pw * 0.34, pw * 0.33], { k: 0.012, tag: 'toe', bones: [B['pawH' + n]] });
+    const qH = L.pawX[1];
+    S.ell(h.Pc, [pw * 0.9 * qH, pw * 0.56, pw * 1.08], { k: 0.025, tag: 'paw', bones: [B['pawH' + n]], curl: look.poms ? 0 : curl, curlF });
+    for (let t = -1; t <= 1; t++) S.ell(add(h.Pc, [t * pw * 0.4 * qH, -pw * 0.1, pw * 0.74 - Math.abs(t) * pw * 0.12]), [pw * 0.32 * qH, pw * 0.34, pw * 0.33], { k: 0.012, tag: 'toe', bones: [B['pawH' + n]] });
     if (look.poms) S.ell(lerpv(h.Hk, h.A, 0.55), [lr * 1.7, lr * 1.55, lr * 1.7], { k: 0.015, tag: 'pom', bones: [B['meta' + n]], curl: 0.011, curlF: 140 });
   }
 

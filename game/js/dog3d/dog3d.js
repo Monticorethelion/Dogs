@@ -42,6 +42,7 @@
 //   d3.info                        { tris, buildMs, bones, lod } for debugging budgets
 //   d3.expression, d3.petting      current expression name; current pet weight 0..1 (eased)
 //   d3.headLocal(outVec3)          head position in dog (root) space
+//   d3.restAnchor(name, outVec3)   an anchor's position in the rest (bind) pose, dog space: stable, for framing
 // Notes: the dog keeps itself out of the floor (root y = floor) and rests rump + chest on it when lying / on its back;
 // fast wags draw a soft motion-blur fan (one extra small draw call per dog, only while wagging hard).
 //   ACTIONS, EXPRESSIONS, REGIONS  lists
@@ -49,6 +50,7 @@
 //   ACTIONS also has 'highfive' (sits tall, one paw held up high) and 'crawl' (belly crawl: lie low and shuffle; move
 //      the root yourself and pass the speed to setSpeed). Walking backwards needs no action: setSpeed(-v) on 'stand'.
 //   d3.setAction('shake'|'paw'|'highfive', { side: 'L' | 'R' })   which front paw comes up (default left)
+//   d3.setAction('playdead'|'roll', { side: 'R' })  mirrored: flops onto / rolls over the other side (default as before)
 //   d3.setMix(name | null, u)      hold the current pose part-way (u 0..1) toward another action's pose (lures: the rear
 //                                  sinks as the treat rises). Cleared with null; setAction blends on from wherever it was.
 //   d3.setPosture({ fwd, up, crouch, tilt, side } | null)   small additive body offsets on top of any action:
@@ -394,8 +396,8 @@ export function createDog3D(dog, opts = {}) {
       prox('shin' + s, rest['shin' + s], [L.hR * 0.38, (rest['shin' + s][1] - rest['pawH' + s][1]) * 0.6 + 0.01, L.hR * 0.38], 'leg', 'body');
     }
     // anchors
-    const anchors = {};
-    const anc = (name, boneName, p) => { const o = new THREE.Object3D(); const rp = rest[boneName]; o.position.set(p[0] - rp[0], p[1] - rp[1], p[2] - rp[2]); bones[B[boneName]].add(o); anchors[name] = o; };
+    const anchors = {}, anchorRest = {};
+    const anc = (name, boneName, p) => { anchorRest[name] = [p[0], p[1], p[2]]; const o = new THREE.Object3D(); const rp = rest[boneName]; o.position.set(p[0] - rp[0], p[1] - rp[1], p[2] - rp[2]); bones[B[boneName]].add(o); anchors[name] = o; };
     anc('head', 'head', L.headTop);
     anc('mouth', 'jaw', [0, L.chin[1] + L.chinR[1] * 0.9, L.Mt[2] - L.sR * 0.05]);
     anc('nose', 'nose', L.noseTip);
@@ -410,7 +412,7 @@ export function createDog3D(dog, opts = {}) {
     anc('pawHL', 'pawHL', L.hind[0].Pc); anc('pawHR', 'pawHR', L.hind[1].Pc);
     // accessories
     const acc = buildAccessories(dog, M, bones, skeleton, body.bindMatrix, { accessory: opts.accessory, headwear: opts.headwear, parent: root });
-    inst = { D, entry, M, bones, skeleton, body, eyes, hl, eyeM, rig, proxies, anchors, acc, worn: wornKey(), coatKey: D.key, floor: floorSamples(M), tcol: tailColliders(M, D, rig) };
+    inst = { D, entry, M, bones, skeleton, body, eyes, hl, eyeM, rig, proxies, anchors, anchorRest, acc, worn: wornKey(), coatKey: D.key, floor: floorSamples(M), tcol: tailColliders(M, D, rig) };
     if (!animator) { animator = new Animator(D, L, rest, dog.personality); face = new Face(animator.pers, D); }
     else { animator.setLayout(D, L, rest); face.D = D; }
     for (let i = sec.tail.length; i < L.NT; i++) sec.tail.push({ x: 0, y: 0, vx: 0, vy: 0 });
@@ -802,6 +804,8 @@ export function createDog3D(dog, opts = {}) {
       a.updateWorldMatrix(true, false);
       return out.setFromMatrixPosition(a.matrixWorld);
     },
+    // rest-pose anchor in dog (root) space: deterministic (no animation, wag or look), for stable camera framing
+    restAnchor(name, out = new THREE.Vector3()) { const p = inst.anchorRest[name] || inst.anchorRest.head; return out.set(p[0], p[1], p[2]); },
     _rig() { return inst.rig; },
     _look() { return inst.D.look; }, // (debug: live tail look tuning)
     _tcol() { return inst.tcol; },

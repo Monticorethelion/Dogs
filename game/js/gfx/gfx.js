@@ -52,6 +52,8 @@ export const gfx = {
     this._css = { cssW, cssH, dpr };
     this.aspect = W / H;
     this._applySize();
+    // setSize cleared the drawing buffer: redraw now so a window resize never shows a blank frame
+    if (this.view && this.renderer) { const cam = this.view.camera; try { this.renderer.render(this.view.scene, cam); } catch (e) { /* first frame not ready */ } }
   },
   _applySize() {
     if (!this.renderer || !this._css) return;
@@ -74,13 +76,14 @@ export const gfx = {
   render(dt) {
     const v = this.view;
     if (!v || !this.renderer) return;
+    // resize (auto quality) BEFORE drawing: setSize clears the canvas, so doing it after render shows a blank frame
+    this._autoQuality(dt);
     if (v.update) v.update(dt);
     const cam = v.camera;
     if (cam.isPerspectiveCamera && Math.abs(cam.aspect - this.aspect) > 1e-4) { cam.aspect = this.aspect; cam.updateProjectionMatrix(); }
     this.renderer.render(v.scene, cam);
     const info = this.renderer.info.render;
     this.stats.calls = info.calls; this.stats.tris = info.triangles;
-    this._autoQuality(dt);
   },
 
   // Lower the render resolution when frames are slow (phones); never raises above 1.

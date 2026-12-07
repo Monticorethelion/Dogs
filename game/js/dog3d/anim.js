@@ -204,12 +204,17 @@ const POSES = {
     const th = 1.25 - 0.1 * c.D.pp;
     P.py = yp - pr[1]; P.pitch = th; P.pz = 0.05 * c.h;
     P.neckP = -th * 0.55; P.headP = -th * 0.35 + 0.15;
-    for (const i of [0, 1]) setLegBody(c, P, i, [i ? -0.01 : 0.01, -c.lgF * 0.35, c.lgF * 0.32], { flat: 0, pt: -1.2 });
+    // forelegs folded at the elbows: upper arms down along the chest, forearms tucked forward, wrists limp so the paws
+    // hang curled in front of the chest; they paddle softly, one then the other (body frame: +y toward the spine,
+    // +z toward the head; pitched up, the rest wrist would hang straight out in front)
+    for (const i of [0, 1]) {
+      const pd = Math.sin(c.T * TAU * 1.3 + (i ? Math.PI : 0));
+      setLegBody(c, P, i, [i ? 0.012 * c.h : -0.012 * c.h, c.lgF * (0.6 + 0.05 * pd), c.lgF * (0.1 + 0.05 * pd)], { flat: 0, pt: -1.55 - 0.15 * pd });
+    }
     for (const i of [2, 3]) { const l = P.legs[i], r = restLeg(c, i); l.z = r[2] + 0.42 * L.hind[0].H[1]; l.x = r[0] * 1.25; l.hk = 1.35; }
     P.tailUp += th - 0.2;
-    const bob = Math.sin(c.T * TAU * 1.1);
-    P.legs[0].y += 0.01 * c.h * bob; P.legs[1].y -= 0.01 * c.h * bob;
     P.roll += 0.02 * Math.sin(c.T * 1.7);
+    P.earUp += 0.25; P.jaw = Math.max(P.jaw, 0.12);
   },
   belly(c, P) {
     // relaxed belly-up: slightly to one side, spine in a soft C, elbows and wrists bent with curled paws,
@@ -233,11 +238,13 @@ const POSES = {
   },
   playdead(c, P) {
     // flopped on its side: legs loose and slightly bent, paws curled, tongue out, eyes shut (one peeks)
-    const L = c.L, pr = c.rest.pelvis, h = c.h, lgF = c.lgF;
-    P.roll = Math.PI / 2 * 0.98; P.py = L.rRx * 0.9 - pr[1]; P.pitch = 0.02; P.bend = -0.1;
-    for (const i of [0, 1]) setLegBody(c, P, i, [(i ? -1 : 1) * 0.02 * h, lgF * (0.2 + 0.06 * i), lgF * (0.3 - 0.05 * i)], { flat: 0, pt: -0.9, hk: 0 });
-    for (const i of [2, 3]) setLegBody(c, P, i, [(i === 2 ? 1 : -1) * 0.03 * h, lgF * (0.12 + 0.05 * (i - 2)), lgF * (0.2 - 0.04 * (i - 2))], { flat: 0, pt: -0.5, hk: 0.75 });
-    P.neckP = 0.08; P.neckY = 0.15; P.headY = 0.1; P.headR = 0.05; P.headP = 0.12;
+    // (side 'R' flops onto the left side instead: mirrored, so a scene can keep the belly toward its camera)
+    const L = c.L, pr = c.rest.pelvis, h = c.h, lgF = c.lgF, m = c.st.side ? -1 : 1;
+    const lo = (i) => (m > 0 ? i : i ^ 1); // the leg that lies underneath keeps its place when mirrored
+    P.roll = m * Math.PI / 2 * 0.98; P.py = L.rRx * 0.9 - pr[1]; P.pitch = 0.02; P.bend = -0.1 * m;
+    for (const i of [0, 1]) { const j = lo(i); setLegBody(c, P, i, [(i ? -1 : 1) * 0.02 * h, lgF * (0.2 + 0.06 * j), lgF * (0.3 - 0.05 * j)], { flat: 0, pt: -0.9, hk: 0 }); }
+    for (const i of [2, 3]) { const j = 2 + lo(i - 2); setLegBody(c, P, i, [(i === 2 ? 1 : -1) * 0.03 * h, lgF * (0.12 + 0.05 * (j - 2)), lgF * (0.2 - 0.04 * (j - 2))], { flat: 0, pt: -0.5, hk: 0.75 }); }
+    P.neckP = 0.08; P.neckY = 0.15 * m; P.headY = 0.1 * m; P.headR = 0.05 * m; P.headP = 0.12;
     P.lidUL = P.lidUR = 1; P.tongue = 0.85; P.droop = 1; P.jaw = 0.3; P.quiet = 1;
     P.tailUp = -0.5; P.tailCurl *= 0.1; P.wag = 0; P.earUp = -0.4;
     P.breath *= 0.3;
@@ -250,7 +257,7 @@ const POSES = {
     POSES.lie(c, P);
     const e = sm((k - 0.12) / 0.76);
     const L = c.L, pr = c.rest.pelvis;
-    P.roll = TAU * e;
+    P.roll = TAU * e * (c.st.side ? -1 : 1); // side 'R' rolls the other way round
     const up = Math.abs(Math.sin(P.roll));
     P.py = lerp(P.py, L.rRx * 1.0 - pr[1], up) + Math.max(0, -Math.cos(P.roll)) * (L.rRy - L.rRx) * 0.3;
     const tuck = bump(k, 0.08, 0.92);
@@ -302,7 +309,8 @@ const POSES = {
   shake(c, P) {
     POSES.sit(c, P);
     const k = sm(c.t / 0.5), i = c.st.side ? 1 : 0, s = i ? -1 : 1;
-    setLegBodyBlend(c, P, i, [0.0, c.lgF * 0.55 + 0.02 * c.h * Math.sin(c.T * 3), c.lgF * 0.55], k, { pt: -0.4 });
+    // paw offered high and well forward (clear of the chest), a little out to its own side
+    setLegBodyBlend(c, P, i, [s * 0.1 * c.lgF, c.lgF * 0.62 + 0.02 * c.h * Math.sin(c.T * 3), c.lgF * 0.92], k, { pt: -0.35 });
     P.roll -= s * 0.08 * k; P.headR = s * 0.18 * k; P.headY -= s * 0.1 * k; P.earUp = 0.4;
   },
   paw(c, P) {
@@ -317,8 +325,9 @@ const POSES = {
   highfive(c, P) {
     POSES.sit(c, P);
     const k = sm(c.t / 0.5), i = c.st.side ? 1 : 0, s = i ? -1 : 1;
-    P.pitch += 0.16 * k; P.neckP -= 0.1 * k; P.headP -= 0.04 * k;
-    setLegBodyBlend(c, P, i, [0, c.lgF * (0.92 + 0.03 * Math.sin(c.T * 2.4)), c.lgF * 0.62], k, { pt: -1.45 });
+    P.pitch += 0.16 * k; P.neckP -= 0.16 * k; P.headP += 0.04 * k;
+    // paw up at about eye height, out in front and to its own side (clear of the chin), pad toward you
+    setLegBodyBlend(c, P, i, [s * 0.42 * c.lgF, c.lgF * (0.98 + 0.03 * Math.sin(c.T * 2.4)), c.lgF * 1.15], k, { pt: -0.9 });
     setLegBodyBlend(c, P, 1 - i, [0, c.lgF * 0.1, c.lgF * 0.12], k * 0.7, { pt: -0.3 });
     P.roll -= s * 0.1 * k; P.headR = s * 0.12 * k; P.earUp = 0.5; P.jaw = 0.25 * k; P.tongue = 0.3 * k; P.wag = 1;
   },
@@ -341,6 +350,9 @@ const POSES = {
     const k = c.t / ONE_SHOTS.spin;
     const e = sm(k);
     P.yaw = TAU * e;
+    // turn in place about the middle of the body (the dog's root), not about the pelvis (that swings the head wide)
+    const prz = c.rest.pelvis[2];
+    P.px = prz * Math.sin(P.yaw); P.pz = -prz * (1 - Math.cos(P.yaw));
     const step = Math.sin(c.T * TAU * 4.5);
     for (let i = 0; i < 4; i++) {
       const up = Math.max(0, (i === 0 || i === 3 ? 1 : -1) * step) * bump(k, 0.05, 0.95);
