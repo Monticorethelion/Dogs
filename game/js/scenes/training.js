@@ -126,8 +126,9 @@ function frame3(L = layout()) {
 function dogBox() { return R3 ? R3.liveBox() : { x: W / 2 - 80, y: H / 2, w: 160, h: 160 }; }
 // The sign zone: around and over the dog, down to the action strip (that's where you draw).
 function signZone(d, L) {
-  frame3(L); const b = R3.standBox();
-  const top = Math.max(L.uiBot + 8, Math.min(b.y - 70, L.ground - (L.ground - L.uiBot) * 0.62));
+  frame3(L); const b = R3.standBox(), env = R3.envBox((S.a && S.a.facing) || 1);
+  // tall enough for the head in every pose (beg, high five, the top of a jump): the envelope of all tricks
+  const top = Math.max(L.uiBot + 8, Math.min(b.y - 70, env.y - 16, L.ground - (L.ground - L.uiBot) * 0.62));
   const bot = S.mode === 'teach' ? H - NAV_H - 88 : L.freeBot - 2;
   return { x: 14, y: top, w: W - 28, h: bot - top, dog: b };
 }
@@ -336,11 +337,11 @@ function updateLogic(dt) {
     if (ac.kind === 'backup') {
       // back up a clear distance (most of a body length), a beat, then trot forward home again
       // (the camera pulls back and centres on the run, see sync3, so this needs no room check)
-      const dist = ac.dist ??= clamp(hw * 1.1, 70, 170), u = ac.t / ac.dur;
+      const dist = ac.dist ??= clamp(Math.min(hw * 1.1, W - 40 - hw * 2.5), 40, 170), u = ac.t / ac.dur; // (the whole run fits the screen)
       const k = u < 0.55 ? smoothstep(u / 0.55) : u < 0.68 ? 1 : 1 - smoothstep((u - 0.68) / 0.32);
       a.x = ac.x0 + dir * dist * k; a.tx = a.x;
     } else {
-      const dist = clamp(Math.min(hw * 0.7, ac.room), 0, 140);
+      const dist = clamp(Math.min(hw * 0.7, ac.room * 0.8), 0, 140);
       a.x = ac.x0 + dir * dist * smoothstep(clamp(ac.t / ac.dur, 0, 1)); a.tx = a.x;
     }
     if (ac.kind === 'crawl' && Math.random() < dt * 9) S.fx.spawn('crumb', a.x + a.facing * hw * 0.5, L.ground - 4, { vx: -a.facing * rand(20, 60), vy: rand(-60, -20), g: 300, life: 0.5, size: 9, color: '#9cc77f' });
@@ -939,7 +940,18 @@ function drawZone(ctx, d, L, { ghost = null, label = null } = {}) {
   roundRect(ctx, z.x, z.y, z.w, z.h, 30); ctx.stroke(); ctx.setLineDash([]);
   ctx.restore();
   if (label && !drawing) {
-    ctx.font = font(16); const w = ctx.measureText(label).width + 52, x = W / 2 - w / 2, y = z.y - 17;
+    ctx.font = font(16); const w = ctx.measureText(label).width + 52;
+    // on the zone's edge where it never covers the dog's face: top middle, else top left / right (away from the
+    // head), else the bottom edge. The choice is sticky so the chip does not hop about.
+    const hr = R3 ? R3.headRect() : null;
+    const spots = [[W / 2 - w / 2, z.y - 17], [24, z.y - 17], [W - 24 - w, z.y - 17], [W / 2 - w / 2, z.y + z.h - 17]];
+    if (hr && (hr.x0 + hr.x1) / 2 < W / 2) [spots[1], spots[2]] = [spots[2], spots[1]];
+    const hits = ([x, y], m = 6) => hr && x < hr.x1 + m && x + w > hr.x0 - m && y < hr.y1 + m && y + 34 > hr.y0 - m;
+    const cur = S.chipSpot || 0;
+    let pick = !hits(spots[0], cur ? 18 : 6) ? 0 : cur && !hits(spots[cur]) ? cur : spots.findIndex(sp => !hits(sp));
+    if (pick < 0) pick = 3;
+    S.chipSpot = pick;
+    const [x, y] = spots[pick];
     ctx.fillStyle = 'rgba(255,250,240,0.96)'; roundRect(ctx, x, y, w, 34, 17); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.55)'; ctx.stroke();
     drawSparkle(ctx, x + 20, y + 17, 9, '#f0b429', game.time * 2);
     text(ctx, label, x + 34, y + 18, { size: 16, align: 'left', color: PAL.ink });

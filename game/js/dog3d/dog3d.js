@@ -24,7 +24,7 @@
 //   d3.hitMeshes                   array to pass to gfx.pick(p, d3.hitMeshes)
 //   d3.regionAt(intersection)      -> 'head' | 'chin' | 'ears' | 'back' | 'belly' | 'chest' | 'tail' | 'body'
 // Anchors (world space, live): d3.anchor('head'|'mouth'|'nose'|'tail'|'back'|'collar'|'pawL'|'pawR', outVec3) -> outVec3
-//   (also 'belly' 'chin' 'chest' 'pawHL' 'pawHR': they ride on the bones, so after a roll 'belly' is on the upturned belly)
+//   (also 'belly' 'chin' 'chest' 'pawHL' 'pawHR' 'rump': they ride on the bones, so after a roll 'belly' is on the upturned belly)
 //   d3.holdItem(object3D | null)   attach a toy/ball/disc to the mouth
 // Size: d3.height (shoulder height in metres, grows puppy -> adult, seniors stoop a little), d3.length
 // d3.dispose()
@@ -408,6 +408,7 @@ export function createDog3D(dog, opts = {}) {
     anc('belly', 'belly', [0, (L.yR + L.yc) / 2 - (L.rRy + L.cRy) / 2 * 0.9, (L.zR + L.zC) / 2 + (L.zC - L.zR) * 0.1]);
     anc('chin', 'jaw', [0, L.chin[1] - L.sR * 0.7, L.chin[2] - L.sR * 0.3]);
     anc('chest', 'spine3', L.chestFront);
+    anc('rump', 'pelvis', [0, L.yR, L.zR - L.rRz]); // back end of the body (no tail): with the nose tip, the body's extent
     anc('pawL', 'pawL', L.front[0].Pc); anc('pawR', 'pawR', L.front[1].Pc);
     anc('pawHL', 'pawHL', L.hind[0].Pc); anc('pawHR', 'pawHR', L.hind[1].Pc);
     // accessories
@@ -698,33 +699,39 @@ export function createDog3D(dog, opts = {}) {
       if (!sec.hp) { sec.hp = hw.clone(); }
       const v = hw.clone().sub(sec.hp).divideScalar(dt); sec.hp.copy(hw);
       const a = v.clone().sub(sec.hv).divideScalar(dt); sec.hv.copy(v);
-      sec.ha.lerp(a.clampLength(0, 60), 0.35);
+      sec.ha.lerp(a.clampLength(0, 60), 1 - Math.exp(-Math.min(dt, 0.1) * 26)); // (0.35 per 1/60 s frame, at any frame rate)
       rig.modelQuat(B.head, _q);
       const qInv = root.getWorldQuaternion(new THREE.Quaternion()).multiply(_q).invert();
       const al = sec.ha.clone().applyQuaternion(qInv);
       sec.na = al;
       const hang = !(I.D.earType === 'prick' || I.D.earType === 'tipped');
       const k = hang ? 380 : 1300, c = hang ? 7.5 : 24, g = hang ? 0.045 : 0.012;
+      // Springs are integrated in fixed small substeps (<= 1/120 s) so they stay stable and look the same at any frame
+      // rate (semi-implicit Euler with these stiff prick-ear springs diverges above ~1/22 s per step).
+      const nSub = Math.min(12, Math.ceil(Math.min(dt, 0.1) / (1 / 120))), h = Math.min(dt, 0.1) / nSub;
       for (let e = 0; e < 2; e++) {
         const s = sec.ear[e], side = e ? -1 : 1;
-        s.vx += (-k * s.x - c * s.vx + al.z * g * 1.0) * dt;
-        s.vz += (-k * s.z - c * s.vz + (-al.y * g * 0.9 - side * al.x * g * 0.7)) * dt;
-        s.x = clamp(s.x + s.vx * dt, -0.8, 0.8); s.z = clamp(s.z + s.vz * dt, -0.6, 0.9);
+        const fx = al.z * g * 1.0, fz = -al.y * g * 0.9 - side * al.x * g * 0.7;
+        for (let j = 0; j < nSub; j++) {
+          s.vx += (-k * s.x - c * s.vx + fx) * h;
+          s.vz += (-k * s.z - c * s.vz + fz) * h;
+          s.x = clamp(s.x + s.vx * h, -0.8, 0.8); s.z = clamp(s.z + s.vz * h, -0.6, 0.9);
+        }
       }
       // pelvis acceleration drives the tail; wag is a travelling wave down the chain
       const pw = rig.modelPos(B.pelvis, _v).applyMatrix4(root.matrixWorld);
       if (!sec.pp) sec.pp = pw.clone();
       const pv = pw.clone().sub(sec.pp).divideScalar(dt); sec.pp.copy(pw);
       const pa = pv.clone().sub(sec.pv).divideScalar(dt); sec.pv.copy(pv);
-      sec.pa.lerp(pa.clampLength(0, 60), 0.3);
+      sec.pa.lerp(pa.clampLength(0, 60), 1 - Math.exp(-Math.min(dt, 0.1) * 21));
       const n = sec.tail.length, kn = 5 / Math.max(1, n - 1); // (tuned for 6 bones: same sweep with more joints)
       // a curled tail moves as one closed curl: the wag only rocks it at the root (no travelling wave that would
       // unroll it), and bounce barely flexes it
       const curly = I.M.L.tailCurly;
       for (let i = 0; i < n; i++) {
         const s = sec.tail[i];
-        s.vx += (-300 * s.x - 9 * s.vx - sec.pa.y * 0.03 * (i ? 0.5 * kn : 1) * (curly ? 0.25 : 1)) * dt;
-        s.x = clamp(s.x + s.vx * dt, -0.6, 0.6);
+        const ft = -sec.pa.y * 0.03 * (i ? 0.5 * kn : 1) * (curly ? 0.25 : 1);
+        for (let j = 0; j < nSub; j++) { s.vx += (-300 * s.x - 9 * s.vx + ft) * h; s.x = clamp(s.x + s.vx * h, -0.6, 0.6); }
         s.y = curly ? (i === 0 ? amp * Math.sin(st.wagPh) : 0) : amp * Math.sin(st.wagPh - i * 0.75 * kn) * (i === 0 ? 1 : 0.42 * kn);
       }
     },
@@ -807,11 +814,33 @@ export function createDog3D(dog, opts = {}) {
     // rest-pose anchor in dog (root) space: deterministic (no animation, wag or look), for stable camera framing
     restAnchor(name, out = new THREE.Vector3()) { const p = inst.anchorRest[name] || inst.anchorRest.head; return out.set(p[0], p[1], p[2]); },
     _rig() { return inst.rig; },
+    _anim() { return animator; },
     _look() { return inst.D.look; }, // (debug: live tail look tuning)
     _tcol() { return inst.tcol; },
     // Debug: tail clipping probe. CPU-skins the visible tail vertices and a sample of the torso / leg skin, and
     // reports tail vertices that are behind the body surface (nearest skin point's normal) or under the floor.
     // -> { body: count, bodyMax: metres, floor: count, floorMax: metres, n: tail verts tested } (stub: n 0, stub: true)
+    // Debug / tests: world-space points sampled over the whole posed skin (ears, tail, paws included), CPU-skinned
+    // from the rig's current bone matrices. -> Float32Array [x, y, z, ...] (about n points)
+    _surfacePts(n = 600) {
+      const I = inst, M = I.M, G = M.geo, mm = I.rig.mm;
+      const P = G.attributes.position.array, SI = G.attributes.skinIndex.array, SW = G.attributes.skinWeight.array;
+      const RB = I.RB || (I.RB = M.boneDefs.map(d => M.rest[d.name]));
+      const nv = P.length / 3, step = Math.max(1, Math.floor(nv / n)), out = new Float32Array(Math.ceil(nv / step) * 3);
+      root.updateWorldMatrix(true, false);
+      const e2 = root.matrixWorld.elements; let k = 0;
+      for (let i = 0; i < nv; i += step) {
+        let x = 0, y = 0, z = 0;
+        for (let a = 0; a < 4; a++) {
+          const w = SW[i * 4 + a]; if (w <= 0) continue;
+          const bi = SI[i * 4 + a], e = mm[bi].elements, r = RB[bi];
+          const lx = P[i * 3] - r[0], ly = P[i * 3 + 1] - r[1], lz = P[i * 3 + 2] - r[2];
+          x += w * (e[0] * lx + e[4] * ly + e[8] * lz + e[12]); y += w * (e[1] * lx + e[5] * ly + e[9] * lz + e[13]); z += w * (e[2] * lx + e[6] * ly + e[10] * lz + e[14]);
+        }
+        out[k++] = e2[0] * x + e2[4] * y + e2[8] * z + e2[12]; out[k++] = e2[1] * x + e2[5] * y + e2[9] * z + e2[13]; out[k++] = e2[2] * x + e2[6] * y + e2[10] * z + e2[14];
+      }
+      return out.subarray(0, k);
+    },
     _tailProbe(minT, eps = 0.003) {
       const I = inst, M = I.M, G = M.geo, Lb = M.L.body, TV = M.L.tailV, mm = I.rig.mm;
       // (a stub has no tail mesh of its own: it is part of the body's SDF surface, blended into the rump, so it can
