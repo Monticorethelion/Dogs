@@ -45,6 +45,15 @@
 // Notes: the dog keeps itself out of the floor (root y = floor) and rests rump + chest on it when lying / on its back;
 // fast wags draw a soft motion-blur fan (one extra small draw call per dog, only while wagging hard).
 //   ACTIONS, EXPRESSIONS, REGIONS  lists
+// ADDITIONS (training, optional, backwards compatible):
+//   ACTIONS also has 'highfive' (sits tall, one paw held up high) and 'crawl' (belly crawl: lie low and shuffle; move
+//      the root yourself and pass the speed to setSpeed). Walking backwards needs no action: setSpeed(-v) on 'stand'.
+//   d3.setAction('shake'|'paw'|'highfive', { side: 'L' | 'R' })   which front paw comes up (default left)
+//   d3.setMix(name | null, u)      hold the current pose part-way (u 0..1) toward another action's pose (lures: the rear
+//                                  sinks as the treat rises). Cleared with null; setAction blends on from wherever it was.
+//   d3.setPosture({ fwd, up, crouch, tilt, side } | null)   small additive body offsets on top of any action:
+//      fwd -1..1 weight shifts forward / back over planted feet, up -1..1 neck stretches up / dips, crouch 0..1 body
+//      sinks and hind legs coil (before a jump), tilt head tilt (rad), side body roll (rad).
 // Files: params.js (breed + age -> dimensions/palette), sdf.js (smooth body surface), model.js (geometry + skeleton),
 // rig.js (FK/IK), anim.js (actions, gaits, blending), face.js (expressions), petting.js, accessories.js, materials.js.
 import { THREE } from '../gfx/gfx.js';
@@ -58,7 +67,7 @@ import { buildAccessories } from './accessories.js';
 import { makeFurMaterial, eyeMaterial, eyeUniforms, highlightMaterial, proxyMaterial } from './materials.js';
 
 export const ACTIONS = ['stand', 'sit', 'lie', 'sleep', 'beg', 'roll', 'belly', 'jump', 'eat', 'drink', 'shake', 'spin',
-  'playdead', 'bow', 'dig', 'sniff', 'scratch', 'shakeoff', 'paw'];
+  'playdead', 'bow', 'dig', 'sniff', 'scratch', 'shakeoff', 'paw', 'highfive', 'crawl'];
 export const EXPRESSIONS = ['happy', 'neutral', 'sad', 'excited', 'sleepy', 'curious', 'blissful'];
 export { REGIONS };
 
@@ -90,7 +99,7 @@ const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 
 // ---------- ground contact helpers ----------
-const FLOOR_POSES = { belly: 1, playdead: 1, roll: 1, sleep: 1, lie: 1 };
+const FLOOR_POSES = { belly: 1, playdead: 1, roll: 1, sleep: 1, lie: 1, crawl: 1 };
 const FLOOR_TAGS = { rump: 0, waist: 0, thigh: 0, chest: 1, brisket: 1, shoulder: 1, neck: 1, ruff: 1, head: 2, cheek: 2, muzzle: 2, topknot: 2, chin: 2 };
 // A sparse sample of body vertices (skin data copied) used to keep the dog out of the floor.
 function floorSamples(M) {
@@ -299,7 +308,7 @@ function tailSolve(I) {
 }
 
 const WAG_RANGE = { stub: 0.55, curl: 0.55, pom: 0.75, otter: 1.15, thin: 1.15, plume: 0.5 };
-const TAIL_SIT = { sit: 1, beg: 1, shake: 1, paw: 1, scratch: 1 }, TAIL_LIE = { lie: 1, sleep: 1, playdead: 1 };
+const TAIL_SIT = { sit: 1, beg: 1, shake: 1, paw: 1, scratch: 1, highfive: 1 }, TAIL_LIE = { lie: 1, sleep: 1, playdead: 1, crawl: 1 };
 // Calm-motion tuning: tail wag speed cap, slow hip sway, body smoothing time constant.
 const WAG_HZ_MAX = 4.2, SWAY_HZ = 1.1, BODY_TAU = 0.075;
 // lighter smoothing where liveliness matters: head/neck (petting nuzzles) and the gait bob (stays in step with the legs)
@@ -452,6 +461,13 @@ export function createDog3D(dog, opts = {}) {
       if (this._bind) return; // debug: show the bind pose
       this._idle(dt);
       const P = animator.update(dt, st.speed, st.turn);
+      if (st.posture) { // additive posture offsets (setPosture)
+        const o = st.posture, h = L.withers, fw = o.fwd || 0, up = o.up || 0, cr = o.crouch || 0;
+        P.pz += fw * 0.07 * h; P.pitch -= fw * 0.05; P.neckP -= fw * 0.08;
+        P.neckP += up * 0.32; P.headP += up * 0.14; P.py += Math.max(0, up) * 0.025 * h; P.pitch += Math.max(0, up) * 0.06;
+        P.py -= cr * 0.13 * h; P.pitch += cr * 0.05; P.earUp += 0.3 * cr; P.legs[2].hk += 0.5 * cr; P.legs[3].hk += 0.5 * cr;
+        P.headR += o.tilt || 0; P.roll += o.side || 0;
+      }
       // look target (scene lookAt, or idle glance)
       const hp = rig.modelPos(I.M.B.head, _v2);
       let ty = 0, tp = 0, has = false;
@@ -744,6 +760,8 @@ export function createDog3D(dog, opts = {}) {
 
     setSpeed(v) { st.speed = Math.abs(v) < 1e-4 ? 0 : v; },
     setTurn(w) { st.turn = w || 0; },
+    setMix(name, u = 1) { animator.mix = name && ACTIONS.includes(name) ? { name, u: clamp(u, 0, 1) } : null; },
+    setPosture(o) { st.posture = o || null; },
     setAction(name, o = {}) { if (animator.override) animator.setOverride(null); animator.setAction(ACTIONS.includes(name) ? name : 'stand', o); },
     lookAt(p) { if (p) { st.lookV.copy(p); st.look = st.lookV; } else st.look = null; },
     setExpression(n) { face.setExpression(EXPR[n] ? n : 'happy'); },

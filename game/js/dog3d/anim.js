@@ -86,6 +86,7 @@ function zAfter(c, q, pitch, pz = 0) {
 // --------- gait ---------
 // leg order FL FR HL HR
 const OFF = { walk: [0.25, 0.75, 0, 0.5], trot: [0.5, 0, 0, 0.5], gallop: [0.55, 0.65, 0.05, 0.15] };
+const sp0 = (c) => c.sp || 0;
 function mixPhase(a, b, t) { let d = b - a; d -= Math.round(d); return a + d * t; }
 export function gait(c, P, dt, w = 1) {
   const st = c.st, L = c.L;
@@ -297,19 +298,44 @@ const POSES = {
     for (const i of [0, 1]) { P.legs[i].x *= 1.2; P.legs[i].z -= 0.02 * c.h; }
     P.legs[2].z -= 0.02 * c.h; P.legs[3].z -= 0.02 * c.h;
   },
+  // shake / paw / highfive lift the left front paw, or the right one after setAction(name, { side: 'R' })
   shake(c, P) {
     POSES.sit(c, P);
-    const k = sm(c.t / 0.5);
-    setLegBodyBlend(c, P, 0, [0.0, c.lgF * 0.55 + 0.02 * c.h * Math.sin(c.T * 3), c.lgF * 0.55], k, { pt: -0.4 });
-    P.roll -= 0.08 * k; P.headR = 0.18 * k; P.headY -= 0.1 * k; P.earUp = 0.4;
+    const k = sm(c.t / 0.5), i = c.st.side ? 1 : 0, s = i ? -1 : 1;
+    setLegBodyBlend(c, P, i, [0.0, c.lgF * 0.55 + 0.02 * c.h * Math.sin(c.T * 3), c.lgF * 0.55], k, { pt: -0.4 });
+    P.roll -= s * 0.08 * k; P.headR = s * 0.18 * k; P.headY -= s * 0.1 * k; P.earUp = 0.4;
   },
   paw(c, P) {
     POSES.sit(c, P);
-    const k = sm(c.t / 0.4);
+    const k = sm(c.t / 0.4), i = c.st.side ? 1 : 0, s = i ? -1 : 1;
     const ph = fract(c.T * 1.4);
     const up = Math.sin(Math.PI * clamp(ph / 0.6, 0, 1));
-    setLegBodyBlend(c, P, 0, [0, c.lgF * (0.15 + 0.5 * up), c.lgF * (0.25 + 0.3 * up)], k, { pt: -0.9 * up });
-    P.headR = 0.12 * k; P.earUp = 0.6; P.browL = 0.3;
+    setLegBodyBlend(c, P, i, [0, c.lgF * (0.15 + 0.5 * up), c.lgF * (0.25 + 0.3 * up)], k, { pt: -0.9 * up });
+    P.headR = s * 0.12 * k; P.earUp = 0.6; P.browL = 0.3;
+  },
+  // high five: sits up a little taller and holds one front paw up high, pad forward
+  highfive(c, P) {
+    POSES.sit(c, P);
+    const k = sm(c.t / 0.5), i = c.st.side ? 1 : 0, s = i ? -1 : 1;
+    P.pitch += 0.16 * k; P.neckP -= 0.1 * k; P.headP -= 0.04 * k;
+    setLegBodyBlend(c, P, i, [0, c.lgF * (0.92 + 0.03 * Math.sin(c.T * 2.4)), c.lgF * 0.62], k, { pt: -1.45 });
+    setLegBodyBlend(c, P, 1 - i, [0, c.lgF * 0.1, c.lgF * 0.12], k * 0.7, { pt: -0.3 });
+    P.roll -= s * 0.1 * k; P.headR = s * 0.12 * k; P.earUp = 0.5; P.jaw = 0.25 * k; P.tongue = 0.3 * k; P.wag = 1;
+  },
+  // belly crawl: lying low, elbows working (front paws alternately reach and pull, hind legs push).
+  // The scene moves the root; the shuffle rate follows setSpeed.
+  crawl(c, P) {
+    POSES.lie(c, P);
+    const ph = (c.st.crawlPh || 0) * TAU, mv = c.st.crawlW ?? 0.15, h = c.h, lgF = c.lgF;
+    P.py -= 0.02 * h; P.neckP -= 0.1; P.headP += 0.06; P.earUp -= 0.1; P.tailSide *= 0.4;
+    for (const i of [0, 1]) {
+      const a = ph + (i ? Math.PI : 0), sw = Math.sin(a), up = Math.max(0, Math.cos(a)), l = P.legs[i];
+      l.z += sw * 0.26 * lgF * mv - 0.12 * lgF; l.y += up * 0.1 * lgF * mv; l.pt = -0.5 * up * mv; l.flat = 1 - 0.7 * up * mv;
+    }
+    for (const i of [2, 3]) { const l = P.legs[i]; l.z += -Math.sin(ph + (i === 2 ? Math.PI : 0)) * 0.14 * lgF * mv; }
+    P.roll += 0.07 * Math.sin(ph) * mv; P.bend += 0.14 * Math.sin(ph) * mv; P.px += 0.012 * h * Math.sin(ph) * mv;
+    P.py += 0.012 * h * Math.abs(Math.sin(ph)) * mv;
+    P.wag = 0.7; P.earUp += 0.2 * mv;
   },
   spin(c, P) {
     const k = c.t / ONE_SHOTS.spin;
@@ -409,6 +435,7 @@ export class Animator {
   }
   setAction(name, o = {}) {
     if (!POSES[name] || name[0] === '_') name = 'stand';
+    if (o.side !== undefined) this.st.side = o.side === 'R' ? 1 : 0;
     const oneShot = name in ONE_SHOTS;
     if (name === this.action && !oneShot && !this.done) { this.speed = o.speed ?? 1; return; }
     if (name === this.action && !oneShot && this.loop === (o.loop ?? true)) { this.speed = o.speed ?? 1; return; }
@@ -450,6 +477,17 @@ export class Animator {
     neutral(c, P);
     POSES[name](c, P);
     if (MOVERS[name] || this.blendK < 1) gait(c, P, dt, MOVERS[name] ? 1 : 0);
+    if (name === 'crawl') { // shuffle rate follows the scene's speed
+      const sp = Math.abs(sp0(c)), st = this.st;
+      st.crawlW = (st.crawlW ?? 0.15) + ((sp > 0.004 ? 1 : 0.15) - (st.crawlW ?? 0.15)) * Math.min(1, dt * 6);
+      st.crawlPh = (st.crawlPh || 0) + dt * (0.35 + sp / Math.max(0.03, c.lgF * 0.45));
+    }
+    // partial pose (setMix): the live pose melts toward another action's pose by u (lures, coaxing)
+    const mx = this.mix;
+    if (mx && mx.u > 0.001 && POSES[mx.name] && mx.name !== name) {
+      const Q = this.tmp, t0 = c.t; neutral(c, Q); c.t = 10; POSES[mx.name](c, Q); c.t = t0;
+      blendPose(P, Q, clamp(mx.u, 0, 1), P);
+    }
     // blend from snapshot
     if (this.first) { copyPose(P, this.snap); this.first = false; this.blendK = 1; }
     this.blendK = Math.min(1, this.blendK + dt / this.blendDur);
