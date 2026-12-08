@@ -19,7 +19,7 @@ import { buildYard3D } from './yard3d.js';
 
 const FOV = 30, TANV = Math.tan(FOV * Math.PI / 360);
 const TAU = Math.PI * 2;
-const TURN_STILL = 0.72, TURN_MOVE = 0.26, TURN_FLAT = 0.42, TURN_PAW = 0.5, TURN_HIGH = 1.0; // how far the dog is turned from profile toward the camera (rad)
+const TURN_STILL = 0.72, TURN_MOVE = 0.26, TURN_FLAT = 0.42, TURN_PAW = 0.5, TURN_HIGH = 1.05, TURN_BEG = 0.5; // how far the dog is turned from profile toward the camera (rad)
 const PTS = ['head', 'nose', 'tail', 'back', 'belly', 'chest', 'pawL', 'pawR', 'pawHL', 'pawHR', 'collar', 'mouth', 'chin'];
 const POSE_ACT = { stand: 'stand', walk: 'stand', sit: 'sit', lie: 'lie', beg: 'beg', bow: 'bow', playdead: 'playdead', shake: 'shake', jump: 'stand', roll: 'lie', spin: 'stand' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -82,18 +82,19 @@ export function createStage() {
   }
   // Envelope of every pose any trick can take, in root space (units: the rest head-top height hh), so ONE framing per
   // dog fits every trick (the camera never zooms between tricks). Measured over all tricks for small / medium / big
-  // dogs (whole skin, ears and tail included): lying on the side or rolling reaches ~0.62 hh to either side; sitting up
-  // (beg, high five) and prick ears ~1.3 hh up, the jump ~1.78 hh; nose / tail stay near their rest reach; an in-place
-  // spin sweeps a circle around the body centre (the root).
+  // dogs (whole skin, ears and tail included): lying on the side or rolling reaches ~0.46 hh to either side; sitting up
+  // (beg, high five) and prick ears ~1.2 hh up (the jump goes ~1.45 hh: the camera tilts up gently with it, see sync); nose / tail stay near their rest reach; an in-place
+  // spin (curled tight) sweeps a circle around the body centre. Moving tricks (crawl, back up) are not in it: they get
+  // a travel that fits the room left on screen (and a slow pan if they still need it).
   function envPts() {
     const H = st.hh, nz = st.local[1].z, tz = st.local[2].z, out = [];
-    const z0 = Math.min(tz, -0.42 * H) - 0.02 * H, z1 = nz + 0.05 * H;
-    for (const x of [-0.55 * H, 0.55 * H]) for (const y of [0, 1.78 * H]) for (const z of [z0, z1]) out.push(new THREE.Vector3(x, y, z));
-    const cz = st.cz || 0, r = Math.max(cz - z0, z1 - cz) * 0.8; // (the spinning dog curls round: head and tail come in)
+    const z0 = Math.min(tz, -0.3 * H) - 0.04 * H, z1 = nz + 0.05 * H;
+    for (const x of [-0.2 * H, 0.2 * H]) for (const y of [0, 1.28 * H]) for (const z of [z0, nz]) out.push(new THREE.Vector3(x, y, z));
+    const cz = st.cz || 0, r = Math.max(cz - z0, z1 - cz) * 0.8; // (the spinning dog curls round tight: head and tail come in)
     for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; for (const y of [0, 1.2 * H]) out.push(new THREE.Vector3(Math.sin(a) * r, y, cz + Math.cos(a) * r)); }
     return out;
   }
-  const HEADS = [TURN_STILL, TURN_FLAT, TURN_PAW, TURN_HIGH, TURN_MOVE];
+  const HEADS = [TURN_STILL, TURN_FLAT, TURN_PAW, TURN_HIGH];
   // projected box of the envelope at world x (union over the headings tricks use)
   function boxPts(cam, pts, wx, f = 1) {
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const q = {};
@@ -106,18 +107,23 @@ export function createStage() {
   }
   // Fit: camera distance D and ground row gy so the envelope sits inside [top, bottom] and the screen width (logical px),
   // D >= D0, the ground row no lower than the preferred one.
-  const MARGIN = 6;
-  function fitEnv(D0, p, gy0, top, bottom, pts) {
+  const MARGIN = 6, ENV_W = 1.0;
+  function fitEnv(D0, p, gy0, top, bottom, pts, fill = false) {
     let D = D0, gy = gy0;
     for (let i = 0; i < 12; i++) {
       placeCam(baseCam, D, tyFor(D, p, gy), p, 0);
       const b = boxPts(baseCam, pts, 0);
-      const room = bottom - top, roomW = W - 2 * MARGIN;
+      // (the envelope is a conservative union over headings: the real tricks stay ~25% narrower, measured, and any
+      // overshoot is caught by the live camera's gentle pan, see sync)
+      const room = bottom - top, roomW = (W - 2 * MARGIN) * ENV_W;
       const k = Math.max(b.h / room, b.w / roomW);
-      if (k > 1) { D *= k * 1.01; continue; }
+      if (st.dbgFit) st.dbgFit.push([i, +D.toFixed(2), Math.round(gy), Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h), +k.toFixed(2)]);
+      if (k > 1 || (fill && k < 0.97)) { D *= k * 1.01; continue; } // (fill: as big as fits, both ways)
       if (b.y + b.h > bottom) gy -= b.y + b.h - bottom;
-      else if (b.y < top) gy = Math.min(gy0, gy + top - b.y);
-      else break;
+      else if (b.y < top) {
+        if (gy >= gy0 - 0.5) { D *= (gy0 - top) / Math.max(1, gy0 - b.y) * 1.01; continue; } // (the ground row cannot drop: pull back)
+        gy = Math.min(gy0, gy + top - b.y);
+      } else break;
     }
     return { D, gy };
   }
@@ -140,25 +146,30 @@ export function createStage() {
     // (layout x) maps to world x through this base camera, so the live camera can reframe without moving the dog.
     setLayout(o) {
       if (!st.d3) return;
-      const key = [o.ground, o.dogH, o.maxW, o.top, o.bottom, H, st.key].map(v => typeof v === 'number' ? Math.round(v) : v).join('|') + '|' + (o.pitch || 0).toFixed(3);
+      const key = [o.ground, o.dogH, o.maxW, o.top, o.bottom, H, st.key, o.fill ? 1 : 0].map(v => typeof v === 'number' ? Math.round(v) : v).join('|') + '|' + (o.pitch || 0).toFixed(3);
       if (key === st.layKey) return;
       st.layKey = key;
       const p = o.pitch ?? 0.2;
       // yard scale: a cosy yard for small dogs, full size for big ones
-      const ws = clamp(Math.pow(st.hh / 0.8, 0.72), 0.36, 1.15);
+      const ws = clamp(Math.pow(st.hh / 0.8, 0.5), 0.45, 1.15); // (a small dog in a slightly roomier yard: it reads small)
       yard.setScale(ws);
       // standing size target (dogH tall, maxW wide), then pull back / lift until every trick fits the free area
-      let D = st.hh * 1.12 * H / (2 * TANV * o.dogH);
-      for (let i = 0; i < 4; i++) {
+      let D = st.hh * 1.12 * H / (2 * TANV * o.dogH) * (o.fill ? 0.5 : 1); // (fill: as big as every trick allows)
+      for (let i = 0; i < (o.fill ? 0 : 4); i++) {
         placeCam(baseCam, D, tyFor(D, p, o.ground), p, 0);
         const b = boxOf(baseCam, 0, stillHeading(1));
         D *= Math.max(b.h / o.dogH, b.w / o.maxW);
       }
       const top = o.top ?? 0, bottom = o.bottom ?? H;
       st.env = envPts();
-      const fit = fitEnv(D, p, o.ground, top, bottom, st.env);
-      D = fit.D;
+      st.dbgFit = []; st.dbgIn = [+D.toFixed(2), Math.round(o.ground), top, bottom, +st.hh.toFixed(3)];
+      const fit = fitEnv(D, p, o.ground, top, bottom, st.env, !!o.fill);
+      // small dogs are framed a little smaller than big ones (a puppy should not look as big as an adult lab); the
+      // ground row stays where the fit put it
+      const sizeK = 1 + 0.25 * clamp((0.45 - st.hh) / 0.25, 0, 1);
+      D = fit.D * sizeK;
       const gy = fit.gy;
+      { placeCam(baseCam, D, tyFor(D, p, gy), p, 0); const b = boxOf(baseCam, 0, stillHeading(1)); st.dbgIn.push(Math.round(b.w), Math.round(b.h)); }
       const ty = tyFor(D, p, gy);
       placeCam(baseCam, D, ty, p, 0);
       const depth = D + ty * Math.sin(p);
@@ -324,8 +335,8 @@ export function createStage() {
       // a lifted paw (shake, high five) reads best a little nearer profile: the paw against the lawn, not the chest
       // a paw held up for a high five reads best nearly facing you (the paw beside the head, not in front of the face)
       // (shake: a little nearer profile, so the offered paw is seen against the lawn, not the chest)
-      const high = act === 'highfive', paw = act === 'shake';
-      const tgt = f * (Math.PI / 2 - (moving ? TURN_MOVE : flat ? TURN_FLAT : high ? TURN_HIGH : paw ? TURN_PAW : TURN_STILL)) + spin;
+      const high = act === 'highfive', paw = act === 'shake', beg = act === 'beg';
+      const tgt = f * (Math.PI / 2 - (moving ? TURN_MOVE : flat ? TURN_FLAT : high ? TURN_HIGH : paw ? TURN_PAW : beg ? TURN_BEG : TURN_STILL)) + spin;
       const dh = wrapA(tgt - st.heading) + (spin ? 0 : 0);
       const turnK = dt > 0 ? Math.min(1, dt * (o.spinU ? 9 : 5)) : 0;
       const prevH = st.heading;
@@ -359,10 +370,22 @@ export function createStage() {
       const bk = clamp(o.beat || 0, 0, 1);
       const Dg = b.D * (1 - 0.1 * bk);
       const tyg = tyFor(Dg, b.p, b.ground);
-      const cxg = o.longMid != null ? s.wxOf(o.longMid) - s.wxOf(s.homeX(f)) : o.long ? (wx - s.wxOf(s.homeX(f))) * 0.5 : 0;
+      // moving tricks (crawl, back up): the camera stays put so the travel reads; it only drifts slowly after the dog
+      // by a fraction of the run (never a follow that makes the dog look still)
+      let cxg = o.long ? (wx - s.wxOf(s.homeX(f))) * 0.22 : 0;
       let txg = 0, tzg = 0, tyo = 0;
-      if (bk > 0) { const hp = d3.anchor('head', _v); txg = (hp.x - cxg) * 0.3 * bk; tyo = (hp.y - tyg) * 0.2 * bk; tzg = hp.z * 0.2 * bk; }
-      const k = dt > 0 ? 1 - Math.exp(-dt * (bk > 0 ? 6 : o.longMid != null || o.long ? 5 : 3)) : 0;
+      { // gentle pan only when part of the dog would leave the free area (measured with the fixed base camera)
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9; const q = {};
+        for (const n of PTS) { project(baseCam, d3.anchor(n, _v), q); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); }
+        const pw = 2 * b.depth * TANV * (gfx.aspect || W / H) / W, ph = 2 * b.depth * TANV / H, m = 30; // (anchors sit inside the skin)
+        const ov = x0 < m ? x0 - m : x1 > W - m ? x1 - (W - m) : 0;
+        if (ov) st.ovT = 0.6; else st.ovT = Math.max(0, (st.ovT || 0) - dt);
+        if (ov > 0) cxg = Math.max(cxg, ov * pw); else if (ov < 0) cxg = Math.min(cxg, ov * pw);
+        const top = (b.top || 0) + 30; // (anchors sit under the ear tips)
+        if (y0 < top) tyo = (top - y0) * ph;
+      }
+      if (bk > 0) { const hp = d3.anchor('head', _v); txg = (hp.x - cxg) * 0.3 * bk; tyo += (hp.y - tyg) * 0.2 * bk; tzg = hp.z * 0.2 * bk; }
+      const k = dt > 0 ? 1 - Math.exp(-dt * (bk > 0 ? 6 : st.ovT > 0 ? 4 : o.long ? 1.2 : 3)) : 0;
       L.D += (Dg - L.D) * k; L.ty += (tyg + tyo - L.ty) * k; L.cx += (cxg - L.cx) * k; L.tx += (txg - L.tx) * k; L.tz += (tzg - L.tz) * k;
       s.applyCam();
       // the sun's shadow box hugs the dog

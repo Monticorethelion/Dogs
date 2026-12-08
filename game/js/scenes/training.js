@@ -118,7 +118,7 @@ function frame3(L = layout()) {
   R3.ensureDog(d);
   const g = d && growthOf(d, game.now());
   R3.setLayout({ ground: L.ground, dogH: L.dogH * (0.8 + 0.2 * (g ?? 1)), maxW: S.mode === 'list' ? W * 0.62 : W * 0.78, pitch: S.mode === 'list' ? 0.24 : 0.3,
-    top: L.freeTop, bottom: L.freeBot });
+    top: L.freeTop, bottom: L.freeBot, fill: S.mode !== 'list' });
   L.ground = R3.groundY; // the stage may lift the ground row so every trick stays clear of the panels
   return R3;
 }
@@ -181,7 +181,8 @@ export const training = {
   debugPose(p) { setPose(p); return S.a.motion && S.a.motion.dur; }, // harness: play a pose / motion trick
   debugTrick(id) { doTrick(id); return S.a.pose; },                    // harness: perform a trick (pose + act/sound)
   get stage() { return R3; },                                           // harness: 3D stage (d3, camera, projections)
-  debug3() { const d3 = R3 && R3.d3; return d3 && { info: d3.info, action: d3.action, calls: gfx.stats.calls, tris: gfx.stats.tris, box: R3.liveBox(), stand: R3.standBox(), head: R3.headPx() }; },
+  debug3() { const d3 = R3 && R3.d3; return d3 && { info: d3.info, action: d3.action, calls: gfx.stats.calls, tris: gfx.stats.tris, box: R3.liveBox(), stand: R3.standBox(), head: R3.headPx(), surf: R3.surfaceBox(), base: R3.st.base, env: R3.envBox(S.a && S.a.facing || 1) }; },
+  debugFit() { return R3 && { in: R3.st.dbgIn, it: R3.st.dbgFit }; },
 };
 
 function toList() {
@@ -312,8 +313,7 @@ function sync3(dt) {
   R3.sync(dt, a, { now: game.now(), tall, long, beat: beatZoom() / 0.08, list: S.mode === 'list',
     spinU: a.pose === 'spin' && !a.motion && a.spinT != null ? a.spinT * 0.85 : 0,
     overU: luring && t.lure === 'over' ? T.lure.progress : 0, lookToward: watching ? 0.4 : 0.12,
-    // back up: a still, wider shot centred on the whole run so the travel reads (no following)
-    longMid: a.act && a.act.kind === 'backup' && a.act.dist ? a.act.x0 - a.facing * a.act.dist / 2 : null });
+  });
   // the treat in your fingers, in the world, right where the lure is
   R3.setTreat(luring && T.lure.down && treats() && !T.butterfly ? { x: T.lure.x, y: T.lure.y } : null);
 }
@@ -336,12 +336,13 @@ function updateLogic(dt) {
     if (ac.room == null) ac.room = roomFor(d, ac.x0, dir);
     if (ac.kind === 'backup') {
       // back up a clear distance (most of a body length), a beat, then trot forward home again
-      // (the camera pulls back and centres on the run, see sync3, so this needs no room check)
-      const dist = ac.dist ??= clamp(Math.min(hw * 1.1, W - 40 - hw * 2.5), 40, 170), u = ac.t / ac.dur; // (the whole run fits the screen)
+      // (the camera holds still and only drifts a fifth of the way after it, see stage3d sync, so the run is sized to
+      // the room left on screen: the dog visibly travels and never leaves the frame)
+      const dist = ac.dist ??= clamp(Math.min(hw * 1.0, ac.room * 1.2), 30, 170), u = ac.t / ac.dur;
       const k = u < 0.55 ? smoothstep(u / 0.55) : u < 0.68 ? 1 : 1 - smoothstep((u - 0.68) / 0.32);
       a.x = ac.x0 + dir * dist * k; a.tx = a.x;
     } else {
-      const dist = clamp(Math.min(hw * 0.7, ac.room * 0.8), 0, 140);
+      const dist = clamp(Math.min(hw * 0.9, ac.room * 1.2), 0, 160);
       a.x = ac.x0 + dir * dist * smoothstep(clamp(ac.t / ac.dur, 0, 1)); a.tx = a.x;
     }
     if (ac.kind === 'crawl' && Math.random() < dt * 9) S.fx.spawn('crumb', a.x + a.facing * hw * 0.5, L.ground - 4, { vx: -a.facing * rand(20, 60), vy: rand(-60, -20), g: 300, life: 0.5, size: 9, color: '#9cc77f' });
@@ -390,7 +391,7 @@ function updateTeach(dt, d) {
   if (T.phase === 'lure') {
     const lure = T.lure;
     // puppy distraction: a butterfly drifts by
-    if (!T.butterfly && !T.distracted && stageId(d) === 'puppy' && lure.down && lure.progress > 0.2 && Math.random() < dt * 0.5) {
+    if (!T.butterfly && !T.distracted && stageId(d) === 'puppy' && lure.down && lure.progress > 0.2 && a.pose === (t.start || 'stand') && !a.motion && Math.random() < dt * 0.5) { // (never mid-trick: not while it turns in a lured spin)
       const fromLeft = Math.random() < 0.5;
       T.butterfly = { x: fromLeft ? -20 : W + 20, y: g.head.y - 70, vx: fromLeft ? 150 : -150, t: 0 }; T.distracted = true;
       say(nameFill('Ooh, a butterfly! Puppies get distracted. Keep the treat close to win {him} back.', d));

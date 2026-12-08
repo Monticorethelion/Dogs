@@ -38,7 +38,7 @@ export const gfx = {
       r.toneMapping = THREE.ACESFilmicToneMapping;
       r.toneMappingExposure = 1.05;
       r.shadowMap.enabled = true;
-      r.shadowMap.type = THREE.PCFSoftShadowMap;
+      r.shadowMap.type = THREE.PCFShadowMap; // (r187 removed PCFSoftShadowMap; PCF with shadow.radius gives the soft edge)
       this.renderer = r;
     } catch (e) { console.error('WebGL unavailable', e); }
     if (new URLSearchParams(location.search).has('lowgfx')) this.quality = 0.6;

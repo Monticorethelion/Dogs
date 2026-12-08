@@ -478,14 +478,19 @@ export function createDog3D(dog, opts = {}) {
         _v.copy(st.look); root.worldToLocal(_v); _v.sub(hp);
         ty = Math.atan2(_v.x, _v.z) - P.yaw; tp = Math.atan2(_v.y, Math.hypot(_v.x, _v.z)); has = true;
         ty = Math.atan2(Math.sin(ty), Math.cos(ty));
-        if (Math.abs(ty) > 2.3) ty = Math.sign(ty) * 1.2;
+        if (Math.abs(ty) > 1.9) ty = Math.sign(ty) * 0.9; // (a point behind it: a glance over the shoulder, never a twist round)
       } else if (st.glance) { ty = st.glance.y; tp = st.glance.p; has = true; }
       const lookW = has ? (animator.eff === 'sleep' || animator.eff === 'playdead' ? 0 : animator.eff === 'belly' || animator.eff === 'roll' ? 0.3 : 1) : 0;
       const kh = 1 - Math.exp(-dt * 5);
-      const wantY = clamp(ty, -1.25, 1.25) * lookW, wantP = clamp(tp, -0.6, 0.65) * lookW * (tp > 0 ? 1 - 0.45 * inst.D.sen : 1); // old dogs barely lift the head
+      const wantY = clamp(ty, -1.1, 1.1) * lookW, wantP = clamp(tp, -0.6, 0.65) * lookW * (tp > 0 ? 1 - 0.45 * inst.D.sen : 1); // old dogs barely lift the head
       st.headY += (wantY - st.headY) * kh; st.headP += (wantP - st.headP) * kh;
       P.neckY += st.headY * 0.4; P.headY += st.headY * 0.6;
       P.neckP += st.headP * 0.35; P.headP += st.headP * 0.65;
+      { // the head never turns more than ~80 degrees from the body, whatever adds up (pose, look, turning, spin)
+        const tot = P.neckY + P.headY + 0.5 * P.bend, lim = 1.4;
+        if (Math.abs(tot) > lim) { const ex = tot - Math.sign(tot) * lim, nh = Math.abs(P.neckY) + Math.abs(P.headY) || 1;
+          P.neckY -= ex * Math.abs(P.neckY) / nh; P.headY -= ex * Math.abs(P.headY) / nh; }
+      }
       // petting
       const pw = pet.update(dt, P, animator, { T: animator.T, L, rest: I.M.rest, headPos: [hp.x, hp.y, hp.z] }) || 0;
       // face
