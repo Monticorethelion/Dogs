@@ -126,7 +126,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   // m per course px along the run: the base speed should read as an easy gallop (Froude ~1.45) but the course must
   // stay in proportion to the dog (obstacles ~4.5..8 dog lengths apart, like a real ring)
   const vWant = 1.45 * Math.sqrt(9.8 * lg);
-  const xM = clamp(vWant / Math.max(60, S.v), Ld / 140, Ld / 40);
+  const xM = clamp(vWant / Math.max(60, S.v), Ld / 140, Ld / 52); // (a slow puppy: obstacles <= ~6.3 lengths apart)
   const zK = 1.3 * h / 27;            // m per px of lane offset (far line ~ -1.15 h, near line ~ +1.45 h)
   const yM = h / 58;                  // m per px of height (sparkles, dust)
   const E = clamp(Math.sqrt(h / 0.58), 0.5, 1.05); // ring / crowd scale (softened real metres)
@@ -149,7 +149,11 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   const laneZ = (line) => (C.LANE_OFF[line] ?? 0) * zK;
   const BAR_Y = 0.8 * h, POST_H = 1.3 * h, HW = 0.85 * h; // jump bar height, upright height, half width
   const BAR_R = 0.045 * h;
-  const TUN_R = 0.74 * h, TUN0 = 14;  // tunnel radius, the tube starts 14 px after the obstacle x
+  // tunnel radius: sized to the dog so even tall puppy ears (a corgi's stand ~1.7 shoulder heights up) clear the lining
+  // (the tube's inner top is ~1.8 r; the dog also ducks its head inside, see updateDog)
+  let topY = 1.3 * h;
+  if (d3._surfacePts) { const sp = d3._surfacePts(1500); topY = 0; for (let i = 1; i < sp.length; i += 3) topY = Math.max(topY, sp[i]); }
+  const TUN_R = Math.max(0.74 * h, (topY + 0.1 * h) / 1.8), TUN0 = 14;  // tunnel radius, the tube starts 14 px after the obstacle x
   const POLE_R = 0.04 * h;
   const WEAVE_AMP = halfW + POLE_R + 0.1 * h; // the body's side clears each pole
   const PIV = 0.5 * h, PLANK = C.SEE_L * xM, SEE_MAX = Math.asin(clamp(PIV / (PLANK / 2), 0.05, 0.9)), SEE_2D = Math.atan2(40, 130);
@@ -297,11 +301,12 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   scene.add(barMesh);
   const BAR_L = 2 * HW + 0.12 * h;
   function placeBars(dt) {
-    const dx = X(L.dispX);
+    const dx = L.vx;
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i];
-      // the bar only comes down once the dog actually reaches it (the miss is judged a moment earlier)
-      if (!b.decoy && b.o.knock > 0 && (dx + 0.75 * Ld >= b.x || b.k > 0)) b.k = Math.min(1, b.k + dt * 4.5);
+      // a missed jump: the bar is down (bumped by the dog's chest as it barges in) before any leg gets to it, then the
+      // dog skips over it lying in the grass
+      if (!b.decoy && b.o.knock > 0 && (dx + 1.7 * Ld >= b.x || b.k > 0)) b.k = Math.min(1, b.k + dt * 7);
       const e = sm(b.k);
       // the bar pops out of its cups, one end drops first, then it lies on the grass just past the wings
       _e.set(e * 0.55 * Math.sin(i * 1.7 + 1) + e * 0.25, e * 0.3, 0);
@@ -314,16 +319,34 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   }
 
   // fork chalk lines: a dashed ribbon from the run line to each side's obstacle
-  const chalkTex = canvasTex(64, 16, (c, w, hh) => { c.clearRect(0, 0, w, hh); c.fillStyle = '#fff'; c.beginPath(); c.roundRect ? c.roundRect(4, 2, 30, hh - 4, 6) : c.fillRect(4, 2, 30, hh - 4); c.fill(); }, { repeat: true });
-  chalkTex.repeat.set(1 / (0.5 * h), 1);
-  const chalkOn = new THREE.MeshBasicMaterial({ map: chalkTex, transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const chalkOff = chalkOn.clone(); chalkOff.opacity = 0.38;
+  // (bold chevrons pointing along the line, white with a cocoa edge so they read on the pale grass)
+  const chalkTex = canvasTex(64, 32, (c, w, hh) => {
+    c.clearRect(0, 0, w, hh); c.lineJoin = 'round'; c.lineCap = 'round';
+    const path = () => { c.beginPath(); c.moveTo(14, 5); c.lineTo(40, hh / 2); c.lineTo(14, hh - 5); };
+    c.strokeStyle = 'rgba(90,61,49,0.9)'; c.lineWidth = 15; path(); c.stroke();
+    c.strokeStyle = '#fff'; c.lineWidth = 9; path(); c.stroke();
+  }, { repeat: true });
+  chalkTex.repeat.set(1 / (0.6 * h), 1);
+  const chalkOn = new THREE.MeshBasicMaterial({ map: chalkTex, color: '#e9ffd8', transparent: true, opacity: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const chalkOff = chalkOn.clone(); chalkOff.color.set('#ffffff'); chalkOff.opacity = 0.8;
+  // a glowing outline on the grass around each fork option while the fork is open (the chosen one turns green)
+  const haloTex = canvasTex(128, 64, (c, w, hh) => {
+    c.clearRect(0, 0, w, hh);
+    const rr = (i) => { c.beginPath(); c.roundRect ? c.roundRect(i, i, w - 2 * i, hh - 2 * i, 22 - i / 2) : c.rect(i, i, w - 2 * i, hh - 2 * i); };
+    c.lineWidth = 15; c.strokeStyle = 'rgba(90,61,49,0.75)'; rr(9); c.stroke();
+    c.lineWidth = 9; c.strokeStyle = '#fff'; rr(8); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.16)'; rr(12); c.fill();
+  });
+  const haloOff = new THREE.MeshBasicMaterial({ map: haloTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const haloOn = haloOff.clone(); haloOn.color.set('#9ff07f');
+  const haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const halos = [];
   const chalk = [];
   for (const o of obs) if (o.fork) {
     for (const side of ['far', 'near']) {
       const real = side === o.fork.line;
       const tx = real ? o.x : o.x + C.decoyDX(o.fork);
-      const g = ribbonGeo(X(tx - C.FORK_AHEAD + 60), 0, X(tx - 60), laneZ(side), 0.09 * h);
+      const g = ribbonGeo(X(tx - C.FORK_AHEAD + 40), 0, X(tx - 40), laneZ(side), 0.36 * h);
       const m = new THREE.Mesh(g, chalkOff); m.renderOrder = 2; scene.add(m);
       chalk.push({ o, side, m });
     }
@@ -345,7 +368,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   // ---- live state
   const L = {
     dispX: S.dogX, y: 0, z: 0, yaw: Math.PI / 2, aside: 0, asideSide: 1, tilt: 0, jumpRef: null, jp: null, act: 'stand',
-    cam: { x: 0, y: 0, z: 0, init: false }, vS: 0, prevX: 0, prevZ: 0, disposed: false, look: new THREE.Vector3(),
+    cam: { x: 0, y: 0, z: 0, init: false }, leadM: 0, vx: 0, vS: 0, prevX: 0, prevZ: 0, disposed: false, look: new THREE.Vector3(),
     see: { off: false, y: 0, vy: 0 }, dbg: { bar: 9, pole: 9 },
   };
 
@@ -369,6 +392,13 @@ export function createAgility3D({ dog, S, obs, C, place }) {
       c.m.material = chosen ? chalkOn : chalkOff;
     }
     chalkTex.offset.x -= dt * 1.2;
+    const fo = S.phase === 'run' ? forkOpen() : null, pulse = 0.75 + 0.25 * Math.sin(game.time * 7);
+    for (const q of halos) {
+      const f = q.o.fork, pick = f.taken || f.pick;
+      q.m.visible = q.o === fo || (!!f.taken && pick === q.side && S.dogX < q.o.x + 40 && !q.o.done);
+      q.m.material = pick === q.side ? haloOn : haloOff;
+    }
+    haloOff.opacity = pulse; haloOn.opacity = 1;
   }
 
   // a tunnel standing between the camera and the dog (a fork decoy on the near line) fades to a ghost
@@ -382,7 +412,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   // the tunnel the dog runs through at its obstacle (the real one, or the decoy after a wrong-course pick)
   function mine(t) { const wrong = !!(t.o.fork && t.o.fork.wrong); return t.decoy ? wrong : !wrong; }
   function fadeOccluders(dt) {
-    const dx = X(L.dispX);
+    const dx = L.vx;
     // the dog's screen box (generous)
     _pts[0].set(dx - 0.6 * Ld, L.y, L.z); _pts[1].set(dx + 0.6 * Ld, L.y, L.z); _pts[2].set(dx - 0.6 * Ld, L.y + 1.25 * h, L.z); _pts[3].set(dx + 0.6 * Ld, L.y + 1.25 * h, L.z);
     const d = screenRect(_pts.slice(0, 4)); const dr = { ...d };
@@ -400,42 +430,61 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     }
   }
 
-  // jump: a natural ballistic arc centred on the bar (the 2D game's arc is only a trigger), the jump pose's airborne
-  // part spanning it; high enough that the tucked paws clear the bar, or a low hop when the bar is knocked
+  // jump: a cued leap takes off the moment the cue lands (the tap), and its ballistic arc lands past the bar (peaking just
+  // beyond it, so the tucked paws clear it); a missed cue is a low skip centred on the knocked bar lying in the grass
   function startJump(j, x) {
     let bar = null, best = 1e9;
-    const cx2 = X((j.x0 + j.x1) / 2);
+    const cx2 = X(j.x0 + 105);           // agility.js: the take-off cue is 105 px before the bar
     for (const b of bars) { const d = Math.abs(b.x - cx2); if (d < best) { best = d; bar = b; } }
     const clear = j.h >= 30;
-    // (the arc peaks a touch past the bar: the hind legs trail further behind the middle than the front paws reach)
-    const cx = bar && best < 3 * Ld ? bar.x + (clear ? 0.08 * Ld : 0) : cx2;
     const v = Math.max(60, S.v * (1 + S.boost)) * xM * dens(S.dogX);
     const Hp = clear ? 0.5 * h : 0.3 * h;            // the pose's own lift (anim jump: 0.5 h at full)
-    const Hr = clear ? JUMP_H * h : 0.07 * h;            // extra root lift
+    let Hr = clear ? JUMP_H * h : 0.07 * h;            // extra root lift
     const Tph = Math.sqrt(8 * (Hp + Hr) / 9.8) * (clear ? 1 : 0.8);
-    let F = Math.max((clear ? 1.55 : 1.0) * Ld, v * Tph);
-    let x0 = cx - F / 2;
-    if (x0 < x) { F = Math.max(0.6 * Ld, cx + F / 2 - x); x0 = x; }
+    const Fn = Math.max((clear ? 1.55 : 1.0) * Ld, v * Tph);
+    let x0, F;
+    if (clear) {
+      x0 = x;
+      const cx = bar && best < 3 * Ld ? bar.x + 0.12 * Ld : cx2;
+      F = Math.max(2 * (cx - x0), Fn, 1.1 * Ld);
+      Hr *= Math.min(1.35, Math.sqrt(F / Fn));        // a long leap (early cue) flies a little higher
+      // the leap is timed, not tied to the game's progress: a slow dog cued a couple of lengths out bounds forward
+      // (up to ~2.6x its run speed) and the shown dog runs a little ahead of the game's until it settles after landing
+      const Tf = clamp(F / (2.6 * v), Math.sqrt(8 * (Hp + Hr) / 9.8) * 1.15, Math.max(0.3, F / v));
+      L.jp = { x0, x1: x0 + F, H: Hr, clear, T: Tf, t: 0, started: false, poseK: Hp / (0.5 * h) };
+      return;
+    } else {
+      const cx = bar && best < 3 * Ld ? bar.x + 0.35 * h : cx2; // (over the fallen bar)
+      F = Fn; x0 = cx - F / 2;
+      if (x0 < x) { F = Math.max(0.6 * Ld, cx + F / 2 - x); x0 = x; }
+    }
     L.jp = { x0, x1: x0 + F, H: Hr, clear, T: F / v, started: false, poseK: Hp / (0.5 * h) };
   }
   const J = ONE_SHOTS.jump, J_TO = 0.34, J_LD = 0.8, J_PRE = 0.08;
-  function jumpY(x) {
-    const jp = L.jp; L.jumpTilt = 0; if (!jp) return 0;
-    // start the jump pose a short crouch before take-off
+  function jumpY(x, dt) {
+    const jp = L.jp; L.jumpTilt = 0;
+    if (!jp || !jp.clear) {
+      // (settled before the weave: its S-line is laid out on the game's progress)
+      const nearW = obs.some(o => o.type === 'weave' && L.dispX > o.x - W_IN - 90 && L.dispX < o.x + W_OUT);
+      L.leadM *= Math.exp(-dt * (nearW ? 12 : 3.5));
+    }
+    if (!jp) return 0;
     const v = Math.max(1e-3, Math.max(60, S.v * (1 + S.boost)) * xM * dens(S.dogX));
     const sp = clamp(((J_LD - J_TO) * J) / Math.max(0.15, jp.T), 0.5, 2.6);
-    if (!jp.started && x >= jp.x0 - v * (J_PRE * J / sp)) {
-      jp.started = true;
-      if (!jp.clear) return 0; // a mistimed cue: no leap, it barges through the bar with a little skip
-      d3.setAction('jump', { loop: false, speed: sp });
-      if (anim) anim.t = (J_TO - J_PRE) * J;
-      L.act = 'jump';
+    if (jp.clear) {
+      // a cued leap: off the ground at once (straight into the push-off), along a timed arc
+      if (!jp.started) { jp.started = true; d3.setAction('jump', { loop: false, speed: sp }); if (anim) anim.t = (J_TO - 0.02) * J; L.act = 'jump'; }
+      jp.t += dt;
+      const u = Math.min(1, jp.t / jp.T);
+      L.leadM = Math.max(0, jp.x0 + (jp.x1 - jp.x0) * u - x);
+      if (u >= 1) { L.jp = null; return 0; }
+      L.jumpTilt = 0.85 * Math.atan((jp.H + 0.5 * h) * Math.PI / (jp.x1 - jp.x0) * Math.cos(u * Math.PI));
+      return Math.sin(u * Math.PI) * jp.H;
     }
+    if (!jp.started && x >= jp.x0 - v * (J_PRE * J / sp)) jp.started = true; // a missed cue: a little skip, no leap
     const u = (x - jp.x0) / (jp.x1 - jp.x0);
     if (u > 1.4) { L.jp = null; return 0; }
     if (!(u > 0 && u < 1)) return 0;
-    // the body follows the arc: nose up on the way up, nose down on the way down (lifting the trailing hind legs)
-    if (jp.clear) L.jumpTilt = 0.85 * Math.atan((jp.H + 0.5 * h) * Math.PI / (jp.x1 - jp.x0) * Math.cos(u * Math.PI));
     return Math.sin(u * Math.PI) * jp.H;
   }
 
@@ -456,7 +505,11 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     let back = false;
     if (S.dogX >= L.dispX) L.dispX = S.dogX;
     else { L.dispX = Math.max(S.dogX, L.dispX - Math.max(0.4, (L.dispX - S.dogX) * 4) * 60 * dt); back = true; }
-    const x = X(L.dispX);
+    // (a cued leap can carry the shown dog a little ahead of the game's progress: L.leadM, settling after landing)
+    if (S.jump && S.jump !== L.jumpRef) { L.jumpRef = S.jump; startJump(S.jump, X(L.dispX) + L.leadM); }
+    const yJ = jumpY(X(L.dispX), dt);
+    const x = X(L.dispX) + L.leadM;
+    L.vx = x;
     // lane / weave / stepping aside an obstacle it faulted on
     let wz = 0, aside = 0, weave = null, wrel = 0, seeOff = false;
     for (const o of obs) {
@@ -467,8 +520,9 @@ export function createAgility3D({ dog, S, obs, C, place }) {
       }
       if (o.type === 'seesaw' && o.faulted && rel > -40 && rel < C.SEE_L + 30) { aside = 1; seeOff = true; }
     }
-    L.aside += (aside - L.aside) * Math.min(1, dt * (seeOff ? 7 : 3.5));
-    const sideD = seeOff ? (seesaw ? seesaw.Wd / 2 : 0.25 * h) + halfW + 0.2 * h : 0.75 * h;
+    L.aside += (aside - L.aside) * Math.min(1, dt * (seeOff ? 16 : 3.5));
+    // (off the seesaw: well clear of the plank's near edge, legs and all, all the way past it)
+    const sideD = seeOff ? (seesaw ? seesaw.Wd / 2 : 0.25 * h) + halfW + 0.45 * h : 0.75 * h;
     let zl = S.laneOff * zK;
     // inside (and just around) the tunnel it is taking, the dog stays on the tube's line even if the 2D lane is already
     // drifting towards the next fork's line
@@ -479,8 +533,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     }
     const z = zl + wz * (1 - L.aside) + L.aside * sideD;
     // height: jump arc / seesaw plank (hopping off it sideways after a fault)
-    if (S.jump && S.jump !== L.jumpRef) { L.jumpRef = S.jump; startJump(S.jump, x); }
-    let y = jumpY(x), tilt = 0;
+    let y = yJ, tilt = 0;
     if (seesaw) {
       const rel = L.dispX - seesaw.o.x;
       const on = rel > -6 && rel < C.SEE_L + 4;
@@ -488,11 +541,18 @@ export function createAgility3D({ dog, S, obs, C, place }) {
         const tz = seesawTilt(seesaw.o); tilt = tz;
         y = Math.max(y, PIV + seesaw.T + (x - seesaw.px) * Math.tan(tz));
         L.see.y = y; L.see.vy = 0;
-      } else if (seesaw.o.faulted && L.see.y > 0) {
-        // the fault: a little hop up and sideways, then down onto the grass
-        if (!L.see.off) { L.see.off = true; L.see.vy = 0.9 * Math.sqrt(9.8 * h * 0.3); }
+      } else if (seesaw.o.faulted && (L.see.y > 0 || L.see.off)) {
+        // the fault: it hops straight off sideways (a small hop, no more climbing) and runs on beside the plank; while
+        // any of it is still over the plank it stays above the plank's surface, so no leg ever passes through it
+        if (!L.see.off) { L.see.off = true; L.see.vy = 0.5 * Math.sqrt(9.8 * h * 0.3); }
         L.see.vy -= 9.8 * dt; L.see.y = Math.max(0, L.see.y + L.see.vy * dt);
         y = Math.max(y, L.see.y);
+        const over = Math.abs(z - seesaw.z) - (seesaw.Wd / 2 + halfW + 0.12 * h);
+        if (over < 0 && rel > -6 && rel < C.SEE_L + 4) {
+          const tz = seesawTilt(seesaw.o), top = PIV + seesaw.T + (x - seesaw.px) * Math.tan(tz);
+          y = Math.max(y, top * clamp(-over / (0.15 * h), 0, 1));
+          L.see.y = Math.max(L.see.y, y * 0.98);
+        }
       }
     }
     if (L.jumpTilt) tilt = L.jumpTilt;
@@ -521,7 +581,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     // gait: a run is always at least an easy gallop (a puppy bounds along rather than trotting)
     const vg = Math.sqrt(9.8 * lg);
     const running = run && S.pause <= 0 && !back && !(seesaw && L.y > 0.2 * h && Math.abs(L.tilt) > 0.01);
-    d3.setSpeed(running ? Math.max(L.vS, 1.3 * vg) : L.vS);
+    d3.setSpeed(running ? Math.max(L.vS, Math.min(1.3 * vg, 1.5 * L.vS)) : L.vS);
     // action: run (stand + gait), the jump one-shot, a sit at the end
     if (L.act === 'jump' && d3.actionDone) L.act = 'stand';
     let act = L.act === 'jump' ? 'jump' : 'stand';
@@ -530,7 +590,10 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     d3.setExpression(S.pause > 0 ? 'curious' : fin ? 'blissful' : run ? 'excited' : 'happy');
     d3.setPanting(run || fin ? 0.8 : 0.3);
     d3.setWag(S.pause > 0 ? 0.3 : 0.9);
-    d3.setPosture(S.phase === 'count' ? { crouch: 0.25 * sm(S.t / 2), fwd: 0.4 } : null);
+    // in a tunnel the dog ducks its head (neck low, weight forward) so the ears stay well inside the lining
+    let duck = 0;
+    for (const t of tunnels) if (mine(t) && Math.abs(z - t.z) < TUN_R) duck = Math.max(duck, sm((x + 0.9 * Ld - t.x0) / (0.6 * Ld)) * sm((t.x0 + t.len + 0.3 * Ld - x) / (0.6 * Ld)));
+    d3.setPosture(S.phase === 'count' ? { crouch: 0.25 * sm(S.t / 2), fwd: 0.4 } : duck > 0.01 ? { up: -0.7 * duck, fwd: 0.3 * duck } : null);
     // place the root so the body's middle sits on the course x
     L.y = y; L.z = z;
     d3.root.rotation.set(0, L.yaw, L.tilt);
@@ -578,24 +641,129 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     }
   }
 
-  // ---- camera: a side-on 3/4 track from the near side, a little behind, leading the dog so it runs across the
-  // screen with the next obstacles ahead of it and the grandstand behind
-  let DIST = 12.5 * Ld, LEAD = 0.75 * Ld, CYAW = CAM_YAW, CPIT = CAM_PITCH, ZOFF = -0.3 * h;
+  // ---- obstacle boxes (corner points) for framing: the real obstacle and a fork's decoy
+  const boxes = [];
+  {
+    const box = (o, decoy, x0, x1, y1, z, hz) => {
+      const pts = [];
+      for (let i = 0; i < 8; i++) pts.push(new THREE.Vector3(i & 1 ? x1 : x0, i & 2 ? y1 : 0, z + (i & 4 ? hz : -hz)));
+      boxes.push({ o, decoy, x0, x1, pts });
+    };
+    for (const b of bars) box(b.o, b.decoy, b.x - 0.2 * h, b.x + 0.2 * h, POST_H, b.z, HW + (b.decoy ? 0.15 * h : 0.55 * h));
+    for (const t of tunnels) box(t.o, t.decoy, t.x0, t.x0 + t.len, 1.9 * TUN_R, t.z, TUN_R);
+    for (const o of obs) {
+      if (o.type === 'weave') box(o, false, X(o.x), X(o.x + WEAVE_LEN), 1.6 * h, 0, 0.3 * h);
+      if (o.type === 'seesaw') box(o, false, X(o.x), X(o.x) + PLANK, 2 * PIV, seesaw ? seesaw.z : 0, 0.35 * h);
+    }
+    for (const q of boxes) if (q.o.fork) {
+      const side = q.decoy ? (q.o.fork.line === 'far' ? 'near' : 'far') : q.o.fork.line;
+      const zc = (q.pts[0].z + q.pts[4].z) / 2, wz = Math.abs(q.pts[4].z - q.pts[0].z) + 0.5 * h, wx = q.x1 - q.x0 + 0.7 * h;
+      const m = new THREE.Mesh(haloGeo, haloOff); m.position.set((q.x0 + q.x1) / 2, 0.008, zc); m.scale.set(wx, 1, wz);
+      m.renderOrder = 2; m.visible = false; scene.add(m);
+      halos.push({ o: q.o, side, m });
+    }
+    for (const [o, decoy, p] of flagPts) { const q = boxes.find(b => b.o === o && b.decoy === decoy); if (q) q.pts.push(p.clone().setY(p.y + 0.15 * h)); }
+  }
+  // a fork's steering window (agility.js forkAhead + FORK_LOCK): the camera rises to show both options
+  const forkOpen = () => obs.find(o => o.fork && !o.fork.taken && o.x - S.dogX < C.FORK_AHEAD + 40 && o.x - S.dogX > C.FORK_LOCK - 25);
+
+  // ---- camera: every frame the view is fitted (closed form, per axis) so a set of points sits inside the free band of
+  // the screen between the course strip / fork prompt and the rhythm lane. The points: the dog (always), plus the next
+  // obstacle ahead (so the run always has something coming up), both options at a fork, the bar at a jump. The view's
+  // bearing eases between a 3/4 follow view, a side-on view at jumps (so the arc reads), a high view looking down the
+  // course while a fork is open, and a front view at the finish. Distance is capped so the dog never gets tiny.
+  const CAMS = {
+    run: { yaw: CAM_YAW, pitch: CAM_PITCH, dmin: 7 * Ld, dmax: 17 * Ld },
+    jump: { yaw: 0.22, pitch: 0.42, dmin: 7.5 * Ld, dmax: 14 * Ld },
+    fork: { yaw: 0.95, pitch: 0.86, dmin: 8 * Ld, dmax: 25 * Ld },
+    fin: { yaw: -0.72, pitch: 0.3, dmin: 6 * Ld, dmax: 9 * Ld },
+  };
+  const cam = { yaw: CAM_YAW, pitch: CAM_PITCH, dmin: 7 * Ld, dmax: 13 * Ld, off: new THREE.Vector3(), az: 0, ay: 0.5 * h, init: false, top: 0 };
+  const _r3 = new THREE.Vector3(), _u3 = new THREE.Vector3(), _b3 = new THREE.Vector3(), _f3 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+  const _lead = new THREE.Vector3(), _cd = new THREE.Vector3(), _cf = new THREE.Vector3(), _anc = new THREE.Vector3();
+  const dogPts = [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector3());
+  // fit: camera position (world) so all pts are inside the NDC band [xl, xr] x [yb, yt], at least dmin from the anchor
+  function fit(pts, n, xl, xr, yb, yt, anc, dmin, out) {
+    const tV = Math.tan(FOV * Math.PI / 360), tH = tV * camera.aspect;
+    const kR = xr * tH, kL = -xl * tH, kT = yt * tV, kB = -yb * tV;
+    let A = -1e9, B = 1e9, A2 = -1e9, B2 = 1e9;
+    for (let i = 0; i < n; i++) {
+      const p = pts[i], pr = p.dot(_r3), pu = p.dot(_u3), pb = p.dot(_b3);
+      A = Math.max(A, pr + kR * pb); B = Math.min(B, pr - kL * pb);
+      A2 = Math.max(A2, pu + kT * pb); B2 = Math.min(B2, pu - kB * pb);
+    }
+    const cb = Math.max((A - B) / (kR + kL), (A2 - B2) / (kT + kB), anc.dot(_b3) + dmin);
+    const cr = ((A - kR * cb) + (B + kL * cb)) / 2, cu = ((A2 - kT * cb) + (B2 + kB * cb)) / 2;
+    return out.copy(_r3).multiplyScalar(cr).addScaledVector(_u3, cu).addScaledVector(_b3, cb);
+  }
+  const fpts = [];
   function updateCam(dt) {
-    const c = L.cam, x = X(L.dispX);
-    const o = typeof window !== 'undefined' && window.__agiCam;
-    if (o) { DIST = o.dist * Ld; LEAD = o.lead * Ld; CYAW = o.yaw; CPIT = o.pitch; ZOFF = (o.zoff ?? -0.6) * h; }
-    // the finish: swing round in front of the dog as it pulls up and sits (a little bow to the camera)
-    const swing = S.phase === 'finish' ? sm((S.t - 0.15) / 1.3) : 0;
-    const lead = LEAD * (1 - swing);
-    const tx = x + lead, tz = (L.z * 0.5 + ZOFF) * (1 - swing) + L.z * swing, ty = 0.5 * h + Math.max(0, L.y - 0.3 * h) * 0.35;
-    // (x tracks the dog exactly, with a smoothed lead, so the dog holds its place on screen at any speed)
-    if (!c.init) { c.lead = lead; c.y = ty; c.z = tz; c.init = true; }
-    const k = 1 - Math.exp(-dt * 4), kz = 1 - Math.exp(-dt * 1.6);
-    c.lead += (lead - c.lead) * k; c.x = x + c.lead; c.y += (ty - c.y) * k; c.z += (tz - c.z) * kz;
-    const yaw = CYAW + swing * (-0.8 - CYAW), pit = CPIT - swing * 0.12, D = DIST * (1 - swing * 0.35);
-    camera.position.set(c.x - Math.sin(yaw) * Math.cos(pit) * D, c.y + Math.sin(pit) * D, c.z + Math.cos(yaw) * Math.cos(pit) * D);
-    camera.lookAt(c.x, c.y, c.z);
+    const x = L.vx, fin = S.phase === 'finish';
+    // the bearing for this moment
+    let want = CAMS.run;
+    const fo = S.phase === 'run' ? forkOpen() : null;
+    // a jump coming up (or in the air) on the dog's line
+    let jb = null;
+    for (const b of bars) if (Math.abs(b.z - L.z) < HW && b.x - x < 3.4 * Ld && b.x - x > -1.2 * Ld && b.decoy === !!(b.o.fork && b.o.fork.wrong)) jb = b;
+    if (fin) want = CAMS.fin;
+    else if (L.jp || (jb && jb.x - x < 1.6 * Ld)) want = CAMS.jump; // (a leap in progress keeps its side view)
+    else if (fo) want = CAMS.fork;
+    else if (jb) want = CAMS.jump;
+    const kA = 1 - Math.exp(-dt * (fin ? 1.8 : 2.6));
+    if (!cam.init) Object.assign(cam, { yaw: want.yaw, pitch: want.pitch, dmin: want.dmin, dmax: want.dmax });
+    cam.yaw += (want.yaw - cam.yaw) * kA; cam.pitch += (want.pitch - cam.pitch) * kA;
+    cam.dmin += (want.dmin - cam.dmin) * kA; cam.dmax += (want.dmax - cam.dmax) * kA;
+    // basis
+    _b3.set(-Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
+    _f3.copy(_b3).negate(); _r3.crossVectors(_f3, _up).normalize(); _u3.crossVectors(_r3, _f3).normalize();
+    // the dog's box (a sitting / jumping dog included) and the anchor the camera keeps its offset to
+    const top = L.y + topY + 0.05 * h;
+    for (let i = 0; i < 8; i++) dogPts[i].set(x + (i & 1 ? 0.62 : -0.62) * Ld, i & 2 ? top : Math.min(L.y, 0), L.z + (i & 4 ? 0.45 : -0.45) * h);
+    const kz = 1 - Math.exp(-dt * 3);
+    if (!cam.init) { cam.az = L.z; cam.ay = L.y; }
+    cam.az += (L.z - cam.az) * kz; cam.ay += (L.y - cam.ay) * kz;
+    _anc.set(x, cam.ay + 0.5 * h, cam.az);
+    // the free band of the screen (NDC): below the course strip (and the fork prompt while one is up), above the lane
+    const V = C.view ? C.view() : { top: H * 0.26, bottom: H * 0.73 };
+    const prompt = !!obs.find(o => o.fork && o.x - S.dogX < C.FORK_AHEAD && o.x - S.dogX > -40 && !(o.fork.taken && o.x - S.dogX < -20));
+    cam.top += ((prompt ? 112 : 26) - cam.top) * kA;
+    const yt = 1 - 2 * (V.top + cam.top) / H, yb = 1 - 2 * (V.bottom - 22) / H;
+    const xl = -0.86, xr = 0.86;
+    // dog-only fit
+    fit(dogPts, 8, xl, xr, yb, yt, _anc, cam.dmin, _cd);
+    // with the context
+    fpts.length = 0;
+    for (const p of dogPts) fpts.push(p);
+    const lead = fin ? 0 : 2.2 * Ld;
+    if (lead) fpts.push(_lead.set(x + lead, 0.3 * h, L.z));
+    if (S.phase === 'run' || S.phase === 'count') {
+      if (fo) { for (const bx of boxes) if (bx.o === fo) for (const p of bx.pts) fpts.push(p); }
+      else {
+        // the next obstacle(s) ahead: the first one whose start is within reach (its first few dog lengths)
+        let best = null;
+        for (const bx of boxes) {
+          if (bx.x1 < x - 0.3 * Ld || bx.x0 - x > 9 * Ld) continue;
+          if (bx.decoy && !(bx.o.fork && bx.o.fork.wrong)) continue;
+          if (!bx.decoy && bx.o.fork && bx.o.fork.wrong) continue;
+          if (!best || bx.x0 < best.x0) best = bx;
+        }
+        if (best) for (const p of best.pts) if (p.x < Math.max(x, best.x0) + 3.5 * Ld) fpts.push(p);
+      }
+    }
+    fit(fpts, fpts.length, xl, xr, yb, yt, _anc, cam.dmin, _cf);
+    // cap the distance: blend from the dog-only view towards the full one only as far as dmax allows (a convex blend of
+    // two views that both hold the dog keeps it on screen)
+    const dB = _cd.dot(_b3), fB = _cf.dot(_b3), cap = _anc.dot(_b3) + cam.dmax;
+    const lam = fB > dB + 1e-6 ? clamp((cap - dB) / (fB - dB), 0, 1) : 1;
+    _cf.sub(_cd).multiplyScalar(lam).add(_cd).sub(_anc); // offset from the anchor
+    // (smoothed in the view's own frame: across / up / back, so a change of bearing orbits round the dog rather than
+    // cutting in towards it)
+    _v.set(_cf.dot(_r3), _cf.dot(_u3), _cf.dot(_b3));
+    const ko = 1 - Math.exp(-dt * 3.2);
+    if (!cam.init) cam.off.copy(_v); else cam.off.lerp(_v, ko);
+    cam.init = true;
+    camera.position.copy(_anc).addScaledVector(_r3, cam.off.x).addScaledVector(_u3, cam.off.y).addScaledVector(_b3, cam.off.z);
+    camera.lookAt(_v.copy(camera.position).add(_f3));
     camera.updateMatrixWorld();
     ring.follow(camera.position, _v2.set(x, 0, L.z), Math.max(2.2 * Ld, 1.6 * h));
   }
@@ -610,7 +778,9 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     ring.update(dt, S.excite + (S.combo >= 3 ? 0.3 : 0), game.time);
   }
 
-  gfx.use({ scene, camera, update });
+  // (the 3D course is stepped by agility.js's update(dt), in the same tick as the game state it mirrors, so it also
+  // runs right under a test clock; the renderer only draws it)
+  gfx.use({ scene, camera });
   // place everything once so the first frame (and projections before it) is right
   L.prevX = X(S.dogX); update(0);
 
@@ -619,12 +789,12 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     return { x: (_v.x + 1) / 2 * W, y: (1 - _v.y) / 2 * H, behind: _v.z > 1 };
   }
   const v3 = {
-    scene, camera, d3, dims,
+    scene, camera, d3, dims, update,
     toScreen(px, hpx = 0, zpx = null) { return project(_v2.set(X(px), hpx * yM, zpx == null ? L.z : zpx * zK)); },
     flagPx(o, decoy) { const f = flagPts.find(q => q[0] === o && q[1] === !!decoy); return f ? project(f[2]) : { x: -999, y: -999, behind: true }; },
     dogPx(name = 'head') { return project(d3.anchor(name, _v2)); },
     dogZpx() { return L.z / zK; },
-    stats() { return { ...gfx.stats, xM, h, Ld, lg, vWant, fW, vn: +(L.vS / Math.sqrt(9.8 * lg)).toFixed(2), dogTris: d3.info && d3.info.tris, clr: { ...L.dbg } }; },
+    stats() { return { cam: { yaw: cam.yaw, pitch: cam.pitch, off: cam.off.toArray().map(v => +v.toFixed(2)), top: cam.top }, ...gfx.stats, xM, h, Ld, lg, vWant, fW, vn: +(L.vS / Math.sqrt(9.8 * lg)).toFixed(2), dogTris: d3.info && d3.info.tris, clr: { ...L.dbg } }; },
     dispose() {
       if (L.disposed) return;
       L.disposed = true;
@@ -632,7 +802,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
       ring.dispose();
       for (const t of tunnels) { t.geo.dispose(); t.mat.dispose(); }
       disposeTree(scene);
-      tunMat.dispose(); chalkTex.dispose(); blobT.dispose(); banTex.dispose(); chalkOff.dispose();
+      tunMat.dispose(); chalkTex.dispose(); blobT.dispose(); banTex.dispose(); chalkOff.dispose(); haloTex.dispose(); haloOn.dispose(); haloOff.dispose(); chalkOn.dispose(); haloGeo.dispose();
     },
   };
   return v3;

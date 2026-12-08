@@ -161,7 +161,8 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
 
   // ---- the 3D course (built once; agility3d reads S / obs every frame)
   const v3 = createAgility3D({ dog, S, obs, place: dogPlacement,
-    C: { START_X, FIRST, SPACING, TUN_W, WEAVE_N, WEAVE_GAP, SEE_L, SEE_PIV, LANE_OFF, FORK_AHEAD, FORK_LOCK, finishX, decoyDX } });
+    C: { START_X, FIRST, SPACING, TUN_W, WEAVE_N, WEAVE_GAP, SEE_L, SEE_PIV, LANE_OFF, FORK_AHEAD, FORK_LOCK, finishX, decoyDX,
+      view: () => ({ top: MAP_Y + MAP_H, bottom: laneY() }) } });
   // a number chip on top of a course pole (projected)
   function chip(ctx, p, n, o) {
     if (!p || p.behind || p.x < -30 || p.x > W + 30 || p.y < MAP_Y + MAP_H || p.y > laneY()) return;
@@ -236,6 +237,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
         }
       }
       fitZ(); S.camX = Math.max(0, S.dogX - (W / Z) * 0.3);
+      v3.update(dt);
     },
 
     draw(ctx) {

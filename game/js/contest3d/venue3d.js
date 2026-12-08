@@ -640,6 +640,7 @@ function fixHall(scene, owned, anim, R) {
 //   opts.mode 'intro': announcer at layout x ax, dog at dx, both on ground row gy; a slow establishing dolly-in.
 //   opts.mode 'practice': the dog alone at (W/2, gy), celebrating.
 //   view.layout({ gy, ax, dx, dogPx, top })   view.setRivals(field)   view.headPx() / view.announcerHeadPx()
+const PERSON_H = 1.35;   // the announcer's height in the intro (a toy-like show: people a little small beside the dogs)
 export function createVenueView(type, dog, opts = {}) {
   const C = CONTESTS[type] || CONTESTS.disc;
   const v = buildVenue(type);
@@ -672,6 +673,12 @@ export function createVenueView(type, dog, opts = {}) {
       const want = o.dogPx * sizeK;
       const tv = Math.tan(camera.fov * Math.PI / 360);
       st.D = hh * H / (2 * tv * want);
+      // intro: the camera is set by the announcer (one fixed size for everyone), so the dog beside them shows its
+      // true size: a corgi puppy comes up to the knee, an adult lab to the hip (a big dog may back the camera off)
+      if (person) {
+        const room = Math.max(90, o.gy - (o.headTop || 0) - 6);
+        st.D = Math.max(st.D, PERSON_H * H / (2 * tv * room));
+      }
       st.final = st.D;
       st.start = mode === 'intro' ? 1.9 : 1.15;
       view.place();
@@ -691,9 +698,8 @@ export function createVenueView(type, dog, opts = {}) {
       if (person) {
         // people read a little small beside the dogs (a toy-like show): find the spot where a 0.7-scale announcer is
         // personPx tall, keep it near the dog's depth, then scale to fit exactly (the head stays below headTop)
-        const sp = spotFor(camera, L.ax, 1.85 * 0.55, L.personPx || 200, L.gy - 60, L.gy + 10, new THREE.Vector3());
-        const want = Math.max(60, proj(camera, sp).y - (L.headTop || 0));
-        const ps = clamp(want / (1.85 * pxPerM(camera, sp)), 0.2, 1.1);
+        const sp = groundAt(camera, L.ax, L.gy - 4, new THREE.Vector3()) || new THREE.Vector3(-1, 0, 0);
+        const ps = PERSON_H / 1.85;
         person.root.scale.setScalar(ps);
         person.root.position.copy(sp); person.root.rotation.y = 0.5;
         pools.set(1, sp.x, sp.z, 0.7 * ps, 0.5 * ps);
@@ -742,7 +748,23 @@ export function createVenueView(type, dog, opts = {}) {
       const u = clamp(t / 1.6, 0, 1), e = 1 - Math.pow(1 - u, 3);
       const k = st.start + (1 - st.start) * e;
       if (Math.abs((L._k || 1) - k) > 1e-4 || u < 1) { L._k = k; view.place(); }
-      if (person) { person.wave = 0.6 + 0.4 * Math.sin(t * 2); person.update(dt, 0); }
+      if (person) {
+        // a little show: wave to the crowd, then an open-armed "here they are!" toward the dog, a nod while talking
+        const cyc = t % 5.2;
+        const present = cyc > 2.4 && cyc < 4.6 ? Math.min(1, (cyc - 2.4) * 3, (4.6 - cyc) * 3) : 0;
+        person.wave = 0; person.leashArm = 0; person.pet = 0;
+        person.lean = 0.05 * Math.sin(t * 5.5) * (1 - present) + 0.08 * present;
+        person.root.rotation.y = 0.5 + 0.25 * present + Math.sin(t * 0.8) * 0.06;
+        person.update(dt, 0);
+        // arms (set after the person's own update): the outer arm waves high to the crowd; on "here they are!" both
+        // arms open out toward the dog
+        const arms = personArms(person);
+        if (arms) {
+          const w = 1 - present, wv = Math.sin(t * 9) * 0.32;
+          arms.R.rotation.set(-0.15 * w - 0.75 * present, 0, (2.45 + wv) * w + 1.05 * present);
+          arms.L.rotation.set(-0.7 * present, 0, 0.1 * w - 0.55 * present);
+        }
+      }
       if (mode === 'practice') {
         jumpT -= dt;
         if (t > 0.3 && jumpT <= 0 && t < 4) { d3.setAction('jump', { loop: false }); jumpT = 2.2; }
@@ -762,4 +784,14 @@ export function createVenueView(type, dog, opts = {}) {
     },
   };
   return view;
+}
+
+// a person's two arm groups (people3d builds torso, legs, then the left and the right arm: one mesh each, hung at
+// shoulder height), found once
+function personArms(p) {
+  if (p._arms !== undefined) return p._arms;
+  const arms = [];
+  p.root.traverse(o => { if (o.isGroup && o !== p.root && o.children.length === 1 && o.children[0].isMesh && o.position.y > 1.2) arms.push(o); });
+  p._arms = arms.length >= 2 ? { L: arms[arms.length - 2], R: arms[arms.length - 1] } : null;
+  return p._arms;
 }

@@ -11,7 +11,7 @@ import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree } from
 import { drawCrowd } from '../contest/common.js';
 
 const TAU = Math.PI * 2;
-const FENCE_Z = -6.2, LANE_HW = 3.0;
+const FENCE_Z = -6.2;
 function seeded(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -70,10 +70,11 @@ function skyTex() {
 function crowdTex(seed) {
   return canvasTex(1024, 112, (c, w) => { drawCrowd(c, -10, w + 10, 70, seed * 1.7, 0, seed); }, { repeat: true });
 }
-function bandTex(rgb) { // soft band: faint near the dog, stronger at the far edge
-  return canvasTex(256, 8, (c, w, h) => {
-    const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, `rgba(${rgb},0.05)`); g.addColorStop(0.85, `rgba(${rgb},0.42)`); g.addColorStop(1, `rgba(${rgb},0.6)`);
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
+function bandTex(rgb) { // the reach band: a bright mint carpet with white edges, strongest toward the far end
+  return canvasTex(256, 64, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, `rgba(${rgb},0.4)`); g.addColorStop(0.8, `rgba(${rgb},0.7)`); g.addColorStop(1, `rgba(${rgb},0.85)`);
+    c.fillStyle = g; c.fillRect(0, 3, w, h - 6);
+    c.fillStyle = 'rgba(255,255,255,0.9)'; c.fillRect(0, 3, w, 3); c.fillRect(0, h - 6, w, 3);
   });
 }
 function zoneTex() {
@@ -111,6 +112,9 @@ export function buildDiscField({ S, M }) {
   scene.fog = new THREE.Fog('#e9f0dc', 60, 170);
   const R = seeded(41);
   const X = (m) => S * m; // game metres -> world x
+  // the lane, its lines and boards scale with the dog's field (a puppy's 10 m are a few world metres: a 6 m wide lane
+  // and big boards would dwarf them and the far-side boards would read as the wrong distance)
+  const K = S / 0.6, LANE_HW = Math.max(1.25, 3.0 * K), BK = Math.max(0.6, K);
 
   // ---- lawn
   const lawnT = lawnTex(); lawnT.repeat.set(260 / 6, 180 / 6);
@@ -132,17 +136,17 @@ export function buildDiscField({ S, M }) {
   for (const z of [-LANE_HW, LANE_HW]) mk.add(roundedBox(X(72) + 2, 0.012, 0.08, 0.005, 4, 2), '#f4f4e6', { p: [X(72) / 2 - 1, 0.006, z] });
   for (const m of BOARDS) {
     const c = m >= 40 ? '#ef8a6a' : m >= 20 ? '#ffd97a' : '#ffffff';
-    mk.add(cyl(0.025, 0.025, 1.2, 6), '#5a3d31', { p: [X(m), 0.6, -LANE_HW - 0.25] });
-    mk.add(new THREE.ConeGeometry(0.16, 0.42, 3).rotateZ(-Math.PI / 2).scale(1, 1, 0.25), c, { p: [X(m) + 0.2, 1.08, -LANE_HW - 0.25] });
+    mk.add(cyl(0.025, 0.025, 1.2, 6).scale(BK, BK, BK), '#5a3d31', { p: [X(m), 0.6 * BK, -LANE_HW - 0.2 * BK] });
+    mk.add(new THREE.ConeGeometry(0.16, 0.42, 3).rotateZ(-Math.PI / 2).scale(BK, BK, 0.25 * BK), c, { p: [X(m) + 0.2 * BK, 1.08 * BK, -LANE_HW - 0.2 * BK] });
     // the board's legs
-    for (const dx of [-0.32, 0.32]) mk.add(cyl(0.025, 0.03, 0.5, 5), '#8a6249', { p: [X(m) + dx, 0.25, -LANE_HW - 0.7] });
+    for (const dx of [-0.32, 0.32]) mk.add(cyl(0.025, 0.03, 0.5, 5).scale(BK, BK, BK), '#8a6249', { p: [X(m) + dx * BK, 0.25 * BK, -LANE_HW - 0.45 * BK] });
   }
   const marks = mk.mesh(vcMat({ roughness: 0.8 }), { cast: false, receive: true }); scene.add(marks);
   // number boards (one textured mesh: 7 quads into one atlas), turned to the camera's bearing
   const bT = boardsTex();
-  { const pos = [], uv = [], idx = []; const bw = 0.95, bh = 0.82;
+  { const pos = [], uv = [], idx = []; const bw = 0.95 * BK, bh = 0.82 * BK;
     BOARDS.forEach((m, i) => {
-      const cx = X(m), cz = -LANE_HW - 0.68, y0 = 0.32, a = -1.2, ux = Math.cos(a), uz = -Math.sin(a), b = pos.length / 3;
+      const cx = X(m), cz = -LANE_HW - 0.43 * BK, y0 = 0.32 * BK, a = -0.85, ux = Math.cos(a), uz = -Math.sin(a), b = pos.length / 3;
       for (const [sx, sy] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { pos.push(cx + sx * bw / 2 * ux, y0 + sy * bh, cz + sx * bw / 2 * uz); }
       uv.push(i / 7, 0, (i + 1) / 7, 0, (i + 1) / 7, 1, i / 7, 1);
       idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -185,7 +189,7 @@ export function buildDiscField({ S, M }) {
     for (const [ox, oy, r] of [[0, 1.75, 0.75], [-0.5, 1.35, 0.55], [0.55, 1.4, 0.58]]) sk.add(blob(r * s, r * s * 0.9, r * s, 10, 7), R() < 0.5 ? '#86bb84' : '#7cb27a', { p: [x + ox * s, oy * s, z], vary: 0.05 });
   }
   // a few trees and hedges on the near side and behind the handler, so the field feels enclosed
-  for (const [x, z, s] of [[-14, 6, 2.2], [-19, -1, 2.6], [-12, 13, 2.4], [34, 22, 2.8], [52, 18, 2.4]]) {
+  for (const [x, z, s] of [[-27, 9, 2.2], [-31, -1, 2.6], [-24, 19, 2.4], [34, 22, 2.8], [52, 18, 2.4]]) {
     sk.add(cyl(0.12 * s, 0.17 * s, 1.4 * s, 6), '#8a6249', { p: [x, 0.7 * s, z] });
     for (const [ox, oy, r] of [[0, 1.75, 0.75], [-0.5, 1.35, 0.55], [0.55, 1.4, 0.58]]) sk.add(blob(r * s, r * s * 0.9, r * s, 10, 7), R() < 0.5 ? '#86bb84' : '#7cb27a', { p: [x + ox * s, oy * s, z], vary: 0.05 });
   }
@@ -227,14 +231,19 @@ export function buildDiscField({ S, M }) {
   sock.position.set(WS.x, WS.y, WS.z); scene.add(sock);
 
   // ---- live markers
-  const reachT = bandTex('140,225,110');
+  const reachT = bandTex('222,255,176');
   const reach = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ map: reachT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   reach.position.y = 0.012; reach.renderOrder = 2; scene.add(reach);
   const ek = kit();
-  ek.add(roundedBox(0.09, 0.016, LANE_HW * 2 - 0.3, 0.006, 4, 2), '#2f7a45', { p: [0, 0.01, 0] });
-  ek.add(cyl(0.03, 0.03, 1.5, 6), '#5a3d31', { p: [0, 0.75, -LANE_HW + 0.35] });
-  ek.add(new THREE.ConeGeometry(0.22, 0.6, 3).rotateZ(-Math.PI / 2).scale(1, 1, 0.25), '#5fae6e', { p: [0.3, 1.3, -LANE_HW + 0.35] });
+  // the reach edge: a bold white-and-green line across the lane and a tall green flag on the near side (by the camera)
+  ek.add(roundedBox(0.16 * BK, 0.018, LANE_HW * 2 - 0.2, 0.006, 4, 2), '#ffffff', { p: [0, 0.011, 0] });
+  ek.add(roundedBox(0.09 * BK, 0.02, LANE_HW * 2 - 0.2, 0.006, 4, 2), '#2f7a45', { p: [0.1 * BK, 0.012, 0] });
   const reachEdge = ek.mesh(vcMat({ roughness: 0.7 }), { cast: false, receive: false }); scene.add(reachEdge);
+  const fk = kit();   // (the flag is its own mesh: it stands only while you aim, never in the chase camera's face)
+  fk.add(cyl(0.035, 0.035, 1.5, 6).scale(BK, BK, BK), '#5a3d31', { p: [0, 0.75 * BK, LANE_HW - 0.15] });
+  fk.add(new THREE.ConeGeometry(0.26, 0.7, 3).rotateZ(-Math.PI / 2).scale(BK, BK, 0.25 * BK), '#3f9a54', { p: [0.35 * BK, 1.3 * BK, LANE_HW - 0.15] });
+  fk.add(blob(0.07, 0.07, 0.07, 6, 4).scale(BK, BK, BK), '#ffd97a', { p: [0, 1.52 * BK, LANE_HW - 0.15] });
+  const reachFlag = fk.mesh(vcMat({ roughness: 0.7 }), { cast: false, receive: false }); scene.add(reachFlag);
   const zoneT = zoneTex();
   const zone = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ map: zoneT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
   zone.position.y = 0.014; zone.scale.z = LANE_HW * 2 - 0.4; zone.renderOrder = 3; zone.visible = false; scene.add(zone);
@@ -267,7 +276,7 @@ export function buildDiscField({ S, M }) {
   const rim = new THREE.DirectionalLight('#eef6ff', 1.1); rim.position.set(30, 6, -30); scene.add(rim, rim.target);
 
   const F = {
-    scene, discMesh, discR: 1.0, discH: 0.21,
+    scene, discMesh, discR: 1.0, discH: 0.21, laneHW: LANE_HW, flagH: 1.6 * BK,
     crowdHop(ex, T) {
       crowd.forEach((m, i) => { m.position.y = m.userData.baseY + (ex > 0.02 ? Math.max(0, Math.sin(T * 9 + i * 2.1)) * 0.12 * ex : Math.sin(T * 1.5 + i) * 0.01); });
     },
@@ -284,8 +293,8 @@ export function buildDiscField({ S, M }) {
         const x0 = st.dim.homeRoot - 0.4, x1 = st.gx(st.G.X0 + S.reachM * st.G.M);
         const live = S.phase === 'ready' || S.phase === 'intro';
         reach.position.x = x0; reach.scale.set(Math.max(0.1, x1 - x0), 1, LANE_HW * 2 - 0.2);
-        reach.material.opacity = live ? 0.85 + 0.15 * Math.sin(T * 3) : 0.4;
-        reachEdge.position.x = x1; reachEdge.scale.y = live ? 1 : 0.6;
+        reach.material.opacity = live ? 0.88 + 0.12 * Math.sin(T * 3) : 0.6;
+        reachEdge.position.x = reachFlag.position.x = x1; reachFlag.visible = live;
       }
       zone.visible = !!S.zone && !done;
       if (S.zone) { zone.position.x = st.gx(S.zone.x0); zone.scale.x = st.gx(S.zone.x0 + S.zone.w) - st.gx(S.zone.x0); zone.material.opacity = 0.75 + 0.25 * Math.sin(T * 4); }

@@ -263,6 +263,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     S.rest = !ok ? 'stand' : it0.kind === 'hold' ? 'sit' : restPose(it0.ids[it0.ids.length - 1]);
     S.marks.push({ id: seq[S.i], name: itemName(item()), kind: item().kind, pts, ok }); S.total += pts; S.hold = null;
     S.card = { pts, t: 0 }; S.judgeLine = line;
+    S.react = { ok, n: S.marks.length };   // (3D: the dog / judge react; a missed cue reads as a confused dog)
     S.phase = 'perform'; S.t = 0;
     if (ok) {
       { const q = dogFx(); S.fx.burst(q.x, q.y, 'star', pts >= 9 ? 18 : 10); } S.applause = pts >= 8 ? 1 : 0.5;
@@ -423,6 +424,16 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     if (!jd.behind && jd.y < mY - 10) text(ctx, 'JUDGE', jd.x, jd.y, { size: Math.max(11, Math.min(16, (mY - jh.y) * 0.06)), color: PAL.cocoa });
     if (S.card && S.card.t < 1.8) { const hp = stage.judgeHandPx(); scoreCard(ctx, Math.min(W - 54, hp.x + 8), Math.max(150, hp.y - 50)); }
     S.fx.draw(ctx);
+    // a missed cue: a puzzled "?" pops over the dog's head
+    if (S.phase === 'perform' && S.react && !S.react.ok && stage.confused()) {
+      const a = stage.abovePx(), k = Math.min(1, (S.t - 0.25) * 5);
+      if (k > 0) {
+        ctx.save(); ctx.translate(a.x + 26, a.y - 8 + Math.sin(t * 5) * 3); ctx.rotate(0.15 + Math.sin(t * 3) * 0.08); ctx.scale(k, k);
+        panel(ctx, -17, -19, 34, 38, { fill: '#fff', r: 14, shadow: false });
+        text(ctx, '?', 0, 1, { size: 28, color: PAL.terracotta });
+        ctx.restore();
+      }
+    }
     const sh = S.hold && S.hold.shake > 0 ? S.hold.shake : 0;
     if (sh > 0) {
       const c = stage.centerPx(), hd = stage.headPx(), r = stage.rootPx(), half = Math.max(40, Math.abs(r.y - hd.y) * 0.6);

@@ -422,32 +422,91 @@ function venueCard(ctx, type, x, y, w, h, dog, left) {
   }
 }
 
+// Painted venue vignettes on the hub's venue cards: little layered scenes of each ground (gently animated).
 function vignette(ctx, type, x, y, w, h, t) {
-  const C = CONTESTS[type];
+  const blob = (cx, cy, rx, ry, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 7); ctx.fill(); };
+  const cloud = (cx, cy, k) => { ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.beginPath(); ctx.arc(cx, cy, 9 * k, 0, 7); ctx.arc(cx + 12 * k, cy - 4 * k, 12 * k, 0, 7); ctx.arc(cx + 25 * k, cy, 8 * k, 0, 7); ctx.rect(cx, cy, 25 * k, 8 * k); ctx.fill(); };
   if (type === 'disc') {
-    const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#8fcbe8'); g.addColorStop(1, '#e7f4fa');
+    // Windmill Hill Meadow: sky, sun, drifting clouds, two hills, a turning windmill, a fence, dandelions, a disc in flight
+    const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#7fc3e6'); g.addColorStop(0.65, '#d9eef7'); g.addColorStop(1, '#f3f8ea');
     ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = '#9ed27f'; ctx.beginPath(); ctx.ellipse(x + w * 0.5, y + h * 1.05, w * 0.9, h * 0.35, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + 30, y + 26, 10, 0, 7); ctx.arc(x + 44, y + 22, 13, 0, 7); ctx.arc(x + 58, y + 27, 9, 0, 7); ctx.fill();
-    const u = (t * 0.4) % 1, dx = x + 14 + u * (w - 28), dy = y + h * 0.6 - Math.sin(u * Math.PI) * h * 0.35;
-    venueIcon(ctx, 'disc', dx, dy, 0.8, t);
+    blob(x + w * 0.8, y + h * 0.2, 15, 15, '#ffe7a0'); blob(x + w * 0.8, y + h * 0.2, 10, 10, '#fff3c4');
+    cloud(x + ((t * 6) % (w + 60)) - 40, y + h * 0.16, 0.8); cloud(x + ((t * 4 + w * 0.6) % (w + 60)) - 40, y + h * 0.33, 0.6);
+    blob(x + w * 0.25, y + h * 0.8, w * 0.6, h * 0.3, '#b6dc94');
+    // windmill on the far hill
+    const mx = x + w * 0.72, my = y + h * 0.6;
+    ctx.fillStyle = '#f6ead6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(mx - 9, my + 12); ctx.lineTo(mx - 5, my - 18); ctx.lineTo(mx + 5, my - 18); ctx.lineTo(mx + 9, my + 12); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#c9604a'; ctx.beginPath(); ctx.moveTo(mx - 7, my - 17); ctx.lineTo(mx, my - 26); ctx.lineTo(mx + 7, my - 17); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.translate(mx, my - 18); ctx.rotate(t * 1.2);
+    for (let k = 0; k < 4; k++) { ctx.rotate(Math.PI / 2); ctx.fillStyle = '#fff6ea'; ctx.fillRect(-2.5, -24, 5, 22); ctx.strokeRect(-2.5, -24, 5, 22); }
+    ctx.restore();
+    blob(x + w * 0.85, y + h * 0.95, w * 0.75, h * 0.3, '#93cc72');
+    // fence
+    ctx.strokeStyle = '#a77a55'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(x, y + h * 0.76); ctx.lineTo(x + w, y + h * 0.73); ctx.moveTo(x, y + h * 0.82); ctx.lineTo(x + w, y + h * 0.79); ctx.stroke();
+    for (let k = 0; k < 6; k++) { const fx = x + 8 + k * w / 5.5; ctx.beginPath(); ctx.moveTo(fx, y + h * 0.7); ctx.lineTo(fx, y + h * 0.87); ctx.stroke(); }
+    ctx.fillStyle = '#86c265'; ctx.fillRect(x, y + h * 0.86, w, h);
+    for (let k = 0; k < 9; k++) { const dx = x + 8 + ((k * 37) % (w - 12)), dy = y + h * (0.9 + (k % 3) * 0.03); blob(dx, dy, 3, 3, k % 2 ? '#fff6ea' : '#ffd97a'); }
+    // the disc in a long arc with a dotted trail
+    const u = (t * 0.35) % 1, arc = (q) => ({ px: x + 10 + q * (w - 20), py: y + h * 0.62 - Math.sin(q * Math.PI) * h * 0.42 });
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    for (let k = 1; k < 6; k++) { const q = arc(Math.max(0, u - k * 0.03)); ctx.beginPath(); ctx.arc(q.px, q.py, 2.2 - k * 0.3, 0, 7); ctx.fill(); }
+    const q = arc(u); venueIcon(ctx, 'disc', q.px, q.py, 0.7, t);
   } else if (type === 'obedience') {
-    const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#5b3a52'); g.addColorStop(1, '#a8708a');
+    // Lantern Hall: velvet curtains, glowing lanterns on a string, a spotlit plank stage, the crowd in silhouette
+    const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#4e2f47'); g.addColorStop(1, '#8a5470');
     ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(30,16,28,0.55)';
+    for (let k = 0; k < 9; k++) { const cx = x + 6 + k * (w - 12) / 8, cy = y + h * 0.6 + (k % 2) * 3; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, 7); ctx.fill(); ctx.fillRect(cx - 8, cy + 4, 16, 14); }
+    const sp = ctx.createRadialGradient(x + w / 2, y + h * 0.82, 4, x + w / 2, y + h * 0.82, w * 0.5);
+    sp.addColorStop(0, 'rgba(255,236,190,0.55)'); sp.addColorStop(1, 'rgba(255,236,190,0)');
     ctx.fillStyle = '#c98a55'; ctx.fillRect(x, y + h * 0.72, w, h);
-    for (let i = 0; i < 3; i++) { ctx.fillStyle = ['#ffd97a', '#f7b98b', '#f4a7b9'][i]; ctx.beginPath(); ctx.ellipse(x + w * (0.22 + i * 0.28), y + 22 + Math.sin(t * 1.5 + i) * 2, 10, 12, 0, 0, 7); ctx.fill(); }
-    ctx.fillStyle = '#8e2f3c'; ctx.fillRect(x, y, 14, h); ctx.fillRect(x + w - 14, y, 14, h);
-    drawRosette(ctx, x + w / 2, y + h * 0.55, 0.9, 1, t);
+    ctx.strokeStyle = 'rgba(110,63,36,0.45)'; ctx.lineWidth = 1;
+    for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x, y + h * (0.72 + k * 0.07)); ctx.lineTo(x + w, y + h * (0.72 + k * 0.07)); ctx.stroke(); }
+    ctx.fillStyle = sp; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(255,240,200,0.12)'; ctx.beginPath(); ctx.moveTo(x + w * 0.42, y); ctx.lineTo(x + w * 0.58, y); ctx.lineTo(x + w * 0.8, y + h * 0.9); ctx.lineTo(x + w * 0.2, y + h * 0.9); ctx.fill();
+    ctx.strokeStyle = '#3b2a22'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, y + 10); ctx.quadraticCurveTo(x + w / 2, y + 30, x + w, y + 10); ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const lx = x + w * (0.14 + i * 0.24), ly = y + 18 + Math.sin(i / 3 * Math.PI) * 9 + Math.sin(t * 1.5 + i) * 1.5;
+      const gl = ctx.createRadialGradient(lx, ly + 8, 1, lx, ly + 8, 20); gl.addColorStop(0, 'rgba(255,220,150,0.5)'); gl.addColorStop(1, 'rgba(255,220,150,0)');
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(lx, ly + 8, 20, 0, 7); ctx.fill();
+      blob(lx, ly + 8, 8, 10, ['#ffd97a', '#f7b98b', '#f4a7b9', '#fff0c8'][i]);
+    }
+    // curtains with folds
+    for (const side of [0, 1]) {
+      const cx = side ? x + w - 20 : x;
+      ctx.fillStyle = '#9b2f42'; ctx.fillRect(cx, y, 20, h);
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'; for (let k = 0; k < 3; k++) ctx.fillRect(cx + 3 + k * 6, y, 2, h);
+    }
+    ctx.fillStyle = '#9b2f42'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + 8);
+    for (let k = 8; k >= 0; k--) ctx.quadraticCurveTo(x + (k + 0.5) * w / 8, y + 14, x + k * w / 8, y + 8);
+    ctx.fill();
+    // a rosette on a little stand, centre stage
+    ctx.fillStyle = '#7a4a2b'; roundRect(ctx, x + w / 2 - 16, y + h * 0.78, 32, 10, 3); ctx.fill();
+    drawRosette(ctx, x + w / 2, y + h * 0.56, 0.85, 1, t);
   } else {
-    const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#a6d8ef'); g.addColorStop(1, '#e9f6ee');
+    // Cloverbrook Arena: sky, hills, a striped tunnel, weave poles, a hurdle, flags, clover grass
+    const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#9dd3ee'); g.addColorStop(1, '#eaf6ee');
     ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = '#93cf7c'; ctx.fillRect(x, y + h * 0.66, w, h);
-    // little hurdle + tunnel
-    ctx.fillStyle = '#6f8fc9'; roundRect(ctx, x + w * 0.52, y + h * 0.44, w * 0.42, h * 0.26, 14); ctx.fill();
-    ctx.fillStyle = '#f2c14e'; for (let k = 0; k < 3; k++) ctx.fillRect(x + w * 0.56 + k * w * 0.12, y + h * 0.44, w * 0.04, h * 0.26);
-    venueIcon(ctx, 'agility', x + w * 0.27, y + h * 0.6, 1, t);
+    cloud(x + ((t * 5 + 30) % (w + 60)) - 40, y + h * 0.18, 0.7);
+    blob(x + w * 0.7, y + h * 0.68, w * 0.6, h * 0.2, '#b6dc94');
+    for (let k = 0; k < 5; k++) { const fx = x + 10 + k * (w - 20) / 4; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(fx, y + h * 0.56); ctx.lineTo(fx, y + h * 0.36); ctx.stroke(); ctx.fillStyle = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose][k]; ctx.beginPath(); ctx.moveTo(fx, y + h * 0.36); ctx.lineTo(fx + 10 + Math.sin(t * 3 + k) * 2, y + h * 0.4); ctx.lineTo(fx, y + h * 0.44); ctx.fill(); }
+    ctx.fillStyle = '#86c265'; ctx.fillRect(x, y + h * 0.62, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'; for (let k = 0; k < 4; k++) ctx.fillRect(x, y + h * (0.66 + k * 0.09), w, h * 0.045);
+    // tunnel
+    const tx = x + w * 0.5, ty = y + h * 0.5, tw = w * 0.46, th = h * 0.26;
+    ctx.fillStyle = '#5f7fbf'; roundRect(ctx, tx, ty, tw, th, th / 2); ctx.fill();
+    ctx.fillStyle = '#f2c14e'; for (let k = 0; k < 4; k++) ctx.fillRect(tx + 8 + k * tw / 4.3, ty, tw * 0.07, th);
+    ctx.fillStyle = '#2f3f66'; ctx.beginPath(); ctx.ellipse(tx + 5, ty + th / 2, 6, th / 2 - 2, 0, 0, 7); ctx.fill();
+    // weave poles
+    for (let k = 0; k < 5; k++) { const px = x + w * 0.1 + k * 9, py = y + h * 0.9; ctx.fillStyle = k % 2 ? '#fff6ea' : PAL.coral; ctx.fillRect(px - 1.8, py - h * 0.3, 3.6, h * 0.3); }
+    // hurdle
+    const hx = x + w * 0.48, hy = y + h * 0.88;
+    ctx.fillStyle = '#fff6ea'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.5;
+    ctx.fillRect(hx, hy - 30, 4, 30); ctx.fillRect(hx + 40, hy - 30, 4, 30);
+    ctx.fillStyle = PAL.coral; ctx.fillRect(hx, hy - 20, 44, 5); ctx.strokeRect(hx, hy - 20, 44, 5);
   }
-  void C;
 }
 
 function shelf(ctx, x, y, w, h) {
@@ -636,7 +695,9 @@ function resultsGeom(sm = S.summary) {
   const bannerY = boardY - 74 - (rv ? quoteH + 4 : 0);
   return { rows, rowH, prog, by, ph, prizeY, boardY, quoteH, quoteY, bannerY, baseY: bannerY - 10 };
 }
-function resultsLayout() { return { baseY: resultsGeom().baseY + 6, top: 112 }; }
+// (3D) room kept above the podium for the big place ribbon, when the screen is tall enough
+function ribbonRoom() { return clamp((resultsGeom().baseY - 112 - 290) * 0.55, 0, 128); }
+function resultsLayout() { return { baseY: resultsGeom().baseY + 6, top: 112 + ribbonRoom() }; }
 function drawResults(ctx) {
   const sm = S.summary, C = CONTESTS[sm.type], t = game.time, T = S.t, now = game.now();
   const pod = view('results');
@@ -679,7 +740,7 @@ function drawResults(ctx) {
     else { ctx.globalAlpha = 0.9 * k; participationRibbon(ctx, W / 2, cy - 30, big, t); }
     ctx.restore();
   }
-  if (pod) podiumOverlays(ctx, pod, sm, T, t);
+  if (pod) { podiumOverlays(ctx, pod, sm, T, t); placeRibbon(ctx, sm, T, t, pod.contentTop()); }
   else drawCrowd(ctx, -10, W + 10, crowdY + 40, t, T > 1.8 && sm.place <= 3 ? 1 : 0.2, 11);
   const order = pod ? [] : [1, 0, 2]; // 2nd, 1st, 3rd
   const stepH = [150 * ps, 108 * ps, 78 * ps];
@@ -874,17 +935,37 @@ function podiumOverlays(ctx, pod, sm, T, t) {
     ctx.fillStyle = PLACE_FILL[rank]; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(b.x0 + 6, b.top + 4, 17, 0, 7); ctx.fill(); ctx.stroke();
     text(ctx, String(rank + 1), b.x0 + 6, b.top + 5, { size: 18, color: PAL.cocoa });
-    if (fh > 40) {
-      const k = rank > 0 ? 0.62 : 0.5; // (2nd / 3rd: below the rosette pinned on the block)
-      text(ctx, e.dog, b.x, b.top + Math.min(30, fh * 0.28), { size: 18, maxWidth: bw - 16, stroke: { color: 'rgba(255,255,255,0.75)', width: 4 } });
-      if (fh > 70) text(ctx, e.result.label, b.x, b.top + Math.max(54, fh * (rank ? 0.86 : k + 0.2)), { size: 14, color: PAL.cocoa, maxWidth: bw - 10, weight: 700 });
+    if (fh > 30) {
+      // name, then the score on a cream pill right under it (readable on every block colour)
+      const ny = b.top + Math.min(26, Math.max(16, fh * 0.26));
+      text(ctx, e.dog, b.x, ny, { size: 18, maxWidth: bw - 16, stroke: { color: 'rgba(255,255,255,0.75)', width: 4 } });
+      const sy = Math.min(b.bottom - 14, ny + 25);
+      ctx.font = font(15); const pw = Math.min(bw - 12, ctx.measureText(e.result.label).width + 18);
+      ctx.fillStyle = 'rgba(255,250,240,0.92)'; ctx.strokeStyle = 'rgba(90,61,49,0.45)'; ctx.lineWidth = 1.5;
+      roundRect(ctx, b.x - pw / 2, sy - 11, pw, 22, 11); ctx.fill(); ctx.stroke();
+      text(ctx, e.result.label, b.x, sy + 1, { size: 15, color: PAL.ink, maxWidth: pw - 10 });
     }
   }
   const y = pod.youTop();
   if (y && T > 1.4) {
-    const hop = sm.place <= 3 && T > 1.8 ? 0 : Math.sin(t * 3) * 3, yy = y.y - 30 + hop;
+    const hop = Math.sin(t * 3) * 2, yy = y.y - 26 + hop;
     ctx.fillStyle = PAL.terracotta; ctx.beginPath(); ctx.moveTo(y.x - 12, yy + 12); ctx.lineTo(y.x + 12, yy + 12); ctx.lineTo(y.x, yy + 28); ctx.fill();
     text(ctx, 'YOU', y.x, yy, { size: 16, color: PAL.terracotta, stroke: { color: '#fff', width: 5 } });
   }
+}
+// The big place ribbon over the 3D podium (as on the 2D podium): your place, popping in when the placings land.
+function placeRibbon(ctx, sm, T, t, ctop) {
+  if (T < 1.8) return;
+  // in the free band between the subtitle and the podium group (centred in it when the podium frames narrow)
+  const free = Math.max(ribbonRoom(), (ctop || 0) - 112 - 6), k = easeOut(Math.min(1, (T - 1.8) * 3));
+  const big = free >= 70, s0 = big ? Math.min(1.9, (free - 8) / 73) : 0.95, s = s0 * (0.5 + 0.5 * k);
+  const x = big ? W / 2 : 64, y = big ? 112 + free / 2 - 5 * s0 + Math.sin(t * 2) * 2 : 66;
+  ctx.save(); ctx.globalAlpha = k;
+  const glow = ctx.createRadialGradient(x, y, 6, x, y, 70 * s); glow.addColorStop(0, 'rgba(255,240,180,0.75)'); glow.addColorStop(1, 'rgba(255,240,180,0)');
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, 70 * s, 0, 7); ctx.fill();
+  if (sm.place <= 3) {
+    drawRosette(ctx, x, y, s, sm.place, t);
+  } else participationRibbon(ctx, x, y + 6 * s, s * 1.05, t);
+  ctx.restore();
 }
 void font; void makeRng; void ui;

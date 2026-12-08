@@ -1,7 +1,8 @@
-// Results podium in 3D, set in the event's own venue: three blocks rise (3rd, 2nd, 1st), the top three dogs drop onto
-// them (your dog in full detail, rivals light: lod 1), rosettes and a trophy pop onto the blocks, your prize floats
-// above when there is room, the crowd cheers and confetti flies when you place. If your dog placed lower it sits on the
-// floor beside the podium, framed with it. All text stays a 2D overlay drawn by contest.js from the projected
+// Results podium in 3D, set in the event's own venue: three blocks rise (3rd, 2nd, 1st), each dog riding its block up
+// with a small hop as it settles (your dog in full detail, rivals light: lod 1), rosettes and a trophy (beside the
+// winner) pop onto the blocks, the crowd cheers and confetti flies when you place. If your dog placed lower it sits on
+// the floor beside the podium with you crouched next to it: ears down, then a pat and a small wag. (Your place ribbon
+// is a big 2D overlay drawn by contest.js.) All text stays a 2D overlay drawn by contest.js from the projected
 // positions this module returns.
 //   const pod = createPodium3D(summary)        summary from settleContest (entrants sorted by place, .place, .type)
 //   pod.layout({ baseY, top })                 podium base on screen row baseY; nothing (YOU marker included) above `top`
@@ -12,7 +13,8 @@
 import { gfx, THREE } from '../gfx/gfx.js';
 import { W, H } from '../config.js';
 import { createDog3D } from '../dog3d/dog3d.js';
-import { buildVenue, aim, proj, makeRosette, makeTrophy, makeConfetti, makeContacts, rosetteInto, trophyInto, trophyMat } from './venue3d.js';
+import { buildVenue, aim, proj, makeConfetti, makeContacts, rosetteInto, trophyInto, trophyMat } from './venue3d.js';
+import { makePerson, YOU } from '../walk3d/people3d.js';
 import { kit, vcMat, roundedBox, disposeTree } from '../room3d/kit.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -52,11 +54,6 @@ export function createPodium3D(sm) {
   trophyInto(dk, m4(BX[0] + 0.29, BH[0] + 0.03, 0.04, -0.4, 0, CUP));
   const deco = dk.mesh(trophyMat(), { cast: false, receive: false });
   deco.visible = false; v.scene.add(deco);
-  // your prize, floating above the podium when there is room for it
-  const prize = sm.place === 1 ? makeTrophy(1) : makeRosette(Math.min(4, sm.place), 1);
-  prize.castShadow = false;
-  const PRIZE_H = sm.place === 1 ? 0.4 : 0.32, PRIZE_DY = sm.place === 1 ? -0.18 : 0.04;
-  prize.visible = false; v.scene.add(prize);
   const confetti = makeConfetti(160); v.scene.add(confetti.mesh);
 
   // ---- dogs: top three on the blocks; your dog on the floor beside the podium if it placed lower
@@ -79,13 +76,40 @@ export function createPodium3D(sm) {
   }
   for (let r = 0; r < 3 && r < sm.entrants.length; r++) addDog(sm.entrants[r], r);
   const low = lowYou ? addDog(sm.entrants[youIdx], youIdx) : null;
-  const LOW_X = 1.5 * BW + GAP + 0.12, LOW_Z = 0.12;
-  if (low) { low.lx = LOW_X + low.len * 0.36; low.g.position.set(low.lx, 0, LOW_Z); low.face = -0.2; low.d3.setExpression('happy'); }
+  // (on the floor just in front of the 3rd block's right corner: keeps the whole group narrow, so it frames large)
+  const LOW_X = 1.5 * BW + GAP, LOW_Z = BD / 2 + 0.16 + (low ? low.len * 0.12 : 0);
+  if (low) { low.lx = LOW_X + low.len * 0.12; low.g.position.set(low.lx, 0, LOW_Z); low.face = -0.35; low.d3.setExpression('neutral'); low.d3.setWag(0.3); }
+  // ...with you (the handler) crouched beside it: a pat on the head once the placings are out
+  let handler = null;
+  if (low) {
+    handler = makePerson(YOU); handler.pose = 'crouch';
+    handler.root.traverse(o => { if (o.isMesh) o.castShadow = false; });
+    const hs = Math.max(0.42, low.hh * 1.25 / 1.45);
+    handler.root.scale.setScalar(hs);
+    // kneeling just behind and to the right of the dog (keeps the framing narrow), turned toward it and the camera
+    handler.root.position.set(low.lx + low.len * 0.42 + 0.12 * hs, 0, LOW_Z - Math.max(0.22, low.len * 0.4));
+    handler.root.rotation.y = -0.75;
+    handler.w = 0.62 * hs;
+    v.scene.add(handler.root);
+  }
   const youDog = dogs.find(d => d.you) || null;
+  // your dog off the podium: ears down and a sit when the placings land, a look up at you as you pat it, a small wag
+  function lowReact(d, dt) {
+    const ph = T < 1.8 ? 0 : T < 2.7 ? 1 : 2;
+    if (ph !== d.ph) {
+      d.ph = ph;
+      if (ph === 1) { d.d3.setExpression('sad'); d.d3.setWag(0); d.d3.setAction('sit'); }
+      if (ph === 2) { d.d3.setExpression('happy'); d.d3.setWag(0.45); }
+    }
+    if (ph === 2 && handler) d.d3.lookAt(handler.head(_v2));
+    else d.d3.lookAt(ph === 1 ? _v2.copy(camera.position).setY(d.hh * 0.4) : camera.position);
+    d.d3.setPosture(ph === 1 ? { up: -0.5, tilt: 0.12 } : ph === 2 ? { tilt: -0.18 + Math.sin(t * 1.3) * 0.05 } : null);
+    void dt;
+  }
 
   let T = 0, t = 0, L = null, burst = 0;
   // the content box we frame: block fronts, every dog standing tall (+ the YOU marker over yours)
-  const xL = BX[1] - BW / 2 - 0.06, xR = low ? low.lx + low.len * 0.42 + 0.06 : BX[2] + BW / 2 + 0.06;
+  const xL = BX[1] - BW / 2 - 0.06, xR = low ? Math.max(low.lx + low.len * 0.42, handler.root.position.x + handler.w * 0.5) + 0.04 : BX[2] + BW / 2 + 0.06;
   const p = {
     scene: v.scene, camera, venue: v,
     layout(o) {
@@ -93,35 +117,26 @@ export function createPodium3D(sm) {
       if (L && L.key === key) return;
       L = { ...o, key };
       const cx = (xL + xR) / 2;
-      const tops = dogs.map(d => ({ x: d.rank < 3 ? BX[d.rank] : d.lx, y: (d.rank < 3 ? BH[d.rank] : 0) + d.hh * 1.3, z: 0, you: d.you }));
+      const tops = dogs.map(d => ({ x: d.rank < 3 ? BX[d.rank] : d.lx, y: (d.rank < 3 ? BH[d.rank] : 0) + d.hh * 1.3, z: d.rank < 3 ? 0 : LOW_Z, you: d.you }));
+      if (handler) tops.push({ x: handler.root.position.x, y: 1.15 * handler.root.scale.x, z: handler.root.position.z, you: false });
       const fits = (D) => {
-        aim(camera, { D, p: 0.12, gy: o.baseY, cx, cz: BD / 2 });
-        const a = proj(camera, _v.set(xL, 0, BD / 2)).x, b = proj(camera, _v.set(xR, 0, BD / 2)).x;
+        aim(camera, { D, p: 0.12, gy: o.baseY, cx, cz: low ? LOW_Z : BD / 2 });
+        const a = proj(camera, _v.set(xL, 0, BD / 2)).x, b = proj(camera, _v.set(xR, 0, low ? LOW_Z : BD / 2)).x;
         if (a < 12 || b > W - 12) return false;
-        for (const q of tops) if (proj(camera, _v.set(q.x, q.y, q.z)).y - (q.you ? 44 : 8) < o.top) return false;
+        for (const q of tops) if (proj(camera, _v.set(q.x, q.y, q.z)).y - (q.you ? 34 : 8) < o.top) return false;
         return true;
       };
       let lo = 1, hi = 40;
       for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
       const D = hi; fits(D);
+      L.ctop = 1e9; for (const q of tops) L.ctop = Math.min(L.ctop, proj(camera, _v.set(q.x, q.y, q.z)).y - (q.you ? 34 : 8));
       // (the hall scales with the camera; outdoor venues stay life size, their props well behind the podium)
       if (VENUE_D[type]) v.setScale(D / VENUE_D[type], 0); else v.root.position.z = -3.5;
       v.fitWings(camera, 18);
-      // the prize floats in the space above the podium, if there is any (sized in proportion: never bigger than ~a dog)
-      let ceil = 1e9; for (const q of tops) ceil = Math.min(ceil, proj(camera, _v.set(q.x, q.y, q.z)).y - (q.you ? 44 : 8));
-      const room = ceil - o.top;
-      L.prize = null;
-      if (room > 70) {
-        const pxm = proj(camera, _v.set(0, 0, -0.3)).y - proj(camera, _v2.set(0, 1, -0.3)).y;
-        const wantPx = Math.min(room * 0.78, dogs[0] ? dogs[0].hh * pxm * 1.0 : 90, 120);
-        const sc = wantPx / (PRIZE_H * pxm);
-        // centred in the free space (world height of that row on the plane z = -0.3); a trophy stands on its base
-        const y0 = proj(camera, _v.set(0, 0, -0.3)).y, yc = (y0 - (o.top + room * 0.5)) / pxm;
-        L.prize = { pos: new THREE.Vector3(0, yc + PRIZE_DY * sc, -0.3), sc };
-      }
       v.lights.focus(_v.set(cx, 0.6, 0.3), Math.max(2.2, (xR - xL) * 0.75));
     },
     setTime(tt) { T = tt; },
+    contentTop() { return L ? L.ctop : null; },     // highest screen row the podium group uses (YOU tag included)
     update(dt) {
       t += dt;
       for (let r = 0; r < 3; r++) {
@@ -135,9 +150,10 @@ export function createPodium3D(sm) {
       const cheer = T > 1.8 && sm.place <= 3;
       for (const d of dogs) {
         if (d.rank < 3) {
+          // the dog rides its block up, then gives one small hop as the block settles
           const ap = clamp((T - APPEAR[d.rank]) * 4, 0, 1), h = BH[d.rank] * (0.2 + 0.8 * easeOut(ap));
-          const drop = (1 - easeOut(ap)) * 1.4;
-          d.g.position.set(BX[d.rank], h + drop, 0.02);
+          const hu = (T - APPEAR[d.rank] - 0.25) / 0.32, hop = hu > 0 && hu < 1 ? Math.sin(hu * Math.PI) * d.hh * 0.28 : 0;
+          d.g.position.set(BX[d.rank], h + hop, 0.02);
           d.g.visible = ap > 0;
           pools.set(d.pool, 0, 0, 0, 0);
         } else pools.set(d.pool, d.g.position.x, d.g.position.z, d.len * 0.8, d.len * 0.9);
@@ -148,18 +164,18 @@ export function createPodium3D(sm) {
           else if (d.d3.actionDone && d.d3.action === 'jump') d.d3.setAction('stand');
           d.d3.setWag(1);
         } else if (d.rank === 0 && T > 1.6 && d.d3.action === 'sit') d.d3.setAction('stand');
-        d.d3.lookAt(camera.position);
+        if (d === low) lowReact(d, dt);
+        else d.d3.lookAt(camera.position);
         d.g.rotation.y += (d.face + Math.sin(t * 0.6 + d.rank) * 0.05 - d.g.rotation.y) * Math.min(1, dt * 3);
         d.d3.update(dt, Date.now());
       }
-      // prize
-      if (L && L.prize && T > 1.8) {
-        const k = easeOut((T - 1.8) * 3);
-        prize.visible = true;
-        prize.position.copy(L.prize.pos); prize.position.y += Math.sin(t * 2) * 0.03 * L.prize.sc;
-        prize.scale.setScalar(L.prize.sc * k);
-        prize.rotation.y = Math.sin(t * 0.9) * 0.6;
-      } else prize.visible = false;
+      if (handler) {
+        // the pat: reach in, stroke a few times, then rest the hand
+        const pk = clamp((T - 2.5) * 2.5, 0, 1) * (T < 6.5 ? 1 : clamp(1 - (T - 6.5) * 2, 0, 1));
+        handler.pet = pk; if (pk > 0) { low.d3.anchor('head', _v2); _v2.y += low.hh * 0.12 + Math.sin(t * 6) * low.hh * 0.06 * pk; handler.petTarget = _v2; }
+        handler.lean = 0.1 + 0.08 * pk;
+        handler.update(dt, 0);
+      }
       // confetti bursts
       if (cheer) {
         burst -= dt;
@@ -175,14 +191,21 @@ export function createPodium3D(sm) {
       return { x: (a.x + c.x) / 2, top: a.y, x0: a.x, x1: c.x, bottom: c.y, visible: h > 1e-3 };
     },
     dogTop(rank) { const d = dogs.find(o => o.rank === rank); return d ? p.headTop(d) : null; },
-    youTop() { return youDog ? p.headTop(youDog) : null; },
+    // (the YOU tag follows the dog's resting head, not every hop: it sits just above it)
+    youTop() {
+      if (!youDog) return null;
+      youDog.g.updateMatrixWorld(true);
+      youDog.d3.root.localToWorld(youDog.d3.restAnchor('head', _v));
+      _v.y = youDog.g.position.y + youDog.hh * 1.22;
+      const q = proj(camera, _v); return { x: q.x, y: q.y };
+    },
     headTop(d) { d.d3.anchor('head', _v); _v.y += d.hh * 0.42; const q = proj(camera, _v); return { x: q.x, y: q.y }; },
     dispose() {
       for (const d of dogs) { d.d3.dispose(); d.g.removeFromParent(); }
       pools.dispose(); confetti.dispose();
       blocks.geometry.dispose(); blocks.dispose?.(); blocks.removeFromParent();
       deco.geometry.dispose(); deco.material.dispose(); deco.removeFromParent();
-      disposeTree(prize); prize.removeFromParent();
+      if (handler) handler.dispose();
       mat.dispose();
       v.dispose();
     },

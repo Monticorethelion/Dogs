@@ -24,9 +24,9 @@ const S_FIELD = 0.6;           // world metres per game metre for a big dog (kee
 // lunge that dog can make, the vertical map (anchored to the dog's own mouth height) and the horizontal one agree, and a
 // puppy's throws still read as a long run for a little dog.
 const fieldScale = (len) => clamp(0.8 * len, 0.26, S_FIELD);
-const FOV = 40, TANV = Math.tan(FOV * Math.PI / 360);
+const FOV = 50, TANV = Math.tan(FOV * Math.PI / 360);
 const CAM_YAW = 1.2;           // camera bearing: 0 = square side-on, PI/2 = straight down the field from behind
-const HAND_Z = -0.42;          // handler stands just off the lane (far side), throwing arm toward the camera
+const HAND_Z = -0.85;          // handler stands off the lane on the far side: a step further from the camera than the dog
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -77,7 +77,7 @@ export function createDiscStage({ dog, geom }) {
   const st = {
     heading: -Math.PI / 2 + 0.5, x: dim.homeRoot, lift: 0, vS: 0, act: 'stand', jumpWas: false, jumpT: 0,
     holding: false, held: null, catchOff: null, phase: null, cam: null, discMode: 'hand', missT: 0, sq: 0,
-    camT: new THREE.Vector3(), camD: 6, camYaw: CAM_YAW, camPitch: 0.3, fxT: 0, throwT: -1, trail: [],
+    camPos: new THREE.Vector3(), camD: 6, camYaw: CAM_YAW, camPitch: 0.3, fxT: 0, throwT: -1, trail: [],
     hc: 0, lunge: new THREE.Vector2(), mouthRel: new THREE.Vector3(), dOff: new THREE.Vector3(), meet: 0, approach: 0,
   };
 
@@ -120,10 +120,43 @@ export function createDiscStage({ dog, geom }) {
   function placeCam() {
     const B = camBasis(st.camYaw, st.camPitch);
     camera.aspect = gfx.aspect || W / H; camera.updateProjectionMatrix();
-    camera.position.copy(st.camT).addScaledVector(B.back, st.camD);
-    camera.lookAt(st.camT);
+    camera.position.copy(st.camPos);
+    camera.lookAt(_v.copy(st.camPos).add(B.fwd));
     camera.updateMatrixWorld();
   }
+  // Exact perspective fit. Each point p must land inside its own screen box [x0,x1] x [y0,y1] (logical px) and at least
+  // `near` in front of the camera. For a fixed bearing those are linear in the camera position (right, up, forward
+  // coordinates), so the closest camera that fits them all has a closed form: the forward coordinate is capped by every
+  // pair of opposing bounds, then right/up each get an interval.
+  function fitter(B, pts) {
+    const asp = gfx.aspect || W / H, tx = TANV * asp;
+    const P = pts.map(o => ({
+      R: o.p.dot(B.right), U: o.p.dot(B.up), F: o.p.dot(B.fwd), near: o.near || 0.4,
+      alo: ((o.x0 ?? 0) / W * 2 - 1) * tx, ahi: ((o.x1 ?? W) / W * 2 - 1) * tx,
+      bhi: (1 - 2 * (o.y0 ?? 0) / H) * TANV, blo: (1 - 2 * (o.y1 ?? H) / H) * TANV,
+    }));
+    let cf = Infinity;
+    for (const i of P) {
+      cf = Math.min(cf, i.F - i.near);
+      for (const j of P) {
+        if (j.ahi - i.alo > 1e-6) cf = Math.min(cf, ((i.R - i.alo * i.F) - (j.R - j.ahi * j.F)) / (j.ahi - i.alo));
+        if (j.bhi - i.blo > 1e-6) cf = Math.min(cf, ((i.U - i.blo * i.F) - (j.U - j.bhi * j.F)) / (j.bhi - i.blo));
+      }
+    }
+    const iv = (f) => {
+      let Lr = -Infinity, Ur = Infinity, Lu = -Infinity, Uu = Infinity;
+      for (const i of P) {
+        const z = i.F - f;
+        Lr = Math.max(Lr, i.R - i.ahi * z); Ur = Math.min(Ur, i.R - i.alo * z);
+        Lu = Math.max(Lu, i.U - i.bhi * z); Uu = Math.min(Uu, i.U - i.blo * z);
+      }
+      return { Lr, Ur, Lu, Uu };
+    };
+    return { cf, iv };
+  }
+  const box = (p, x0, x1, y0, y1, near) => ({ p, x0, x1, y0, y1, near });
+  const mid = (a, b) => (a <= b ? (a + b) / 2 : (a + b) / 2);
+  const clampIv = (v, a, b) => (a > b ? (a + b) / 2 : clamp(v, a, b));
 
   // ---- disc pose helpers
   function discToHand(hand = 'L') {
@@ -342,87 +375,97 @@ export function createDiscStage({ dog, geom }) {
     },
 
     camera3(dt, S, opt) {
-      // Look at a weighted middle of what matters, pull back until the points marked "fit" are in the play band (within
-      // limits that keep the dog a readable size), then a screen-space guard keeps the dog itself inside the band.
-      // The bearing swings from "behind the handler" (the throw flies away from us) to a side-on 3/4 view as the disc
-      // comes down to the dog, so the leap and the snap are seen from the side. Everything eases.
-      const ph = S.phase, dc = S.disc;
-      const dp = d3.root.position, hh = dim.head;
-      const dogC = new THREE.Vector3(dp.x, dp.y + hh * 0.55, 0);
-      const pts = [[dogC, 3, true]];
+      // Every phase is a list of points, each with the screen box it must stay inside; fitter() finds the closest camera
+      // on the phase's bearing that shows them all (exact perspective), the camera eases there, and then a hard guard
+      // re-fits the must-see points (the dog, and the flying disc) on the eased camera, so they are never off-screen.
+      // In flight the points are the disc, where it will be over the next ~0.6 s (its path is known at the throw), the
+      // dog and the spot it is running to: the camera leads the throw and the sprint instead of chasing them.
+      const ph = S.phase, dc = S.disc, gy = opt.gy;
+      const dp = d3.root.position, hh = dim.head, L = dim.len;
       const big = (px) => dim.h * H / (2 * TANV * px); // camera distance that shows the dog px tall
-      let yaw = 0.95, pitch = 0.26, k = 2.4, band = [215, H - 240], lead = 0, Dmin = big(150), Dmax = big(70), feetY = 0, feetX = 0;
-      const chest = new THREE.Vector3(0, 1.15, HAND_Z), hFeet = new THREE.Vector3(0, 0, HAND_Z);
+      const TOP = 150, BOT = H - 250;                   // play area: under the HUD, over the throw cards
+      const dogBox = (x0, x1, y0, y1, maxPx) => [
+        box(new THREE.Vector3(dp.x, dp.y + hh * 1.15, 0), x0, x1, y0, y1, big(maxPx)),
+        box(new THREE.Vector3(dp.x - L * 0.62, dp.y + hh * 0.4, 0), x0, x1, y0, y1, big(maxPx)),
+        box(new THREE.Vector3(dp.x + L * 0.62, dp.y + hh * 0.4, 0), x0, x1, y0, y1, big(maxPx)),
+        box(new THREE.Vector3(dp.x, dp.y - 0.01, L * 0.3), x0, x1, y0, y1, big(maxPx)),
+        box(new THREE.Vector3(dp.x, dp.y - 0.01, -L * 0.3), x0, x1, y0, y1, big(maxPx)),
+      ];
+      const hp = handler.root.position, headY = handler.head(_v).y + 0.22;
+      const handlerBox = (x0, x1, y0, y1) => [
+        box(new THREE.Vector3(hp.x - 0.25, headY, hp.z), x0, x1, y0, y1), box(new THREE.Vector3(hp.x + 0.25, headY, hp.z), x0, x1, y0, y1),
+        box(new THREE.Vector3(hp.x - 0.2, 0, hp.z + 0.2), x0, x1, y0, y1), box(new THREE.Vector3(hp.x + 0.25, 0, hp.z - 0.2), x0, x1, y0, y1),
+      ];
+      let yaw, pitch, k = 3, pts, guard, low = 0.6;
+      const flying = ph === 'flight' && dc && !dc.caught;
       if (ph === 'ready' || ph === 'intro') {
-        // the dog big and close, the handler's throwing arm beside it; while aiming, pull back to show the landing spot
-        pts[0][1] = 3;
-        pts.push([handler.hand(new THREE.Vector3()), 1.0, false], [new THREE.Vector3(0.1, 0.55, HAND_Z), 0.8, true]);
-        if (S.aim && S.preview) pts.push([new THREE.Vector3(gx(S.preview.x), 0, 0), 0.5, true]);
-        yaw = 0.72; pitch = 0.2; Dmin = big(150); Dmax = S.aim && S.preview ? big(60) : big(Math.min(120, 48 + 150 * dim.h));
-        feetY = H - 262; feetX = W * 0.66;
-      } else if (ph === 'flight' && dc) {
-        // follow the disc and the dog; pull back (not past a small dog) so a high throw stays in the frame
-        const mx = d3.root.position.x, gxD = gx(dc.x);
-        const tl = Math.abs(gxD - mx) / Math.max(0.6, Math.abs(SF * dc.vx / G.M));
-        const ap = dc.vy > 0 || S.t > 0.6 ? 1 - sm((tl - 0.25) / 0.9) : 0;
-        st.approach = Math.max(st.approach * Math.exp(-dt * 1), ap);
-        pts.push([discG.position.clone(), 1.4 * (1 - 0.5 * st.approach), true], [new THREE.Vector3(gxD, 0, 0), 0.5, false]);
-        yaw = 0.8 - 0.25 * st.approach; pitch = 0.22; k = 3.2; Dmax = big(44); band = [200, H - 230]; lead = 0.12 * (1 - st.approach);
-      } else if (ph === 'caught') {
-        yaw = 0.55; pitch = 0.2; k = 2.2; Dmin = big(160); Dmax = big(110); band = [230, H - 250];
+        // the handler whole on the left, the dog big in front, the reach band running away up the field to its flag;
+        // while aiming the landing spot and the top of the arc join in
+        yaw = ph === 'intro' ? 0.9 : 0.4; pitch = 0.2; k = 2.6; low = 0.7;
+        const xr = gx(G.X0 + S.reachM * G.M);
+        // (the intro is the overview out to the reach flag; ready comes in close; aiming pulls back to the landing spot)
+        pts = [...handlerBox(14, W * 0.5, TOP + 20, BOT), ...dogBox(W * 0.3, W - 18, TOP + 60, BOT, 210)];
+        if (ph === 'intro') pts.push(box(new THREE.Vector3(xr, F.flagH, F.laneHW), 30, W - 30, TOP + 30, BOT), box(new THREE.Vector3(xr, 0, -F.laneHW), 30, W - 30, TOP + 30, BOT));
+        if (S.aim && S.preview) {
+          pts.push(box(new THREE.Vector3(gx(S.preview.x), 0, 0), 30, W - 30, TOP + 20, BOT));
+          const ap = S.preview.arc && S.preview.arc.apex;
+          if (ap) { const ax = S.preview.arc.reduce((m, q) => (gy - q.y > gy - m.y ? q : m), S.preview.arc[0]); pts.push(box(w(ax.x, ap, new THREE.Vector3()), 30, W - 30, TOP, BOT)); }
+        }
+        guard = [...dogBox(8, W - 8, 112, H - 205, 1e3), ...(S.aim ? [box(handler.hand(new THREE.Vector3()), 10, W - 10, 112, H - 205)] : [])];
+      } else if (flying) {
+        // early: from behind the handler (the throw flies away up the screen); as it comes down, swing side-on
+        const tl = S.landing ? Math.max(0, S.landing.t - S.t) : 1;
+        const ap = sm(1 - (tl - 0.15) / 0.9);
+        st.approach = Math.max(st.approach, ap);
+        yaw = 1.05 - 0.4 * st.approach; pitch = 0.1 + 0.08 * st.approach; k = 4.5; low = 0.85;
+        const dBox = [30, W - 30, TOP - 10, BOT - 30];
+        pts = [box(discG.position.clone(), ...dBox), ...dogBox(24, W - 24, TOP + 30, BOT, 230)];
+        if (S.path) for (const q of S.path) if (q.t > S.t && q.t < S.t + 0.6) pts.push(box(w(q.x, gy - q.y, new THREE.Vector3()), ...dBox));
+        if (S.landing && tl < 1.1) {
+          // the catch spot: where the dog's mouth meets the disc (lead the sprint so the catch is never at the edge)
+          const lx = gx(S.landing.x);
+          pts.push(box(new THREE.Vector3(lx + L * 0.3, dim.m3 + dim.h * 0.3, 0), 40, W - 40, TOP + 20, BOT),
+            box(new THREE.Vector3(lx - L * 0.9, 0, 0), 40, W - 40, TOP + 20, BOT));
+        }
+        // the release: the handler whole in the shot (the camera never sits on his shoulder), then it eases in
+        if (S.t < 0.55) pts.push(...handlerBox(10, W - 10, TOP - 20, BOT));
+        guard = [box(discG.position.clone(), 22, W - 22, 116, H - 215), ...dogBox(10, W - 10, 116, H - 205, 1e3)];
+      } else if (ph === 'caught' || (ph === 'flight' && dc && dc.caught)) {
+        yaw = 0.55; pitch = 0.16; k = 2.4;
+        pts = dogBox(50, W - 50, 240, BOT, 190);
+        guard = dogBox(12, W - 12, 190, H - 205, 1e3);
       } else if (ph === 'missed' || ph === 'fetch') {
-        // keep the dropped disc and the dog in frame (the disc may be far past the dog)
-        // (from a little behind: the dog-to-disc line then runs up the tall screen instead of across the narrow one)
-        if (dc && !dc.caught) pts.push([discG.position.clone(), 2.2, true]);
-        yaw = 0.95; pitch = 0.26; k = 2.6; Dmin = big(140); Dmax = big(34); band = [240, H - 250];
+        yaw = 0.9; pitch = 0.22; k = 2.6;
+        pts = dogBox(40, W - 40, TOP + 60, BOT, 150);
+        if (dc && !dc.caught) pts.push(box(discG.position.clone(), 40, W - 40, TOP + 60, BOT));
+        guard = [...dogBox(10, W - 10, 116, H - 205, 1e3), ...(dc && !dc.caught ? [box(discG.position.clone(), 20, W - 20, 116, H - 205)] : [])];
       } else {
-        // the run home and the hand-over: side-on, dog and handler both inside the play area
+        // the run home and the hand-over: side-on, dog and handler both whole
         const dl = ph === 'deliver' || ph === 'done';
-        pts.push([chest, dl ? 1.6 : 0.8, true], [hFeet, 0.6, true]);
-        yaw = dl ? 0.62 : 0.6; pitch = 0.22; k = 2.2; Dmax = big(dl ? Math.min(90, 40 + 90 * dim.h) : 50); Dmin = big(140); band = [225, H - 250];
+        yaw = dl ? 0.4 : 0.6; pitch = 0.2; k = 2.4;
+        // (on the long trot back the camera stays with the dog; the handler joins the shot as it gets close)
+        pts = dogBox(dl ? W * 0.3 : 30, W - 30, TOP + 60, BOT, dl ? 200 : 170);
+        if (dl || Math.abs(dp.x - handler.root.position.x) < 2.2 + dim.len * 2) pts.push(...handlerBox(14, dl ? W * 0.55 : W - 14, TOP + 30, BOT));
+        guard = dogBox(10, W - 10, 116, H - 205, 1e3);
       }
-      Dmin = Math.min(Dmin, Dmax);
-      const B = camBasis(yaw, pitch), asp = gfx.aspect || W / H;
-      // weighted centre
-      const T = new THREE.Vector3(); let ws = 0;
-      for (const [p, wgt] of pts) { T.addScaledVector(p, wgt); ws += wgt; } T.multiplyScalar(1 / ws);
-      // lead the sprint a little (the camera looks where the dog is going)
-      if (lead) T.x += st.vS * lead;
-      // distance that fits the spread (in screen axes) of the "fit" points
-      let sx = 0, sy = 0;
-      const bandH = (band[1] - band[0]) / H;
-      for (const [p, , fit] of pts) { if (!fit) continue; _v.copy(p).sub(T); sx = Math.max(sx, Math.abs(_v.dot(B.right))); sy = Math.max(sy, Math.abs(_v.dot(B.up))); }
-      let D = Math.max(sx / (TANV * asp * 0.8), sy / (TANV * bandH * 0.92)) * 1.1;
-      D = clamp(D, Dmin, Dmax);
-      // the play area is not centred on screen (HUD on top, cards below): shift the aim so its middle is the band's
-      const off = (1 - (band[0] + band[1]) / H) * TANV * D; // ndc y of the band centre * half height at depth D
-      T.addScaledVector(B.up, -off);
-      if (!st.cam) { st.camT.copy(T); st.camD = D; st.camYaw = yaw; st.camPitch = pitch; st.cam = true; }
+      // the target camera for this frame
+      const B = camBasis(yaw, pitch), fit = fitter(B, pts), iv = fit.iv(fit.cf);
+      const cr = mid(iv.Lr, iv.Ur), cu = iv.Lu <= iv.Uu ? iv.Lu + (iv.Uu - iv.Lu) * low : mid(iv.Lu, iv.Uu);
+      const T = new THREE.Vector3().addScaledVector(B.right, cr).addScaledVector(B.up, cu).addScaledVector(B.fwd, fit.cf);
+      if (!st.cam) { st.camPos.copy(T); st.camYaw = yaw; st.camPitch = pitch; st.cam = true; }
       else if (dt > 0) {
-        const kk = 1 - Math.exp(-dt * k), ka = 1 - Math.exp(-dt * 1.8);
-        st.camT.lerp(T, kk); st.camD += (D - st.camD) * (1 - Math.exp(-dt * k * 0.7));
+        st.camPos.lerp(T, 1 - Math.exp(-dt * k));
+        const ka = 1 - Math.exp(-dt * 2.2);
         st.camYaw += (yaw - st.camYaw) * ka; st.camPitch += (pitch - st.camPitch) * ka;
       }
+      // hard guard on the eased camera: pull back / slide just enough that the must-see points are inside
+      const Bc = camBasis(st.camYaw, st.camPitch), g = fitter(Bc, guard);
+      let fr = st.camPos.dot(Bc.right), fu = st.camPos.dot(Bc.up), ff = st.camPos.dot(Bc.fwd);
+      ff = Math.min(ff, g.cf);
+      const gi = g.iv(ff);
+      fr = clampIv(fr, gi.Lr, gi.Ur); fu = clampIv(fu, gi.Lu, gi.Uu);
+      st.camPos.set(0, 0, 0).addScaledVector(Bc.right, fr).addScaledVector(Bc.up, fu).addScaledVector(Bc.fwd, ff);
       placeCam();
-      const Bc = camBasis(st.camYaw, st.camPitch);
-      const nudge = (p, nx, ny, g) => {
-        const depth = _v.copy(p).sub(camera.position).dot(Bc.fwd);
-        st.camT.addScaledVector(Bc.right, g * nx / W * 2 * depth * TANV * asp);
-        st.camT.addScaledVector(Bc.up, -g * ny / H * 2 * depth * TANV);
-        placeCam();
-      };
-      // composition: the waiting dog stands low in the frame (the sky above is for the throw)
-      if (feetY) { const p = new THREE.Vector3(dp.x, 0, 0), q = project(p); nudge(p, feetX ? q.x - feetX : 0, q.y - feetY, dt > 0 ? Math.min(1, dt * 3) : 1); }
-      // guard: keep the whole dog (and a dropped disc) inside the play area (fast sprints and leaps can outrun the easing)
-      const gpts = [];
-      if ((ph === 'missed' || ph === 'fetch') && dc && !dc.caught) gpts.push(discG.position.clone());
-      for (const p of [...gpts, new THREE.Vector3(dp.x, dp.y + hh * 1.2, 0), new THREE.Vector3(dp.x - dim.len * 0.6, dp.y, 0), new THREE.Vector3(dp.x + dim.len * 0.6, dp.y, 0)]) {
-        const q = project(p), m = 24;
-        const nx = q.x < m ? q.x - m : q.x > W - m ? q.x - (W - m) : 0;
-        const ny = q.y < band[0] ? q.y - band[0] : q.y > band[1] ? q.y - band[1] : 0;
-        if (!nx && !ny) continue;
-        nudge(p, nx, ny, dt > 0 ? Math.min(1, dt * 8) : 1);
-      }
     },
 
     dispose() {

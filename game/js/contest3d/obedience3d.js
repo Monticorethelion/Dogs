@@ -24,7 +24,8 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 // how far the dog turns from profile (toward the judge, on the right) to the camera, per pose (as in Trick School)
-const TURN = { still: 1.0, flat: 0.85, paw: 0.92, high: 0.98, beg: 1.0, move: 0.62 };
+// (mostly to the camera: the tricks read 3/4 front; the head turns to the judge on the call)
+const TURN = { still: 1.22, flat: 0.95, paw: 1.12, high: 1.2, beg: 1.25, move: 0.78 };
 // the hall is designed for a camera this far from the dog (hall units); the whole hall scales with the real distance
 const HALL_D = 8;
 
@@ -68,7 +69,7 @@ export function createObedienceStage(dog, judgeLook = {}) {
 
   const st = {
     L: null, heading: Math.PI / 2 - TURN.still, act: 'stand', motion: null, pending: null, cueN: -1, pose: null,
-    walk: 0, off: 0, wobT: 0, expr: 'happy', home: new THREE.Vector3(), t: 0,
+    walk: 0, off: 0, wobT: 0, expr: 'happy', home: new THREE.Vector3(), t: 0, conf: -1, reactN: -1,
   };
   const stage = {
     scene: v.scene, camera, d3, venue: v,
@@ -104,13 +105,13 @@ export function createObedienceStage(dog, judgeLook = {}) {
       if (showMat) { const r = Math.max(len * 1.2, hh * 1.6) / 2 / (2.6 * s); showMat.scale.set(r, 1, r); showMat.position.set(lx, 0, lz + cz / s); }
       if (rug) rug.position.set(lx * 0.5, 0.004, lz - 1.2);
       // the judge behind his desk, a little behind the dog and to the right, clear of the dog (desk never overlaps)
-      const jz = g.z - 0.9 * s;
+      const jz = g.z - 0.35 * s;
       const fp = new THREE.Vector3(0, 0, jz), pxm = pxPerM(camera, fp);
       const feetY = proj(camera, fp).y, jWant = clamp(feetY - (o.top + 150), 110, band * 0.52);
       const js = clamp(jWant / (1.85 * pxm), 0.1, 2);
       const halfDesk = 0.7 * js * pxm;
       const jx = Math.max(o.judgeX, box.x1 + halfDesk + 4);
-      jg.position.set(0, 0, jz); jg.scale.setScalar(js); jg.rotation.y = -0.45;
+      jg.position.set(0, 0, jz); jg.scale.setScalar(js); jg.rotation.y = -0.8; st.jRot = -0.8;
       for (let i = 0; i < 4; i++) { const q = proj(camera, jg.position); jg.position.x += (jx - q.x) / Math.max(1, pxPerM(camera, jg.position)); }
       st.js = js;
       const span = Math.max(len, hh * 1.6) * 1.2 + 0.2;
@@ -126,6 +127,21 @@ export function createObedienceStage(dog, judgeLook = {}) {
         st.cueN = S.cueN; const prev = st.pose; st.pose = S.pose;
         if (st.motion && !newCue) st.pending = S.pose;   // let a spin / roll / jump finish before settling
         else start(S.pose, trick, newCue || prev == null);
+      }
+      // ---- a missed cue with nothing performed: head tilt, then sit and stare (puzzled)
+      const rx = S.react;
+      if (rx && rx.n !== st.reactN) {
+        st.reactN = rx.n;
+        st.conf = !rx.ok && !st.motion && (S.pose === 'stand' || S.pose === 'sit' || S.pose == null) ? 0 : -1;
+        st.happy = rx.ok ? 0 : -1;
+      }
+      if (st.conf >= 0) {
+        if (S.phase !== 'perform') { st.conf = -1; start(S.pose, null, false); }
+        else {
+          const c0 = st.conf; st.conf += dt;
+          if (c0 < 0.55 && st.conf >= 0.55) setAct('sit');
+          if (c0 < 0.05 && st.conf >= 0.05) d3.setExpression('curious');
+        }
       }
       if (st.motion) {
         const m = st.motion; m.t += dt;
@@ -152,15 +168,29 @@ export function createObedienceStage(dog, judgeLook = {}) {
       const fx = Math.sin(st.heading), fz = Math.cos(st.heading);
       d3.root.position.set(st.home.x + fx * st.off + jx + cz * (Math.sin(tgt) - Math.sin(st.heading)), 0, st.home.z + fz * st.off + cz * (Math.cos(tgt) - Math.cos(st.heading)));
       d3.root.rotation.set(0, st.heading, 0);
-      d3.setPosture(sh > 0 ? { side: Math.sin(t * 19) * 0.12 * sh, tilt: 0.15 * sh } : null);
+      const cf = st.conf >= 0 ? st.conf : -1;
+      d3.setPosture(sh > 0 ? { side: Math.sin(t * 19) * 0.12 * sh, tilt: 0.15 * sh }
+        : cf >= 0 ? { tilt: (cf < 0.55 ? 0.45 : -0.42) * clamp(cf * 4, 0, 1) + Math.sin(t * 2.2) * 0.05, up: cf < 0.55 ? 0.1 : -0.15, fwd: -0.15 } : null);
       // ---- face, tail, gaze
       const ex = S.expression || 'happy';
       if (ex !== st.expr) { st.expr = ex; d3.setExpression(ex); }
-      d3.setWag(ex === 'excited' ? 1 : ex === 'neutral' ? 0.3 : 0.55);
-      d3.lookAt(S.phase === 'input' || S.phase === 'free' ? camera.position : judge.head(_v));
+      d3.setWag(cf >= 0 ? 0.05 : ex === 'excited' ? 1 : ex === 'neutral' ? 0.3 : 0.55);
+      // gaze: to the judge on the call (a head turn, never a craned chin: the point is kept near head height), to the
+      // camera while you cue and while it performs; a puzzled stare straight out of the screen when it missed
+      const headY = d3.root.position.y + hh;
+      if (S.phase === 'call' || (S.phase === 'perform' && S.t > 1.2 && cf < 0)) { judge.head(_v).lerp(camera.position, 0.45); _v.y = Math.min(_v.y, headY + hh * 0.5); d3.lookAt(_v); }
+      else { _v.copy(camera.position); _v.y = Math.min(_v.y, headY + Math.max(0.15, hh * 0.6)); d3.lookAt(_v); }
       d3.update(dt, Date.now());
       // ---- judge: holds up the score card, otherwise idles
       st.cardUp = S.card && S.card.t < 1.8 ? Math.min(1, S.card.t * 5) : Math.max(0, (st.cardUp || 0) - dt * 4);
+      // judge body language: leans in and points at the dog on the call, nods at a good trick, a slow head shake at a
+      // miss, a little sway the rest of the time
+      const good = S.phase === 'perform' && S.react && S.react.ok, bad = S.phase === 'perform' && S.react && !S.react.ok;
+      judge.lean = S.phase === 'call' ? 0.12 * Math.min(1, S.t * 4) : good && S.t > 0.3 && S.t < 1.6 ? Math.max(0, Math.sin((S.t - 0.3) * 9.6)) * 0.13 : 0.02 * Math.sin(t * 1.1);
+      judge.leashArm = S.phase === 'call' ? Math.min(1, S.t * 3) * 0.9 : Math.max(0, (judge.leashArm || 0) - dt * 3);
+      if (judge.leashArm > 0) judge.leashTarget = d3.anchor('head', _v2);
+      const shakeH = bad && S.t > 0.4 && S.t < 1.8 ? Math.sin((S.t - 0.4) * 11) * 0.22 : 0;
+      jg.rotation.y = (st.jRot ?? -0.8) + shakeH + Math.sin(t * 0.7) * 0.04;
       judge.update(dt, 0);
       if (st.cardUp > 0) { // the right arm goes up holding the card
         const arm = findArm(judge); if (arm) arm.rotation.set(-0.15 * st.cardUp, 0, -2.5 * st.cardUp);
@@ -168,6 +198,7 @@ export function createObedienceStage(dog, judgeLook = {}) {
       v.update(dt, clamp(S.applause || 0, 0, 1));
     },
     // ---- projected anchors (logical px)
+    confused() { return st.conf >= 0; },
     centerPx() { const a = d3.anchor('back', new THREE.Vector3()), b = d3.anchor('belly', _v); return proj(camera, a.lerp(b, 0.5)); },
     headPx() { return proj(camera, d3.anchor('head', _v)); },
     abovePx() { d3.anchor('head', _v); _v.y += hh * 0.35; return proj(camera, _v); },
