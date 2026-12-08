@@ -19,3 +19,11 @@ lab puppy), curled tails (husky, shiba) look flat. Fold into item 2 (mouth) and 
 - Mutt tail never curls.
 - Collie tip sharp white cone; lab wag wiper-like.
 - Occasional full dark-brown frame in screenshots (both builds; investigate).
+
+### Tricks 3D leftovers (final critic 7/10)
+- Sign chip jumps top->bottom on tall poses; camera re-zooms per trick.
+- Play dead buries face in mat, body hovers.
+- Roll over: legs vanish mid-roll, belly-up floats; lab tail stiff stick.
+- Teach: treat + ring cover the dog's eye; beg guide runs through face.
+- Crawl/back up: camera follows so travel barely reads; lab touches screen edge in spin/play dead.
+- "Woof!" white on pale fence; giant blurry fence post behind head, no sky, cone/ball cut off.

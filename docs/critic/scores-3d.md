@@ -42,3 +42,11 @@ lip frame, flat interior panels, roof seam), side-on lower jaw is a slab, pug/po
 | Loop 1 | 6 | 4 | clipping frames 6,042 -> 2 |
 | Loop 2 | 5 | 3 | probe 0; curls straighten in lying poses |
 | Loop 3 (final) | 5.5 | 4 | 0 clips in 180 poses; curls hold in every pose. Open: stiff rod tails at rest (mutt/lab/poodle/collie), husky curl faceted/sideways from rear, curls barely wag, mutt never curls, collie tip cone + lab wiper wag |
+
+## Tricks screen 2D -> 3D (12/7-12/8)
+| Round | NEW | OLD 2D | Notes |
+|---|---|---|---|
+| Critic 1 | 5.5 | 6 | spin/roll off-screen, random framing, paw tear |
+| Critic 2 | 6 | 7 | puppy off-screen in practice, roll pop |
+| Critic 3 | 6 | 5 | beg = high five, dog 30% small, crawl/backup unreadable |
+| Final | 7 | 5.5 | open: chip jumps + camera re-zooms on tall poses, play dead face in mat, roll legs vanish/belly floats, treat ring on eye, crawl/backup camera follows, Woof contrast + fence fills yard |
