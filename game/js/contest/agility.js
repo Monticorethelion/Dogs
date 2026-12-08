@@ -6,13 +6,15 @@
 // Missed or wrong cues are faults (+5 s each). Perfect cues give the dog a burst of speed.
 // The dog physically takes every obstacle: arcs over jumps, vanishes inside the tunnel, threads in
 // front of / behind the weave poles and rides the tilting seesaw. Speed grows with dog.skills.agility.
+// Visuals are 3D (contest3d/agility3d.js maps the course progress below into a 3D ring); draw() paints only the 2D
+// overlays (HUD, course map, rhythm lane, prompts, number chips and sparkles at projected positions). ev.dispose().
 import { game } from '../game.js';
 import { W, H } from '../config.js';
 import { PAL, text, panel, roundRect } from '../ui.js';
-import { drawDog } from '../dog/render.js';
 import { audio } from '../audio.js';
 import { CONTESTS } from './data.js';
-import { dogAbility, skillMul, skillOf, Particles, drawSky, drawCrowd, drawBunting, DISPLAY_FONT, agilityObstacleCount, agilityLabel, star, makeRng } from './common.js';
+import { dogAbility, skillMul, skillOf, Particles, DISPLAY_FONT, agilityObstacleCount, agilityLabel, star, makeRng } from './common.js';
+import { createAgility3D } from '../contest3d/agility3d.js';
 
 const ORDER = ['hurdle', 'tunnel', 'hurdle', 'weave', 'seesaw', 'hurdle', 'tunnel', 'weave', 'hurdle'];
 const SPACING = 330, START_X = 120, FIRST = 420;
@@ -157,8 +159,36 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     return { dy, depth, rot, hidden, pose };
   }
 
+  // ---- the 3D course (built once; agility3d reads S / obs every frame)
+  const v3 = createAgility3D({ dog, S, obs, place: dogPlacement,
+    C: { START_X, FIRST, SPACING, TUN_W, WEAVE_N, WEAVE_GAP, SEE_L, SEE_PIV, LANE_OFF, FORK_AHEAD, FORK_LOCK, finishX, decoyDX } });
+  // a number chip on top of a course pole (projected)
+  function chip(ctx, p, n, o) {
+    if (!p || p.behind || p.x < -30 || p.x > W + 30 || p.y < MAP_Y + MAP_H || p.y > laneY()) return;
+    ctx.save(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa;
+    ctx.fillStyle = o.decoy ? '#e6dfd6' : o.done ? (o.faulted ? PAL.coral : '#5fae6e') : '#fff6ea';
+    roundRect(ctx, p.x - 15, p.y - 22, 30, 22, 6); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x, p.y + 5); ctx.lineTo(p.x + 4, p.y); ctx.fill();
+    text(ctx, String(n), p.x, p.y - 11, { size: 14, color: o.done ? '#fff' : o.decoy ? 'rgba(59,42,34,0.6)' : PAL.ink });
+    ctx.restore();
+  }
+  // particles live in course units (x along, y with gY() as the ground): draw each at its projected spot
+  const fxProxy = { list: [null] };
+  function drawFx(ctx) {
+    const zp = v3.dogZpx(), gy = gY();
+    for (const q of S.fx.list) {
+      const s = v3.toScreen(q.x, gy - q.y, zp);
+      if (s.behind) continue;
+      fxProxy.list[0] = { ...q, x: s.x, y: s.y };
+      Particles.prototype.draw.call(fxProxy, ctx, 0);
+    }
+  }
+
   const ev = {
     hideNav: true,
+    v3,
+    // free the 3D course (contest.js switches the 3D view off after this)
+    dispose() { v3.dispose(); },
     update(dt) {
       S.t += dt; S.fx.update(dt); S.excite = Math.max(0, S.excite - dt * 0.5);
       if (S.pop) { S.pop.t += dt; if (S.pop.t > 0.9) S.pop = null; }
@@ -210,72 +240,16 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
 
     draw(ctx) {
       fitZ();
-      const t = game.time, cam = S.camX, gy = gY();
-      const standsTop = gy - 200 * Z;
-      drawSky(ctx, W, gy, t, '#a6d8ef', '#fbf1df', cam);
-      arenaBackdrop(ctx, standsTop, t);
-      ctx.save(); ctx.translate(0, gy); ctx.scale(Z, Z); ctx.translate(0, -gy);
-      // stands
-      ctx.save(); ctx.translate(-cam * 0.5, 0);
-      const len = finishX + 800;
-      ctx.fillStyle = '#c9a27a'; ctx.fillRect(-40, gy - 190, len, 110);
-      ctx.fillStyle = '#b48a62'; for (let y = gy - 170; y < gy - 80; y += 30) ctx.fillRect(-40, y, len, 4);
-      drawCrowd(ctx, -20, len, gy - 172, t, S.excite + (S.combo >= 3 ? 0.3 : 0), 3);
-      drawCrowd(ctx, 0, len, gy - 132, t + 1, S.excite + (S.combo >= 3 ? 0.3 : 0), 5);
-      ctx.fillStyle = '#4d8a5a'; ctx.fillRect(-40, gy - 84, len, 28);
-      for (let x = 40; x < len; x += 260) { ctx.fillStyle = '#fff6ea'; roundRect(ctx, x, gy - 80, 140, 20, 6); ctx.fill(); text(ctx, 'CLOVERBROOK', x + 70, gy - 70, { size: 13, color: '#4d8a5a' }); }
-      drawBunting(ctx, -40, len, gy - 200, 8, t);
-      ctx.restore();
-      // grass
-      const g = ctx.createLinearGradient(0, gy - 56, 0, laneY()); g.addColorStop(0, '#93cf7c'); g.addColorStop(1, '#6cad5b');
-      ctx.fillStyle = g; ctx.fillRect(0, gy - 56, W, laneY() - gy + 56);
-      ctx.fillStyle = 'rgba(255,255,255,0.08)'; for (let x = -(cam % 100); x < W; x += 100) ctx.fillRect(x, gy - 56, 50, laneY());
-      ctx.fillStyle = 'rgba(255,255,255,0.5)'; for (let i = 0; i < 40; i++) { const x = ((i * 137 - cam) % (W + 40) + W + 40) % (W + 40) - 20; ctx.beginPath(); ctx.arc(x, gy + 10 + (i * 29) % 60, 2.5, 0, 7); ctx.fill(); }
-      gate(ctx, START_X - cam, gy, 'START', PAL.sky);
-      gate(ctx, finishX - cam, gy, 'FINISH', PAL.butter);
-
-      const P = dogPlacement();
-      const visible = o => { const x = o.x - cam; return x > -340 && x < W / Z + 60; };
-      // obstacle numbers on little ground flags
-      for (const o of obs) if (visible(o)) {
-        numberFlag(ctx, o.x - cam - 46, (o.fork ? gy + LANE_OFF[o.fork.line] : gy) + 26, o.i + 1, o);
-        if (o.fork) numberFlag(ctx, o.x + decoyDX(o.fork) - cam - 46, gy + LANE_OFF[o.fork.line === 'far' ? 'near' : 'far'] + 26, o.fork.num, { done: false, decoy: true });
+      const t = game.time;
+      if (!v3) return;
+      // number chips on the course poles (projected), the chosen fork line's chip glows
+      for (const o of obs) {
+        chip(ctx, v3.flagPx(o, false), o.i + 1, o);
+        if (o.fork) chip(ctx, v3.flagPx(o, true), o.fork.num, { done: false, decoy: true });
       }
-      // fork decoys and far-line obstacles sit up-field (behind); near-line ones down-field (in front)
-      const obY = (o) => o.fork ? gy + LANE_OFF[o.fork.line] : gy;
-      const decoyOf = (o) => { const x = o.x + decoyDX(o.fork), rel = S.dogX - x; return { ...o, x, type: o.fork.decoy, fork: null, knock: 0, decoy: true, num: o.fork.num, done: false, faulted: false,
-        bulge: o.fork.wrong && rel > 0 && rel < TUN_W ? rel / TUN_W : -1, ang: 0 }; };
-      const decY = (o) => gy + LANE_OFF[o.fork.line === 'far' ? 'near' : 'far'];
-      const layers = (front) => {
-        const list = [];
-        for (const o of obs) if (visible(o)) {
-          list.push([o, obY(o)]);
-          if (o.fork) list.push([decoyOf(o), decY(o)]);
-        }
-        return list.sort((a, b) => a[1] - b[1]);
-      };
-      const lineDraw = layers();
-      for (const [o, y] of lineDraw) if (o.fork || o.decoy) forkLine(ctx, o, o.x - cam, y, t);
-      // obstacles behind the dog
-      for (const [o, y] of lineDraw) drawObstacle(ctx, o, o.x - cam, y, t, S.dogX - o.x, 'back');
-      // dog
-      let pose = P.pose, expression = S.pause > 0 ? 'curious' : S.phase === 'finish' ? 'blissful' : 'excited';
-      if (S.phase === 'count') pose = 'stand';
-      if (S.phase === 'finish' && S.t > 0.8) pose = 'sit';
-      const sc = 0.72 * (1 + 0.07 * P.depth) * (1 + S.laneOff * 0.002), dx = S.dogX - cam, dyy = gy + S.laneOff - P.dy + P.depth * 9;
-      ctx.save();
-      if (P.hidden) { // anything inside the tube is out of sight
-        const tx = P.hidden.x - cam;
-        const ty0 = gy + S.laneOff;
-        ctx.beginPath(); ctx.rect(-200, -200, 4000, 4000); ctx.rect(tx + 14, ty0 - 120, TUN_W - 22, 140); ctx.clip('evenodd');
-      }
-      if (P.rot) { ctx.translate(dx, dyy); ctx.rotate(P.rot); ctx.translate(-dx, -dyy); }
-      drawDog(ctx, dog, { x: dx, y: dyy, scale: sc, facing: 1, pose, t, now: game.now(), expression, tailWag: 1, shadow: !P.dy });
-      ctx.restore();
-      for (const [o, y] of lineDraw) drawObstacle(ctx, o, o.x - cam, y, t, S.dogX - o.x, 'front');
-      S.fx.draw(ctx, cam);
-      ctx.restore();
-      forkPrompt(ctx, cam, gy, t);
+      // sparkles, dust and confetti: course units -> projected around the dog's line
+      drawFx(ctx);
+      forkPrompt(ctx, 0, gY(), t);
       // HUD, course map and rhythm lane
       hud(ctx);
       courseMap(ctx, t);
@@ -287,15 +261,16 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
         text(ctx, S.callout.str + '  +5 s', 0, 1, { size: 21, color: '#c4513a' });
         ctx.restore();
       }
+      const midY = MAP_Y + MAP_H + 150;
       if (S.phase === 'count') {
         const n = Math.ceil(3 - S.t / 0.7), k = 1 + ((S.t / 0.7) % 1) * 0.4;
-        ctx.save(); ctx.translate(W / 2, gy - 120 * Z); ctx.scale(k, k);
+        ctx.save(); ctx.translate(W / 2, midY); ctx.scale(k, k);
         text(ctx, n > 0 ? String(n) : 'GO!', 0, 0, { size: 80, color: PAL.terracotta, stroke: { color: '#fff', width: 10 } });
         ctx.restore();
       }
       if (S.phase === 'finish') {
         ctx.save(); const k = Math.min(1, S.t * 4);
-        ctx.translate(W / 2, gy - 150 * Z); ctx.scale(k, k);
+        ctx.translate(W / 2, midY); ctx.scale(k, k);
         panel(ctx, -200, -56, 400, 112, { fill: PAL.cream });
         ctx.font = DISPLAY_FONT(38); ctx.fillStyle = C.dark; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(S.faults ? `${S.faults} fault${S.faults > 1 ? 's' : ''}` : 'Clear round!', 0, -18);
@@ -316,19 +291,6 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     state: S, beats, obs, steer,
   };
 
-  // Chalk lines on the grass from the run line to both sides of a fork (the chosen one glows).
-  function forkLine(ctx, o, x, y, t) {
-    const real = !o.decoy, f = real ? o.fork : obs[o.i].fork; if (!f) return;
-    const side = real ? f.line : (f.line === 'far' ? 'near' : 'far');
-    const chosen = (f.taken || f.pick) === side;
-    if (f.taken && !chosen) return;
-    const gy = gY(), x0 = x - FORK_AHEAD + 60, x1 = x - 60;
-    ctx.save(); ctx.lineCap = 'round';
-    ctx.strokeStyle = chosen ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.45)'; ctx.lineWidth = chosen ? 6 : 4;
-    ctx.setLineDash([3, 13]); ctx.lineDashOffset = -t * 40;
-    ctx.beginPath(); ctx.moveTo(x0, gy + 4); ctx.bezierCurveTo(x0 + 120, gy + 4, x1 - 120, y + 4, x1, y + 4); ctx.stroke();
-    ctx.restore();
-  }
   // Screen prompt while a fork is coming up: which number is next, and the two lines to steer to.
   function forkPrompt(ctx, cam, gy, t) {
     const o = forkAhead(); if (!o || S.phase !== 'run') return;
@@ -473,104 +435,9 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
   return ev;
 }
 
-// Distant arena: tree line and floodlights only (the course map now carries the info).
-function arenaBackdrop(ctx, standsTop, t) {
-  ctx.fillStyle = '#a9d39a';
-  for (let x = -20; x < W + 40; x += 46) { ctx.beginPath(); ctx.arc(x, standsTop + 6, 34 + (x * 7 % 13), Math.PI, 0); ctx.fill(); }
-  for (const fx of [34, W - 34]) {
-    const top = standsTop - 90;
-    ctx.fillStyle = '#8a8f99'; ctx.fillRect(fx - 4, top, 8, 100);
-    ctx.fillStyle = '#5d6470'; roundRect(ctx, fx - 26, top - 26, 52, 30, 6); ctx.fill();
-    ctx.fillStyle = '#fff7d6'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(fx - 15 + i * 15, top - 11, 5, 0, 7); ctx.fill(); }
-  }
-  void t;
-}
-
-function numberFlag(ctx, x, gy, n, o) {
-  ctx.save();
-  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, gy + 8); ctx.lineTo(x, gy - 24); ctx.stroke();
-  ctx.fillStyle = o.decoy ? '#e6dfd6' : o.done ? (o.faulted ? PAL.coral : '#5fae6e') : '#fff6ea';
-  roundRect(ctx, x - 15, gy - 42, 30, 22, 6); ctx.fill(); ctx.stroke();
-  text(ctx, String(n), x, gy - 31, { size: 14, color: o.done ? '#fff' : PAL.ink });
-  ctx.restore();
-}
-
 function miniIcon(ctx, type) {
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
   if (type === 'hurdle') { ctx.beginPath(); ctx.moveTo(-10, 8); ctx.lineTo(-10, -8); ctx.moveTo(10, 8); ctx.lineTo(10, -8); ctx.moveTo(-12, -3); ctx.lineTo(12, -3); ctx.stroke(); }
   else if (type === 'weave') { for (const x of [-8, 0, 8]) { ctx.beginPath(); ctx.moveTo(x, -10); ctx.lineTo(x, 10); ctx.stroke(); } }
   else { ctx.beginPath(); ctx.moveTo(-12, 6); ctx.lineTo(12, -4); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-4, 10); ctx.lineTo(0, 2); ctx.lineTo(4, 10); ctx.stroke(); }
-}
-
-function gate(ctx, x, gy, label, col) {
-  if (x < -100 || x > W + 100) return;
-  ctx.fillStyle = '#fff'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
-  ctx.fillRect(x - 4, gy - 150, 8, 150); ctx.strokeRect(x - 4, gy - 150, 8, 150);
-  ctx.fillStyle = col; roundRect(ctx, x - 50, gy - 176, 100, 34, 10); ctx.fill(); ctx.stroke();
-  text(ctx, label, x, gy - 158, { size: 18, color: PAL.cocoa });
-  ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.setLineDash([10, 8]); ctx.beginPath(); ctx.moveTo(x, gy - 40); ctx.lineTo(x, gy + 40); ctx.stroke(); ctx.setLineDash([]);
-}
-
-function drawObstacle(ctx, o, x, gy, t, rel, layer) {
-  ctx.save(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.lineJoin = 'round';
-  if (o.type === 'hurdle') {
-    if (layer === 'back') {
-      for (const px of [x - 30, x + 30]) {
-        ctx.fillStyle = '#fff'; ctx.fillRect(px - 5, gy - 96, 10, 96); ctx.strokeRect(px - 5, gy - 96, 10, 96);
-        ctx.fillStyle = PAL.coral; for (let y = gy - 90; y < gy; y += 24) ctx.fillRect(px - 4, y, 8, 10);
-      }
-    } else {
-      const k = o.knock;
-      ctx.save(); ctx.translate(x, gy - 62 + k * 58); ctx.rotate(k * 0.5);
-      ctx.fillStyle = PAL.butter; roundRect(ctx, -40, -6, 80, 12, 6); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = PAL.coral; for (let i = -30; i < 40; i += 20) ctx.fillRect(i, -5, 9, 10);
-      ctx.restore();
-    }
-  } else if (o.type === 'tunnel') {
-    const w = TUN_W, top = gy - 96;
-    if (layer === 'back') {
-      ctx.fillStyle = 'rgba(0,0,0,0.14)'; ctx.beginPath(); ctx.ellipse(x + w / 2, gy + 3, w / 2 + 8, 8, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = '#26304f'; ctx.beginPath(); ctx.ellipse(x + 8, gy - 47, 22, 46, 0, 0, 7); ctx.fill();
-    } else {
-      const cols = ['#6f8fc9', '#f2c14e', '#ef8a6a'];
-      ctx.save(); roundRect(ctx, x + 14, top, w - 14, 96, 44); ctx.clip();
-      for (let i = 0; i < 8; i++) { ctx.fillStyle = cols[i % 3]; ctx.fillRect(x + 14 + i * (w - 14) / 8, top, (w - 14) / 8 + 1, 96); }
-      // fabric ribs + a bulge travelling along while the dog is inside
-      ctx.strokeStyle = 'rgba(59,42,34,0.25)'; ctx.lineWidth = 2;
-      for (let i = 1; i < 8; i++) { const sx = x + 14 + i * (w - 14) / 8; ctx.beginPath(); ctx.moveTo(sx, top); ctx.quadraticCurveTo(sx + 5, gy - 48, sx, gy); ctx.stroke(); }
-      if (o.bulge >= 0) { const bx = x + 14 + o.bulge * (w - 14); const rg = ctx.createRadialGradient(bx, gy - 60, 4, bx, gy - 60, 46); rg.addColorStop(0, 'rgba(255,255,255,0.5)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = rg; ctx.fillRect(bx - 50, top, 100, 96); }
-      ctx.fillStyle = 'rgba(255,255,255,0.25)'; roundRect(ctx, x + 24, top + 8, w - 40, 14, 7); ctx.fill();
-      ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(x + 14, gy - 16, w, 16);
-      ctx.restore();
-      ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, x + 14, top, w - 14, 96, 44); ctx.stroke();
-      // entrance rim (open mouth stays visible behind the dog) and exit ring
-      ctx.lineWidth = 7; ctx.strokeStyle = '#4f6db0'; ctx.beginPath(); ctx.ellipse(x + 8, gy - 47, 22, 46, 0, -Math.PI / 2, Math.PI / 2, true); ctx.stroke();
-      ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.beginPath(); ctx.ellipse(x + 8, gy - 47, 26, 50, 0, -Math.PI / 2, Math.PI / 2, true); ctx.stroke();
-      ctx.fillStyle = '#26304f'; ctx.beginPath(); ctx.ellipse(x + w - 2, gy - 47, 10, 44, 0, 0, 7); ctx.fill(); ctx.stroke();
-    }
-  } else if (o.type === 'weave') {
-    const near = rel > -70 && rel < (WEAVE_N - 1) * WEAVE_GAP + 40;
-    if (layer === 'back') { ctx.fillStyle = '#b48a62'; roundRect(ctx, x - 10, gy - 4, (WEAVE_N - 1) * WEAVE_GAP + 20, 8, 4); ctx.fill(); ctx.stroke(); }
-    for (let i = 0; i < WEAVE_N; i++) {
-      const inFront = near && i % 2 === 1;  // the dog threads in front of even poles and behind odd ones
-      if ((layer === 'front') !== inFront) continue;
-      const px = x + i * WEAVE_GAP, sw = Math.max(0, 1 - Math.abs(rel - i * WEAVE_GAP) / 50) * Math.sin(t * 20) * 4;
-      ctx.save(); ctx.translate(px, gy); ctx.rotate(sw * 0.02);
-      ctx.fillStyle = i % 2 ? '#fff' : PAL.lilac; roundRect(ctx, -5, -110, 10, 110, 5); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = i % 2 ? PAL.lilac : '#fff'; ctx.fillRect(-4, -100, 8, 16); ctx.fillRect(-4, -60, 8, 16);
-      ctx.restore();
-    }
-  } else if (o.type === 'seesaw') {
-    const px = x + SEE_L / 2;
-    if (layer === 'back') {
-      ctx.fillStyle = PAL.terracotta; ctx.beginPath(); ctx.moveTo(px - 26, gy); ctx.lineTo(px, gy - SEE_PIV + 4); ctx.lineTo(px + 26, gy); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.save(); ctx.translate(px, gy - SEE_PIV); ctx.rotate(o.ang);
-      ctx.fillStyle = PAL.butter; roundRect(ctx, -SEE_L / 2, -7, SEE_L, 14, 6); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = PAL.coral; ctx.fillRect(-SEE_L / 2 + 2, -6, 40, 12); ctx.fillRect(SEE_L / 2 - 42, -6, 40, 12);
-      ctx.fillStyle = 'rgba(90,61,49,0.25)'; for (let k = -110; k <= 110; k += 22) ctx.fillRect(k, -6, 3, 12);
-      ctx.restore();
-      ctx.fillStyle = PAL.cocoa; ctx.beginPath(); ctx.arc(px, gy - SEE_PIV, 5, 0, 7); ctx.fill();
-    }
-  }
-  ctx.restore();
 }

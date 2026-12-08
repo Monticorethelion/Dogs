@@ -3,14 +3,16 @@
 // The dog sprints to where the disc will come down; tap to make it leap for a stylish catch.
 // Dog speed, reaction, leap height and catch reach grow with dog.skills.disc (contest runs + practice).
 // Class-gated variety: bonus zones (2nd class+), floating target rings (3rd+), wind gusts (4th+).
-// The camera zooms so the throw arc fills the screen.
+// Shown in 3D (contest3d/disc3d.js): the 2D bookkeeping below (logical px, ground line gy) is the game; the stage maps
+// it onto the field and follows it with a smooth camera. Overlays (arc, labels, trail, particles) use projected points.
 import { game } from '../game.js';
 import { W, H } from '../config.js';
 import { PAL, text, panel, roundRect, font } from '../ui.js';
-import { drawDog, dogBounds, dogAnchors } from '../dog/render.js';
+import { dogBounds, dogAnchors } from '../dog/render.js';
+import { createDiscStage } from '../contest3d/disc3d.js';
 import { audio } from '../audio.js';
 import { CONTESTS } from './data.js';
-import { dogAbility, skillMul, skillOf, Particles, drawDisc, drawPerson, drawSky, drawCrowd, drawBunting, makeRng, DISPLAY_FONT, star } from './common.js';
+import { dogAbility, skillMul, skillOf, Particles, drawDisc, makeRng, DISPLAY_FONT } from './common.js';
 
 const M = 16;                 // pixels per metre
 const LOFT = 3.0;             // vertical exaggeration: taller arcs (fills the portrait sky) with the same range and hang time
@@ -112,11 +114,12 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   const strengthOf = (len) => S_MIN + (S.powerMax - S_MIN) * Math.min(1, len / 300);
   const angleOf = (dx, dy) => Math.max(8, Math.min(65, Math.atan2(-dy, dx) * 180 / Math.PI));
   resetThrow(); S.phase = 'intro';
+  // the 3D stage (built now so the field shows from the first frame; mouth geometry comes from catchGeom above)
+  let stage = createDiscStage({ dog, geom: { X0, M, HOME_X, mouthDX: S.mouthDX, mouthH: S.mouthH, maxJump } });
+  const clampX = (x, m = 60) => Math.max(m, Math.min(W - m, x));
+  const syncStage = (dt) => { if (stage) stage.sync(dt, S, { gy: gy(), now: game.now(), time: game.time }); };
+  syncStage(0);
 
-  function dogOpts(extra = {}) {
-    const d = S.dg;
-    return { x: d.x - S.camX, y: gy() - d.jumpY, scale: dogScale(), facing: d.facing, now: game.now(), t: game.time, ...extra };
-  }
   // mouth position in world coords (from the renderer's bounds so it fits any art)
   function curPose() {
     const d = S.dg;
@@ -167,7 +170,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     const d = S.dg;
     if (d.jumpT >= 0 || d.holding || d.leaps > 0) return;
     d.jumpT = 0; d.leaps++; audio.play('yip');
-    S.fx.dust(d.x, gy(), 6);
+    { const q = stage.dogPx(); S.fx.dust(q.x, q.y, 6); }
   }
 
   function catchIt(kind, mult) {
@@ -183,13 +186,14 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     if (risk > 1) extras.push(`edge of reach x${risk.toFixed(2)}`);
     if (inZone) extras.push('zone x1.4'); if (ringed) extras.push('ring +10');
     S.result = { title: `${kind} +${pts.toFixed(1)}`, sub: extras.join(' · '), color: '#2f7a45' };
-    if (risk >= 1.2) setTimeout(() => S.fx.text(d.x, gy() - 160, 'Edge of reach!', '#c4762b', 24), 150);
-    if (inZone) setTimeout(() => S.fx.text(d.x, gy() - 200, 'Bonus zone x1.4!', '#c4762b', 26), 250);
-    if (ringed) setTimeout(() => S.fx.text(d.x, gy() - 240, 'Ring bonus +10', '#7a62a8', 26), 450);
+    const above = (dy, str, c, sz) => () => { if (!stage) return; const q = stage.headPx(); S.fx.text(clampX(q.x, 110), q.y - dy, str, c, sz); };
+    if (risk >= 1.2) setTimeout(above(90, 'Edge of reach!', '#c4762b', 24), 150);
+    if (inZone) setTimeout(above(130, 'Bonus zone x1.4!', '#c4762b', 26), 250);
+    if (ringed) setTimeout(above(170, 'Ring bonus +10', '#7a62a8', 26), 450);
     S.phase = 'caught'; S.t = 0; S.excite = 1;
-    const mo = mouth();
+    const mo = stage.mouthPx();
     S.fx.burst(mo.x, mo.y, 'star', 14);   // the full catch name lives on the result card under the HUD
-    S.fx.text(Math.min(mo.x, S.camX + VW() - 50), mo.y - 40, `+${pts.toFixed(1)}`, '#2f7a45', 24);
+    S.fx.text(clampX(mo.x, 50), mo.y - 40, `+${pts.toFixed(1)}`, '#2f7a45', 24);
     audio.play('success'); setTimeout(() => audio.play('coin'), 220);
   }
 
@@ -197,9 +201,9 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     const dist = (S.disc.x - X0) / M;
     S.scores.push({ dist, pts: 0, kind: 'Missed' });
     S.phase = 'missed'; S.t = 0; S.disc.landed = true;
-    S.fx.dust(S.disc.x, gy(), 8);
+    const lq = stage.groundPx(S.disc.x); S.fx.dust(lq.x, lq.y, 8);
     const tooFar = dist > S.reachM + 1.5, wasThere = Math.abs(S.dg.x - S.disc.x) < 70;
-    S.fx.text(Math.min(S.disc.x, S.camX + VW() - 60), gy() - 110, tooFar ? 'Too far!' : 'So close!', PAL.coral, 22);
+    S.fx.text(clampX(lq.x), lq.y - 70, tooFar ? 'Too far!' : 'So close!', PAL.coral, 22);
     S.result = tooFar ? { title: `${dist.toFixed(0)} m: too far for ${dog.name}`, sub: `Throw inside the green band (~${S.reachM} m). Practice grows it!`, color: PAL.coral }
       : wasThere ? { title: 'Dropped it!', sub: 'Tap to leap just as the disc comes down to the dog', color: PAL.coral }
       : { title: 'Just out of reach', sub: 'Wind and gusts move the disc. Aim a little shorter', color: PAL.coral };
@@ -209,7 +213,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   function runTo(target, dt, speed) {
     const d = S.dg, diff = target - d.x, want = Math.sign(diff) * Math.min(speed, Math.abs(diff) * 5);
     d.vx += (want - d.vx) * Math.min(1, dt * 6); d.x += d.vx * dt;
-    if (Math.abs(d.vx) > 40) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 8) S.fx.dust(d.x - d.facing * 20, gy(), 1); }
+    if (Math.abs(d.vx) > 40) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 8) { const q = stage.dogPx(); S.fx.dust(q.x, q.y, 1); } }
     return Math.abs(diff) < 8;
   }
   function nextThrow() {
@@ -221,18 +225,19 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   const ev = {
     hideNav: true,
     update(dt) {
+      if (!(dt > 0)) return; // (a paused frame changes nothing; also keeps chase() away from 0/0)
       S.t += dt; S.msgT += dt; S.fx.update(dt); S.excite = Math.max(0, S.excite - dt * 0.4);
       const d = S.dg;
       // jumping
       if (d.jumpT >= 0) {
         d.jumpT += dt; const dur = 0.62; const u = d.jumpT / dur;
         d.jumpY = Math.sin(Math.min(1, u) * Math.PI) * maxJump;
-        if (u >= 1) { d.jumpT = -1; d.jumpY = 0; S.fx.dust(d.x, gy(), 5); }
+        if (u >= 1) { d.jumpT = -1; d.jumpY = 0; const q = stage.dogPx(); S.fx.dust(q.x, q.y, 5); }
       }
       if (S.phase === 'flight') {
         const dc = S.disc; stepDisc(dc, dt);
         if (S.gust) { if (S.gust.t < 0 && S.t >= S.gust.at) { S.gust.t = 0; flash(S.gust.push > 0 ? 'Gust from behind!' : 'Headwind gust!', '#3f7fa6'); audio.play('whoosh'); } else if (S.gust.t >= 0) S.gust.t += dt; }
-        if (S.ring && !S.ring.hit && Math.hypot(dc.x - S.ring.x, dc.y - S.ring.y) < S.ring.r) { S.ring.hit = true; audio.play('sparkle'); S.fx.burst(S.ring.x, S.ring.y, 'star', 12, '#c7b6e8'); }
+        if (S.ring && !S.ring.hit && Math.hypot(dc.x - S.ring.x, dc.y - S.ring.y) < S.ring.r) { S.ring.hit = true; audio.play('sparkle'); const q = stage.at(S.ring.x, S.ring.y, gy()); S.fx.burst(q.x, q.y, 'star', 12, '#c7b6e8'); }
         dc.trail.push({ x: dc.x, y: dc.y }); if (dc.trail.length > 14) dc.trail.shift();
         // dog
         if (d.mode === 'react') { d.react -= dt; if (d.react <= 0) { d.mode = 'run'; d.facing = 1; } }
@@ -241,7 +246,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
           const target = (dc.vy > 0 && gy() - dc.y < S.mouthH) ? d.x : landingOf(dc).x - S.mouthDX;
           const diff = target - d.x;
           chase(d, target, dt);
-          if (Math.abs(d.vx) > 60) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 10) S.fx.dust(d.x - d.facing * 20, gy(), 1); }
+          if (Math.abs(d.vx) > 60) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 10) { const q = stage.dogPx(); S.fx.dust(q.x, q.y, 1); } }
           else if (Math.abs(diff) < 30) { d.mode = 'settle'; d.facing = 1; }
         }
         // catch test: the disc passes close to the mouth (a leap raises the mouth to meet it); a disc
@@ -297,7 +302,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       } else if (S.phase === 'return') {  // proud trot back with the disc
         if (runTo(HOME_X, dt, Math.max(250, dogSpeed * 0.95) * (S.hurry ? 1.8 : 1)) || S.t > 6) {
           d.vx = 0; d.facing = -1; d.holding = false; S.phase = 'deliver'; S.t = 0;
-          S.fx.burst(X0 - 4, gy() - 70, 'star', 8, PAL.rose); audio.play('yip');
+          { const q = stage.handPx(); S.fx.burst(q.x, q.y, 'star', 8, PAL.rose); } audio.play('yip');
         }
       } else if (S.phase === 'deliver') {
         if (S.t > 0.9) nextThrow();
@@ -312,138 +317,78 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       } else if (S.phase === 'intro') {
         if (S.t > 1.6) { S.phase = 'ready'; S.t = 0; }
       }
+      syncStage(dt);
     },
 
     draw(ctx) {
-      const gY = gy(), cam = S.camX, t = game.time, Z = S.zoom;
-      drawSky(ctx, W, gY, t, '#8fcbe8', '#fdf0dc', cam);
-      skyLife(ctx, gY, t, cam, S.wind);
+      // the field, dog, handler and disc are 3D (gfx canvas underneath): only overlays from here on
+      const gY = gy(), t = game.time;
       if (S.gust && S.gust.t >= 0 && S.gust.t < S.gust.dur) gustLines(ctx, S.gust, gY, t);
-      ctx.save(); ctx.translate(0, gY); ctx.scale(Z, Z); ctx.translate(0, -gY);
-      // distant hills + windmill (parallax)
-      ctx.save(); ctx.translate(-cam * 0.25, 0);
-      ctx.fillStyle = '#b9dcb2';
-      ctx.beginPath(); ctx.moveTo(-50, gY - 90);
-      for (let x = -50; x < W + 900; x += 60) ctx.quadraticCurveTo(x + 30, gY - 150 - Math.sin(x * 0.01) * 40, x + 60, gY - 100);
-      ctx.lineTo(W + 900, gY); ctx.lineTo(-50, gY); ctx.fill();
-      windmill(ctx, 420, gY - 170, t);
-      ctx.restore();
-      // crowd and fence (mid parallax)
-      ctx.save(); ctx.translate(-cam * 0.6, 0);
-      ctx.fillStyle = '#d7b98d'; ctx.fillRect(-40, gY - 112, W + 1600, 60);
-      drawCrowd(ctx, -20, W + 1500, gY - 96, t, S.excite, 7);
-      ctx.fillStyle = '#fff6ea'; ctx.fillRect(-40, gY - 62, W + 1600, 10);
-      for (let x = -40; x < W + 1600; x += 46) { ctx.fillRect(x, gY - 70, 8, 40); }
-      drawBunting(ctx, -40, W + 1600, gY - 140, 10, t);
-      ctx.restore();
-      // field
-      const g = ctx.createLinearGradient(0, gY - 40, 0, H); g.addColorStop(0, '#9ed27f'); g.addColorStop(1, '#6fb05c');
-      const FW = W / Math.min(1, Z) + 60;
-      ctx.fillStyle = g; ctx.fillRect(-30, gY - 40, FW, (H - gY) / Math.min(1, Z) + 40);
-      ctx.fillStyle = 'rgba(255,255,255,0.08)';
-      for (let x = -((cam) % 120); x < FW; x += 120) ctx.fillRect(x, gY - 40, 60, H);
-      // metre markers
-      for (let m = 5; m <= 70; m += 5) {
-        const x = X0 + m * M - cam; if (x < -40 || x > W + 40) continue;
-        ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = m % 10 ? 2 : 4;
-        ctx.beginPath(); ctx.moveTo(x - 14, gY - 34); ctx.lineTo(x + 14, gY + 30); ctx.stroke();
-        if (m % 10 === 0) {
-          ctx.fillStyle = PAL.cocoa; ctx.fillRect(x - 2, gY - 70, 3, 36);
-          ctx.fillStyle = m >= 40 ? PAL.coral : m >= 20 ? PAL.butter : PAL.white;
-          ctx.beginPath(); ctx.moveTo(x + 1, gY - 70); ctx.lineTo(x + 26, gY - 62); ctx.lineTo(x + 1, gY - 54); ctx.fill();
-          text(ctx, `${m}m`, x, gY + 46, { size: 18, color: 'rgba(59,42,34,0.6)' });
-        }
+      const live = S.phase === 'ready' || S.phase === 'intro';
+      // the dog's reach: label by the flag at the edge of the green band
+      if (live) {
+        const q = stage.wpx(stage.gx(X0 + S.reachM * M) + 0.1, 1.95, -2.65);
+        if (!q.behind) text(ctx, `${dog.name}'s reach`, clampX(q.x, 70), q.y - 12, { size: 15, color: '#2f7a45', stroke: { color: '#fff', width: 4 } });
       }
-      // the dog's reach: a soft green band on the grass from the dog to how far it can sprint in time
-      if (S.phase !== 'done') {
-        const rx0 = HOME_X - 40 - cam, rx1 = X0 + S.reachM * M - cam, live = S.phase === 'ready' || S.phase === 'intro';
-        const a = live ? 0.5 + 0.1 * Math.sin(t * 3) : 0.22;
-        const bg = ctx.createLinearGradient(rx0, 0, rx1, 0); bg.addColorStop(0, `rgba(200,250,170,${a * 0.35})`); bg.addColorStop(1, `rgba(170,245,140,${a})`);
-        ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(rx0 - 14, gY - 34); ctx.lineTo(rx1 - 14, gY - 34); ctx.lineTo(rx1 + 14, gY + 30); ctx.lineTo(rx0 + 14, gY + 30); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = live ? '#2f7a45' : 'rgba(47,122,69,0.45)'; ctx.lineWidth = 4; ctx.setLineDash([10, 7]);
-        ctx.beginPath(); ctx.moveTo(rx1 - 14, gY - 34); ctx.lineTo(rx1 + 14, gY + 30); ctx.stroke(); ctx.setLineDash([]);
-        if (live) {
-          // reach flag at the edge
-          ctx.fillStyle = PAL.cocoa; ctx.fillRect(rx1 - 16, gY - 92, 3, 58);
-          ctx.fillStyle = '#5fae6e'; ctx.beginPath(); ctx.moveTo(rx1 - 13, gY - 92); ctx.lineTo(rx1 + 22, gY - 82); ctx.lineTo(rx1 - 13, gY - 72); ctx.closePath(); ctx.fill();
-          ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.5; ctx.stroke();
-          text(ctx, `${dog.name}'s reach`, rx1 - 14, gY - 104, { size: 13, color: '#2f7a45', stroke: { color: '#fff', width: 4 } });
-        }
+      // bonus zone label on the grass
+      if (S.zone && S.phase !== 'done') {
+        const q = stage.wpx(stage.gx(S.zone.x0 + S.zone.w / 2), 0.05, 0);
+        if (!q.behind && q.y < H - 200) text(ctx, 'BONUS x1.4', q.x, q.y, { size: 14, color: '#9b6a1c', stroke: { color: '#fff6d8', width: 4 } });
       }
-      // bonus zone: a glowing band on the grass
-      if (S.zone) {
-        const zx = S.zone.x0 - cam, pulse = 0.5 + 0.5 * Math.sin(t * 4);
-        ctx.fillStyle = `rgba(255,217,122,${0.35 + 0.2 * pulse})`; ctx.beginPath();
-        ctx.moveTo(zx - 14, gY - 34); ctx.lineTo(zx + S.zone.w - 14, gY - 34); ctx.lineTo(zx + S.zone.w + 14, gY + 30); ctx.lineTo(zx + 14, gY + 30); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = '#e0a63c'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.stroke(); ctx.setLineDash([]);
-        text(ctx, 'BONUS x1.4', zx + S.zone.w / 2, gY + 12, { size: 13, color: '#9b6a1c' });
-      }
-      // aim preview: where this swipe will come down, and whether the dog can get there
-      if (S.aim && S.preview) {
-        const pv = S.preview, px = pv.x - cam, ok = pv.ok, c = ok ? '#2f7a45' : PAL.coral;
-        ctx.save(); ctx.globalAlpha = 0.85;
-        ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(px, gY, 26 + Math.sin(t * 8) * 2, 9, 0, 0, 7); ctx.stroke();
-        ctx.fillStyle = ok ? 'rgba(95,174,110,0.3)' : 'rgba(239,138,106,0.3)'; ctx.fill();
-        ctx.restore();
-        text(ctx, `${pv.m.toFixed(0)} m`, px, gY - 26, { size: 18, color: c, stroke: { color: '#fff', width: 5 } });
+      // target ring bonus tag
+      if (S.ring && !S.ring.hit && S.phase !== 'done') {
+        const q = stage.at(S.ring.x, S.ring.y - S.ring.r * 1.6, gY);
+        if (!q.behind) text(ctx, '+10', q.x, q.y, { size: 15, color: '#7a62a8', stroke: { color: '#fff', width: 4 } });
       }
       // the flight path: dotted arc for the current swipe, or a faint one to the reach flag while waiting
-      if (S.phase === 'ready' || S.phase === 'intro') {
-        const arc = S.aim && S.preview ? S.preview.arc : S.idleArc, live = !!(S.aim && S.preview);
+      if (live) {
+        const arc = S.aim && S.preview ? S.preview.arc : S.idleArc, on = !!(S.aim && S.preview);
         if (arc && arc.length > 2) {
           ctx.save(); ctx.lineCap = 'round';
-          ctx.setLineDash(live ? [2, 14] : [2, 18]); ctx.lineDashOffset = -t * 30;
-          ctx.strokeStyle = live ? (S.preview.ok ? 'rgba(47,122,69,0.75)' : 'rgba(239,138,106,0.8)') : 'rgba(255,255,255,0.7)';
-          ctx.lineWidth = live ? 7 : 5; ctx.beginPath(); arc.forEach((p, i) => i ? ctx.lineTo(p.x - cam, p.y) : ctx.moveTo(p.x - cam, p.y)); ctx.stroke();
+          ctx.setLineDash(on ? [2, 14] : [2, 18]); ctx.lineDashOffset = -t * 30;
+          ctx.strokeStyle = on ? (S.preview.ok ? 'rgba(47,122,69,0.8)' : 'rgba(239,138,106,0.85)') : 'rgba(255,255,255,0.75)';
+          ctx.lineWidth = on ? 7 : 5; ctx.beginPath();
+          arc.forEach((p, i) => { const q = stage.at(p.x, p.y, gY); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+          ctx.stroke(); ctx.restore();
+        }
+      }
+      // aim preview: how far this swipe goes, on the landing ring
+      if (S.aim && S.preview) {
+        const pv = S.preview, q = stage.groundPx(pv.x), c = pv.ok ? '#2f7a45' : PAL.coral;
+        if (!q.behind) text(ctx, `${pv.m.toFixed(0)} m`, clampX(q.x, 40), q.y - 28, { size: 19, color: c, stroke: { color: '#fff', width: 5 } });
+      }
+      // disc trail (soft white streak behind the flying disc)
+      const tr = stage.st.trail;
+      if (tr.length > 1 && S.disc && !S.disc.caught) {
+        ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineCap = 'round';
+        let prev = stage.px(tr[0]);
+        for (let i = 1; i < tr.length; i++) { const q = stage.px(tr[i]); ctx.lineWidth = i * 0.9; ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(q.x, q.y); ctx.stroke(); prev = q; }
+        ctx.restore();
+      }
+      // a soft halo around the flying disc so it pops against crowd and sky
+      if (S.phase === 'flight' && S.disc && !S.disc.caught) {
+        const q = stage.discPx();
+        if (!q.behind) { ctx.save(); ctx.globalAlpha = 0.5 + 0.2 * Math.sin(t * 12); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(q.x, q.y, 24, 0, 7); ctx.stroke(); ctx.restore(); }
+      }
+      // a disc high above the frame: a marker at the top edge of the play area with its height
+      if (S.phase === 'flight' && S.disc && !S.disc.caught) {
+        const q = stage.discPx();
+        if (q.y < 200 || q.x > W - 10) {
+          const x = Math.max(40, Math.min(W - 40, q.x)), y = 214, k = Math.sin(t * 10) * 3;
+          ctx.save(); ctx.globalAlpha = 0.92;
+          panel(ctx, x - 26, y - 22 + k, 52, 44, { fill: '#fff', r: 20, shadow: false, border: PAL.coral });
+          drawDisc(ctx, x, y + 6 + k, 13, 0.2, S.disc.spin);
+          ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.moveTo(x, y - 18 + k); ctx.lineTo(x - 8, y - 8 + k); ctx.lineTo(x + 8, y - 8 + k); ctx.closePath(); ctx.fill();
           ctx.restore();
         }
       }
-      // windsock
-      windsock(ctx, X0 + 34 * M - cam * 1, gY - 40, S.wind, t);
+      S.fx.draw(ctx, 0);
 
-      // handler
-      const throwing = S.phase === 'flight' && S.t < 0.35;
-      const aimAng = S.aim ? Math.atan2(S.aim.y1 - S.aim.y0, S.aim.x1 - S.aim.x0) : 0;
-      const armA = S.phase === 'deliver' ? -0.6 + Math.sin(t * 10) * 0.25 : S.aim ? (-Math.PI / 2 - 0.6 - Math.min(1, S.aim.len / 300) * 0.9) : throwing ? -Math.PI / 2 + 1.6 * Math.min(1, S.t / 0.2) - 0.6 : 0.25;
-      drawPerson(ctx, X0 - cam - 10, gY + 4, { s: 0.95, look: { skin: '#f1c9a5', hair: '#7a4a2b', shirt: PAL.coral }, arm: armA, arm2: 0.3, t, mouth: S.phase === 'caught' || S.phase === 'deliver' ? 'open' : 'smile' });
-      if (S.phase === 'deliver') drawDisc(ctx, X0 - cam + 16, gY - 2, 13, 0.1, 0);
-      if (S.phase === 'ready' || S.phase === 'intro' || S.aim) drawDisc(ctx, X0 - cam + 14 + (S.aim ? -14 : 0), gY - 82 - (S.aim ? 20 : 0), 15, 0.4, t);
-
-      // dog
-      const d = S.dg; let pose = 'stand', expression = 'happy', look = null;
-      if (S.phase === 'ready' || S.phase === 'intro') { pose = S.aim ? 'bow' : 'stand'; expression = 'excited'; look = { x: X0 - cam, y: gY - 90 }; }
-      if (S.phase === 'flight') {
-        pose = curPose();
-        expression = 'excited'; look = { x: S.disc.x - cam, y: S.disc.y };
-      }
-      if (S.phase === 'caught') { pose = d.jumpY > 2 ? 'jump' : 'stand'; expression = 'blissful'; }
-      if (S.phase === 'fetch' || S.phase === 'return') { pose = curPose(); expression = S.phase === 'return' && S.scores[S.scores.length - 1]?.pts ? 'blissful' : 'happy'; }
-      if (S.phase === 'deliver') { pose = 'sit'; expression = 'excited'; look = { x: X0 - cam - 10, y: gY - 110 }; }
-      if (S.phase === 'missed') { pose = S.t < 0.6 ? 'stand' : 'sit'; expression = 'sad'; look = S.disc ? { x: S.disc.x - cam, y: gY } : null; }
-      drawDog(ctx, dog, dogOpts({ pose, expression, tailWag: S.phase === 'missed' ? 0.1 : 1, lookAt: look }));
-      if (S.phase === 'fetch' && S.disc && !S.disc.caught) drawDisc(ctx, S.disc.x - cam, gY - 4, 14, 0.1, 0);
-      if (d.holding) { const mo = mouth(); drawDisc(ctx, mo.x - cam + d.facing * 4, mo.y + 2, 14, 0.9, 0); }
-
-      // floating target ring (drawn as back half / front half around the disc)
-      if (S.ring) ring(ctx, S.ring.x - cam, S.ring.y, S.ring.r, t, S.ring.hit, 'back', gY - 30 - S.ring.y);
-      // disc in flight
-      if (S.disc && !S.disc.caught) {
-        const dc = S.disc;
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineCap = 'round';
-        dc.trail.forEach((p, i) => { if (i === 0) return; const q = dc.trail[i - 1]; ctx.lineWidth = i * 0.6; ctx.beginPath(); ctx.moveTo(q.x - cam, q.y); ctx.lineTo(p.x - cam, p.y); ctx.stroke(); });
-        // ground shadow
-        ctx.fillStyle = 'rgba(40,60,30,0.22)'; ctx.beginPath(); ctx.ellipse(dc.x - cam, gY + 4, 14, 4, 0, 0, 7); ctx.fill();
-        drawDisc(ctx, dc.x - cam, dc.y, 15, Math.atan2(dc.vy, dc.vx), dc.spin);
-      }
-      if (S.ring) ring(ctx, S.ring.x - cam, S.ring.y, S.ring.r, t, S.ring.hit, 'front');
-      S.fx.draw(ctx, cam);
-
-      // aim guide
+      // aim guide: an arrow from the throwing hand, in the swipe's direction, growing with the power
       if (S.aim) {
-        const p = Math.min(1, S.aim.len / 300);
-        const hx = X0 - cam + 10, hy = gY - 100;
+        const p = Math.min(1, S.aim.len / 300), h = stage.handPx();
         const ang = Math.atan2(S.aim.y1 - S.aim.y0, S.aim.x1 - S.aim.x0);
-        ctx.save(); ctx.translate(hx, hy); ctx.rotate(ang);
+        ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(ang);
         ctx.setLineDash([10, 10]); ctx.lineDashOffset = -t * 40;
         ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(30, 0); ctx.lineTo(60 + 160 * p, 0); ctx.stroke();
         ctx.setLineDash([]);
@@ -451,21 +396,20 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         ctx.beginPath(); ctx.moveTo(72 + 160 * p, 0); ctx.lineTo(52 + 160 * p, -14); ctx.lineTo(52 + 160 * p, 14); ctx.closePath(); ctx.fill(); ctx.stroke();
         ctx.restore();
         const ok = (S.aim.x1 - S.aim.x0) > 4 && (S.aim.y1 - S.aim.y0) < -4;
-        // power meter
-        panel(ctx, 30, gY + 70, 200, 26, { r: 13, fill: '#fff', shadow: false });
+        // power meter (just above the throw cards)
+        const my = H - 236;
+        panel(ctx, 30, my, 200, 26, { r: 13, fill: '#fff', shadow: false });
         const pg = ctx.createLinearGradient(30, 0, 230, 0); pg.addColorStop(0, PAL.sage); pg.addColorStop(0.6, PAL.butter); pg.addColorStop(1, PAL.coral);
-        ctx.fillStyle = pg; roundRect(ctx, 33, gY + 73, Math.max(20, 194 * p), 20, 10); ctx.fill();
-        text(ctx, ok ? `Power ${Math.round(p * 100)}%` : 'Aim up-right', 130, gY + 84, { size: 16 });
-        if (ok && S.preview) text(ctx, S.preview.ok ? `${dog.name} can get it!` : 'Too far!', 244, gY + 84, { size: 16, align: 'left', color: S.preview.ok ? '#2f7a45' : PAL.coral, stroke: { color: '#fff', width: 4 } });
-        void aimAng;
+        ctx.fillStyle = pg; roundRect(ctx, 33, my + 3, Math.max(20, 194 * p), 20, 10); ctx.fill();
+        text(ctx, ok ? `Power ${Math.round(p * 100)}%` : 'Aim up-right', 130, my + 14, { size: 16 });
+        if (ok && S.preview) text(ctx, S.preview.ok ? `${dog.name} can get it!` : 'Too far!', 244, my + 14, { size: 16, align: 'left', color: S.preview.ok ? '#2f7a45' : PAL.coral, stroke: { color: '#fff', width: 4 } });
       }
-      ctx.restore();
-      if ((S.dg.x - cam) * Z < 10 && S.phase === 'flight') { // dog is sprinting in from off-screen
-        const ay = gY - 40, k = Math.sin(t * 10) * 4;
-        panel(ctx, 8 + k, ay - 24, 118, 48, { fill: '#fff', r: 24, shadow: false });
-        text(ctx, `${dog.name} ›`, 67 + k, ay + 1, { size: 17, color: PAL.terracotta, maxWidth: 104 });
-      }
-      foreground(ctx, cam * Z * 1.2, gY, t);
+      { const q = stage.dogPx();
+        if ((q.x < 6 || q.x > W - 6) && S.phase === 'flight') { // dog is sprinting in from off-screen
+          const ay = Math.min(H - 260, Math.max(240, q.y - 40)), k = Math.sin(t * 10) * 4, left = q.x < 6;
+          panel(ctx, (left ? 8 : W - 126) + k, ay - 24, 118, 48, { fill: '#fff', r: 24, shadow: false });
+          text(ctx, left ? `${dog.name} ›` : `‹ ${dog.name}`, (left ? 67 : W - 67) + k, ay + 1, { size: 17, color: PAL.terracotta, maxWidth: 104 });
+        } }
       scorecards(ctx, t);
 
       // HUD
@@ -475,7 +419,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       if (S.phase === 'flight' && S.tapHintT > 0 && S.dg.leaps === 0) {
         const a = 0.6 + 0.4 * Math.sin(t * 14);
         ctx.save(); ctx.globalAlpha = a;
-        text(ctx, 'TAP to leap!', W / 2, Math.min(H * 0.3, gy() - 380), { size: 40, color: PAL.coral, stroke: { color: '#fff', width: 8 } });
+        text(ctx, 'TAP to leap!', W / 2, Math.max(290, Math.min(H * 0.3, gy() - 380)), { size: 40, color: PAL.coral, stroke: { color: '#fff', width: 8 } });
         ctx.restore();
       }
       if (S.phase === 'intro') banner(ctx, `Throw 1 of ${THROWS}`, 'Ready, set, fling!');
@@ -510,6 +454,9 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       launch(a.x1 - a.x0, a.y1 - a.y0);
     },
     state: S,
+    // 3D: free the stage (contest.js switches the gfx view afterwards)
+    dispose() { if (stage) { stage.dispose(); stage = null; } },
+    get stage() { return stage; },
     // test hooks: start a fresh throw; ability numbers; landing of a disc state
     _reset: () => resetThrow(), _dbg: () => ({ maxJump, reach, dogSpeed, mouthDX: S.mouthDX, mouthH: S.mouthH }), _mouth: () => mouth(), _leap: () => leap(),
   };
@@ -597,90 +544,12 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   return ev;
 }
 
-// Foreground meadow: grass tufts and little flowers sliding past faster than the field.
-function foreground(ctx, ox, gY, t) {
-  const y0 = gY + (H - gY) * 0.42;
-  const cols = ['#fff6ea', PAL.butter, PAL.rose, '#ffffff', PAL.lilac];
-  for (let i = 0; i < 26; i++) {
-    const span = W + 120, x = ((i * 97 - ox) % span + span) % span - 60, y = y0 + (i * 53) % ((H - y0) * 0.5);
-    ctx.fillStyle = '#5f9f4e';
-    ctx.beginPath(); ctx.moveTo(x - 10, y + 8); ctx.quadraticCurveTo(x - 8, y - 10, x - 14, y - 18); ctx.quadraticCurveTo(x - 2, y - 6, x, y + 8);
-    ctx.quadraticCurveTo(x + 2, y - 14, x + 12, y - 20); ctx.quadraticCurveTo(x + 6, y - 4, x + 10, y + 8); ctx.closePath(); ctx.fill();
-    if (i % 3 === 0) {
-      const c = cols[i % cols.length], sw = Math.sin(t * 2 + i) * 2;
-      ctx.fillStyle = c; for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; ctx.beginPath(); ctx.arc(x + sw + Math.cos(a) * 5, y - 22 + Math.sin(a) * 5, 4, 0, 7); ctx.fill(); }
-      ctx.fillStyle = '#f2c14e'; ctx.beginPath(); ctx.arc(x + sw, y - 22, 3, 0, 7); ctx.fill();
-    }
-  }
-}
-
-// Windmill Hill is famous for kites: a few drift in the sky (their tails show the wind) plus a balloon.
-function skyLife(ctx, gY, t, cam, wind) {
-  const kites = [['#ef8a6a', 0.18, 0.30], ['#9cc5a1', 0.62, 0.22], ['#c7b6e8', 0.86, 0.42], ['#f2c14e', 0.40, 0.48]];
-  kites.forEach(([c, u, v], i) => {
-    const span = W + 160, x = ((u * span - cam * 0.08 + Math.sin(t * 0.4 + i) * 18) % span + span) % span - 80, y = 140 + v * (gY - 260) + Math.sin(t * 1.3 + i * 2) * 8;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(t * 1.1 + i) * 0.15 - 0.1 * Math.sign(wind || 1));
-    ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, 20); ctx.lineTo(-60 - i * 10, 260); ctx.stroke();
-    ctx.fillStyle = c; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(16, 0); ctx.lineTo(0, 22); ctx.lineTo(-16, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(0, 22); ctx.moveTo(-16, 0); ctx.lineTo(16, 0); ctx.lineWidth = 1.2; ctx.stroke();
-    // tail bows
-    ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, 22);
-    for (let k = 1; k <= 4; k++) ctx.lineTo(-Math.sign(wind || 1) * k * 7 + Math.sin(t * 4 + k + i) * 5, 22 + k * 14); ctx.stroke();
-    for (let k = 1; k <= 4; k++) { ctx.fillStyle = k % 2 ? '#fff' : c; ctx.beginPath(); ctx.arc(-Math.sign(wind || 1) * k * 7 + Math.sin(t * 4 + k + i) * 5, 22 + k * 14, 3.5, 0, 7); ctx.fill(); }
-    ctx.restore();
-  });
-  // hot-air balloon far away
-  const bx = ((W * 0.72 - cam * 0.03 + t * 4) % (W + 120) + W + 120) % (W + 120) - 60, by = 190 + Math.sin(t * 0.6) * 10;
-  ctx.save(); ctx.globalAlpha = 0.85;
-  ctx.fillStyle = '#f4a7b9'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(bx, by, 26, 30, 0, 0, 7); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#ffe9a8'; ctx.beginPath(); ctx.ellipse(bx, by, 9, 30, 0, 0, 7); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(bx - 14, by + 25); ctx.lineTo(bx - 7, by + 44); ctx.moveTo(bx + 14, by + 25); ctx.lineTo(bx + 7, by + 44); ctx.stroke();
-  ctx.fillStyle = '#9b6234'; ctx.fillRect(bx - 8, by + 44, 16, 11); ctx.strokeRect(bx - 8, by + 44, 16, 11);
-  ctx.restore();
-}
-
-function ring(ctx, x, y, r, t, hit, half, pole = 0) {
-  ctx.save(); ctx.translate(x, y);
-  const a0 = half === 'back' ? Math.PI : 0, a1 = half === 'back' ? Math.PI * 2 : Math.PI;
-  if (half === 'back' && pole > r) { // pole planted in the grass (never through the HUD cards)
-    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, r); ctx.lineTo(0, pole); ctx.stroke();
-    ctx.fillStyle = PAL.cocoa; ctx.beginPath(); ctx.ellipse(0, pole, 7, 3, 0, 0, 7); ctx.fill();
-  }
-  ctx.lineWidth = 9; ctx.strokeStyle = PAL.cocoa; ctx.beginPath(); ctx.ellipse(0, 0, r * 0.45, r, 0, a0 - Math.PI / 2, a1 - Math.PI / 2); ctx.stroke();
-  ctx.lineWidth = 5; ctx.strokeStyle = hit ? '#9cf0a8' : (Math.sin(t * 6) > 0 ? '#c7b6e8' : '#f4a7b9'); ctx.stroke();
-  if (half === 'front' && !hit) { ctx.globalAlpha = 0.9; text(ctx, '+10', r * 0.45 + 22, -r * 0.7, { size: 14, color: '#7a62a8', stroke: { color: '#fff', width: 4 } }); }
-  ctx.restore();
-}
 function gustLines(ctx, g, gY, t) {
   const a = Math.sin(Math.PI * g.t / g.dur), dir = Math.sign(g.push);
   ctx.save(); ctx.globalAlpha = 0.55 * a; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
   for (let i = 0; i < 9; i++) {
     const y = 160 + (i * 67) % (gY - 200), x = ((i * 131 + t * 900 * dir) % (W + 200) + W + 200) % (W + 200) - 100;
     ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 40 * dir, y - 8, x + 90 * dir, y); ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function windmill(ctx, x, y, t) {
-  ctx.save(); ctx.translate(x, y);
-  ctx.fillStyle = '#f3e3cf'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-20, 80); ctx.lineTo(-12, 0); ctx.lineTo(12, 0); ctx.lineTo(20, 80); ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = PAL.terracotta; ctx.beginPath(); ctx.moveTo(-16, 2); ctx.lineTo(0, -16); ctx.lineTo(16, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.translate(0, -4); ctx.rotate(t * 0.8);
-  for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.fillStyle = '#fff'; ctx.fillRect(3, -5, 50, 10); ctx.strokeRect(3, -5, 50, 10); }
-  ctx.fillStyle = PAL.cocoa; ctx.beginPath(); ctx.arc(0, 0, 5, 0, 7); ctx.fill();
-  ctx.restore();
-}
-function windsock(ctx, x, y, wind, t) {
-  ctx.save(); ctx.translate(x, y);
-  ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(0, 40); ctx.lineTo(0, -60); ctx.stroke();
-  const dir = wind >= 0 ? 1 : -1, droop = 1 - Math.min(1, Math.abs(wind) / 2.5);
-  ctx.translate(0, -56); ctx.scale(dir, 1); ctx.rotate(droop * 1.2 + Math.sin(t * 5) * 0.06);
-  for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = i % 2 ? '#fff' : PAL.coral;
-    ctx.beginPath(); ctx.moveTo(i * 12, -9 + i * 1.5); ctx.lineTo(i * 12 + 12, -8 + i * 1.8); ctx.lineTo(i * 12 + 12, 8 - i * 1.8); ctx.lineTo(i * 12, 9 - i * 1.5); ctx.closePath(); ctx.fill();
-    ctx.lineWidth = 2; ctx.stroke();
   }
   ctx.restore();
 }

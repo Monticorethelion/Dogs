@@ -10,6 +10,8 @@ import { CONTESTS } from './data.js';
 import { Particles, drawPerson, drawCrowd, makeRng, DISPLAY_FONT, obedienceTrickCount, FREESTYLE_MAX, star } from './common.js';
 import { recognizeLocal, gesturePath, GESTURE_LABEL } from './gestures.js';
 import { performTrick as performFallback } from './perform-fallback.js';
+import { gfx } from '../gfx/gfx.js';
+import { createObedienceStage } from '../contest3d/obedience3d.js';
 
 // Prefer the training piece's modules when they exist (loaded once, lazily).
 let performImpl = null, recognizeImpl = null, shapeImpl = null;
@@ -161,13 +163,21 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
   const S = {
     phase: 'intro', t: 0, i: 0, total: 0, marks: [], stroke: null, trail: [], fx: new Particles(),
     pose: 'stand', rest: 'stand', expression: 'happy', judgeLine: 'Welcome to Lantern Hall!', card: null, retry: 0, applause: 0,
-    step: 0, part: [], hold: null, free: null,
+    step: 0, part: [], hold: null, free: null, lastTrick: null, cueN: 0,
   };
   // Freestyle finale: every trick this dog knows (any class), cued in any order against the clock.
   const freeTricks = Object.keys(TRICKS).filter(id => cueable(id) && (dog.tricks?.[id] || 0) >= KNOWN_MASTERY);
   const FREE_SECS = 12 + Math.min(4, cls);
   const limit = LIMIT[cls];
   const matY = () => H * 0.6, matH = () => H - matY() - 26;
+  // 3D show ring (Lantern Hall): the dog, the judge and the crowd; everything on this card stays a 2D overlay.
+  // (contest.js switches the view after dispose(); without WebGL the painted 2D hall below is used)
+  let stage = null;
+  if (gfx.renderer) { try { stage = createObedienceStage(dog, C.judge.look); } catch (e) { console.warn('obedience 3D', e); stage = null; } }
+  const band3 = () => ({ top: 112, bottom: matY(), dogX: W * 0.36, judgeX: W - 100 });
+  if (stage) { stage.layout(band3()); stage.sync(0, S); gfx.use(stage); }
+  // where sparkles and "+n" pop: on the dog (projected), or the 2D dog's spot
+  const dogFx = (dy = 0) => { if (stage) { const c = stage.centerPx(); return { x: c.x, y: c.y + dy }; } return { x: W * 0.36, y: H * (0.42 + dy / H) }; };
   const showGhost = cls <= 2;          // Beginner..Open: animated gesture guide
   const showLabel = cls <= 3;          // Championship is memory mode: no guide, no hint line
 
@@ -190,6 +200,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     if (gesture === tr.gesture) {
       const res = perform(dog, id, rng);
       S.pose = res.pose || (res.ok ? tr.pose : 'stand');
+      S.lastTrick = res.ok ? id : res.did || null; S.cueN++;
       if (res.ok) {
         ok = true;
         pts = 6 + 3 * Math.max(0, Math.min(1, res.quality ?? 0.6)) + Math.max(0, 1 - elapsed / lim);
@@ -201,6 +212,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       if (other) {
         const res = perform(dog, other, rng);
         S.pose = res.ok ? TRICKS[other].pose : 'stand';
+        S.lastTrick = res.ok ? other : null; S.cueN++;
         line = res.ok ? `That was ${TRICKS[other].name}!` : 'Hmm, not quite.';
       } else { S.pose = 'stand'; line = 'Hmm, not quite.'; }
       pts = 1; S.expression = 'neutral';
@@ -214,7 +226,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       S.part.push(r);
       if (S.step === 0) { // first link done: dog holds the pose briefly, then wants the next cue
         S.step = 1; S.judgeLine = r.ok ? `Good! Now ${TRICKS[it.ids[1]].name}!` : `And ${TRICKS[it.ids[1]].name}?`;
-        S.trail = []; audio.play(r.ok ? 'pop' : 'whine'); S.fx.burst(W * 0.36, H * 0.42, 'star', r.ok ? 6 : 0);
+        S.trail = []; audio.play(r.ok ? 'pop' : 'whine'); { const q = dogFx(); S.fx.burst(q.x, q.y, 'star', r.ok ? 6 : 0); }
         return;
       }
       const both = S.part.every(p => p.ok);
@@ -253,7 +265,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     S.card = { pts, t: 0 }; S.judgeLine = line;
     S.phase = 'perform'; S.t = 0;
     if (ok) {
-      S.fx.burst(W * 0.36, H * 0.42, 'star', pts >= 9 ? 18 : 10); S.applause = pts >= 8 ? 1 : 0.5;
+      { const q = dogFx(); S.fx.burst(q.x, q.y, 'star', pts >= 9 ? 18 : 10); } S.applause = pts >= 8 ? 1 : 0.5;
       audio.play('success'); if (pts >= 9) setTimeout(() => audio.play('sparkle'), 200);
     } else audio.play(pts > 0 ? 'whine' : 'fail');
   }
@@ -271,13 +283,14 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     if (!id) { S.judgeLine = 'Hmm?'; return; }
     const res = perform(dog, id, rng);
     f.busy = 0.8; f.posing = true;
+    S.lastTrick = res.ok ? id : res.did || null; S.cueN++;
     if (res.ok) {
       const fresh = !f.seen[id]; f.seen[id] = true;
       const add = Math.min(FREESTYLE_MAX - f.pts, fresh ? 3 : 1);
       f.pts += add; f.log.push({ id, add });
       S.pose = res.pose || TRICKS[id].pose; S.expression = 'excited'; S.applause = Math.min(1, S.applause + 0.4);
       S.judgeLine = fresh ? `${TRICKS[id].name}! Bravo!` : `${TRICKS[id].name} again!`;
-      S.fx.burst(W * 0.36, H * 0.42, 'star', fresh ? 10 : 4); S.fx.text(W * 0.36, H * 0.36, `+${add}`, '#2f7a45', 30);
+      { const q = dogFx(), q2 = dogFx(-H * 0.06); S.fx.burst(q.x, q.y, 'star', fresh ? 10 : 4); S.fx.text(q2.x, q2.y, `+${add}`, '#2f7a45', 30); }
       audio.play(fresh ? 'success' : 'pop');
     } else {
       f.log.push({ id, add: 0 }); S.pose = res.pose || 'stand'; S.expression = 'curious';
@@ -296,6 +309,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     hideNav: true,
     update(dt) {
       S.t += dt; S.fx.update(dt); S.applause = Math.max(0, S.applause - dt * 0.5);
+      if (stage) { stage.layout(band3()); stage.sync(dt, S); }
       if (S.card) S.card.t += dt;
       if (S.phase === 'intro' && S.t > 1.8) callTrick();
       else if (S.phase === 'call' && S.t > 1.0) { S.phase = 'input'; S.t = 0; }
@@ -307,7 +321,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
           const wb = h.wob && h.wob.find(w => !w.done && h.t >= w.at);
           if (wb) {
             wb.done = true;
-            if (wb.breaks) { audio.play('whine'); S.fx.burst(W * 0.36, H * 0.38, 'star', 4, PAL.coral); holdResult(h.t, true, true); return; }
+            if (wb.breaks) { audio.play('whine'); { const q = dogFx(-H * 0.04); S.fx.burst(q.x, q.y, 'star', 4, PAL.coral); } holdResult(h.t, true, true); return; }
             h.wobbled = (h.wobbled || 0) + 1; h.shake = 0.7; S.expression = 'curious'; S.judgeLine = 'Steady... steady...'; audio.play('pop');
           } else if (h.shake <= 0 && S.expression === 'curious') S.expression = 'neutral';
           if (S.hold && h.t >= it.secs) { audio.play('sparkle'); holdResult(h.t, false); }
@@ -337,6 +351,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     },
     draw(ctx) {
       const t = game.time, mY = matY();
+      if (stage) { draw3D(ctx, t, mY); hud(ctx, t); mat(ctx, t); return; }
       hall(ctx, mY, t, S.applause);
       audience(ctx, mY, t, S.applause);
       // judge at the desk (right), big enough to read
@@ -349,13 +364,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       ctx.fillStyle = '#f6e3c8'; roundRect(ctx, jx - 60, jy - 46, 120, 28, 6); ctx.fill(); ctx.stroke();
       text(ctx, 'JUDGE', jx, jy - 32, { size: 16, color: PAL.cocoa });
       // scorecard
-      if (S.card && S.card.t < 1.8) {
-        const k = Math.min(1, S.card.t * 5), cx = jx + 26, cy = jy - 290 - 16 * k;
-        ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.08); ctx.scale(k, k);
-        panel(ctx, -44, -36, 88, 72, { fill: '#fff', r: 10 });
-        text(ctx, S.card.pts.toFixed(1), 0, 2, { size: 34, color: S.card.pts >= 8 ? '#2f7a45' : S.card.pts >= 5 ? PAL.terracotta : '#8f6a5a' });
-        ctx.restore();
-      }
+      if (S.card && S.card.t < 1.8) scoreCard(ctx, jx + 26, jy - 290);
       // dog on the stage
       const sh = S.hold && S.hold.shake > 0 ? S.hold.shake : 0;
       const dx = W * 0.36 + Math.sin(t * 38) * 5 * sh, dy = mY - 44 - Math.abs(Math.sin(t * 19)) * 6 * sh;
@@ -364,12 +373,9 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       drawDog(ctx, dog, dOpts);
       S.fx.draw(ctx);
       if (sh > 0) {   // wobble: little shake marks either side of the dog
-        ctx.save(); ctx.globalAlpha = Math.min(1, sh * 2); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.lineCap = 'round';
-        for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(dx + sx * 70, dy - 70); ctx.quadraticCurveTo(dx + sx * 82, dy - 58, dx + sx * 70, dy - 46); ctx.moveTo(dx + sx * 84, dy - 76); ctx.quadraticCurveTo(dx + sx * 98, dy - 58, dx + sx * 84, dy - 40); ctx.stroke(); }
         let hd = { x: dx + 20, y: dy - 150 };
         try { const a = dogAnchors(dog, dOpts); if (a && a.head && isFinite(a.head.y)) hd = a.head; } catch { }
-        text(ctx, '!', hd.x - 72, hd.y + 4, { size: 34, color: PAL.coral, stroke: { color: '#fff', width: 6 } });
-        ctx.restore();
+        wobbleMarks(ctx, sh, dx, dy - 58, 70, hd);
       }
       // judge speech
       if (S.judgeLine) speechBubble(ctx, W - 230, jy - 250, S.judgeLine, S.phase === 'call');
@@ -399,7 +405,9 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       }
       judge(g, S.t);
     },
-    state: S, seq, freeCue, freeTricks,
+    state: S, seq, freeCue, freeTricks, stage,
+    // EVENT CONTRACT: free the 3D (contest.js switches the view afterwards)
+    dispose() { if (stage) { stage.dispose(); stage = null; } },
     // Test helper: the correct cue path for the current trick, in logical coords on the mat.
     routine, item,
     cuePath(id = (item().ids[S.step] || seq[S.i])) {
@@ -407,6 +415,36 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       return cuePathOf(TRICKS[id].gesture).map(p => [cx + p.x * sc, cy + p.y * sc]);
     },
   };
+
+  // 3D ring: only overlays here (the hall, the judge and the dog are in the 3D view under this canvas)
+  function draw3D(ctx, t, mY) {
+    const jd = stage.deskPx(), jh = stage.judgeHeadPx();
+    // desk plaque
+    if (!jd.behind && jd.y < mY - 10) text(ctx, 'JUDGE', jd.x, jd.y, { size: Math.max(11, Math.min(16, (mY - jh.y) * 0.06)), color: PAL.cocoa });
+    if (S.card && S.card.t < 1.8) { const hp = stage.judgeHandPx(); scoreCard(ctx, Math.min(W - 54, hp.x + 8), Math.max(150, hp.y - 50)); }
+    S.fx.draw(ctx);
+    const sh = S.hold && S.hold.shake > 0 ? S.hold.shake : 0;
+    if (sh > 0) {
+      const c = stage.centerPx(), hd = stage.headPx(), r = stage.rootPx(), half = Math.max(40, Math.abs(r.y - hd.y) * 0.6);
+      wobbleMarks(ctx, sh, c.x, c.y, half, hd);
+    }
+    // judge speech: above the judge's head, tail toward it, below the HUD
+    if (S.judgeLine) speechBubble(ctx, jh.x - 130, Math.max(118, Math.min(mY - 140, jh.y - 112)), S.judgeLine, S.phase === 'call');
+  }
+  function scoreCard(ctx, cx, cy0) {
+    const k = Math.min(1, S.card.t * 5), cy = cy0 - 16 * k;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.08); ctx.scale(k, k);
+    panel(ctx, -44, -36, 88, 72, { fill: '#fff', r: 10 });
+    text(ctx, S.card.pts.toFixed(1), 0, 2, { size: 34, color: S.card.pts >= 8 ? '#2f7a45' : S.card.pts >= 5 ? PAL.terracotta : '#8f6a5a' });
+    ctx.restore();
+  }
+  // wobble in a Stay: little shake marks either side of the dog and a "!" by its head
+  function wobbleMarks(ctx, sh, x, y, half, hd) {
+    ctx.save(); ctx.globalAlpha = Math.min(1, sh * 2); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + sx * half, y - 12); ctx.quadraticCurveTo(x + sx * (half + 12), y, x + sx * half, y + 12); ctx.moveTo(x + sx * (half + 14), y - 18); ctx.quadraticCurveTo(x + sx * (half + 28), y, x + sx * (half + 14), y + 18); ctx.stroke(); }
+    text(ctx, '!', hd.x - 60, hd.y + 4, { size: 34, color: PAL.coral, stroke: { color: '#fff', width: 6 } });
+    ctx.restore();
+  }
 
   function hud(ctx, t) {
     panel(ctx, 14, 14, W - 28, 92, { fill: PAL.cream, r: 22 });

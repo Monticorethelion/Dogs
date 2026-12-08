@@ -51,7 +51,7 @@ function stageId(d) { return stageOf(d, game.now()).id; }
 
 function newAnim(x) { return { x, tx: x, facing: 1, pose: 'stand', poseT: 0, expr: 'happy', wag: 0.6, look: null, sqT: 9, tilt: 0, tiltT: 0, bubble: null, bubbleT: 0, motion: null, crouch: 0, flash: 0, perkT: 9, lean: 0, reach: 0, spinT: null, act: null, mix: null, clickT: 9, freezeT: null }; }
 // Tricks that are a movement, not a held pose: play once, then settle into `after`.
-const MOTION = { spin: { dur: 1.2, after: 'stand' }, roll: { dur: 1.5, after: 'lie' }, jump: { dur: 1.18, after: 'stand' } };
+export const MOTION = { spin: { dur: 1.2, after: 'stand' }, roll: { dur: 1.5, after: 'lie' }, jump: { dur: 1.18, after: 'stand' } };
 export const isMotionTrick = id => !!MOTION[TRICKS[id]?.pose] || ['crawl', 'backup'].includes(TRICKS[id]?.act);
 function setPose(pose) {
   const a = S.a; if (a.pose === pose && !MOTION[pose]) return;
