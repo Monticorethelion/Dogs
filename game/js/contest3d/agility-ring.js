@@ -1,7 +1,7 @@
 // The Clover Dash show ring around the agility course: a mown lawn with a lighter course strip, a white picket ring
 // fence hung with bunting, a covered grandstand with a cheering crowd (instanced, wrapped around the camera so a short
 // crowd fills any course length), round trees, a painted backdrop of hills, and a warm sun whose shadow box follows the
-// dog. Real metres scaled by E (softened with the dog's size). ~8 draw calls.
+// dog. Real metres scaled by E (softened with the dog's size). ~7 draw calls.
 //   const r = buildAgilityRing(scene, { E, x0, x1, courseW, h })
 //   r.follow(camPos, focusVec3, radius)   r.update(dt, excite 0..1+, time)   r.dispose()
 import { THREE } from '../gfx/gfx.js';
@@ -149,11 +149,26 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
   const bodyG = new THREE.SphereGeometry(1, 7, 5); bodyG.scale(0.2 * E, 0.3 * E, 0.16 * E); bodyG.translate(0, 0.27 * E, 0);
   const headG = new THREE.SphereGeometry(1, 8, 6); headG.scale(0.15 * E, 0.15 * E, 0.15 * E); headG.translate(0, 0.68 * E, 0);
   const hairG = new THREE.SphereGeometry(1, 8, 3, 0, TAU, 0, Math.PI * 0.55); hairG.scale(0.158 * E, 0.16 * E, 0.158 * E); hairG.rotateX(-0.35); hairG.translate(0, 0.7 * E, -0.012 * E);
-  const pm = new THREE.MeshStandardMaterial({ roughness: 0.9 });
-  const bodies = new THREE.InstancedMesh(bodyG, pm, N), heads = new THREE.InstancedMesh(headG, pm, N), hairs = new THREE.InstancedMesh(hairG, pm, N);
+  // head + hair are one instanced mesh (one draw call): the instance colour is the skin, the hair's vertex colour a
+  // brown that the skin tints (light skin: chestnut hair, dark skin: near-black)
+  const hk = [[headG, [1, 1, 1]], [hairG, [0.5, 0.36, 0.28]]].map(([g, c]) => {
+    const ng = g.toNonIndexed(); g.dispose();
+    const n = ng.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) a.set(c, i * 3);
+    ng.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    return ng;
+  });
+  const headHairG = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) {
+    const A = hk.map(g => g.attributes[name].array), out = new Float32Array(A[0].length + A[1].length);
+    out.set(A[0], 0); out.set(A[1], A[0].length);
+    headHairG.setAttribute(name, new THREE.BufferAttribute(out, 3));
+  }
+  hk.forEach(g => g.dispose());
+  const pm = new THREE.MeshStandardMaterial({ roughness: 0.9 }), pmV = new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: true });
+  const bodies = new THREE.InstancedMesh(bodyG, pm, N), heads = new THREE.InstancedMesh(headHairG, pmV, N);
   const shirts = ['#ef8a6a', '#8fcbe8', '#f2c14e', '#9ed08a', '#c9a5ef', '#f4a3a8', '#fff6ea', '#6f8fc9', '#e9b949'];
   const skins = ['#f6d3b5', '#e8b48f', '#c98d63', '#9a6646', '#f1c7a5'];
-  const hairC = ['#5a3d31', '#2f2522', '#c98b55', '#e8c57a', '#8a5a44', '#d9d2c9'];
   const crowd = [];
   const col = new THREE.Color();
   for (let r = 0; r < ROWS; r++) for (let i = 0; i < PER; i++) {
@@ -161,9 +176,8 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
     crowd.push({ r, i, bx: i * SP + (R() - 0.5) * 0.08 * E, ph: R() * TAU, w: 7 + R() * 5, y: 0.32 * E + r * 0.45 * E + 0.07 * E, z: SZ - r * 0.85 * E + 0.05 * E, yaw: (R() - 0.5) * 0.5, s: empty ? 0 : 0.9 + R() * 0.2 });
     bodies.setColorAt(j, col.set(shirts[Math.floor(R() * shirts.length)]));
     heads.setColorAt(j, col.set(skins[Math.floor(R() * skins.length)]));
-    hairs.setColorAt(j, col.set(hairC[Math.floor(R() * hairC.length)]));
   }
-  for (const m of [bodies, heads, hairs]) { m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false; m.instanceColor.needsUpdate = true; scene.add(m); }
+  for (const m of [bodies, heads]) { m.frustumCulled = true; m.castShadow = false; m.receiveShadow = false; m.instanceColor.needsUpdate = true; scene.add(m); }
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
   let camX = xm;
   function placeCrowd(t, excite) {
@@ -177,9 +191,11 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
       _p.set(x, c.y + hop, c.z);
       _q.setFromEuler(_e.set(0, c.yaw + Math.sin(t * 0.7 + c.ph) * 0.12, Math.sin(t * c.w * 0.5 + c.ph) * 0.05 * (0.3 + excite)));
       _m.compose(_p, _q, _s);
-      bodies.setMatrixAt(j, _m); heads.setMatrixAt(j, _m); hairs.setMatrixAt(j, _m);
+      bodies.setMatrixAt(j, _m); heads.setMatrixAt(j, _m);
     }
-    bodies.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = hairs.instanceMatrix.needsUpdate = true;
+    bodies.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true;
+    // (culled as a whole when the stands are out of view: the bounds follow the wrapped crowd)
+    bodies.computeBoundingSphere(); heads.boundingSphere = bodies.boundingSphere.clone(); heads.boundingSphere.radius += 0.5 * E;
   }
 
   // ---- painted backdrop (follows the camera like a sky)
@@ -208,8 +224,8 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
     },
     update(dt, excite, t) { placeCrowd(t, excite); },
     dispose() {
-      for (const m of [bodies, heads, hairs]) { m.dispose(); scene.remove(m); }
-      bodyG.dispose(); headG.dispose(); hairG.dispose(); pm.dispose();
+      for (const m of [bodies, heads]) { m.dispose(); scene.remove(m); }
+      bodyG.dispose(); headHairG.dispose(); pm.dispose(); pmV.dispose();
       sun.dispose(); hemi.dispose(); rim.dispose();
       lawnT.dispose(); stripT.dispose(); backT.dispose();
       disposeTree(lawn); disposeTree(strip); for (const m of ringMeshes) disposeTree(m); disposeTree(back);

@@ -422,13 +422,12 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     const jd = stage.deskPx(), jh = stage.judgeHeadPx();
     // desk plaque
     if (!jd.behind && jd.y < mY - 10) text(ctx, 'JUDGE', jd.x, jd.y, { size: Math.max(11, Math.min(16, (mY - jh.y) * 0.06)), color: PAL.cocoa });
-    if (S.card && S.card.t < 1.8) { const hp = stage.judgeHandPx(); scoreCard(ctx, Math.min(W - 54, hp.x + 8), Math.max(150, hp.y - 50)); }
     S.fx.draw(ctx);
     // a missed cue: a puzzled "?" pops over the dog's head
     if (S.phase === 'perform' && S.react && !S.react.ok && stage.confused()) {
       const a = stage.abovePx(), k = Math.min(1, (S.t - 0.25) * 5);
-      if (k > 0) {
-        ctx.save(); ctx.translate(a.x + 26, a.y - 8 + Math.sin(t * 5) * 3); ctx.rotate(0.15 + Math.sin(t * 3) * 0.08); ctx.scale(k, k);
+      if (k > 0) { // (just above-right of the head top, wherever the head is)
+        ctx.save(); ctx.translate(a.x + 20, a.y - 24 + Math.sin(t * 5) * 3); ctx.rotate(0.15 + Math.sin(t * 3) * 0.08); ctx.scale(k, k);
         panel(ctx, -17, -19, 34, 38, { fill: '#fff', r: 14, shadow: false });
         text(ctx, '?', 0, 1, { size: 28, color: PAL.terracotta });
         ctx.restore();
@@ -440,11 +439,21 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       wobbleMarks(ctx, sh, c.x, c.y, half, hd);
     }
     // judge speech: above the judge's head, tail toward it, below the HUD
-    if (S.judgeLine) speechBubble(ctx, jh.x - 130, Math.max(118, Math.min(mY - 140, jh.y - 112)), S.judgeLine, S.phase === 'call');
+    const by = Math.max(118, Math.min(mY - 140, jh.y - 112));
+    const bub = S.judgeLine ? speechBubble(ctx, jh.x - 130, by, S.judgeLine, S.phase === 'call') : null;
+    // the judge's score card: up by the raised hand, but never under the speech bubble (it drops below it)
+    if (S.card && S.card.t < 1.8) {
+      const hp = stage.judgeHandPx();
+      const cx = Math.max(54, Math.min(W - 54, hp.x + 8));
+      let cy = Math.max(150, hp.y - 50);
+      if (bub && cx + 44 > bub.x && cx - 44 < bub.x + bub.w && cy - 52 < bub.y + bub.h + 24 && cy + 36 > bub.y) cy = bub.y + bub.h + 24 + 52 + 4;
+      scoreCard(ctx, cx, cy);
+    }
   }
   function scoreCard(ctx, cx, cy0) {
-    const k = Math.min(1, S.card.t * 5), cy = cy0 - 16 * k;
-    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.08); ctx.scale(k, k);
+    // pops in from 70% size while fading up (no speck of a card on the first frame)
+    const k = Math.min(1, S.card.t * 6), e = 1 - Math.pow(1 - k, 2), cy = cy0 - 16 * e, sc = 0.7 + 0.3 * e;
+    ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); ctx.rotate(-0.08); ctx.scale(sc, sc);
     panel(ctx, -44, -36, 88, 72, { fill: '#fff', r: 10 });
     text(ctx, S.card.pts.toFixed(1), 0, 2, { size: 34, color: S.card.pts >= 8 ? '#2f7a45' : S.card.pts >= 5 ? PAL.terracotta : '#8f6a5a' });
     ctx.restore();
@@ -619,6 +628,7 @@ function speechBubble(ctx, x, y, str, loud) {
   ctx.fillRect(x + 52, y + h - 5, 22, 5);
   ctx.fillStyle = PAL.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(str, bx + w / 2, y + h / 2 + 2, w - 24);
   ctx.restore();
+  return { x: bx, y, w, h: h + 22 };
 }
 
 // Lantern Hall: warm wooden stage, paper lanterns, velvet curtains, a row of spectators.

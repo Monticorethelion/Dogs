@@ -164,9 +164,16 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     C: { START_X, FIRST, SPACING, TUN_W, WEAVE_N, WEAVE_GAP, SEE_L, SEE_PIV, LANE_OFF, FORK_AHEAD, FORK_LOCK, finishX, decoyDX,
       view: () => ({ top: MAP_Y + MAP_H, bottom: laneY() }) } });
   // a number chip on top of a course pole (projected)
-  function chip(ctx, p, n, o) {
+  // (a chip never covers the dog: it fades out as it nears the dog's projected box, e.g. through a leap)
+  function chip(ctx, p, n, o, dr) {
     if (!p || p.behind || p.x < -30 || p.x > W + 30 || p.y < MAP_Y + MAP_H || p.y > laneY()) return;
-    ctx.save(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa;
+    let a = 1;
+    if (dr) {
+      const gx = Math.max(dr.x0 - (p.x + 15), p.x - 15 - dr.x1, 0), gy = Math.max(dr.y0 - (p.y + 5), p.y - 22 - dr.y1, 0);
+      a = Math.min(1, Math.max(0, (Math.max(gx, gy) - 4) / 22));
+      if (a <= 0.02) return;
+    }
+    ctx.save(); ctx.globalAlpha *= a; ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa;
     ctx.fillStyle = o.decoy ? '#e6dfd6' : o.done ? (o.faulted ? PAL.coral : '#5fae6e') : '#fff6ea';
     roundRect(ctx, p.x - 15, p.y - 22, 30, 22, 6); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(p.x - 4, p.y); ctx.lineTo(p.x, p.y + 5); ctx.lineTo(p.x + 4, p.y); ctx.fill();
@@ -245,9 +252,10 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       const t = game.time;
       if (!v3) return;
       // number chips on the course poles (projected), the chosen fork line's chip glows
+      const dr = v3.dogRect();
       for (const o of obs) {
-        chip(ctx, v3.flagPx(o, false), o.i + 1, o);
-        if (o.fork) chip(ctx, v3.flagPx(o, true), o.fork.num, { done: false, decoy: true });
+        chip(ctx, v3.flagPx(o, false), o.i + 1, o, dr);
+        if (o.fork) chip(ctx, v3.flagPx(o, true), o.fork.num, { done: false, decoy: true }, dr);
       }
       // sparkles, dust and confetti: course units -> projected around the dog's line
       drawFx(ctx);

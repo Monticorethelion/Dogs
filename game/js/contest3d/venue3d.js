@@ -249,10 +249,41 @@ function ropeLine(k, x0, x1, z, h = 0.55, post = '#f6ead6', rope = '#d9785a') {
 }
 
 // ---------------------------------------------------------------- crowd
-// Rows of plush spectators merged into two phase groups (bodies) + raised arms shown while cheering. ~4 draw calls.
+// Rows of plush spectators: ALL bodies in one mesh, all raised arms (shown while cheering) in another. The two hop
+// phases are a per-vertex flag read by a tiny vertex-shader offset, so the crowd costs 1 draw call (2 while cheering).
 const SKINS = ['#f2c9a6', '#e6b48f', '#c98e68', '#8d5a3b', '#f6d2b8', '#a8714f'];
 const HAIRS = ['#2b2421', '#7a4a2b', '#d27a3a', '#e2b155', '#5a3d31', '#ece8e4', '#1f1a18'];
 const COATS = ['#f4a7b9', '#7fb6d9', '#ffd97a', '#9cc5a1', '#c7b6e8', '#ef8a6a', '#fff6ea', '#e9b26a', '#6f8fc9'];
+// non-indexed kit geometries (position / normal / color) -> one geometry + a float attribute aGrp = the part's index
+function concatGeos(geos) {
+  let n = 0; for (const g of geos) n += g.attributes.position.count;
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), G = new Float32Array(n);
+  let o = 0;
+  geos.forEach((g, i) => {
+    const c = g.attributes.position.count;
+    P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); C.set(g.attributes.color.array, o * 3);
+    G.fill(i, o, o + c); o += c; g.dispose();
+  });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  out.setAttribute('aGrp', new THREE.BufferAttribute(G, 1));
+  out.computeBoundingSphere();
+  return out;
+}
+function hopMat() {
+  const u = { uHop0: { value: 0 }, uHop1: { value: 0 } };
+  const m = vcMat({ roughness: 0.9 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = 'attribute float aGrp;\nuniform float uHop0;\nuniform float uHop1;\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += mix(uHop0, uHop1, aGrp);');
+  };
+  m.customProgramCacheKey = () => 'crowdHop';
+  m.userData.u = u;
+  return m;
+}
 export function makeCrowd(spots, { seed = 7, scale = 1 } = {}) {
   const R = seeded(seed);
   const kb = [kit(), kit()], ka = [kit(), kit()];
@@ -268,21 +299,22 @@ export function makeCrowd(spots, { seed = 7, scale = 1 } = {}) {
     kb[g].add(blob(0.03 * sc, 0.03 * sc, 0.01 * sc, 4, 3), '#2b2421', { p: [x + 0.05 * sc, hy + 0.01 * sc, z + 0.155 * sc] });
     for (const sx of [-1, 1]) ka[g].add(blob(0.045 * sc, 0.19 * sc, 0.045 * sc, 5, 4), coat, { p: [x + sx * 0.25 * sc, hy + 0.12 * sc, z + 0.02 * sc], r: [0, 0, sx * -0.35] });
   });
-  const mat = vcMat({ roughness: 0.9 });
-  const group = new THREE.Group();
-  const bodies = kb.map(k => k.parts.length ? k.mesh(mat, { cast: false, receive: false }) : null);
-  const arms = ka.map(k => k.parts.length ? k.mesh(mat, { cast: false, receive: false }) : null);
-  for (const m of [...bodies, ...arms]) if (m) group.add(m);
+  const geoOf = (ks) => concatGeos(ks.map(k => (k.parts.length ? k.geometry() : new THREE.BoxGeometry(0, 0, 0).toNonIndexed())));
+  const bm = hopMat(), am = hopMat();
+  const bodies = new THREE.Mesh(geoOf(kb), bm), arms = new THREE.Mesh(geoOf(ka), am);
+  for (const m of [bodies, arms]) { m.castShadow = false; m.receiveShadow = false; }
+  const group = new THREE.Group(); group.add(bodies, arms);
   let t = 0, ex = 0;
   return {
     group,
     update(dt, excite = 0) {
       t += dt; ex += (excite - ex) * Math.min(1, dt * 4);
       for (let g = 0; g < 2; g++) {
-        const b = bodies[g], a = arms[g]; if (!b) continue;
         const hop = Math.max(0, Math.sin(t * (6 + ex * 4) + g * 1.7)) * 0.06 * ex + Math.sin(t * 1.3 + g) * 0.008;
-        b.position.y = hop; if (a) { a.position.y = hop + Math.sin(t * 10 + g) * 0.02 * ex; a.visible = ex > 0.25; }
+        bm.userData.u['uHop' + g].value = hop;
+        am.userData.u['uHop' + g].value = hop + Math.sin(t * 10 + g) * 0.02 * ex;
       }
+      arms.visible = ex > 0.25;
     },
     dispose() { disposeTree(group); group.removeFromParent(); },
   };
@@ -378,6 +410,59 @@ export function personSpec(look = {}) {
     style: look.hat === 'bun' ? 'bun' : look.hat === 'cap' || look.hat === 'visor' ? 'cap' : 'short',
     capCol: look.hat === 'visor' ? '#ffffff' : undefined, glasses: !!look.glasses,
   };
+}
+
+// One draw call per person: a people3d person's parts (torso + head, thighs, shins, arms: seven meshes) merged into ONE
+// skinned mesh whose "bones" are the person's own joint groups, so person.update() (lean, crouch, wave, reach, pat) and
+// head() / hand() keep working. The original part meshes stay in the tree, hidden. Call once, right after makePerson.
+const _mi = new THREE.Matrix4(), _mr = new THREE.Matrix4();
+export function mergePerson(p) {
+  if (p._merged) return p;
+  const root = p.root;
+  root.updateMatrixWorld(true);
+  _mi.copy(root.matrixWorld).invert();
+  const parts = [];
+  root.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.visible) parts.push(o); });
+  if (!parts.length) return p;
+  // the arm groups (found the same way the contest code finds them), cached before the meshes are hidden
+  const arms = [];
+  root.traverse(o => { if (o.isGroup && o !== root && o.children.length === 1 && o.children[0].isMesh && o.position.y > 1.2) arms.push(o); });
+  p._arms = arms.length >= 2 ? { L: arms[arms.length - 2], R: arms[arms.length - 1] } : null;
+  p._armR = arms.length ? arms[arms.length - 1] : null;
+  const bones = [], inv = [];
+  let nv = 0, ni = 0;
+  for (const m of parts) { nv += m.geometry.attributes.position.count; ni += m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count; }
+  const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), C = new Float32Array(nv * 3), SI = new Uint16Array(nv * 4), SW = new Float32Array(nv * 4);
+  const I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let vo = 0, io = 0;
+  for (const m of parts) {
+    const b = m.parent; let bi = bones.indexOf(b);
+    if (bi < 0) { bi = bones.length; bones.push(b); inv.push(_mr.multiplyMatrices(_mi, b.matrixWorld).clone().invert()); }
+    const g = m.geometry.clone(); g.applyMatrix4(_mr.multiplyMatrices(_mi, m.matrixWorld));
+    const c = g.attributes.position.count;
+    P.set(g.attributes.position.array, vo * 3); N.set(g.attributes.normal.array, vo * 3);
+    if (g.attributes.color) C.set(g.attributes.color.array, vo * 3); else C.fill(1, vo * 3, (vo + c) * 3);
+    for (let i = 0; i < c; i++) { SI[(vo + i) * 4] = bi; SW[(vo + i) * 4] = 1; }
+    if (g.index) { const a = g.index.array; for (let i = 0; i < a.length; i++) I[io + i] = a[i] + vo; io += a.length; }
+    else { for (let i = 0; i < c; i++) I[io + i] = vo + i; io += c; }
+    vo += c; g.dispose();
+    m.visible = false;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(C, 3));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
+  geo.setIndex(new THREE.BufferAttribute(I, 1));
+  const sk = new THREE.SkinnedMesh(geo, parts[0].material);
+  sk.bind(new THREE.Skeleton(bones, inv), new THREE.Matrix4());
+  sk.frustumCulled = false; sk.castShadow = false; sk.receiveShadow = false;
+  root.add(sk);
+  p._merged = sk;
+  const d0 = p.dispose;
+  p.dispose = function () { sk.removeFromParent(); sk.skeleton.dispose?.(); geo.dispose(); return d0.call(p); };
+  return p;
 }
 
 // ---------------------------------------------------------------- venues
@@ -637,127 +722,99 @@ function fixHall(scene, owned, anim, R) {
 
 // ---------------------------------------------------------------- venue intro / practice view
 // The venue, its announcer (intro only) and the player's dog, framed for the 2D intro card:
-//   opts.mode 'intro': announcer at layout x ax, dog at dx, both on ground row gy; a slow establishing dolly-in.
+//   opts.mode 'intro': YOUR dog is the star: framed big (dogPx tall) in screen column dx on ground row gy; the announcer
+//     stands a few steps behind it in column ax (same world scale: a puppy really is that small beside a person), head
+//     just under the speech bubble (headTop); a short establishing dolly-in.
 //   opts.mode 'practice': the dog alone at (W/2, gy), celebrating.
-//   view.layout({ gy, ax, dx, dogPx, top })   view.setRivals(field)   view.headPx() / view.announcerHeadPx()
-const PERSON_H = 1.35;   // the announcer's height in the intro (a toy-like show: people a little small beside the dogs)
+//   view.layout({ gy, ax, dx, dogPx, headTop })   view.setRivals(field) (kept for the contract: the field is listed in 2D)
+//   view.headPx() / view.announcerHeadPx()
+const PERSON_H = 1.35;   // the announcer's height (a toy-like show: people a little small beside the dogs)
 export function createVenueView(type, dog, opts = {}) {
   const C = CONTESTS[type] || CONTESTS.disc;
   const v = buildVenue(type);
   const camera = new THREE.PerspectiveCamera(type === 'obedience' ? 36 : 30, gfx.aspect || W / H, 0.05, 120);
   const mode = opts.mode || 'intro';
-  const d3 = createDog3D(dog, { idle: true });
+  const d3 = createDog3D(dog, { idle: false });
   d3.setAction('sit'); d3.setExpression('excited'); d3.setWag(1);
   v.scene.add(d3.root);
   const hh = d3.restAnchor('head', new THREE.Vector3()).y, len = d3.length || 0.6;
   // (the hall's sign would sit behind the 2D title; the show mat belongs to the event)
   if (v.hall) { v.hall.sign.visible = false; v.hall.showMat.visible = false; }
-  const pools = makeContacts(4); v.scene.add(pools.mesh); // dog, announcer, two rivals: one draw call
+  const pools = makeContacts(2); v.scene.add(pools.mesh); // dog + announcer: one draw call
   let person = null;
-  if (mode === 'intro') { person = makePerson(personSpec(C.announcer.look)); person.root.traverse(o => { if (o.isMesh) o.castShadow = false; }); v.scene.add(person.root); }
-  const rivals = [];
+  if (mode === 'intro') { person = mergePerson(makePerson(personSpec(C.announcer.look))); v.scene.add(person.root); }
   let L = null, t = 0, jumpT = 0;
-  const st = { D: 2, p: 0.16 };
-  // the venue is built for a camera this far away; it scales with the real camera distance so every dog gets the
-  // same composition (only the dog's own size differs a little)
+  const st = { D: 2, p: mode === 'intro' ? 0.1 : 0.16, start: 1 };
+  // outdoor venues are built for a camera this far away; they scale with the real camera distance
   const VD = type === 'obedience' ? 7.2 : 7.7;
+  const dp = new THREE.Vector3();
   const view = {
     scene: v.scene, camera, d3, venue: v,
     update(dt) { view.tick(dt); },
     layout(o) {
-      const key = JSON.stringify(o) + H;
+      const key = JSON.stringify(o) + H + '|' + (gfx.aspect || 0);
       if (L && L.key === key) return;
       L = { ...o, key };
-      // dog framing: sitting head height -> dogPx (a puppy a little smaller, a big dog a little bigger)
+      // the dog's sitting head height -> dogPx (a puppy a little smaller on screen, a big dog a little bigger)
       const sizeK = 0.86 + 0.14 * clamp((hh - 0.32) / 0.4, 0, 1);
-      const want = o.dogPx * sizeK;
       const tv = Math.tan(camera.fov * Math.PI / 360);
-      st.D = hh * H / (2 * tv * want);
-      // intro: the camera is set by the announcer (one fixed size for everyone), so the dog beside them shows its
-      // true size: a corgi puppy comes up to the knee, an adult lab to the hip (a big dog may back the camera off)
+      st.D = hh * H / (2 * tv * o.dogPx * sizeK);
+      st.start = mode === 'intro' ? 1.45 : 1.15;
+      aim(camera, { D: st.D, p: st.p, gy: o.gy, cx: 0 });
+      groundAt(camera, mode === 'intro' ? o.dx : W / 2, o.gy, dp) || dp.set(0, 0, 0);
+      d3.root.position.copy(dp);
+      d3.root.rotation.y = mode === 'intro' ? -0.28 : 0.3; // facing the camera, a touch toward the announcer
+      pools.set(0, dp.x, dp.z, len * 0.8, len * 1.0);
+      let k = st.D / VD, focus = dp, r = Math.max(len, hh * 1.3) * 1.2 + 0.2;
       if (person) {
-        const room = Math.max(90, o.gy - (o.headTop || 0) - 6);
-        st.D = Math.max(st.D, PERSON_H * H / (2 * tv * room));
+        // the announcer a few steps behind your dog, life size beside it: the ground row whose standing person has
+        // the head just below the bubble
+        const want = (o.headTop || 268) + 34, sp = new THREE.Vector3();
+        let lo = o.gy - 420, hi = o.gy - 6;
+        for (let i = 0; i < 24; i++) {
+          const mid = (lo + hi) / 2;
+          if (!groundAt(camera, o.ax, mid, sp)) { lo = mid; continue; }
+          const head = mid - pxPerM(camera, sp) * PERSON_H;
+          if (head > want) lo = mid; else hi = mid; // head too low: the person is too small, step closer (lower row)
+        }
+        if (!groundAt(camera, o.ax, (lo + hi) / 2, sp)) sp.set(-1, 0, dp.z - 1.5);
+        sp.z = Math.min(sp.z, dp.z - len * 0.6 - 0.25);
+        const ps = PERSON_H / 1.85;
+        person.root.scale.setScalar(ps);
+        person.root.position.copy(sp);
+        st.pRot = Math.atan2(dp.x - sp.x, dp.z - sp.z) * 0.45 + Math.atan2(camera.position.x - sp.x, camera.position.z - sp.z) * 0.55;
+        person.root.rotation.y = st.pRot;
+        pools.set(1, sp.x, sp.z, 0.7 * ps, 0.5 * ps);
+        // the hall at (about) life size, the seats a step behind the announcer
+        if (v.hall) k = Math.max(k, (-sp.z + 1.0) / -HALL.tiers.z0, 0.7);
+        focus = _v2.copy(dp).lerp(sp, 0.4);
+        r = Math.max(r, dp.distanceTo(sp) * 0.7 + 0.4);
       }
-      st.final = st.D;
-      st.start = mode === 'intro' ? 1.9 : 1.15;
+      v.setScale(k, 0);
+      v.lights.focus(focus, r);
       view.place();
     },
     place() {
-      const D = st.D * (L._k || 1);
-      v.setScale(st.D / VD, 0);
-      aim(camera, { D, p: st.p, gy: L.gy, cx: 0 });
-      v.fitWings(camera, 30);
-      const dp = groundAt(camera, mode === 'intro' ? L.dx : W / 2, L.gy, new THREE.Vector3()) || new THREE.Vector3();
-      d3.root.position.copy(dp);
-      // facing the camera, a touch toward the announcer
-      d3.root.rotation.y = mode === 'intro' ? -0.22 : 0.3;
-      pools.set(0, dp.x, dp.z, len * 0.8, len * 1.0);
+      aim(camera, { D: st.D * (L._k || 1), p: st.p, gy: L.gy, cx: 0 });
+      v.fitWings(camera, 24);
       d3.lookAt(camera.position);
-      let left = 20;
-      if (person) {
-        // people read a little small beside the dogs (a toy-like show): find the spot where a 0.7-scale announcer is
-        // personPx tall, keep it near the dog's depth, then scale to fit exactly (the head stays below headTop)
-        const sp = groundAt(camera, L.ax, L.gy - 4, new THREE.Vector3()) || new THREE.Vector3(-1, 0, 0);
-        const ps = PERSON_H / 1.85;
-        person.root.scale.setScalar(ps);
-        person.root.position.copy(sp); person.root.rotation.y = 0.5;
-        pools.set(1, sp.x, sp.z, 0.7 * ps, 0.5 * ps);
-        left = L.ax + 0.3 * ps * pxPerM(camera, sp) + 6;
-      }
-      const span = Math.max(len, hh * 1.3) * 1.2 + 0.2;
-      v.lights.focus(person ? _v.copy(dp).lerp(person.root.position, 0.5) : dp, person ? Math.max(span, dp.distanceTo(person.root.position) * 0.7 + 0.4) : span);
-      // rivals wait their turn side by side between the announcer and your dog, a little further back (never
-      // overlapping each other or your dog)
-      if (rivals.length) {
-        const right = proj(camera, _v.copy(dp).setX(dp.x - len * 0.5)).x - 8;
-        // life-size dogs, a step behind yours; further back (smaller) until the two fit side by side
-        const zMax = v.hall ? (HALL.tiers.z0 + 0.6) * v.root.scale.x : dp.z - 6 * hh;
-        let z = dp.z - 0.6 * hh, shrink = 1;
-        for (let pass = 0; pass < 20; pass++) {
-          const ry = proj(camera, _v.set(0, 0, z)).y;
-          let x = left;
-          for (const r of rivals) {
-            const a = groundAt(camera, x, ry, _v2) || _v2.set(0, 0, z);
-            const rs = Math.min(1, hh * 1.05 / r.hh) * shrink, wm = (r.len * 0.62 + 0.08) * rs; // (never towering over yours)
-            r.d3.root.position.set(a.x + wm / 2, 0, z); r.d3.root.rotation.y = 0.55; r.d3.root.scale.setScalar(rs);
-            pools.set(2 + rivals.indexOf(r), a.x + wm / 2, z, r.len * 0.8 * rs, r.len * rs);
-            x = proj(camera, _v.set(a.x + wm, 0, z)).x + 4;
-          }
-          if (x - 4 <= right) break;
-          if (z <= zMax) shrink *= 0.88; // (no deeper room: smaller dogs)
-          z = Math.max(zMax, z - 0.35 * hh - 0.1 * Math.abs(z));
-        }
-        if (person) for (const r of rivals) r.d3.lookAt(person.head(_v));
-      }
     },
-    setRivals(field = []) {
-      for (const f of field.slice(0, 2)) {
-        try {
-          const r = createDog3D(f.dogObj, { lod: 1, shadows: false, idle: true });
-          r.setAction('sit'); r.setWag(0.5); r.root.traverse(o => { if (o.isMesh) o.castShadow = false; });
-          v.scene.add(r.root); rivals.push({ d3: r, len: r.length || 0.6, hh: r.restAnchor('head', new THREE.Vector3()).y });
-        } catch (e) { console.warn(e); }
-      }
-      if (L) view.place();
-    },
+    setRivals() {},
     tick(dt) {
       t += dt;
       if (!L) return;
-      // establishing shot: ease in from wide
-      const u = clamp(t / 1.6, 0, 1), e = 1 - Math.pow(1 - u, 3);
+      // establishing shot: ease in from a little wider
+      const u = clamp(t / 1.4, 0, 1), e = 1 - Math.pow(1 - u, 3);
       const k = st.start + (1 - st.start) * e;
-      if (Math.abs((L._k || 1) - k) > 1e-4 || u < 1) { L._k = k; view.place(); }
+      if (Math.abs((L._k || 1) - k) > 1e-4 || u < 1) { L._k = k; }
       if (person) {
         // a little show: wave to the crowd, then an open-armed "here they are!" toward the dog, a nod while talking
         const cyc = t % 5.2;
         const present = cyc > 2.4 && cyc < 4.6 ? Math.min(1, (cyc - 2.4) * 3, (4.6 - cyc) * 3) : 0;
         person.wave = 0; person.leashArm = 0; person.pet = 0;
         person.lean = 0.05 * Math.sin(t * 5.5) * (1 - present) + 0.08 * present;
-        person.root.rotation.y = 0.5 + 0.25 * present + Math.sin(t * 0.8) * 0.06;
+        person.root.rotation.y = (st.pRot || 0) + 0.2 * present + Math.sin(t * 0.8) * 0.06;
         person.update(dt, 0);
-        // arms (set after the person's own update): the outer arm waves high to the crowd; on "here they are!" both
-        // arms open out toward the dog
         const arms = personArms(person);
         if (arms) {
           const w = 1 - present, wv = Math.sin(t * 9) * 0.32;
@@ -765,20 +822,19 @@ export function createVenueView(type, dog, opts = {}) {
           arms.L.rotation.set(-0.7 * present, 0, 0.1 * w - 0.55 * present);
         }
       }
+      view.place();
       if (mode === 'practice') {
         jumpT -= dt;
         if (t > 0.3 && jumpT <= 0 && t < 4) { d3.setAction('jump', { loop: false }); jumpT = 2.2; }
         if (d3.actionDone && d3.action === 'jump') d3.setAction('sit');
       } else if (t > 2.4 && Math.floor(t / 3) !== Math.floor((t - dt) / 3)) d3.bark();
       d3.update(dt, Date.now());
-      for (const r of rivals) r.d3.update(dt, Date.now());
       v.update(dt, mode === 'practice' ? 0.6 : 0.2);
     },
     headPx() { return proj(camera, d3.anchor('head', _v)); },
     announcerHeadPx() { return person ? proj(camera, person.head(_v)) : { x: W / 2, y: H / 3 }; },
     dispose() {
       d3.dispose(); pools.dispose();
-      for (const r of rivals) r.d3.dispose();
       if (person) person.dispose();
       v.dispose();
     },

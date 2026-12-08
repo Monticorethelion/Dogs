@@ -85,7 +85,7 @@ function syncView() {
     else if (want.startsWith('results')) { V.obj = createPodium3D(S.summary); V.obj.layout(resultsLayout()); V.obj.setTime(S.t); }
     else if (want.startsWith('practice')) { V.obj = createVenueView(S.type, dog, { mode: 'practice' }); V.obj.layout(practiceLayout()); }
     V.n++;
-    if (V.obj) gfx.use(V.obj);
+    if (V.obj) gfx.use({ scene: V.obj.scene, camera: V.obj.camera }); // (animated from contest.update, below)
   } catch (e) { console.error('contest 3D view', e); dropView(); gfx.use(null); }
 }
 function dropAll() {
@@ -113,13 +113,18 @@ export const contest = {
     if (S.mode === 'results') resultsUpdate(dt);
     if (S.mode === 'practice') practiceUpdate(dt);
     syncView();
+    if (S.fadeIn > 0) S.fadeIn = Math.max(0, S.fadeIn - dt);
     const h = view('hub'); if (h) h.layout(hubCards(), S.dogId);
     const r = view('results'); if (r) { r.layout(resultsLayout()); r.setTime(S.t); }
+    if (V.obj && V.obj.update) V.obj.update(dt);
   },
   draw(ctx) {
     if (S.mode === 'hub') drawHub(ctx);
     else if (S.mode === 'intro') drawIntro(ctx);
-    else if (S.mode === 'event' && S.event) S.event.draw(ctx);
+    else if (S.mode === 'event' && S.event) {
+      S.event.draw(ctx);
+      if (S.fadeIn > 0) { ctx.save(); ctx.globalAlpha = 0.9 * Math.pow(S.fadeIn / FADE_IN, 1.5); ctx.fillStyle = '#fdf0dc'; ctx.fillRect(0, 0, W, H); ctx.restore(); }
+    }
     else if (S.mode === 'results') drawResults(ctx);
     else if (S.mode === 'practice') drawPractice(ctx);
     S.fx.draw(ctx);
@@ -215,8 +220,10 @@ function startEvent() {
   if (dog.needs) dog.needs.energy = clamp(dog.needs.energy - (S.practice ? PRACTICE_ENERGY : ENTRY_ENERGY));
   game.save();
   S.event = CREATE[S.type]({ dog, cls: S.cls, practice: S.practice, onFinish: (res) => finish(res) });
-  S.mode = 'event'; S.t = 0;
+  S.mode = 'event'; S.t = 0; S.fadeIn = FADE_IN;
 }
+// intro -> event: the new view fades up from a warm cream wash (the event's camera also eases in)
+const FADE_IN = 0.45;
 
 function finish(result) {
   const s = st(), dog = selDog(), now = game.now();
@@ -559,7 +566,9 @@ function showTrophyCase() {
 function introAy() { return view('intro') ? introLayout().gy + 6 : 400; }
 function introLayout() {
   const ay = 400 + (has3D() ? clamp((H - 960) * 0.3, 0, 70) + clamp(S.introSpare || 0, 0, 160) : 0), room = ay - 12 - 276;
-  return { gy: ay - 6, ax: 112, dx: 372, personPx: room, headTop: 268, dogPx: Math.min(175, room * 0.82), top: 150 };
+  // your dog is the star: big on the right (its head may rise beside the narrow speech bubble, under the subtitle)
+  void room;
+  return { gy: ay - 6, ax: 108, dx: 412, headTop: 268, dogPx: clamp(ay - 6 - 245, 150, H * 0.31), top: 150 };
 }
 function drawIntro(ctx) {
   const C = CONTESTS[S.type], dog = selDog(), t = game.time, now = game.now();
@@ -591,7 +600,9 @@ function drawIntro(ctx) {
     `Welcome, everyone! Next up: ${dog.name}!`,
     `${C.tagline}`,
   ];
-  speechBubbleWrap(ctx, 40, 168, W - 80, lines[Math.floor(S.t / 2.6) % 2], `${C.announcer.name} · announcer`, v3 ? v3.announcerHeadPx() : null);
+  // (3D: a narrower bubble on the announcer's side, so your dog's head shows beside it)
+  if (v3) speechBubbleWrap(ctx, 18, 168, 318, lines[Math.floor(S.t / 2.6) % 2], `${C.announcer.name} · announcer`, v3.announcerHeadPx(), 19);
+  else speechBubbleWrap(ctx, 40, 168, W - 80, lines[Math.floor(S.t / 2.6) % 2], `${C.announcer.name} · announcer`, null);
   // rules + field
   const py = ay + 24, ph = H - py - 120;
   panel(ctx, 20, py, W - 40, ph, { fill: PAL.cream });
@@ -647,14 +658,14 @@ function drawIntro(ctx) {
   ui.button(ctx, { id: 'contest_start', x: 190, y: H - 82, w: W - 214, h: 62, label: "Let's go!", onTap: startEvent });
 }
 
-function speechBubbleWrap(ctx, x, y, w, str, who, toward = null) {
+function speechBubbleWrap(ctx, x, y, w, str, who, toward = null, size = 21) {
   panel(ctx, x, y, w, 84, { fill: '#fff', r: 24 });
   ctx.fillStyle = '#fff'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
   // tail: toward the speaker's head when we know where it is (3D), else the classic spot
   const tx = toward ? clamp(toward.x - x - 20, 40, w - 80) : 60, tip = toward ? { x: x + clamp(toward.x - x, 30, w - 30), y: Math.min(y + 112, Math.max(y + 96, toward.y - 30)) } : { x: x + 70, y: y + 106 };
   ctx.beginPath(); ctx.moveTo(x + tx, y + 82); ctx.lineTo(tip.x, tip.y); ctx.lineTo(x + tx + 34, y + 82); ctx.fill(); ctx.stroke();
   ctx.fillRect(x + tx + 2, y + 78, 30, 5);
-  text(ctx, str, x + w / 2, y + 34, { size: 21, maxWidth: w - 30 });
+  text(ctx, str, x + w / 2, y + 34, { size, maxWidth: w - 30 });
   text(ctx, who, x + w / 2, y + 63, { size: 14, color: PAL.cocoa, weight: 700 });
 }
 

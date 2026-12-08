@@ -88,7 +88,7 @@ function zoneTex() {
 function blobTex() {
   return canvasTex(64, 64, (c, w, h) => {
     const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(40,60,30,0.55)'); g.addColorStop(0.55, 'rgba(40,60,30,0.3)'); g.addColorStop(1, 'rgba(40,60,30,0)');
+    g.addColorStop(0, 'rgba(30,45,20,0.75)'); g.addColorStop(0.5, 'rgba(30,45,20,0.45)'); g.addColorStop(1, 'rgba(40,60,30,0)');
     c.fillStyle = g; c.fillRect(0, 0, w, h);
   });
 }
@@ -205,8 +205,8 @@ export function buildDiscField({ S, M }) {
   // near-side meadow: tufts and flowers between the camera and the lane
   for (let i = 0; i < 120; i++) {
     const x = -8 + R() * 50, z = LANE_HW + 1.2 + R() * 9;
-    sk.add(new THREE.ConeGeometry(0.07, 0.22 + R() * 0.12, 4), R() < 0.5 ? '#6fae5c' : '#5f9f4e', { p: [x, 0.11, z], r: [0, R() * 3, (R() - 0.5) * 0.4] });
-    if (i % 3 === 0) sk.add(blob(0.05, 0.035, 0.05, 6, 4), ['#fff6ea', '#ffd97a', '#f4a7b9', '#ffffff', '#c7b6e8'][i % 5], { p: [x + 0.06, 0.24, z] });
+    sk.add(new THREE.ConeGeometry(0.06, 0.13 + R() * 0.07, 4), R() < 0.5 ? '#6fae5c' : '#5f9f4e', { p: [x, 0.07, z], r: [0, R() * 3, (R() - 0.5) * 0.4] });
+    if (i % 3 === 0) sk.add(blob(0.05, 0.035, 0.05, 6, 4), ['#fff6ea', '#ffd97a', '#f4a7b9', '#ffffff', '#c7b6e8'][i % 5], { p: [x + 0.06, 0.15, z] });
   }
   // windsock pole (the sock itself moves: separate mesh)
   const WS = { x: X(34), z: -LANE_HW - 1.2, y: 2.6 };
@@ -218,7 +218,7 @@ export function buildDiscField({ S, M }) {
   const crowd = [];
   for (let i = 0; i < 3; i++) {
     const t = crowdTex(3 + i * 5), len = XB - XA; t.repeat.set(len / 18.6, 1); t.offset.x = i * 0.31;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 2.0), new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, roughness: 1, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 2.0), new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, roughness: 1, side: THREE.DoubleSide, color: '#d6cfc6' }));
     const baseY = 0.32 + i * 0.42 + 0.55;
     m.position.set((XA + XB) / 2, baseY, FENCE_Z - 1.1 - i * 0.95 + 0.1); m.userData.baseY = baseY;
     scene.add(m); crowd.push(m);
@@ -256,14 +256,21 @@ export function buildDiscField({ S, M }) {
   const prevMat = new THREE.MeshBasicMaterial({ color: '#2f7a45', transparent: true, opacity: 0.85, depthWrite: false });
   const preview = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 32).rotateX(-Math.PI / 2), prevMat); preview.position.y = 0.02; preview.visible = false; preview.renderOrder = 4; scene.add(preview);
 
-  // ---- the disc: a soft coral flyer with a white ring and a little butter star (so the spin shows)
+  // ---- the disc: a bold red-orange flyer with a thick white rim and a butter star (reads against sky, lawn and crowd)
   const dk = kit();
-  dk.add(lathe([[0, 0.17], [0.55, 0.165], [0.86, 0.13], [0.98, 0.07], [1.0, 0.0], [0.93, -0.035], [0.86, 0.0]], 28), '#ef6a5a');
-  dk.add(new THREE.TorusGeometry(0.62, 0.035, 4, 28).rotateX(Math.PI / 2), '#ffffff', { p: [0, 0.165, 0] });
-  dk.add(new THREE.TorusGeometry(0.98, 0.04, 4, 28).rotateX(Math.PI / 2), '#c94a3c', { p: [0, 0.06, 0] });
-  dk.add(blob(0.2, 0.03, 0.13, 8, 4), '#ffd97a', { p: [0.32, 0.17, 0.05] });
-  dk.add(blob(0.12, 0.03, 0.08, 8, 4), '#ffffff', { p: [-0.3, 0.17, -0.12] });
-  const discMesh = dk.mesh(vcMat({ roughness: 0.45 }), { cast: true, receive: false });
+  dk.add(lathe([[0, 0.17], [0.55, 0.165], [0.86, 0.13], [0.98, 0.07], [1.0, 0.0], [0.93, -0.035], [0.86, 0.0]], 28), '#ff3d1f');
+  dk.add(new THREE.TorusGeometry(0.58, 0.05, 4, 28).rotateX(Math.PI / 2), '#ffffff', { p: [0, 0.168, 0] });
+  dk.add(new THREE.TorusGeometry(0.96, 0.085, 5, 28).rotateX(Math.PI / 2), '#ffffff', { p: [0, 0.05, 0] });
+  dk.add(blob(0.22, 0.035, 0.14, 8, 4), '#ffd23a', { p: [0.3, 0.17, 0.05] });
+  const discMesh = dk.mesh(vcMat({ roughness: 0.4, emissive: '#7a1806', emissiveIntensity: 0.55, side: THREE.DoubleSide }), { cast: true, receive: false });
+  // a soft warm-white glow behind the flying disc (a sprite, pushed a little behind it by the stage)
+  const glowT = canvasTex(64, 64, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(255,255,245,0.95)'); g.addColorStop(0.45, 'rgba(255,248,225,0.7)'); g.addColorStop(1, 'rgba(255,240,200,0)');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+  });
+  const discGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
+  discGlow.visible = false; scene.add(discGlow);
   const discShadowT = blobTex();
   const discShadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: discShadowT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   discShadow.position.y = 0.016; discShadow.renderOrder = 5; discShadow.visible = false; scene.add(discShadow);
@@ -276,7 +283,7 @@ export function buildDiscField({ S, M }) {
   const rim = new THREE.DirectionalLight('#eef6ff', 1.1); rim.position.set(30, 6, -30); scene.add(rim, rim.target);
 
   const F = {
-    scene, discMesh, discR: 1.0, discH: 0.21, laneHW: LANE_HW, flagH: 1.6 * BK,
+    scene, discMesh, discGlow, discR: 1.0, discH: 0.21, laneHW: LANE_HW, flagH: 1.6 * BK,
     crowdHop(ex, T) {
       crowd.forEach((m, i) => { m.position.y = m.userData.baseY + (ex > 0.02 ? Math.max(0, Math.sin(T * 9 + i * 2.1)) * 0.12 * ex : Math.sin(T * 1.5 + i) * 0.01); });
     },
@@ -328,12 +335,13 @@ export function buildDiscField({ S, M }) {
       if (!p) return;
       const h = Math.max(0, p.y), k = clamp(1 - h / 7, 0.15, 1);
       discShadow.position.x = p.x; discShadow.position.z = p.z;
-      discShadow.scale.setScalar(scale * 2.6 * (1 + h * 0.08)); discShadow.material.opacity = k;
+      discShadow.scale.setScalar(scale * 2.4 * (1 + h * 0.05)); discShadow.material.opacity = Math.max(0.55, k);
     },
     dispose() {
+      scene.remove(discGlow); discGlow.material.dispose(); // (the sprite geometry is shared by three.js: never disposed)
       disposeTree(scene);
       sun.dispose(); hemi.dispose(); rim.dispose();
-      for (const t of [lawnT, skyT, bT, reachT, zoneT, discShadowT]) t.dispose();
+      for (const t of [lawnT, skyT, bT, reachT, zoneT, discShadowT, glowT]) t.dispose();
       crowd.forEach(m => m.material.map && m.material.map.dispose());
     },
   };

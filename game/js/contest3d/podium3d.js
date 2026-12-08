@@ -13,7 +13,7 @@
 import { gfx, THREE } from '../gfx/gfx.js';
 import { W, H } from '../config.js';
 import { createDog3D } from '../dog3d/dog3d.js';
-import { buildVenue, aim, proj, makeConfetti, makeContacts, rosetteInto, trophyInto, trophyMat } from './venue3d.js';
+import { buildVenue, aim, proj, makeConfetti, makeContacts, rosetteInto, trophyInto, trophyMat, mergePerson } from './venue3d.js';
 import { makePerson, YOU } from '../walk3d/people3d.js';
 import { kit, vcMat, roundedBox, disposeTree } from '../room3d/kit.js';
 
@@ -63,32 +63,37 @@ export function createPodium3D(sm) {
   const pools = makeContacts(4); v.scene.add(pools.mesh);
   function addDog(e, rank) {
     const you = !!e.you;
-    const d3 = createDog3D(e.dogObj, { lod: you ? 0 : 1, shadows: you, idle: false });
+    // rivals light: lod 1 and no worn extras (3 draw calls each)
+    const d3 = createDog3D(e.dogObj, you ? { lod: 0, shadows: true, idle: false } : { lod: 1, shadows: false, idle: false, accessory: null, headwear: null });
     if (!you) d3.root.traverse(o => { if (o.isMesh) o.castShadow = false; });
     const hh = d3.restAnchor('head', new THREE.Vector3()).y, len = d3.length || 0.6;
-    // sizes evened out (a puppy still a touch smaller), never wider than its block
-    const s = Math.min(0.82 * Math.pow(hh / 0.6, 0.2) / hh, (BW * 1.1) / (len * 0.72));
-    const g = new THREE.Group(); g.add(d3.root); g.scale.setScalar(s);
+    const g = new THREE.Group(); g.add(d3.root);
     v.scene.add(g);
     d3.setAction('sit'); d3.setWag(0.8); d3.setExpression(rank === 0 || you ? 'excited' : 'happy');
-    const o = { e, rank, you, d3, g, hh: hh * s, len: len * s, s, hopT: 0, face: rank === 1 ? 0.3 : rank === 2 ? -0.3 : 0, pool: dogs.length };
+    const o = { e, rank, you, d3, g, hh0: hh, len0: len, hopT: 0, face: rank === 1 ? 0.3 : rank === 2 ? -0.3 : 0, pool: dogs.length };
     dogs.push(o); return o;
   }
   for (let r = 0; r < 3 && r < sm.entrants.length; r++) addDog(sm.entrants[r], r);
   const low = lowYou ? addDog(sm.entrants[youIdx], youIdx) : null;
-  // (on the floor just in front of the 3rd block's right corner: keeps the whole group narrow, so it frames large)
-  const LOW_X = 1.5 * BW + GAP, LOW_Z = BD / 2 + 0.16 + (low ? low.len * 0.12 : 0);
-  if (low) { low.lx = LOW_X + low.len * 0.12; low.g.position.set(low.lx, 0, LOW_Z); low.face = -0.35; low.d3.setExpression('neutral'); low.d3.setWag(0.3); }
-  // ...with you (the handler) crouched beside it: a pat on the head once the placings are out
+  // ONE world scale for every dog (a puppy really is smaller than an adult beagle): the tallest fits the show, and no
+  // dog is wider than its block
+  let S = 1e9, hmax = 0;
+  for (const d of dogs) { hmax = Math.max(hmax, d.hh0); S = Math.min(S, (BW * 1.1) / (d.len0 * 0.72)); }
+  S = Math.min(S, 0.9 / Math.max(0.2, hmax));
+  for (const d of dogs) { d.s = S; d.hh = d.hh0 * S; d.len = d.len0 * S; d.g.scale.setScalar(S); }
+  // a dog that did not place sits on the floor BESIDE the podium (right of the 3rd block, clear of every block and its
+  // score plate), with you (the handler) kneeling behind it: a pat on the head once the placings are out
+  const LOW_Z = BD / 2 - 0.05;
   let handler = null;
   if (low) {
-    handler = makePerson(YOU); handler.pose = 'crouch';
-    handler.root.traverse(o => { if (o.isMesh) o.castShadow = false; });
-    const hs = Math.max(0.42, low.hh * 1.25 / 1.45);
+    low.lx = BX[2] + BW / 2 + 0.1 + low.len * 0.32;
+    low.g.position.set(low.lx, 0, LOW_Z); low.face = -0.45; low.d3.setExpression('neutral'); low.d3.setWag(0.3);
+    handler = mergePerson(makePerson(YOU)); handler.pose = 'crouch';
+    const hs = S * 1.2 / 1.85; // people a little small beside the dogs (a toy-like show), at the dogs' world scale
     handler.root.scale.setScalar(hs);
-    // kneeling just behind and to the right of the dog (keeps the framing narrow), turned toward it and the camera
-    handler.root.position.set(low.lx + low.len * 0.42 + 0.12 * hs, 0, LOW_Z - Math.max(0.22, low.len * 0.4));
-    handler.root.rotation.y = -0.75;
+    // kneeling just behind your dog (keeps the group narrow, so the podium frames large)
+    handler.root.position.set(low.lx + low.len * 0.18, 0, LOW_Z - low.len * 0.5 - 0.2 * hs);
+    handler.root.rotation.y = -0.35;
     handler.w = 0.62 * hs;
     v.scene.add(handler.root);
   }

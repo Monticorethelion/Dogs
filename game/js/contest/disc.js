@@ -164,8 +164,48 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
 
   // a floating call-out on a backing pill (reads over the busy crowd), always inside the safe area
   function callout(x, y, str, color, size = 22) { (S.calls ||= []).push({ x, y, str, color, size, t: 0 }); }
+  // ...or pinned to a 3D point (projected every frame, so it stays on the dog while the camera moves)
+  function calloutW(wp, dy, str, color, size = 22) { (S.calls ||= []).push({ x: 0, y: 0, w: wp, dy, str, color, size, t: 0 }); }
+  // particles anchored in the world: spawned around (0, 0) and tagged with their 3D anchor (a point, or a function for a
+  // live one), projected each frame in draw
+  function fxAt(wp, fn) { if (!wp) return; const n0 = S.fx.list.length; fn(S.fx); for (let i = n0; i < S.fx.list.length; i++) S.fx.list[i].w = wp; }
+  // a filled, tapering ribbon along a Catmull-Rom spline (no joints, no zig-zag); head = the disc's screen point
+  function trailRibbon(ctx, P, head, r = 0) {
+    // (it ends at the disc's trailing edge, never painted over the disc itself)
+    P = P.slice(); const pb = P[P.length - 2], hl = Math.hypot(head.x - pb.x, head.y - pb.y) || 1, cut = Math.min(r, hl * 0.9);
+    P[P.length - 1] = { x: head.x - (head.x - pb.x) / hl * cut, y: head.y - (head.y - pb.y) / hl * cut };
+    const pts = [];
+    for (let i = 0; i < P.length - 1; i++) {
+      const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)];
+      for (let k = 0; k < 4; k++) {
+        const t = k / 4, t2 = t * t, t3 = t2 * t;
+        const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+        pts.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) });
+      }
+    }
+    pts.push(P[P.length - 1]);
+    const n = pts.length; if (n < 3) return;
+    const ribbon = (wMax, fill) => {
+      const L = [], R = [];
+      for (let i = 0; i < n; i++) {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+        let dx = b.x - a.x, dy = b.y - a.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+        const u = i / (n - 1), w = wMax * Math.pow(u, 0.8) * (u > 0.9 ? 1 - (u - 0.9) * 4 : 1);
+        L.push([pts[i].x - dy * w, pts[i].y + dx * w]); R.push([pts[i].x + dy * w, pts[i].y - dx * w]);
+      }
+      ctx.beginPath(); ctx.moveTo(L[0][0], L[0][1]);
+      for (const q of L) ctx.lineTo(q[0], q[1]);
+      for (let i = R.length - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(pts[0].x, pts[0].y, pts[n - 1].x, pts[n - 1].y);
+      g.addColorStop(0, fill.replace('A', '0')); g.addColorStop(1, fill.replace('A', '0.85'));
+      ctx.fillStyle = g; ctx.fill();
+    };
+    ctx.save(); ribbon(4.5, 'rgba(255,252,240,A)'); ribbon(2, 'rgba(255,96,40,A)'); ctx.restore();
+  }
   function drawCallouts(ctx, dt) {
     for (const c of S.calls || []) {
+      if (c.w && stage) { const q = stage.px(c.w); c.x = q.x; c.y = q.y - c.dy; }
       const a = Math.min(1, c.t * 6) * Math.min(1, (1.7 - c.t) * 3);
       if (a <= 0) continue;
       ctx.save(); ctx.font = font(c.size, 800);
@@ -189,7 +229,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     const d = S.dg;
     if (d.jumpT >= 0 || d.holding || d.leaps > 0) return;
     d.jumpT = 0; d.leaps++; audio.play('yip');
-    { const q = stage.dogPx(); S.fx.dust(q.x, q.y, 6); }
+    fxAt(stage.wDogGround(), f => f.dust(0, 0, 6));
   }
 
   function catchIt(kind, mult) {
@@ -205,14 +245,14 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     if (risk > 1) extras.push(`edge of reach x${risk.toFixed(2)}`);
     if (inZone) extras.push('zone x1.4'); if (ringed) extras.push('ring +10');
     S.result = { title: `${kind} +${pts.toFixed(1)}`, sub: extras.join(' · '), color: '#2f7a45' };
-    const above = (dy, str, c, sz) => () => { if (!stage) return; const q = stage.headPx(); callout(q.x, q.y - dy, str, c, sz); };
+    const above = (dy, str, c, sz) => () => { if (!stage) return; calloutW(stage.wHead(), dy, str, c, sz); };
     if (risk >= 1.2) setTimeout(above(90, 'Edge of reach!', '#c4762b', 24), 150);
     if (inZone) setTimeout(above(130, 'Bonus zone x1.4!', '#c4762b', 26), 250);
     if (ringed) setTimeout(above(170, 'Ring bonus +10', '#7a62a8', 26), 450);
     S.phase = 'caught'; S.t = 0; S.excite = 1;
-    const mo = stage.mouthPx();
-    S.fx.burst(mo.x, mo.y, 'star', 14);   // the full catch name lives on the result card under the HUD
-    S.fx.text(clampX(mo.x, 80), mo.y - 40, `+${pts.toFixed(1)}`, '#2f7a45', 24);
+    // (stars and the points pop ride on the catch spot in the world; the full catch name lives on the result card)
+    fxAt(stage.wMouth(), f => f.burst(0, 0, 'star', 14));
+    fxAt(stage.wHead, f => f.text(0, -50, `+${pts.toFixed(1)}`, '#2f7a45', 24));   // (rides above the dog's head)
     audio.play('success'); setTimeout(() => audio.play('coin'), 220);
   }
 
@@ -220,9 +260,9 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     const dist = (S.disc.x - X0) / M;
     S.scores.push({ dist, pts: 0, kind: 'Missed' });
     S.phase = 'missed'; S.t = 0; S.disc.landed = true;
-    const lq = stage.groundPx(S.disc.x); S.fx.dust(lq.x, lq.y, 8);
+    fxAt(stage.wGround(S.disc.x), f => f.dust(0, 0, 8));
     const tooFar = dist > S.reachM + 1.5, wasThere = Math.abs(S.dg.x - S.disc.x) < 70;
-    callout(lq.x, lq.y - 70, tooFar ? 'Too far!' : 'So close!', PAL.coral, 22);
+    calloutW(stage.wGround(S.disc.x), 70, tooFar ? 'Too far!' : 'So close!', PAL.coral, 22);
     S.result = tooFar ? { title: `${dist.toFixed(0)} m: too far for ${dog.name}`, sub: `Throw inside the green band (~${S.reachM} m). Practice grows it!`, color: PAL.coral }
       : wasThere ? { title: 'Dropped it!', sub: 'Tap to leap just as the disc comes down to the dog', color: PAL.coral }
       : { title: 'Just out of reach', sub: 'Wind and gusts move the disc. Aim a little shorter', color: PAL.coral };
@@ -232,7 +272,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   function runTo(target, dt, speed) {
     const d = S.dg, diff = target - d.x, want = Math.sign(diff) * Math.min(speed, Math.abs(diff) * 5);
     d.vx += (want - d.vx) * Math.min(1, dt * 6); d.x += d.vx * dt;
-    if (Math.abs(d.vx) > 40) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 8) { const q = stage.dogPx(); S.fx.dust(q.x, q.y, 1); } }
+    if (Math.abs(d.vx) > 40) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 8) fxAt(stage.wDogGround(), f => f.dust(0, 0, 1)); }
     return Math.abs(diff) < 8;
   }
   function nextThrow() {
@@ -252,12 +292,12 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       if (d.jumpT >= 0) {
         d.jumpT += dt; const dur = 0.62; const u = d.jumpT / dur;
         d.jumpY = Math.sin(Math.min(1, u) * Math.PI) * maxJump;
-        if (u >= 1) { d.jumpT = -1; d.jumpY = 0; const q = stage.dogPx(); S.fx.dust(q.x, q.y, 5); }
+        if (u >= 1) { d.jumpT = -1; d.jumpY = 0; fxAt(stage.wDogGround(), f => f.dust(0, 0, 5)); }
       }
       if (S.phase === 'flight') {
         const dc = S.disc; stepDisc(dc, dt);
         if (S.gust) { if (S.gust.t < 0 && S.t >= S.gust.at) { S.gust.t = 0; flash(S.gust.push > 0 ? 'Gust from behind!' : 'Headwind gust!', '#3f7fa6'); audio.play('whoosh'); } else if (S.gust.t >= 0) S.gust.t += dt; }
-        if (S.ring && !S.ring.hit && Math.hypot(dc.x - S.ring.x, dc.y - S.ring.y) < S.ring.r) { S.ring.hit = true; audio.play('sparkle'); const q = stage.at(S.ring.x, S.ring.y, gy()); S.fx.burst(q.x, q.y, 'star', 12, '#c7b6e8'); }
+        if (S.ring && !S.ring.hit && Math.hypot(dc.x - S.ring.x, dc.y - S.ring.y) < S.ring.r) { S.ring.hit = true; audio.play('sparkle'); fxAt(stage.w(S.ring.x, gy() - S.ring.y), f => f.burst(0, 0, 'star', 12, '#c7b6e8')); }
         dc.trail.push({ x: dc.x, y: dc.y }); if (dc.trail.length > 14) dc.trail.shift();
         // dog
         if (d.mode === 'react') { d.react -= dt; if (d.react <= 0) { d.mode = 'run'; d.facing = 1; } }
@@ -266,7 +306,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
           const target = (dc.vy > 0 && gy() - dc.y < S.mouthH) ? d.x : landingOf(dc).x - S.mouthDX;
           const diff = target - d.x;
           chase(d, target, dt);
-          if (Math.abs(d.vx) > 60) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 10) { const q = stage.dogPx(); S.fx.dust(q.x, q.y, 1); } }
+          if (Math.abs(d.vx) > 60) { d.facing = Math.sign(d.vx); if (Math.random() < dt * 10) fxAt(stage.wDogGround(), f => f.dust(0, 0, 1)); }
           else if (Math.abs(diff) < 30) { d.mode = 'settle'; d.facing = 1; }
         }
         // catch test: the disc passes close to the mouth (a leap raises the mouth to meet it); a disc
@@ -322,7 +362,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       } else if (S.phase === 'return') {  // proud trot back with the disc
         if (runTo(HOME_X, dt, Math.max(250, dogSpeed * 0.95) * (S.hurry ? 1.8 : 1)) || S.t > 6) {
           d.vx = 0; d.facing = -1; d.holding = false; S.phase = 'deliver'; S.t = 0;
-          { const q = stage.handPx(); S.fx.burst(q.x, q.y, 'star', 8, PAL.rose); } audio.play('yip');
+          fxAt(stage.wHand(), f => f.burst(0, 0, 'star', 8, PAL.rose)); audio.play('yip');
         }
       } else if (S.phase === 'deliver') {
         if (S.t > 0.9) nextThrow();
@@ -385,18 +425,14 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         const pv = S.preview, q = stage.groundPx(pv.x), c = pv.ok ? '#2f7a45' : PAL.coral;
         if (!q.behind) text(ctx, `${pv.m.toFixed(0)} m`, clampX(q.x, 40), q.y - 28, { size: 19, color: c, stroke: { color: '#fff', width: 5 } });
       }
-      // disc trail (soft white streak behind the flying disc)
+      // disc trail: a short warm ribbon that tapers and fades behind the flying disc (a smooth spline through the samples)
       const tr = stage.st.trail;
-      if (tr.length > 1 && S.disc && !S.disc.caught) {
-        ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineCap = 'round';
-        let prev = stage.px(tr[0]);
-        for (let i = 1; i < tr.length; i++) { const q = stage.px(tr[i]); ctx.lineWidth = i * 0.9; ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(q.x, q.y); ctx.stroke(); prev = q; }
-        ctx.restore();
-      }
-      // a soft halo around the flying disc so it pops against crowd and sky
-      if (S.phase === 'flight' && S.disc && !S.disc.caught) {
-        const q = stage.discPx();
-        if (!q.behind) { ctx.save(); ctx.globalAlpha = 0.5 + 0.2 * Math.sin(t * 12); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(q.x, q.y, 24, 0, 7); ctx.stroke(); ctx.restore(); }
+      if (tr.length > 2 && S.disc && !S.disc.caught) {
+        const P = tr.map(v => stage.px(v)).filter(q => !q.behind);
+        const q = stage.discPx(), r = stage.discRpx() + 2;
+        if (P.length > 2) trailRibbon(ctx, P, q, r);
+        // a thin dark ring just outside the disc: it pops against the crowd as well as the sky
+        if (!q.behind) { ctx.save(); ctx.strokeStyle = 'rgba(92,40,24,0.6)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, 7); ctx.stroke(); ctx.restore(); }
       }
       // a disc high above the frame: a marker at the top edge of the play area with its height
       if (S.phase === 'flight' && S.disc && !S.disc.caught) {
@@ -415,7 +451,11 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         const q = stage.discPx();
         if (!q.behind) { ctx.save(); ctx.globalAlpha = 0.45 + 0.25 * Math.sin(t * 8); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(q.x, q.y, 22, 11, 0, 0, 7); ctx.stroke(); ctx.restore(); }
       }
+      // world-anchored particles: offset by their anchor's projection for this frame's camera
+      const fxw = S.fx.list.filter(p => p.w);
+      for (const p of fxw) { const q = stage.px(typeof p.w === 'function' ? p.w() : p.w); p._ox = q.x; p._oy = q.y; if (p.k === 'text') p._ox = clampX(q.x + p.x, 80) - p.x; p.x += p._ox; p.y += p._oy; }
       S.fx.draw(ctx, 0);
+      for (const p of fxw) { p.x -= p._ox; p.y -= p._oy; }
       drawCallouts(ctx);
 
       // aim guide: an arrow from the throwing hand, in the swipe's direction, growing with the power

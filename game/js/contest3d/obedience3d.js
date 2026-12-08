@@ -16,7 +16,7 @@ import { ONE_SHOTS } from '../dog3d/anim.js';
 import { POSE_ACT } from '../training/stage3d.js';
 import { MOTION } from '../scenes/training.js';
 import { TRICKS } from '../data/tricks.js';
-import { buildVenue, aim, proj, groundAt, pxPerM, personSpec, makeContact, disposeContact } from './venue3d.js';
+import { buildVenue, aim, proj, groundAt, pxPerM, personSpec, makeContact, disposeContact, mergePerson } from './venue3d.js';
 import { makePerson } from '../walk3d/people3d.js';
 import { kit, vcMat, roundedBox, cyl } from '../room3d/kit.js';
 
@@ -52,8 +52,7 @@ export function createObedienceStage(dog, judgeLook = {}) {
     return { x0, x1, y0, y1 };
   }
   // ---- the judge behind a little desk (one group, scaled to suit the framing)
-  const judge = makePerson(personSpec(judgeLook));
-  judge.root.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  const judge = mergePerson(makePerson(personSpec(judgeLook))); // (one draw call)
   const dk = kit();
   dk.add(roundedBox(1.25, 0.82, 0.55, 0.05), '#8a5432', { p: [0, 0.41, 0] });
   dk.add(roundedBox(1.35, 0.06, 0.62, 0.03), '#6e3f24', { p: [0, 0.84, 0] });
@@ -113,13 +112,15 @@ export function createObedienceStage(dog, judgeLook = {}) {
       const jx = Math.max(o.judgeX, box.x1 + halfDesk + 4);
       jg.position.set(0, 0, jz); jg.scale.setScalar(js); jg.rotation.y = -0.8; st.jRot = -0.8;
       for (let i = 0; i < 4; i++) { const q = proj(camera, jg.position); jg.position.x += (jx - q.x) / Math.max(1, pxPerM(camera, jg.position)); }
-      st.js = js;
+      st.js = js; st.cam = { D, p, gy };
       const span = Math.max(len, hh * 1.6) * 1.2 + 0.2;
       v.lights.focus(_v.copy(g).setY(hh * 0.4), span);
     },
     sync(dt, S) {
       st.t += dt;
       const t = st.t;
+      // the first moments: the camera eases in from a little wider (out of the venue intro)
+      if (st.cam && st.t < 1.0 + dt) { const u = clamp(st.t / 1.0, 0, 1), e = 1 - Math.pow(1 - u, 3); aim(camera, { ...st.cam, D: st.cam.D * (1.22 - 0.22 * e) }); }
       // ---- new performance or pose change -> action
       const trick = S.lastTrick && TRICKS[S.lastTrick];
       const newCue = S.cueN !== st.cueN;
@@ -201,7 +202,7 @@ export function createObedienceStage(dog, judgeLook = {}) {
     confused() { return st.conf >= 0; },
     centerPx() { const a = d3.anchor('back', new THREE.Vector3()), b = d3.anchor('belly', _v); return proj(camera, a.lerp(b, 0.5)); },
     headPx() { return proj(camera, d3.anchor('head', _v)); },
-    abovePx() { d3.anchor('head', _v); _v.y += hh * 0.35; return proj(camera, _v); },
+    abovePx() { d3.anchor('head', _v); return proj(camera, _v); }, // the top of the head, where it is now
     rootPx() { return proj(camera, d3.root.position); },
     judgeHeadPx() { return proj(camera, judge.head(_v)); },
     judgeHandPx() { const a = findArm(judge); if (a) { a.updateWorldMatrix(true, false); _v.set(0, -0.62, 0).applyMatrix4(a.matrixWorld); return proj(camera, _v); } return stage.judgeHeadPx(); },

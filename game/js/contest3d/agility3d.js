@@ -29,8 +29,6 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const FOV = 36;
-const CAM_YAW = 0.72;   // camera bearing from the side (0 = side-on, PI/2 = straight behind): a side-on 3/4 view
-const CAM_PITCH = 0.47; // looking down
 const JUMP_H = 0.42;     // root lift over a bar (h), on top of the jump pose's own
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3();
 
@@ -45,7 +43,9 @@ function barGeo(r) {
 }
 
 // fabric tunnel tube along +x from 0 to len, radius r (bottom flattened onto the ground); ribs and colour bands
-function tubeGeo(len, r) {
+// extra: an optional non-indexed geometry (position / normal / color: rims, sandbags) merged into the same mesh, so the
+// whole tunnel is one draw call and fades as one piece
+function tubeGeo(len, r, extra) {
   const NR = 18, NS = 18, cy = r * 0.9;
   const cols = ['#6f8fc9', '#f2c14e', '#ef8a6a'].map(c => new THREE.Color(c)), dark = new THREE.Color('#2b3150');
   const P = [], C = [], I = [], base = [];
@@ -68,11 +68,22 @@ function tubeGeo(len, r) {
       if (sh) I.push(a, b, a + 1, b, b + 1, a + 1); else I.push(a, a + 1, b, b, a + 1, b + 1);
     }
   }
+  const nT = P.length / 3;
+  let eN = null;
+  if (extra) {
+    const ep = extra.attributes.position.array, ec = extra.attributes.color.array, n = ep.length / 3;
+    for (let i = 0; i < ep.length; i++) P.push(ep[i]);
+    for (let i = 0; i < ec.length; i++) C.push(ec[i]);
+    for (let i = 0; i < n; i++) I.push(nT + i);
+    eN = extra.attributes.normal.array.slice();
+    extra.dispose();
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   g.setIndex(I); g.computeVertexNormals();
-  g.userData = { base: new Float32Array(base), len, r, cy };
+  if (eN) g.attributes.normal.array.set(eN, nT * 3);
+  g.userData = { base: new Float32Array(base), len, r, cy, eN, nT };
   return g;
 }
 // push a bulge ring along the tube (b 0..1, or < 0 for none)
@@ -86,6 +97,7 @@ function bulgeTube(g, b) {
   }
   g.attributes.position.needsUpdate = true;
   g.computeVertexNormals();
+  if (g.userData.eN) g.attributes.normal.array.set(g.userData.eN, g.userData.nT * 3);
 }
 
 // a curved chalk ribbon on the grass (fork lines): points along a cubic from (x0, z0) to (x1, z1), width w
@@ -108,6 +120,33 @@ function ribbonGeo(x0, z0, x1, z1, w) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   g.setIndex(I); g.computeVertexNormals();
   return g;
+}
+
+// merge a fork's two side pieces (indexed, position + uv) into one mesh with an RGBA vertex colour per side, so both
+// sides are one draw call and each side's tint / alpha is set by paintSide()
+function mergeSides(geos) {
+  let n = 0, ni = 0; for (const g of geos) { n += g.attributes.position.count; ni += g.index.count; }
+  const P = new Float32Array(n * 3), Uv = new Float32Array(n * 2), Cl = new Float32Array(n * 4).fill(1), I = [];
+  const ranges = [];
+  let o = 0;
+  for (const g of geos) {
+    const c = g.attributes.position.count;
+    P.set(g.attributes.position.array, o * 3); Uv.set(g.attributes.uv.array, o * 2);
+    for (const k of g.index.array) I.push(k + o);
+    ranges.push([o, c]); o += c; g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(P, 3)); out.setAttribute('uv', new THREE.BufferAttribute(Uv, 2));
+  out.setAttribute('color', new THREE.BufferAttribute(Cl, 4)); out.setIndex(I);
+  out.computeBoundingSphere();
+  out.userData.ranges = ranges;
+  return out;
+}
+function paintSide(g, k, col, a) {
+  const [o, c] = g.userData.ranges[k], arr = g.attributes.color.array;
+  if (arr[o * 4] === col.r && arr[o * 4 + 1] === col.g && arr[o * 4 + 2] === col.b && arr[o * 4 + 3] === a) return;
+  for (let i = o; i < o + c; i++) { arr[i * 4] = col.r; arr[i * 4 + 1] = col.g; arr[i * 4 + 2] = col.b; arr[i * 4 + 3] = a; }
+  g.attributes.color.needsUpdate = true;
 }
 
 export function createAgility3D({ dog, S, obs, C, place }) {
@@ -136,7 +175,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   // course px -> metres along the run, with the weave stretched (visual only) so its poles are at least ~1.1 dog
   // lengths apart: the dog never spans two poles, so it can thread them on a gentle S without touching one
   const WG = C.WEAVE_GAP, WEAVE_LEN = (C.WEAVE_N - 1) * WG;
-  const fW = clamp(1.25 * Ld / (WG * xM), 1, 1.7);
+  const fW = clamp(1.45 * Ld / (WG * xM), 1, 2.0);
   const zones = obs.filter(o => o.type === 'weave').map(o => [o.x - 25, o.x + WEAVE_LEN + 25]);
   const endPx = C.finishX + 500;
   const TX0 = -900, TSTEP = 2, TN = Math.ceil((endPx + 900 - TX0) / TSTEP);
@@ -154,8 +193,8 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   let topY = 1.3 * h;
   if (d3._surfacePts) { const sp = d3._surfacePts(1500); topY = 0; for (let i = 1; i < sp.length; i += 3) topY = Math.max(topY, sp[i]); }
   const TUN_R = Math.max(0.74 * h, (topY + 0.1 * h) / 1.8), TUN0 = 14;  // tunnel radius, the tube starts 14 px after the obstacle x
-  const POLE_R = 0.04 * h;
-  const WEAVE_AMP = halfW + POLE_R + 0.1 * h; // the body's side clears each pole
+  const POLE_R = 0.075 * h;
+  const WEAVE_AMP = halfW + POLE_R + 0.3 * h; // the body's side clears each pole
   const PIV = 0.5 * h, PLANK = C.SEE_L * xM, SEE_MAX = Math.asin(clamp(PIV / (PLANK / 2), 0.05, 0.9)), SEE_2D = Math.atan2(40, 130);
   const dims = { h, Ld, xM, zK, E, len: X(endPx) + 10 };
 
@@ -190,16 +229,16 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   const tunMat = vcMat({ roughness: 0.75, side: THREE.FrontSide });
   function tunnelAt(o, x, z, decoy) {
     const x0 = X(o.x + (decoy ? C.decoyDX(o.fork) : 0) + TUN0), len = X(o.x + (decoy ? C.decoyDX(o.fork) : 0) + C.TUN_W) - x0;
-    const geo = tubeGeo(len, TUN_R);
+    // entry rim + exit ring, sandbags: merged into the tube's own mesh (local to its start), so a tunnel that fades
+    // (see fadeOccluders) fades all of a piece
+    const pk = kit();
+    for (const rx of [0, len]) pk.add(new THREE.TorusGeometry(TUN_R * 1.02, 0.07 * h, 6, 18).rotateY(Math.PI / 2), '#4f6db0', { p: [rx, TUN_R * 0.9, 0] });
+    for (const u of [0.3, 0.72]) for (const s of [-1, 1]) pk.add(blob(0.16 * h, 0.1 * h, 0.22 * h, 8, 5), '#c9a27a', { p: [u * len, 0.08 * h, s * TUN_R * 0.98], vary: 0.05 });
+    const geo = tubeGeo(len, TUN_R, pk.geometry());
     // every tunnel has its own material so it can fade out when it stands between the camera and the dog
     const mat = tunMat.clone(); mat.transparent = true;
     const mesh = new THREE.Mesh(geo, mat); mesh.position.set(x0, 0, z); mesh.castShadow = true; mesh.receiveShadow = true;
     scene.add(mesh);
-    // entry rim + exit ring, sandbags
-    for (const rx of [x0, x0 + len]) {
-      ck.add(new THREE.TorusGeometry(TUN_R * 1.02, 0.07 * h, 6, 18).rotateY(Math.PI / 2), '#4f6db0', { p: [rx, TUN_R * 0.9, z] });
-    }
-    for (const u of [0.3, 0.72]) for (const s of [-1, 1]) ck.add(blob(0.16 * h, 0.1 * h, 0.22 * h, 8, 5), '#c9a27a', { p: [x0 + u * len, 0.08 * h, z + s * TUN_R * 0.98], vary: 0.05 });
     tunnels.push({ o, decoy, x0, len, z, mesh, geo, mat, last: -2, fade: 1 });
   }
   for (const o of obs) {
@@ -210,10 +249,12 @@ export function createAgility3D({ dog, S, obs, C, place }) {
       const n = C.WEAVE_N, xe = X(o.x + WEAVE_LEN);
       ck.add(roundedBox(xe - x + 0.4 * h, 0.05 * h, 0.16 * h, 0.02 * h, 4, 3), WOOD, { p: [(x + xe) / 2, 0.025 * h, z] });
       for (let i = 0; i < n; i++) {
-        const px = X(o.x + i * WG), PH = 1.55 * h;
-        ck.add(cyl(POLE_R * 0.9, POLE_R, PH, 8), i % 2 ? '#fff6ea' : '#b49ad8', { p: [px, PH / 2, z] });
-        for (const yy of [0.45, 0.95]) ck.add(cyl(POLE_R * 1.05, POLE_R * 1.05, 0.16 * h, 8, true), i % 2 ? '#b49ad8' : '#fff6ea', { p: [px, yy * h, z] });
-        ck.add(blob(0.05 * h, 0.04 * h, 0.05 * h, 8, 5), '#f2c14e', { p: [px, PH, z] });
+        // chunky white poles with bold red bands (they read against the pale grass and the dog's coat)
+        const px = X(o.x + i * WG), PH = 1.7 * h;
+        ck.add(cyl(POLE_R, POLE_R, PH, 10), '#ffffff', { p: [px, PH / 2, z] });
+        for (let k = 0; k < 4; k++) ck.add(cyl(POLE_R * 1.04, POLE_R * 1.04, 0.2 * h, 10, true), '#e0453a', { p: [px, (0.2 + k * 0.4) * h, z] });
+        ck.add(blob(POLE_R * 1.5, POLE_R * 1.1, POLE_R * 1.5, 8, 5), '#e0453a', { p: [px, PH, z] });
+        ck.add(cyl(POLE_R * 1.5, POLE_R * 1.8, 0.06 * h, 10), '#5a3d31', { p: [px, 0.03 * h, z] });
         poles.push({ x: px, z });
       }
     } else if (o.type === 'seesaw') {
@@ -327,8 +368,8 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     c.strokeStyle = '#fff'; c.lineWidth = 9; path(); c.stroke();
   }, { repeat: true });
   chalkTex.repeat.set(1 / (0.6 * h), 1);
-  const chalkOn = new THREE.MeshBasicMaterial({ map: chalkTex, color: '#e9ffd8', transparent: true, opacity: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const chalkOff = chalkOn.clone(); chalkOff.color.set('#ffffff'); chalkOff.opacity = 0.8;
+  const chalkMat = new THREE.MeshBasicMaterial({ map: chalkTex, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const COL_ON = new THREE.Color('#e9ffd8'), COL_W = new THREE.Color('#ffffff'), COL_G = new THREE.Color('#9ff07f');
   // a glowing outline on the grass around each fork option while the fork is open (the chosen one turns green)
   const haloTex = canvasTex(128, 64, (c, w, hh) => {
     c.clearRect(0, 0, w, hh);
@@ -337,19 +378,17 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     c.lineWidth = 9; c.strokeStyle = '#fff'; rr(8); c.stroke();
     c.fillStyle = 'rgba(255,255,255,0.16)'; rr(12); c.fill();
   });
-  const haloOff = new THREE.MeshBasicMaterial({ map: haloTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const haloOn = haloOff.clone(); haloOn.color.set('#9ff07f');
-  const haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const halos = [];
-  const chalk = [];
+  const haloMat = new THREE.MeshBasicMaterial({ map: haloTex, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const SIDES = ['far', 'near'];
+  const halos = [];                    // { o, m } one mesh per fork, both sides (far, near)
+  const chalk = [];                    // { o, m } one mesh per fork, both sides (far, near)
   for (const o of obs) if (o.fork) {
-    for (const side of ['far', 'near']) {
-      const real = side === o.fork.line;
-      const tx = real ? o.x : o.x + C.decoyDX(o.fork);
-      const g = ribbonGeo(X(tx - C.FORK_AHEAD + 40), 0, X(tx - 40), laneZ(side), 0.36 * h);
-      const m = new THREE.Mesh(g, chalkOff); m.renderOrder = 2; scene.add(m);
-      chalk.push({ o, side, m });
-    }
+    const gs = SIDES.map(side => {
+      const tx = side === o.fork.line ? o.x : o.x + C.decoyDX(o.fork);
+      return ribbonGeo(X(tx - C.FORK_AHEAD + 40), 0, X(tx - 40), laneZ(side), 0.36 * h);
+    });
+    const m = new THREE.Mesh(mergeSides(gs), chalkMat); m.renderOrder = 2; scene.add(m);
+    chalk.push({ o, m });
   }
 
   // contact shadow
@@ -387,18 +426,22 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     if (seesaw) seesaw.plank.rotation.z = seesawTilt(seesaw.o);
     // chalk: the chosen side glows, the other fades out once the line is locked
     for (const c of chalk) {
-      const f = c.o.fork, pick = f.taken || f.pick, chosen = pick === c.side;
-      c.m.visible = !(f.taken && !chosen) && !c.o.done;
-      c.m.material = chosen ? chalkOn : chalkOff;
+      const f = c.o.fork, pick = f.taken || f.pick;
+      c.m.visible = !c.o.done;
+      SIDES.forEach((side, k) => { const chosen = pick === side; paintSide(c.m.geometry, k, chosen ? COL_ON : COL_W, f.taken && !chosen ? 0 : chosen ? 1 : 0.8); });
     }
     chalkTex.offset.x -= dt * 1.2;
-    const fo = S.phase === 'run' ? forkOpen() : null, pulse = 0.75 + 0.25 * Math.sin(game.time * 7);
+    const fo = S.phase === 'run' ? forkOpen() : null, pulse = Math.round((0.75 + 0.25 * Math.sin(game.time * 7)) * 20) / 20;
     for (const q of halos) {
       const f = q.o.fork, pick = f.taken || f.pick;
-      q.m.visible = q.o === fo || (!!f.taken && pick === q.side && S.dogX < q.o.x + 40 && !q.o.done);
-      q.m.material = pick === q.side ? haloOn : haloOff;
+      let any = false;
+      SIDES.forEach((side, k) => {
+        const on = q.o === fo || (!!f.taken && pick === side && S.dogX < q.o.x + 40 && !q.o.done);
+        any = any || on;
+        paintSide(q.m.geometry, k, pick === side ? COL_G : COL_W, on ? (pick === side ? 1 : pulse) : 0);
+      });
+      q.m.visible = any;
     }
-    haloOff.opacity = pulse; haloOn.opacity = 1;
   }
 
   // a tunnel standing between the camera and the dog (a fork decoy on the near line) fades to a ghost
@@ -512,18 +555,24 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     L.vx = x;
     // lane / weave / stepping aside an obstacle it faulted on
     let wz = 0, aside = 0, weave = null, wrel = 0, seeOff = false;
+    // (the weave line follows the dog as shown: a leap cued right off the last pole carries it on along the line)
+    const leadPx = L.leadM / (xM * dens(L.dispX));
     for (const o of obs) {
       const rel = L.dispX - o.x;
-      if (o.type === 'weave' && rel > -W_IN && rel < W_OUT) {
-        weave = o; wrel = rel; wz = weaveAt(o, rel);
-        if (o.faulted && S.pause <= 0 && rel > 200) aside = 1;
+      if (o.type === 'weave' && rel + leadPx > -W_IN && rel + leadPx < W_OUT) {
+        weave = o; wrel = rel + leadPx; wz = weaveAt(o, wrel);
+        if (o.faulted && (S.pause > 0 || rel > 200)) aside = 1; // (a fault: it steps out on the side it is on, never across a pole)
       }
       if (o.type === 'seesaw' && o.faulted && rel > -40 && rel < C.SEE_L + 30) { aside = 1; seeOff = true; }
     }
-    L.aside += (aside - L.aside) * Math.min(1, dt * (seeOff ? 16 : 3.5));
+    L.aside += (aside - L.aside) * Math.min(1, dt * (seeOff || weave ? 16 : 3.5)); // (out of the weave at once: never across a pole)
     // (off the seesaw: well clear of the plank's near edge, legs and all, all the way past it)
-    const sideD = seeOff ? (seesaw ? seesaw.Wd / 2 : 0.25 * h) + halfW + 0.45 * h : 0.75 * h;
-    let zl = S.laneOff * zK;
+    if (L.aside < 0.02) L.asideSide = weave && !seeOff && wz < 0 ? -1 : 1;
+    const sideD = (seeOff ? (seesaw ? seesaw.Wd / 2 : 0.25 * h) + halfW + 0.45 * h : Math.max(0.75 * h, WEAVE_AMP + 0.3 * h)) * (seeOff ? 1 : L.asideSide);
+    // (through the weave the line is the poles' own: any lane drift left over from a fork just before is held off)
+    const wW = weave ? sm((wrel + W_IN + 0.6 * Lp) / (0.6 * Lp)) * sm((W_OUT + 0.6 * Lp - wrel) / (0.6 * Lp)) : 0;
+    const zLane = S.laneOff * zK * (1 - wW);
+    let zl = zLane;
     // inside (and just around) the tunnel it is taking, the dog stays on the tube's line even if the 2D lane is already
     // drifting towards the next fork's line
     for (const t of tunnels) {
@@ -570,7 +619,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
       // (the body is never longer than a pole gap, so half the line's slope is enough to keep it clear of the poles)
       const pxPerM = 1 / (xM * dens(L.dispX)), hL = 0.5 * Ld * pxPerM;
       const zr = weaveAt(weave, wrel - hL), zf = weaveAt(weave, wrel + hL);
-      const yr = Math.atan2(0.5 * Ld, z - (S.laneOff * zK + zr)), yf = Math.atan2(0.5 * Ld, (S.laneOff * zK + zf) - z);
+      const yr = Math.atan2(0.5 * Ld, z - (zLane + zr)), yf = Math.atan2(0.5 * Ld, (zLane + zf) - z);
       const slope = (weaveAt(weave, wrel + 1) - weaveAt(weave, wrel - 1)) / 2 * pxPerM * (1 - L.aside);
       want = Math.PI / 2 - 0.5 * Math.atan(slope); bend = 0.8 * wrapA(yf - yr);
     }
@@ -652,40 +701,48 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     for (const b of bars) box(b.o, b.decoy, b.x - 0.2 * h, b.x + 0.2 * h, POST_H, b.z, HW + (b.decoy ? 0.15 * h : 0.55 * h));
     for (const t of tunnels) box(t.o, t.decoy, t.x0, t.x0 + t.len, 1.9 * TUN_R, t.z, TUN_R);
     for (const o of obs) {
-      if (o.type === 'weave') box(o, false, X(o.x), X(o.x + WEAVE_LEN), 1.6 * h, 0, 0.3 * h);
+      if (o.type === 'weave') box(o, false, X(o.x), X(o.x + WEAVE_LEN), 1.8 * h, 0, 0.3 * h);
       if (o.type === 'seesaw') box(o, false, X(o.x), X(o.x) + PLANK, 2 * PIV, seesaw ? seesaw.z : 0, 0.35 * h);
     }
-    for (const q of boxes) if (q.o.fork) {
-      const side = q.decoy ? (q.o.fork.line === 'far' ? 'near' : 'far') : q.o.fork.line;
-      const zc = (q.pts[0].z + q.pts[4].z) / 2, wz = Math.abs(q.pts[4].z - q.pts[0].z) + 0.5 * h, wx = q.x1 - q.x0 + 0.7 * h;
-      const m = new THREE.Mesh(haloGeo, haloOff); m.position.set((q.x0 + q.x1) / 2, 0.008, zc); m.scale.set(wx, 1, wz);
+    for (const o of obs) if (o.fork) {
+      const gs = SIDES.map(side => {
+        const q = boxes.find(b => b.o === o && b.decoy === (side !== o.fork.line));
+        const zc = (q.pts[0].z + q.pts[4].z) / 2, wz = Math.abs(q.pts[4].z - q.pts[0].z) + 0.5 * h, wx = q.x1 - q.x0 + 0.7 * h;
+        return new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).scale(wx, 1, wz).translate((q.x0 + q.x1) / 2, 0.008, zc);
+      });
+      const m = new THREE.Mesh(mergeSides(gs), haloMat);
       m.renderOrder = 2; m.visible = false; scene.add(m);
-      halos.push({ o: q.o, side, m });
+      halos.push({ o, m });
     }
     for (const [o, decoy, p] of flagPts) { const q = boxes.find(b => b.o === o && b.decoy === decoy); if (q) q.pts.push(p.clone().setY(p.y + 0.15 * h)); }
   }
-  // a fork's steering window (agility.js forkAhead + FORK_LOCK): the camera rises to show both options
+  // a fork's steering window (agility.js forkAhead + FORK_LOCK): both options must be on screen all through it
   const forkOpen = () => obs.find(o => o.fork && !o.fork.taken && o.x - S.dogX < C.FORK_AHEAD + 40 && o.x - S.dogX > C.FORK_LOCK - 25);
+  // ... and the camera starts rising to the fork view a little before it opens (its angle moves slowly)
+  const forkSoon = () => obs.find(o => o.fork && !o.fork.taken && o.x - S.dogX < C.FORK_AHEAD + 0.9 * Math.max(60, S.v) + 40 && o.x - S.dogX > C.FORK_LOCK - 25);
 
-  // ---- camera: every frame the view is fitted (closed form, per axis) so a set of points sits inside the free band of
-  // the screen between the course strip / fork prompt and the rhythm lane. The points: the dog (always), plus the next
-  // obstacle ahead (so the run always has something coming up), both options at a fork, the bar at a jump. The view's
-  // bearing eases between a 3/4 follow view, a side-on view at jumps (so the arc reads), a high view looking down the
-  // course while a fork is open, and a front view at the finish. Distance is capped so the dog never gets tiny.
+  // ---- camera: one steady 3/4 side bearing. Every frame the view is fitted (closed form, per axis) so a set of points
+  // sits inside the free band of the screen between the course strip / fork prompt and the rhythm lane: the dog
+  // (always), the next obstacle ahead, and while a fork's steering window is open both options with their number
+  // poles (top priority: those are guaranteed on screen every frame). The angle only drifts gently: a little higher
+  // and more side-on at a fork (so the far line sits higher on screen than the near one: swipe up = far), a little
+  // more side-on through the weave, a front view at the finish; its angular speed is capped (MAX_W rad/s).
+  const MAX_W = 0.38;
   const CAMS = {
-    run: { yaw: CAM_YAW, pitch: CAM_PITCH, dmin: 7 * Ld, dmax: 17 * Ld },
-    jump: { yaw: 0.22, pitch: 0.42, dmin: 7.5 * Ld, dmax: 14 * Ld },
-    fork: { yaw: 0.95, pitch: 0.86, dmin: 8 * Ld, dmax: 25 * Ld },
-    fin: { yaw: -0.72, pitch: 0.3, dmin: 6 * Ld, dmax: 9 * Ld },
+    run: { yaw: 0.5, pitch: 0.5, dmin: 7 * Ld, dmax: 15 * Ld },
+    weave: { yaw: 0.34, pitch: 0.46, dmin: 7 * Ld, dmax: 13 * Ld },
+    fork: { yaw: 0.36, pitch: 0.72, dmin: 8 * Ld, dmax: 26 * Ld },
+    fin: { yaw: 0.05, pitch: 0.34, dmin: 6 * Ld, dmax: 9 * Ld },
   };
-  const cam = { yaw: CAM_YAW, pitch: CAM_PITCH, dmin: 7 * Ld, dmax: 13 * Ld, off: new THREE.Vector3(), az: 0, ay: 0.5 * h, init: false, top: 0 };
+  const cam = { yaw: CAMS.run.yaw, pitch: CAMS.run.pitch, dmin: 7 * Ld, dmax: 13 * Ld, off: new THREE.Vector3(), az: 0, ay: 0.5 * h, init: false, top: 0, w: 0 };
   const _r3 = new THREE.Vector3(), _u3 = new THREE.Vector3(), _b3 = new THREE.Vector3(), _f3 = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
-  const _lead = new THREE.Vector3(), _cd = new THREE.Vector3(), _cf = new THREE.Vector3(), _anc = new THREE.Vector3();
+  const _lead = new THREE.Vector3(), _cd = new THREE.Vector3(), _cf = new THREE.Vector3(), _anc = new THREE.Vector3(), _cs = new THREE.Vector3(), _ct = new THREE.Vector3();
   const dogPts = [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector3());
+  const tV = () => Math.tan(FOV * Math.PI / 360);
   // fit: camera position (world) so all pts are inside the NDC band [xl, xr] x [yb, yt], at least dmin from the anchor
   function fit(pts, n, xl, xr, yb, yt, anc, dmin, out) {
-    const tV = Math.tan(FOV * Math.PI / 360), tH = tV * camera.aspect;
-    const kR = xr * tH, kL = -xl * tH, kT = yt * tV, kB = -yb * tV;
+    const tv = tV(), tH = tv * camera.aspect;
+    const kR = xr * tH, kL = -xl * tH, kT = yt * tv, kB = -yb * tv;
     let A = -1e9, B = 1e9, A2 = -1e9, B2 = 1e9;
     for (let i = 0; i < n; i++) {
       const p = pts[i], pr = p.dot(_r3), pu = p.dot(_u3), pb = p.dot(_b3);
@@ -696,23 +753,35 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     const cr = ((A - kR * cb) + (B + kL * cb)) / 2, cu = ((A2 - kT * cb) + (B2 + kB * cb)) / 2;
     return out.copy(_r3).multiplyScalar(cr).addScaledVector(_u3, cu).addScaledVector(_b3, cb);
   }
-  const fpts = [];
+  // are all pts inside the band, seen from camera position c (in the current bearing)?
+  function inside(pts, n, c, xl, xr, yb, yt) {
+    const tv = tV(), tH = tv * camera.aspect;
+    for (let i = 0; i < n; i++) {
+      _v.copy(pts[i]).sub(c);
+      const d = -_v.dot(_b3); if (d <= 0.01) return false;
+      const sx = _v.dot(_r3) / (d * tH), sy = _v.dot(_u3) / (d * tv);
+      if (sx < xl || sx > xr || sy < yb || sy > yt) return false;
+    }
+    return true;
+  }
+  const fpts = [], must = [];
   function updateCam(dt) {
     const x = L.vx, fin = S.phase === 'finish';
-    // the bearing for this moment
-    let want = CAMS.run;
-    const fo = S.phase === 'run' ? forkOpen() : null;
-    // a jump coming up (or in the air) on the dog's line
-    let jb = null;
-    for (const b of bars) if (Math.abs(b.z - L.z) < HW && b.x - x < 3.4 * Ld && b.x - x > -1.2 * Ld && b.decoy === !!(b.o.fork && b.o.fork.wrong)) jb = b;
-    if (fin) want = CAMS.fin;
-    else if (L.jp || (jb && jb.x - x < 1.6 * Ld)) want = CAMS.jump; // (a leap in progress keeps its side view)
-    else if (fo) want = CAMS.fork;
-    else if (jb) want = CAMS.jump;
-    const kA = 1 - Math.exp(-dt * (fin ? 1.8 : 2.6));
+    const run = S.phase === 'run';
+    const fo = run ? forkOpen() : null, fs = run ? (fo || forkSoon()) : null;
+    const inWeave = obs.some(o => o.type === 'weave' && L.dispX > o.x - W_IN - 120 && L.dispX < o.x + W_OUT);
+    const want = fin ? CAMS.fin : fs ? CAMS.fork : inWeave ? CAMS.weave : CAMS.run;
     if (!cam.init) Object.assign(cam, { yaw: want.yaw, pitch: want.pitch, dmin: want.dmin, dmax: want.dmax });
-    cam.yaw += (want.yaw - cam.yaw) * kA; cam.pitch += (want.pitch - cam.pitch) * kA;
-    cam.dmin += (want.dmin - cam.dmin) * kA; cam.dmax += (want.dmax - cam.dmax) * kA;
+    // the bearing eases towards the wanted one, its angular speed capped (no swings)
+    {
+      const kA = 1 - Math.exp(-dt * 2.2);
+      let dyw = (want.yaw - cam.yaw) * kA, dp = (want.pitch - cam.pitch) * kA;
+      const w = Math.hypot(dyw, dp), wMax = MAX_W * dt;
+      if (w > wMax) { dyw *= wMax / w; dp *= wMax / w; }
+      cam.yaw += dyw; cam.pitch += dp; cam.w = dt > 0 ? Math.min(w, wMax) / dt : 0;
+      const kD = 1 - Math.exp(-dt * 2);
+      cam.dmin += (want.dmin - cam.dmin) * kD; cam.dmax += (want.dmax - cam.dmax) * kD;
+    }
     // basis
     _b3.set(-Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
     _f3.copy(_b3).negate(); _r3.crossVectors(_f3, _up).normalize(); _u3.crossVectors(_r3, _f3).normalize();
@@ -726,43 +795,54 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     // the free band of the screen (NDC): below the course strip (and the fork prompt while one is up), above the lane
     const V = C.view ? C.view() : { top: H * 0.26, bottom: H * 0.73 };
     const prompt = !!obs.find(o => o.fork && o.x - S.dogX < C.FORK_AHEAD && o.x - S.dogX > -40 && !(o.fork.taken && o.x - S.dogX < -20));
-    cam.top += ((prompt ? 112 : 26) - cam.top) * kA;
+    const kT = 1 - Math.exp(-dt * 4);
+    cam.top += ((prompt || fs ? 134 : 26) - cam.top) * kT;
     const yt = 1 - 2 * (V.top + cam.top) / H, yb = 1 - 2 * (V.bottom - 22) / H;
     const xl = -0.86, xr = 0.86;
     // dog-only fit
     fit(dogPts, 8, xl, xr, yb, yt, _anc, cam.dmin, _cd);
     // with the context
-    fpts.length = 0;
-    for (const p of dogPts) fpts.push(p);
+    fpts.length = 0; must.length = 0;
+    for (const p of dogPts) { fpts.push(p); must.push(p); }
     const lead = fin ? 0 : 2.2 * Ld;
     if (lead) fpts.push(_lead.set(x + lead, 0.3 * h, L.z));
-    if (S.phase === 'run' || S.phase === 'count') {
-      if (fo) { for (const bx of boxes) if (bx.o === fo) for (const p of bx.pts) fpts.push(p); }
-      else {
-        // the next obstacle(s) ahead: the first one whose start is within reach (its first few dog lengths)
-        let best = null;
-        for (const bx of boxes) {
-          if (bx.x1 < x - 0.3 * Ld || bx.x0 - x > 9 * Ld) continue;
-          if (bx.decoy && !(bx.o.fork && bx.o.fork.wrong)) continue;
-          if (!bx.decoy && bx.o.fork && bx.o.fork.wrong) continue;
-          if (!best || bx.x0 < best.x0) best = bx;
-        }
-        if (best) for (const p of best.pts) if (p.x < Math.max(x, best.x0) + 3.5 * Ld) fpts.push(p);
+    if (fs) { for (const bx of boxes) if (bx.o === fs) for (const p of bx.pts) { fpts.push(p); if (fo) must.push(p); } }
+    else if (run || S.phase === 'count') {
+      // the next obstacle(s) ahead: the first one whose start is within reach (its first few dog lengths)
+      let best = null;
+      for (const bx of boxes) {
+        if (bx.x1 < x - 0.3 * Ld || bx.x0 - x > 9 * Ld) continue;
+        if (bx.decoy && !(bx.o.fork && bx.o.fork.wrong)) continue;
+        if (!bx.decoy && bx.o.fork && bx.o.fork.wrong) continue;
+        if (!best || bx.x0 < best.x0) best = bx;
       }
+      if (best) for (const p of best.pts) if (p.x < Math.max(x, best.x0) + 3.5 * Ld) fpts.push(p);
     }
     fit(fpts, fpts.length, xl, xr, yb, yt, _anc, cam.dmin, _cf);
     // cap the distance: blend from the dog-only view towards the full one only as far as dmax allows (a convex blend of
-    // two views that both hold the dog keeps it on screen)
-    const dB = _cd.dot(_b3), fB = _cf.dot(_b3), cap = _anc.dot(_b3) + cam.dmax;
+    // two views that both hold the dog keeps it on screen); an open fork is never capped
+    const dB = _cd.dot(_b3), fB = _cf.dot(_b3), cap = _anc.dot(_b3) + (fo ? 1e6 : cam.dmax);
     const lam = fB > dB + 1e-6 ? clamp((cap - dB) / (fB - dB), 0, 1) : 1;
-    _cf.sub(_cd).multiplyScalar(lam).add(_cd).sub(_anc); // offset from the anchor
+    _cf.sub(_cd).multiplyScalar(lam).add(_cd);
+    _ct.copy(_cf);                       // the target position (world): holds every `must` point
+    _cf.sub(_anc);                       // offset from the anchor
     // (smoothed in the view's own frame: across / up / back, so a change of bearing orbits round the dog rather than
     // cutting in towards it)
     _v.set(_cf.dot(_r3), _cf.dot(_u3), _cf.dot(_b3));
     const ko = 1 - Math.exp(-dt * 3.2);
     if (!cam.init) cam.off.copy(_v); else cam.off.lerp(_v, ko);
     cam.init = true;
-    camera.position.copy(_anc).addScaledVector(_r3, cam.off.x).addScaledVector(_u3, cam.off.y).addScaledVector(_b3, cam.off.z);
+    _cs.copy(_anc).addScaledVector(_r3, cam.off.x).addScaledVector(_u3, cam.off.y).addScaledVector(_b3, cam.off.z);
+    // the must-see points (the dog; an open fork's two options and number poles) are kept inside the band: the set of
+    // camera positions (in this bearing) that hold a point is convex, so moving the smoothed position towards the target
+    // (which holds them all) as little as needed always works
+    if (!inside(must, must.length, _cs, xl, xr, yb, yt)) {
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; _v2.copy(_cs).lerp(_ct, m); if (inside(must, must.length, _v2, xl, xr, yb, yt)) hi = m; else lo = m; }
+      _cs.lerp(_ct, hi);
+      _v.copy(_cs).sub(_anc); cam.off.set(_v.dot(_r3), _v.dot(_u3), _v.dot(_b3));
+    }
+    camera.position.copy(_cs);
     camera.lookAt(_v.copy(camera.position).add(_f3));
     camera.updateMatrixWorld();
     ring.follow(camera.position, _v2.set(x, 0, L.z), Math.max(2.2 * Ld, 1.6 * h));
@@ -794,7 +874,13 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     flagPx(o, decoy) { const f = flagPts.find(q => q[0] === o && q[1] === !!decoy); return f ? project(f[2]) : { x: -999, y: -999, behind: true }; },
     dogPx(name = 'head') { return project(d3.anchor(name, _v2)); },
     dogZpx() { return L.z / zK; },
-    stats() { return { cam: { yaw: cam.yaw, pitch: cam.pitch, off: cam.off.toArray().map(v => +v.toFixed(2)), top: cam.top }, ...gfx.stats, xM, h, Ld, lg, vWant, fW, vn: +(L.vS / Math.sqrt(9.8 * lg)).toFixed(2), dogTris: d3.info && d3.info.tris, clr: { ...L.dbg } }; },
+    // the dog's screen box (logical px; its framing box, a jump's height included)
+    dogRect() {
+      const r = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+      for (const p of dogPts) { const q = project(p); r.x0 = Math.min(r.x0, q.x); r.x1 = Math.max(r.x1, q.x); r.y0 = Math.min(r.y0, q.y); r.y1 = Math.max(r.y1, q.y); }
+      return r;
+    },
+    stats() { return { cam: { yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), w: +cam.w.toFixed(3), off: cam.off.toArray().map(v => +v.toFixed(2)), top: cam.top }, ...gfx.stats, xM, h, Ld, lg, vWant, fW, vn: +(L.vS / Math.sqrt(9.8 * lg)).toFixed(2), dogTris: d3.info && d3.info.tris, clr: { ...L.dbg } }; },
     dispose() {
       if (L.disposed) return;
       L.disposed = true;
@@ -802,7 +888,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
       ring.dispose();
       for (const t of tunnels) { t.geo.dispose(); t.mat.dispose(); }
       disposeTree(scene);
-      tunMat.dispose(); chalkTex.dispose(); blobT.dispose(); banTex.dispose(); chalkOff.dispose(); haloTex.dispose(); haloOn.dispose(); haloOff.dispose(); chalkOn.dispose(); haloGeo.dispose();
+      tunMat.dispose(); chalkTex.dispose(); blobT.dispose(); banTex.dispose(); chalkMat.dispose(); haloTex.dispose(); haloMat.dispose();
     },
   };
   return v3;
