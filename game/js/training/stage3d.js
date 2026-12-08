@@ -19,7 +19,7 @@ import { buildYard3D } from './yard3d.js';
 
 const FOV = 30, TANV = Math.tan(FOV * Math.PI / 360);
 const TAU = Math.PI * 2;
-const TURN_STILL = 0.72, TURN_MOVE = 0.26, TURN_FLAT = 0.42, TURN_PAW = 0.5, TURN_HIGH = 1.05, TURN_BEG = 0.5; // how far the dog is turned from profile toward the camera (rad)
+const TURN_STILL = 0.55, TURN_MOVE = 0.26, TURN_FLAT = 0.42, TURN_PAW = 0.5, TURN_HIGH = 0.6, TURN_BEG = 0.45; // how far the dog is turned from profile toward the camera (rad)
 const PTS = ['head', 'nose', 'tail', 'back', 'belly', 'chest', 'pawL', 'pawR', 'pawHL', 'pawHR', 'collar', 'mouth', 'chin'];
 const POSE_ACT = { stand: 'stand', walk: 'stand', sit: 'sit', lie: 'lie', beg: 'beg', bow: 'bow', playdead: 'playdead', shake: 'shake', jump: 'stand', roll: 'lie', spin: 'stand' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -77,6 +77,8 @@ export function createStage() {
     st.len = d3.length || 0.6;
     // the middle of the whole dog (rump to nose tip): spins turn about it
     st.cz = (d3.restAnchor('nose', new THREE.Vector3()).z + d3.restAnchor('rump', new THREE.Vector3()).z) / 2;
+    st.rump = d3.restAnchor('rump', new THREE.Vector3());
+    st.low0 = Math.min(...['belly', 'chest', 'rump'].map(n => d3.restAnchor(n, _v).y)); // (contact shadow fades above this)
     st.key = d3.info && d3.info.key;
     st.layKey = ''; st.pawRest = null;
   }
@@ -90,6 +92,13 @@ export function createStage() {
     const H = st.hh, nz = st.local[1].z, tz = st.local[2].z, out = [];
     const z0 = Math.min(tz, -0.3 * H) - 0.04 * H, z1 = nz + 0.05 * H;
     for (const x of [-0.2 * H, 0.2 * H]) for (const y of [0, 1.28 * H]) for (const z of [z0, nz]) out.push(new THREE.Vector3(x, y, z));
+    // (rolled onto its side / back the legs and back reach out sideways, low: toward the camera at the flat heading)
+    for (const x of [-0.42 * H, 0.42 * H]) for (const z of [z0 * 0.7, nz * 0.7]) out.push(new THREE.Vector3(x, 0, z));
+    // (a long tail wagging or trailing sweeps out behind and to the sides of the rump by about its length)
+    if (st.rump) { const r = st.rump, tl = r.distanceTo(st.local[2]) * 0.9;
+      for (const a of [-1.2, -0.6, 0, 0.6, 1.2]) out.push(new THREE.Vector3(r.x + Math.sin(a) * tl, r.y, r.z - Math.cos(a) * tl)); }
+    // (rolling, the head swings out past the nose line, low: big-eared puppies reach furthest)
+    for (const x of [-0.3 * H, 0.3 * H]) out.push(new THREE.Vector3(x, 0.25 * H, nz + 0.1 * H));
     const cz = st.cz || 0, r = Math.max(cz - z0, z1 - cz) * 0.8; // (the spinning dog curls round tight: head and tail come in)
     for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; for (const y of [0, 1.2 * H]) out.push(new THREE.Vector3(Math.sin(a) * r, y, cz + Math.cos(a) * r)); }
     return out;
@@ -107,7 +116,7 @@ export function createStage() {
   }
   // Fit: camera distance D and ground row gy so the envelope sits inside [top, bottom] and the screen width (logical px),
   // D >= D0, the ground row no lower than the preferred one.
-  const MARGIN = 6, ENV_W = 1.0;
+  const MARGIN = 6, ENV_W = 1.12, TAIL_K = 0.5;
   function fitEnv(D0, p, gy0, top, bottom, pts, fill = false) {
     let D = D0, gy = gy0;
     for (let i = 0; i < 12; i++) {
@@ -166,7 +175,7 @@ export function createStage() {
       const fit = fitEnv(D, p, o.ground, top, bottom, st.env, !!o.fill);
       // small dogs are framed a little smaller than big ones (a puppy should not look as big as an adult lab); the
       // ground row stays where the fit put it
-      const sizeK = 1 + 0.25 * clamp((0.45 - st.hh) / 0.25, 0, 1);
+      const sizeK = 1 + 0.35 * clamp((0.45 - st.hh) / 0.25, 0, 1);
       D = fit.D * sizeK;
       const gy = fit.gy;
       { placeCam(baseCam, D, tyFor(D, p, gy), p, 0); const b = boxOf(baseCam, 0, stillHeading(1)); st.dbgIn.push(Math.round(b.w), Math.round(b.h)); }
@@ -195,11 +204,13 @@ export function createStage() {
       if (!st.d3 || !st.base) return W / 2;
       // centre the envelope of every trick (so a spin, a roll or a jump never leaves the screen on either side)
       const b = boxPts(baseCam, st.env || envPts(), 0, f), c = b.x + b.w / 2;
-      return W / 2 - (c - W / 2);
+      // (a long tail wags out past the envelope behind the dog: sit a little forward of centre to give it room)
+      const tl = st.rump ? st.rump.distanceTo(st.local[2]) : 0, pxm = W / (2 * st.base.depth * TANV * (gfx.aspect || W / H));
+      return W / 2 - (c - W / 2) + f * clamp((tl - 0.3 * st.hh) * pxm * TAIL_K, 0, 40);
     },
     roomFor(x, dir) {
       if (!st.d3 || !st.base) return 0;
-      const b = boxOf(baseCam, s.wxOf(x), st.heading);
+      const b = boxOf(camera, s.wxOf(x), st.heading); // (live camera: the room actually left on screen right now)
       return Math.max(0, dir > 0 ? W - 8 - (b.x + b.w) : b.x - 8);
     },
     standBox() { if (!st.d3) return { x: W / 2 - 80, y: H / 2, w: 160, h: 160 }; return boxOf(camera, st.d3.root.position.x, st.heading); },
@@ -243,7 +254,9 @@ export function createStage() {
     abovePx(gap = 26) {
       if (!st.d3) return { x: W / 2, y: H / 3, r: 40 };
       const t = s.px('head'), n = s.px('nose'), r = Math.max(24, Math.hypot(t.x - n.x, t.y - n.y));
-      return { x: t.x, y: Math.min(t.y, n.y) - r * 0.55 - gap, r };
+      // (clear of the ear tips too: prick ears stand about a head-size above the crown)
+      const hr = s.headRect();
+      return { x: t.x, y: Math.min(Math.min(t.y, n.y) - r * 1.2, hr.y0) - gap, r };
     },
     besidePx(gap = 30) {
       if (!st.d3) return { x: W / 2, y: H / 3, r: 40 };
@@ -322,13 +335,17 @@ export function createStage() {
           st.lastAct = k;
         }
       } else {
-        if (act !== st.lastAct || ((act === 'shake' || act === 'highfive') && side !== st.lastSide)) { d3.setAction(act, { side }); st.lastAct = act; st.lastSide = side; }
+        // (high five: the FAR paw goes up, so on screen it rises ahead of the muzzle, clear of the face that turns to you)
+        const sd = act === 'highfive' ? (f > 0 ? 'L' : 'R') : side;
+        if (act !== st.lastAct || ((act === 'shake' || act === 'highfive') && sd !== st.lastSide)) { d3.setAction(act, { side: sd }); st.lastAct = act; st.lastSide = sd; }
       }
       // partial pose while coaxing
       if (a.mix && a.mix.u >= 0.03 && !a.motion) d3.setMix(a.mix.act === 'lift' && a.mix.pose === 'shake' ? 'highfive' : POSE_ACT[a.mix.pose] || a.mix.pose, a.mix.u);
       else d3.setMix(null);
       // ---- heading: 3/4 to the camera when still, nearer profile when walking; a lured spin turns with the treat
-      const moving = Math.abs(st.vS) > st.hh * 0.05 || a.pose === 'walk' || act === 'crawl';
+      // (backing up keeps the 3/4 turn: the tail end stays nearer the middle of the screen and the face toward you)
+      const backing = a.act && a.act.kind === 'backup';
+      const moving = !backing && (Math.abs(st.vS) > st.hh * 0.05 || a.pose === 'walk' || act === 'crawl');
       const spin = o.spinU ? f * clamp(o.spinU, 0, 1) * TAU : 0;
       // lying flat (roll over, play dead) the body lies across the screen, belly toward the camera
       const flat = (a.motion && a.motion.kind === 'roll') || a.pose === 'playdead';
@@ -344,7 +361,7 @@ export function createStage() {
       d3.setTurn(dt > 0 ? (st.heading - prevH) / dt : 0);
       // stepping feet during a lured turn
       const turnSpeed = dt > 0 ? Math.abs(st.heading - prevH) / dt : 0;
-      d3.setSpeed(act === 'crawl' ? Math.abs(fwdV) : a.pose === 'spin' && !a.motion ? Math.min(0.5, turnSpeed * st.len * 0.25) : fwdV);
+      d3.setSpeed(act === 'crawl' ? Math.abs(fwdV) : a.pose === 'spin' && !a.motion ? Math.min(0.5, turnSpeed * st.len * 0.25) : fwdV * Math.abs(Math.sin(st.heading))); // (the gait follows the speed along the body)
       // a lured turn pivots about the middle of the dog (not the root), so the head does not swing out wide
       const tgt0 = tgt - spin, cz = st.cz || 0;
       d3.root.position.set(wx + cz * (Math.sin(tgt0) - Math.sin(st.heading)), 0, cz * (Math.cos(tgt0) - Math.cos(st.heading)));
@@ -357,7 +374,7 @@ export function createStage() {
         tilt: (a.tilt || 0) * 2.6 * f, side: (o.overU || 0) * 0.5 * f });
       // face, tail, bark
       d3.setExpression(a.barkT != null ? 'excited' : a.expr || 'happy');
-      d3.setWag(a.wag ?? 0.5);
+      d3.setWag(backing ? Math.min(0.3, a.wag ?? 0.5) : a.wag ?? 0.5); // (backing up: a low, slow wag, careful steps)
       const barking = a.barkT != null; if (barking && !st.barkWas) d3.bark(); st.barkWas = barking;
       // look: a logical point (treat, fingertip, butterfly) -> a world point in front of the dog
       if (a.look) d3.lookAt(s.worldAt(a.look, _v, o.lookToward ?? 0.12)); else d3.lookAt(o.list ? null : camera.position);
@@ -372,22 +389,47 @@ export function createStage() {
       const tyg = tyFor(Dg, b.p, b.ground);
       // moving tricks (crawl, back up): the camera stays put so the travel reads; it only drifts slowly after the dog
       // by a fraction of the run (never a follow that makes the dog look still)
-      let cxg = o.long ? (wx - s.wxOf(s.homeX(f))) * 0.22 : 0;
+      // (the pan share is kept after the run ends, until the dog is back on its mat: it never drifts out of frame)
+      // (each run pans from wherever the camera was when it began; after it the pan eases back in step with the dog's
+      // walk home, so the dog never jumps across the frame)
+      const offH = wx - s.wxOf(s.homeX(f));
+      let cxg;
+      if (o.long) { if (!st.lg) st.lg = { c0: st.cxT || 0, w0: wx }; cxg = st.lg.c0 + (wx - st.lg.w0) * (o.longPan ?? 0.22); st.rt = null; }
+      else {
+        if (st.lg || (st.rt && st.rt.f !== f)) { st.rt = { c: st.cxT || 0, off: offH, f }; st.lg = null; } // (also when it turns round)
+        cxg = st.rt && Math.abs(st.rt.off) > 1e-4 ? st.rt.c * clamp(offH / st.rt.off, 0, 1) : 0;
+        if (Math.abs(offH) < st.hh * 0.03) st.rt = null;
+      }
       let txg = 0, tzg = 0, tyo = 0;
       { // gentle pan only when part of the dog would leave the free area (measured with the fixed base camera)
         let x0 = 1e9, y0 = 1e9, x1 = -1e9; const q = {};
         for (const n of PTS) { project(baseCam, d3.anchor(n, _v), q); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); }
-        const pw = 2 * b.depth * TANV * (gfx.aspect || W / H) / W, ph = 2 * b.depth * TANV / H, m = 30; // (anchors sit inside the skin)
+        x0 -= 22; x1 += 22; y0 -= 22; // (anchors sit inside the skin)
+        // the real skin (ear tips, tail tip, curled paws), sampled a few times a second: a coarse point set is enough
+        st.surfT = (st.surfT || 0) - dt;
+        if (st.surfT <= 0 && d3._surfacePts) {
+          st.surfT = 0.1; const P = d3._surfacePts(420); let a = 1e9, c = -1e9, e = 1e9;
+          for (let i = 0; i < P.length; i += 3) { project(baseCam, _v.set(P[i], P[i + 1], P[i + 2]), q); a = Math.min(a, q.x); c = Math.max(c, q.x); e = Math.min(e, q.y); }
+          st.surfB = [a, c, e];
+        }
+        if (st.surfB) { x0 = Math.min(x0, st.surfB[0]); x1 = Math.max(x1, st.surfB[1]); y0 = Math.min(y0, st.surfB[2]); }
+        const pw = 2 * b.depth * TANV * (gfx.aspect || W / H) / W, ph = 2 * b.depth * TANV / H, m = 16;
         const ov = x0 < m ? x0 - m : x1 > W - m ? x1 - (W - m) : 0;
         if (ov) st.ovT = 0.6; else st.ovT = Math.max(0, (st.ovT || 0) - dt);
         if (ov > 0) cxg = Math.max(cxg, ov * pw); else if (ov < 0) cxg = Math.min(cxg, ov * pw);
-        const top = (b.top || 0) + 30; // (anchors sit under the ear tips)
+        const top = (b.top || 0) + 8;
         if (y0 < top) tyo = (top - y0) * ph;
       }
+      st.cxT = cxg;
       if (bk > 0) { const hp = d3.anchor('head', _v); txg = (hp.x - cxg) * 0.3 * bk; tyo += (hp.y - tyg) * 0.2 * bk; tzg = hp.z * 0.2 * bk; }
-      const k = dt > 0 ? 1 - Math.exp(-dt * (bk > 0 ? 6 : st.ovT > 0 ? 4 : o.long ? 1.2 : 3)) : 0;
+      const k = dt > 0 ? 1 - Math.exp(-dt * (bk > 0 ? 6 : st.ovT > 0 ? 6 : o.long ? 4.5 : 3)) : 0;
       L.D += (Dg - L.D) * k; L.ty += (tyg + tyo - L.ty) * k; L.cx += (cxg - L.cx) * k; L.tx += (txg - L.tx) * k; L.tz += (tzg - L.tz) * k;
       s.applyCam();
+      // contact shadow: under the middle of the body, fading as the body leaves the ground (jump)
+      { const c0 = d3.anchor('belly', _v), bx = c0.x, bz = c0.z, by = c0.y, c1 = d3.anchor('chest', _v2);
+        const ry = d3.anchor('rump', _v).y, yaw = Math.atan2(c1.x - bx, c1.z - bz);
+        const lift = clamp((Math.min(by, c1.y, ry) - (st.low0 || 0) - st.hh * 0.06) / (st.hh * 0.4), 0, 1);
+        yard.setContact(bx + (c1.x - bx) * 0.3, bz + (c1.z - bz) * 0.3, st.hh * 0.75, st.len * 1.05, 0.9 * (1 - lift), yaw); }
       // the sun's shadow box hugs the dog
       yard.focus(d3.root.position, Math.max(st.len, st.hh * 1.3) * 1.1 + 0.1);
     },

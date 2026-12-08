@@ -27,6 +27,13 @@ export function lureMove(L, p, now) {
 }
 export function lureUp(L) { L.down = false; L.hist = []; L.last = null; L.anchor = null; L.started = false; L.dir = 0; }
 
+// Crawl / back up: how far the treat must travel (a share of the dog's size, but never more than the room left
+// between where the lure started and the screen edge it moves toward, so a big dog can always finish along the guide)
+const EDGE = 26;
+const edgeX = (x, dir) => (dir > 0 ? Math.min(W - EDGE, x) : Math.max(EDGE, x));
+function dragNeed(g, sx) { const room = g.f > 0 ? W - EDGE - sx : sx - EDGE; return Math.max(30, Math.min(g.bw * 0.6, room * 0.8)); }
+function pushNeed(g, sx) { const room = g.f > 0 ? sx - EDGE : W - EDGE - sx; return Math.max(30, Math.min(g.bw * 0.38, room * 0.8)); }
+
 // Advance progress (0..1). rate > 1 learns the pose faster (treats, bond, prior mastery).
 // Returns true when the dog is in the pose.
 export function lureUpdate(type, L, g, dt, rate = 1) {
@@ -81,14 +88,14 @@ export function lureUpdate(type, L, g, dt, rate = 1) {
       const h1 = L.hist[L.hist.length - 1], h0 = L.hist[Math.max(0, L.hist.length - 4)];
       const v = h1 && h0 && h1.t - h0.t > 30 ? Math.abs(h1.x - h0.x) / (h1.t - h0.t) * 1000 : 0; // px/s
       if (v > 900) { L.progress = Math.max(0, L.progress - 0.15); L.sx = lx - f * L.progress * bw * 0.6; break; } // too fast: the dog pops up
-      L.progress = Math.min(1, Math.max(L.progress, f * (lx - L.sx) / (bw * 0.6) * Math.min(1.25, rate)));
+      L.progress = Math.min(1, Math.max(L.progress, f * (lx - L.sx) / dragNeed(g, L.sx) * Math.min(1.25, rate)));
       break;
     }
     case 'push': { // into the chest: the dog steps back to keep the treat in view
       const level = Math.abs(ly - head.y) < Math.max(70, bh * 0.35);
       if (!L.started) { if (level && Math.hypot(lx - head.x, ly - head.y) < Math.max(80, bw * 0.45)) { L.started = true; L.sx = lx; } else decay(0.5); break; }
       if (!level) { L.started = false; decay(0.8); break; }
-      L.progress = Math.min(1, Math.max(L.progress, f * (L.sx - lx) / (bw * 0.38) * Math.min(1.25, rate)));
+      L.progress = Math.min(1, Math.max(L.progress, f * (L.sx - lx) / pushNeed(g, L.sx) * Math.min(1.25, rate)));
       break;
     }
     case 'flick': {
@@ -118,8 +125,8 @@ export function lureGuide(type, g) {
     case 'flick': return { pts: [[head.x, head.y], [head.x, gy - bh * 1.45]], fast: true };
     case 'pawhigh': return { ring: g.pawHigh, pts: [[g.pawHigh.x + f * 40, g.pawHigh.y - 40], [g.pawHigh.x, g.pawHigh.y]] };
     case 'wiggle': return { pts: Array.from({ length: 9 }, (_, i) => [head.x + f * 10 + (i % 2 ? 1 : -1) * Math.min(i * 12, 40) * (i ? 1 : 0), head.y + 6]) };
-    case 'drag': return { pts: [[head.x, head.y + 8], [Math.max(40, Math.min(W - 40, head.x + f * bw * 0.65)), head.y + 14]] };
-    case 'push': return { pts: [[head.x + f * 30, head.y], [head.x - f * bw * 0.32, head.y + 6]] };
+    case 'drag': return { pts: [[head.x, head.y + 8], [edgeX(head.x + f * dragNeed(g, head.x) * 1.15, f), head.y + 14]] };
+    case 'push': return { pts: [[head.x + f * 30, head.y], [edgeX(head.x + f * 30 - f * pushNeed(g, head.x + f * 30) * 1.15, -f), head.y + 6]] };
   }
   return { pts: [[head.x, head.y], [head.x, head.y - 50]] };
 }

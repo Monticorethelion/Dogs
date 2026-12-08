@@ -313,7 +313,7 @@ function sync3(dt) {
   R3.sync(dt, a, { now: game.now(), tall, long, beat: beatZoom() / 0.08, list: S.mode === 'list',
     spinU: a.pose === 'spin' && !a.motion && a.spinT != null ? a.spinT * 0.85 : 0,
     overU: luring && t.lure === 'over' ? T.lure.progress : 0, lookToward: watching ? 0.4 : 0.12,
-  });
+    longPan: a.act && (a.act.kind === 'crawl' || a.act.kind === 'backup') ? a.act.pan : null });
   // the treat in your fingers, in the world, right where the lure is
   R3.setTreat(luring && T.lure.down && treats() && !T.butterfly ? { x: T.lure.x, y: T.lure.y } : null);
 }
@@ -334,15 +334,25 @@ function updateLogic(dt) {
     const ac = a.act; ac.t += dt; const L = layout();
     const hw = dogBox().w / 2, dir = ac.kind === 'crawl' ? a.facing : -a.facing;
     if (ac.room == null) ac.room = roomFor(d, ac.x0, dir);
+    // a clear run (most of half a body length, whatever the dog's size), measured against the room left on screen:
+    // the camera holds back and only pans by the share of the run that would not fit (ac.pan, see sync3 / stage3d), so
+    // the dog visibly travels over the lawn and never leaves the frame
+    const run = (k0, mx) => {
+      if (ac.dist == null) {
+        const spare = Math.max(0, ac.room - hw * (ac.kind === 'crawl' ? 0.35 : 0.3)); // (lying / backing the dog is longer than standing)
+        const cap = ac.kind === 'crawl' ? 0.7 : 1; // (the crawl always shows some travel on screen: a shorter run when there is little room)
+        ac.dist = clamp(Math.min(hw * k0, cap < 1 ? Math.max(hw * 0.4, spare / (1 - cap)) : 1e9), 30, mx);
+        ac.pan = clamp(1 - spare / ac.dist, 0.12, cap);
+      }
+      return ac.dist;
+    };
     if (ac.kind === 'backup') {
-      // back up a clear distance (most of a body length), a beat, then trot forward home again
-      // (the camera holds still and only drifts a fifth of the way after it, see stage3d sync, so the run is sized to
-      // the room left on screen: the dog visibly travels and never leaves the frame)
-      const dist = ac.dist ??= clamp(Math.min(hw * 1.0, ac.room * 1.2), 30, 170), u = ac.t / ac.dur;
+      // back up, a beat, then trot forward home again
+      const dist = run(0.9, 170), u = ac.t / ac.dur;
       const k = u < 0.55 ? smoothstep(u / 0.55) : u < 0.68 ? 1 : 1 - smoothstep((u - 0.68) / 0.32);
       a.x = ac.x0 + dir * dist * k; a.tx = a.x;
     } else {
-      const dist = clamp(Math.min(hw * 0.9, ac.room * 1.2), 0, 160);
+      const dist = run(0.9, 170);
       a.x = ac.x0 + dir * dist * smoothstep(clamp(ac.t / ac.dur, 0, 1)); a.tx = a.x;
     }
     if (ac.kind === 'crawl' && Math.random() < dt * 9) S.fx.spawn('crumb', a.x + a.facing * hw * 0.5, L.ground - 4, { vx: -a.facing * rand(20, 60), vy: rand(-60, -20), g: 300, life: 0.5, size: 9, color: '#9cc77f' });
@@ -1166,7 +1176,7 @@ function drawTeach(ctx, d) {
   if (T.phase === 'lure' && T.lure.down) drawLure(ctx, T.lure);
   // sign hint card (up in the sky, clear of the zone where you draw)
   if (signing) { const cs = c ? (H < 1000 ? 100 : 116) : H < 1000 ? 120 : 140; drawSignCard(ctx, d, T, S.a.facing > 0 ? 14 : W - cs - 14, cardY, cs); }
-  S.trail.draw(ctx, game.time);
+  drawTrail(ctx);
   drawThread(ctx);
   if (T.fly) {
     const u = ease(T.fly.t / 0.45), f = T.fly;
@@ -1279,13 +1289,28 @@ function drawSignCard(ctx, d, T, x, y, s) {
   text(ctx, own ? (isTap ? 'Tap on ' + d.name : 'Your sign') : GESTURES[t.gesture].name, cx, y + s + 12, { size: 14, color: PAL.terracotta, maxWidth: s - 12 });
 }
 
+// The sign trail, dimmed where it crosses the dog's head (so the glow never hides the face). The trail draws itself
+// with absolute alphas, so the dim pass goes through a context view that scales every alpha it sets.
+const dimView = (ctx, k) => new Proxy(ctx, {
+  get(t, p) { const v = t[p]; return typeof v === 'function' ? v.bind(t) : v; },
+  set(t, p, v) { t[p] = p === 'globalAlpha' ? v * k : v; return true; },
+});
+function drawTrail(ctx) {
+  const tr = S.trail;
+  if (!R3 || !R3.d3 || !tr.visible(game.time)) { tr.draw(ctx, game.time); return; }
+  const r = R3.headRect(), cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2, rx = (r.x1 - r.x0) / 2, ry = (r.y1 - r.y0) / 2;
+  const oval = () => ctx.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2);
+  ctx.save(); ctx.beginPath(); ctx.rect(-10, -10, W + 20, H + 20); oval(); ctx.clip('evenodd'); tr.draw(ctx, game.time); ctx.restore();
+  ctx.save(); ctx.beginPath(); oval(); ctx.clip(); tr.draw(dimView(ctx, 0.3), game.time); ctx.restore();
+}
+
 function drawPractice(ctx, d) {
   const L = layout();
   topBar(ctx, 'Practice', `${d.name} · draw a sign`, d, true);
   coachChip(ctx, 14, 84, W - 28, 'name', false, S.coach);
   if (L.sheet.ids.length) drawZone(ctx, d, L, { label: S.P && S.P.busy > 0 ? null : `Draw a sign over ${d.name}` });
   drawDogFx(ctx, d, L);
-  S.trail.draw(ctx, game.time);
+  drawTrail(ctx);
   // sign sheet: the tricks this dog has been taught, each with its sign and mastery
   const sh = L.sheet, top = L.freeBot + 6;
   panel(ctx, 10, top, W - 20, sh.h, { fill: 'rgba(255,250,240,0.95)', r: 20 });

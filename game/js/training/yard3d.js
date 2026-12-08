@@ -15,7 +15,7 @@ function seeded(seed) { let s = seed; return () => { s = (s * 16807) % 214748364
 function lawnTex() {
   const t = canvasTex(256, 256, (c, w, h) => {
     const R = seeded(11);
-    c.fillStyle = '#9fcf7f'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#8fc471'; c.fillRect(0, 0, w, h); // (a touch deeper than before: a pale coat stands out against it)
     c.fillStyle = 'rgba(255,255,240,0.09)'; c.fillRect(0, 0, w / 2, h); // mowing stripe (repeats)
     for (let i = 0; i < 2600; i++) {
       const x = R() * w, y = R() * h, l = 2 + R() * 4;
@@ -161,6 +161,14 @@ export function buildYard3D() {
   // ---- mat (scaled to the dog) and the lure treat
   const mat = new THREE.Mesh(new THREE.CircleGeometry(0.5, 36).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: matTex(), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   mat.receiveShadow = true; mat.position.y = 0.003; scene.add(mat);
+  // contact shadow: a soft dark pool right under the dog (grounds it, and outlines a pale coat against the mat / lawn)
+  const blobT = canvasTex(128, 128, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, 'rgba(40,52,30,0.62)'); g.addColorStop(0.5, 'rgba(40,52,30,0.38)'); g.addColorStop(1, 'rgba(40,52,30,0)');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+  });
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobT, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  contact.position.y = 0.004; contact.renderOrder = 1; scene.add(contact);
   const treat = boneMesh('#e3b07a'); treat.visible = false; treat.castShadow = false; scene.add(treat);
 
   // ---- light: warm sun with one tight shadow box around the dog + soft sky fill
@@ -168,9 +176,11 @@ export function buildYard3D() {
   const sun = new THREE.DirectionalLight('#fff0d6', 2.3);
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02; sun.shadow.radius = 3;
   scene.add(sun, sun.target);
+  // rim: a cool back light (no shadow) that traces the dog's outline, so a cream coat never melts into the lawn
+  const rim = new THREE.DirectionalLight('#eef6ff', 1.35); rim.position.set(-1.5, 2.2, -3.2); scene.add(rim, rim.target);
 
   const y = {
-    scene, world, mat, treat, sun, props: { cone, jar, ball }, scale: 1,
+    scene, world, mat, treat, sun, contact, props: { cone, jar, ball }, scale: 1,
     setScale(s) {
       if (Math.abs(s - y.scale) < 1e-3) return;
       y.scale = s; world.scale.setScalar(s);
@@ -183,9 +193,14 @@ export function buildYard3D() {
       jar.scale.setScalar(s * 0.85); jar.position.set(cx + r * 1.5, 0, -r * 0.75);
       ball.scale.setScalar(s); ball.position.set(cx - r * 1.0, 0.05 * s, r * 0.85); ball.rotation.set(0.3, 0.6, 0);
     },
+    // the contact shadow under the dog: ground point (x, z), size (w across, d along the dog, m), strength 0..1, heading
+    setContact(x, z, w, d, k, yaw = 0) {
+      contact.visible = k > 0.02; contact.position.x = x; contact.position.z = z; contact.rotation.y = yaw;
+      contact.scale.set(Math.max(0.01, w), 1, Math.max(0.01, d)); contact.material.opacity = k;
+    },
     // aim the sun's shadow box at the dog
     focus(p, r) {
-      sun.target.position.copy(p);
+      sun.target.position.copy(p); rim.target.position.copy(p); rim.position.set(p.x - 1.5, p.y + 2.2, p.z - 3.2);
       sun.position.set(p.x + r * 2.2, p.y + r * 4.5, p.z + r * 3.2);
       const sc = sun.shadow.camera; sc.left = -r * 1.6; sc.right = r * 1.6; sc.top = r * 1.6; sc.bottom = -r * 1.6; sc.near = r * 0.5; sc.far = r * 12;
       sc.updateProjectionMatrix();
@@ -193,7 +208,7 @@ export function buildYard3D() {
     dispose() {
       disposeTree(scene);
       sun.dispose(); hemi.dispose(); // (frees the shadow map render target)
-      lawnT.dispose();
+      lawnT.dispose(); blobT.dispose(); rim.dispose();
       if (back.material.map) back.material.map.dispose();
     },
   };

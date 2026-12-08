@@ -487,7 +487,7 @@ export function createDog3D(dog, opts = {}) {
       P.neckY += st.headY * 0.4; P.headY += st.headY * 0.6;
       P.neckP += st.headP * 0.35; P.headP += st.headP * 0.65;
       { // the head never turns more than ~80 degrees from the body, whatever adds up (pose, look, turning, spin)
-        const tot = P.neckY + P.headY + 0.5 * P.bend, lim = 1.4;
+        const tot = P.neckY + P.headY + 0.5 * P.bend, lim = animator.eff === 'spin' ? 2.2 : 1.4; // (chasing its tail: the head comes round with the curl)
         if (Math.abs(tot) > lim) { const ex = tot - Math.sign(tot) * lim, nh = Math.abs(P.neckY) + Math.abs(P.headY) || 1;
           P.neckY -= ex * Math.abs(P.neckY) / nh; P.headY -= ex * Math.abs(P.headY) / nh; }
       }
