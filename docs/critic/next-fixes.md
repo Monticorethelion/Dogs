@@ -27,3 +27,10 @@ lab puppy), curled tails (husky, shiba) look flat. Fold into item 2 (mouth) and 
 - Teach: treat + ring cover the dog's eye; beg guide runs through face.
 - Crawl/back up: camera follows so travel barely reads; lab touches screen edge in spin/play dead.
 - "Woof!" white on pale fence; giant blurry fence post behind head, no sky, cone/ball cut off.
+
+### Contests 3D leftovers (final critics 6-6.5/10)
+- Manners: score card covers the judge's face on a fail; hall flat-lit pink with blob crowd; Shake throws head back.
+- Results: ~0.5 s empty hall before podium appears; YOU label on dog's face during winner jump; handler blocks 3rd place on loss; duplicate rival models.
+- Intro: panel drops and camera cuts in first 2 frames; dog covers speech bubble.
+- Disc: aim view lacks reach flag/landing ring, handler cropped torso; disc still hard to see against crowd; hard cut deliver->ready, whip on release; long throws dog tiny; "TAP to leap" on uncatchable throws; handler pets air.
+- Agility: camera jumps 5-15 m when a fork opens/locks; fork view shrinks dog in haze; ghost decoy tunnel fills lower view after jump #3; leap rears up near-vertical; lab clips wing on bar-down; "Missed a pole" has no visible effect; only 2-3 weave poles visible.

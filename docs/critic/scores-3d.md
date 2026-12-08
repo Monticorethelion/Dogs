@@ -50,3 +50,10 @@ lip frame, flat interior panels, roof seam), side-on lower jaw is a slab, pug/po
 | Critic 2 | 6 | 7 | puppy off-screen in practice, roll pop |
 | Critic 3 | 6 | 5 | beg = high five, dog 30% small, crawl/backup unreadable |
 | Final | 7 | 5.5 | open: chip jumps + camera re-zooms on tall poses, play dead face in mat, roll legs vanish/belly floats, treat ring on eye, crawl/backup camera follows, Woof contrast + fence fills yard |
+
+## Contests 2D -> 3D (12/8)
+| Piece | Critic 1 | Critic 2 | Critic 3 | Final (NEW vs OLD 2D) |
+|---|---|---|---|---|
+| Hub, intro, Manners, podium | 5.5 vs 6 | 6.5 vs 5 | 6.5 vs 5 | 6.5 vs 6 |
+| Disc Dash | 4.5 vs 6 | 5 vs 5 | 6 vs 5.5 | 6.5 vs 5 |
+| Clover Dash agility | 6.5 vs 6 | 6 vs 4 | 6 vs 4.5 | 6 vs 5 |
