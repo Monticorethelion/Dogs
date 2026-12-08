@@ -5,7 +5,8 @@
 //   const r = buildAgilityRing(scene, { E, x0, x1, courseW, h })
 //   r.follow(camPos, focusVec3, radius)   r.update(dt, excite 0..1+, time)   r.dispose()
 import { THREE } from '../gfx/gfx.js';
-import { kit, vcMat, roundedBox, blob, cyl, canvasTex, disposeTree } from '../room3d/kit.js';
+import { vcMat, roundedBox, blob, cyl, canvasTex, disposeTree } from '../room3d/kit.js';
+import { chunkKit } from './agility-kit.js';
 
 const TAU = Math.PI * 2;
 function seeded(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
@@ -93,8 +94,8 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
   const strip = new THREE.Mesh(new THREE.PlaneGeometry(len, courseW).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: stripT, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
   strip.position.set(xm, 0.002, 0); strip.receiveShadow = true; strip.renderOrder = 0; scene.add(strip);
 
-  // ---- static ring: fence, bunting, grandstand, trees (one merged mesh)
-  const k = kit();
+  // ---- static ring: fence, bunting, grandstand, trees (merged, in chunks along x so off-screen parts are culled)
+  const k = chunkKit(x0 - 40 * E, 20 * E);
   const FZ = -Math.max(2.6 * E, courseW * 0.62), FH = 0.62 * E, cream = '#fbf3e3';
   const fx0 = x0 - 12 * E, fx1 = x1 + 12 * E;
   for (let x = fx0; x <= fx1; x += 0.26 * E) k.add(picketGeo(0.13 * E, FH * (0.96 + R() * 0.06), 0.025 * E), cream, { p: [x, 0, FZ] });
@@ -139,8 +140,8 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
     const s = (0.8 + R() * 0.5) * E, z = (9 + R() * 4) * E + courseW;
     for (const [ox, oy, r] of [[0, 0.5, 0.8], [0.7, 0.4, 0.6], [-0.6, 0.35, 0.55]]) k.add(blob(r * s, r * s * 0.8, r * s, 8, 5), '#7ab474', { p: [x + ox * s, oy * s, z], vary: 0.06 });
   }
-  const ringMesh = k.mesh(vcMat({ roughness: 0.9 }), { cast: false, receive: true });
-  scene.add(ringMesh);
+  const ringMeshes = k.meshes(vcMat({ roughness: 0.9 }), { cast: false, receive: true });
+  for (const m of ringMeshes) scene.add(m);
 
   // ---- the crowd: soft bean people on the benches (instanced), wrapped around the camera
   const ROWS = 3, PER = 28, SP = 0.62 * E, SPAN = PER * SP;
@@ -211,7 +212,7 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
       bodyG.dispose(); headG.dispose(); hairG.dispose(); pm.dispose();
       sun.dispose(); hemi.dispose(); rim.dispose();
       lawnT.dispose(); stripT.dispose(); backT.dispose();
-      disposeTree(lawn); disposeTree(strip); disposeTree(ringMesh); disposeTree(back);
+      disposeTree(lawn); disposeTree(strip); for (const m of ringMeshes) disposeTree(m); disposeTree(back);
     },
   };
   placeCrowd(0, 0);

@@ -179,7 +179,7 @@ function tryEnter(type, practice = false) {
   S.type = type; S.cls = cls0; S.practice = practice;
   if (practice) { S.field = []; startEvent(); return; }
   S.field = makeField(type, S.cls, now, `${dog.id}|${entriesUsed(s, now, dog)}`);
-  S.mode = 'intro'; S.t = 0;
+  S.mode = 'intro'; S.t = 0; S.introSpare = null;
   audio.play('whistle');
 }
 
@@ -496,9 +496,10 @@ function showTrophyCase() {
 
 // ---------------- Intro (venue splash) ----------------
 // 3D: the venue's establishing view fills the top; on tall screens the stage gets a little more room
-function introAy() { return view('intro') ? 400 + clamp((H - 960) * 0.3, 0, 70) : 400; }
+// (3D: the info panel below shrinks to its content, the stage takes the spare room; S.introSpare is measured by drawIntro)
+function introAy() { return view('intro') ? introLayout().gy + 6 : 400; }
 function introLayout() {
-  const ay = 400 + (has3D() ? clamp((H - 960) * 0.3, 0, 70) : 0), room = ay - 12 - 276;
+  const ay = 400 + (has3D() ? clamp((H - 960) * 0.3, 0, 70) + clamp(S.introSpare || 0, 0, 160) : 0), room = ay - 12 - 276;
   return { gy: ay - 6, ax: 112, dx: 372, personPx: room, headTop: 268, dogPx: Math.min(175, room * 0.82), top: 150 };
 }
 function drawIntro(ctx) {
@@ -506,9 +507,6 @@ function drawIntro(ctx) {
   const v3 = view('intro');
   if (v3) {
     v3.layout(introLayout());
-    // a soft wash behind the title so it reads over the venue
-    const g = ctx.createLinearGradient(0, 0, 0, 170); g.addColorStop(0, 'rgba(255,248,236,0.75)'); g.addColorStop(1, 'rgba(255,248,236,0)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, 170);
   } else {
     const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, C.color); g.addColorStop(1, '#fdf0dc');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -571,6 +569,8 @@ function drawIntro(ctx) {
     if (quote) wrapText(ctx, `“${f.line}”`, 50, cy + 14, W - 100, { size: 13, color: PAL.cocoa, lineH: 1.2 });
     yy += hh;
   });
+  // (3D) spare room under the field list: measured once per intro, the stage above grows into it next frame
+  if (v3 && S.introSpare == null) S.introSpare = cut ? 0 : Math.max(0, Math.floor(bottom - yy - 8));
   if (cut) { ctx.font = display(22); text(ctx, `+${cut} more`, 52 + ctx.measureText("Today's field").width, fy + 1, { size: 14, color: PAL.cocoa, align: 'left' }); }
   if (!S.practice) {
     const cur = dogClass(st(), dog, S.type);
@@ -647,13 +647,10 @@ function drawResults(ctx) {
     for (let i = 0; i < 16; i++) { ctx.rotate(Math.PI / 8); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-36, -560); ctx.lineTo(36, -560); ctx.closePath(); ctx.fill(); }
     ctx.restore();
     drawBunting(ctx, -10, W + 10, 4, 14, t);
-  } else {
-    const g = ctx.createLinearGradient(0, 0, 0, 130); g.addColorStop(0, 'rgba(255,248,236,0.7)'); g.addColorStop(1, 'rgba(255,248,236,0)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, 130);
   }
   ctx.font = display(40); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 8; ctx.strokeStyle = '#fff'; ctx.lineJoin = 'round';
   ctx.strokeText('Results', W / 2, 62); ctx.fillStyle = C.dark; ctx.fillText('Results', W / 2, 62);
-  text(ctx, `${C.name} · ${C.classes[sm.cls]}`, W / 2, 100, { size: 18, color: PAL.cocoa });
+  text(ctx, `${C.name} · ${C.classes[sm.cls]}`, W / 2, 100, { size: 18, color: PAL.cocoa, stroke: pod ? { color: 'rgba(255,248,236,0.92)', width: 5 } : undefined });
 
   // layout from the bottom up: buttons, prizes, leaderboard, banner, podium
   const compact = H < 1000;

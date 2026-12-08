@@ -62,7 +62,7 @@ export function createHub3D() {
         const tall = (s.hh * 1.18 + s.sh) * pxm, wide = Math.max(s.len * 0.95, s.r * 2.1) * pxm;
         const sc = Math.min((c.art - 22) / tall, (c.w - 16) / wide) * sizeK;
         s.group.position.copy(p); s.group.scale.setScalar(sc);
-        s.cardX = c.x + c.w / 2; lsum += Math.log(sc); nn++;
+        s.cardX = c.x + c.w / 2; s.winTop = c.y; s.sc = sc; lsum += Math.log(sc); nn++;
         span = Math.max(span, Math.abs(p.x) + s.len * sc);
       }
       // the fair behind is built at life size: scale it with the dogs' framing so the two read in proportion
@@ -93,7 +93,16 @@ export function createHub3D() {
         // 3/4 toward the camera, a slow gentle turn back and forth (the picked one faces you more)
         const yaw = s.face * (on ? 0.35 : 0.65) + Math.sin(t * 0.5 + s.face) * 0.06;
         s.d3.root.rotation.y += (yaw - s.d3.root.rotation.y) * Math.min(1, dt * 4);
+        s.d3.root.position.y = s.sh;
         s.d3.update(dt, Date.now());
+        // a hop never leaves the card's window: past the top, the whole dog is lowered by the overshoot (only ever
+        // happens in the air, so it just reads as a slightly smaller hop)
+        if (on && s.winTop != null) {
+          s.group.updateMatrixWorld(true);
+          const hd = s.d3.anchor('head', _v); hd.y += s.hh * 0.3 * (s.sc || 1);
+          const row = proj(camera, hd).y, lim = s.winTop + 8;
+          if (row < lim) { s.d3.root.position.y = s.sh - (lim - row) / Math.max(1, pxPerM(camera, hd)) / (s.sc || 1); }
+        }
         // only the picked dog casts a real shadow (one shadow pass, the others have their soft pool)
         s.d3.root.traverse(o => { if (o.isMesh) o.castShadow = on; });
       }

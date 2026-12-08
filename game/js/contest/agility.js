@@ -419,12 +419,17 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     }
     // single judgement pop with a punchy scale-in (never stacks)
     if (S.pop) {
+      // above the dog's head (projected), always inside the course view: clear of the screen sides, the fork
+      // prompt and the rhythm lane's edge
       const j = S.pop, k = j.t < 0.12 ? 0.6 + j.t / 0.12 * 0.55 : 1.15 - Math.min(0.15, (j.t - 0.12) * 0.8);
-      ctx.save(); ctx.globalAlpha = Math.min(1, (0.9 - j.t) * 4); ctx.translate(150, ty - 58 - j.t * 14); ctx.scale(k, k);
+      const hp = v3.dogPx('head'), half = Math.min(W / 2 - 16, j.str.length * 8.5 + 16);
+      const px = hp.behind ? W / 2 : Math.max(half, Math.min(W - half, hp.x));
+      const py = Math.max(MAP_Y + MAP_H + 120, Math.min(ly - 96, (hp.behind ? ly - 140 : hp.y - 54)));
+      ctx.save(); ctx.globalAlpha = Math.min(1, (0.9 - j.t) * 4); ctx.translate(px, py - j.t * 14); ctx.scale(k, k);
       text(ctx, j.str, 0, 0, { size: 26, color: j.c, stroke: { color: '#fff', width: 6 } });
       ctx.restore();
     }
-    if (S.combo >= 2) text(ctx, `${S.combo} in a row!`, W - 100, ty - 58, { size: 18, color: '#2f7a45' });
+    if (S.combo >= 2) text(ctx, `${S.combo} in a row!`, W - 100, ty - 48, { size: 18, color: '#2f7a45' });
     const lgY = ty + 64;
     if (lgY + 20 < H) {
       text(ctx, 'Tap on the ring for jumps, weaves & seesaw', W / 2, lgY, { size: 18, color: PAL.cocoa });

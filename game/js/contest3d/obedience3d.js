@@ -16,7 +16,7 @@ import { ONE_SHOTS } from '../dog3d/anim.js';
 import { POSE_ACT } from '../training/stage3d.js';
 import { MOTION } from '../scenes/training.js';
 import { TRICKS } from '../data/tricks.js';
-import { buildVenue, aim, proj, groundAt, pxPerM, spotFor, personSpec, makeContact, disposeContact } from './venue3d.js';
+import { buildVenue, aim, proj, groundAt, pxPerM, personSpec, makeContact, disposeContact } from './venue3d.js';
 import { makePerson } from '../walk3d/people3d.js';
 import { kit, vcMat, roundedBox, cyl } from '../room3d/kit.js';
 
@@ -24,18 +24,32 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 // how far the dog turns from profile (toward the judge, on the right) to the camera, per pose (as in Trick School)
-const TURN = { still: 0.62, flat: 0.45, paw: 0.5, high: 0.62, beg: 0.5, move: 0.3 };
+const TURN = { still: 1.0, flat: 0.85, paw: 0.92, high: 0.98, beg: 1.0, move: 0.62 };
+// the hall is designed for a camera this far from the dog (hall units); the whole hall scales with the real distance
+const HALL_D = 8;
 
 export function createObedienceStage(dog, judgeLook = {}) {
   const v = buildVenue('obedience');
-  const camera = new THREE.PerspectiveCamera(32, gfx.aspect || W / H, 0.03, 80);
-  const showMat = v.root.getObjectByName('showMat');
+  const camera = new THREE.PerspectiveCamera(40, gfx.aspect || W / H, 0.03, 80);
+  const showMat = v.hall && v.hall.showMat, rug = v.hall && v.hall.rug;
   // ---- the dog
   const d3 = createDog3D(dog, { idle: false });
   d3.setAction('stand'); d3.setWag(0.6);
   v.scene.add(d3.root);
   const hh = d3.restAnchor('head', new THREE.Vector3()).y, len = d3.length || 0.6;
-  const cz = (d3.restAnchor('nose', new THREE.Vector3()).z + d3.restAnchor('rump', new THREE.Vector3()).z) / 2;
+  const noseZ = d3.restAnchor('nose', new THREE.Vector3()).z, rumpZ = d3.restAnchor('rump', new THREE.Vector3()).z;
+  const cz = (noseZ + rumpZ) / 2;
+  // projected screen box of the standing dog at ground point g, turned to heading (logical px)
+  const _c = new THREE.Vector3();
+  function dogBox(g, heading) {
+    const wd = Math.max(0.12, len * 0.2), sn = Math.sin(heading), cs = Math.cos(heading);
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const z of [rumpZ - 0.06 * len, noseZ + 0.04 * len]) for (const x of [-wd, wd]) for (const y of [0, hh * 1.18]) {
+      const q = proj(camera, _c.set(g.x + x * cs + z * sn, y, g.z - x * sn + z * cs));
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+    }
+    return { x0, x1, y0, y1 };
+  }
   // ---- the judge behind a little desk (one group, scaled to suit the framing)
   const judge = makePerson(personSpec(judgeLook));
   judge.root.traverse(o => { if (o.isMesh) o.castShadow = false; });
@@ -47,8 +61,8 @@ export function createObedienceStage(dog, judgeLook = {}) {
   dk.add(cyl(0.03, 0.03, 0.12, 8), '#c0485a', { p: [-0.4, 0.93, 0.08] });
   const desk = dk.mesh(vcMat({ roughness: 0.7 }), { cast: false, receive: true });
   const jg = new THREE.Group(); jg.add(judge.root, desk);
-  judge.root.position.set(0, 0, -0.38);
-  desk.position.set(0, 0, 0.05);
+  judge.root.position.set(0, 0, -0.32);
+  desk.position.set(0, 0, 0.05); desk.scale.setScalar(0.8);
   const jsh = makeContact(1.7, 1.2); jg.add(jsh);
   v.scene.add(jg);
 
@@ -63,37 +77,41 @@ export function createObedienceStage(dog, judgeLook = {}) {
       if (st.L && st.L.key === key) return;
       st.L = { ...o, key };
       const tv = Math.tan(camera.fov * Math.PI / 360);
-      // one framing per dog for every trick: the standing dog fills ~45% of the band (a puppy a bit less), the jump
-      // (~1.5 head heights) and a roll (about a body length across) always fit
+      // ONE composition for every dog: the dog stands at the same spot and (nearly) the same size on screen, 3/4 to the
+      // camera; the hall, judge and crowd scale with the camera so the background reads the same for every breed.
+      // A puppy reads a little smaller, a big dog a little bigger, never wildly. The jump (~1.5 head heights) fits.
       const band = o.bottom - o.top;
-      v.setScale(clamp(Math.sqrt(hh / 0.8), 0.5, 1.1), 0); // (a small dog gets a cosier hall)
-      const gy = o.bottom - Math.max(26, band * 0.07);
-      const sizeK = 1 - 0.3 * clamp((0.45 - hh) / 0.25, 0, 1);
-      let want = Math.min(band * 0.44, (gy - o.top - 18) / 1.55) * sizeK;
-      const p = 0.17;
-      let D = hh * H / (2 * tv * want);
-      for (let i = 0; i < 8; i++) { // keep a rolling / spinning dog inside the screen width
+      const gy = o.bottom - Math.max(26, band * 0.08);
+      const sizeK = 0.86 + 0.14 * clamp((hh - 0.32) / 0.4, 0, 1);
+      const want = Math.min(band * 0.47, (gy - o.top - 24) / 1.6) * sizeK;
+      const p = 0.2;
+      const heading = Math.PI / 2 - TURN.still;
+      let D = hh * H / (2 * tv * want), g = new THREE.Vector3(), box = null;
+      for (let i = 0; i < 12; i++) { // a long dog: back off until it fits left of the judge's desk
         aim(camera, { D, p, gy });
-        const g = groundAt(camera, o.dogX, gy, _v) || _v.set(0, 0, 0);
-        const pxm = pxPerM(camera, g), half = (len * 0.62 + hh * 0.4) * pxm;
-        if (o.dogX - half < 8 || o.dogX + half > W - 8) D *= 1.08; else break;
+        g = groundAt(camera, o.dogX, gy, g) || g.set(0, 0, 0);
+        box = dogBox(g, heading);
+        if (box.x0 < 10 || box.x1 > W * 0.6) D *= 1.06; else break;
       }
-      aim(camera, { D, p, gy });
-      const g = groundAt(camera, o.dogX, gy, new THREE.Vector3()) || new THREE.Vector3();
+      const s = D / HALL_D;
+      v.setScale(s, 0);
+      v.fitWings(camera, 40);
       st.home.copy(g);
       d3.root.position.copy(g);
-      // the show mat under the dog
-      if (showMat) { const r = Math.max(len * 1.15, hh * 1.5) / 2.6; showMat.scale.set(r, 1, r); showMat.position.set(g.x, 0, g.z + 1.2 * r); }
-      // the judge: a little behind the dog at the judge column, scaled so the head sits ~130 px under the band top
-      // (room for the speech bubble above it) and the figure is never taller than ~half the band
-      const sp = spotFor(camera, o.judgeX, 1.85 * 0.6, band * 0.42, gy - band * 0.3, gy + 6, new THREE.Vector3());
-      if (sp.z > g.z - len * 0.3) sp.z = g.z - len * 0.3;
-      const feetY = proj(camera, sp).y, jWant = clamp(feetY - (o.top + 130), 120, band * 0.5);
-      const pxm = pxPerM(camera, sp);
-      const js = clamp(jWant / (1.85 * pxm), 0.15, 1.1);
-      jg.position.copy(sp); jg.scale.setScalar(js); jg.rotation.y = -0.5;
-      // keep the judge's column: slide him sideways so his centre projects on judgeX
-      for (let i = 0; i < 3; i++) { const q = proj(camera, jg.position); jg.position.x += (o.judgeX - q.x) / Math.max(1, pxm); }
+      st.s = s;
+      // the show mat and the rug under the dog
+      const lx = g.x / s, lz = g.z / s;
+      if (showMat) { const r = Math.max(len * 1.2, hh * 1.6) / 2 / (2.6 * s); showMat.scale.set(r, 1, r); showMat.position.set(lx, 0, lz + cz / s); }
+      if (rug) rug.position.set(lx * 0.5, 0.004, lz - 1.2);
+      // the judge behind his desk, a little behind the dog and to the right, clear of the dog (desk never overlaps)
+      const jz = g.z - 0.9 * s;
+      const fp = new THREE.Vector3(0, 0, jz), pxm = pxPerM(camera, fp);
+      const feetY = proj(camera, fp).y, jWant = clamp(feetY - (o.top + 150), 110, band * 0.52);
+      const js = clamp(jWant / (1.85 * pxm), 0.1, 2);
+      const halfDesk = 0.7 * js * pxm;
+      const jx = Math.max(o.judgeX, box.x1 + halfDesk + 4);
+      jg.position.set(0, 0, jz); jg.scale.setScalar(js); jg.rotation.y = -0.45;
+      for (let i = 0; i < 4; i++) { const q = proj(camera, jg.position); jg.position.x += (jx - q.x) / Math.max(1, pxPerM(camera, jg.position)); }
       st.js = js;
       const span = Math.max(len, hh * 1.6) * 1.2 + 0.2;
       v.lights.focus(_v.copy(g).setY(hh * 0.4), span);

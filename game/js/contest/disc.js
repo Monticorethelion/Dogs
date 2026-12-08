@@ -115,7 +115,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   const angleOf = (dx, dy) => Math.max(8, Math.min(65, Math.atan2(-dy, dx) * 180 / Math.PI));
   resetThrow(); S.phase = 'intro';
   // the 3D stage (built now so the field shows from the first frame; mouth geometry comes from catchGeom above)
-  let stage = createDiscStage({ dog, geom: { X0, M, HOME_X, mouthDX: S.mouthDX, mouthH: S.mouthH, maxJump } });
+  let stage = createDiscStage({ dog, geom: { X0, M, HOME_X, mouthDX: S.mouthDX, mouthH: S.mouthH, maxJump, reach } });
   const clampX = (x, m = 60) => Math.max(m, Math.min(W - m, x));
   const syncStage = (dt) => { if (stage) stage.sync(dt, S, { gy: gy(), now: game.now(), time: game.time }); };
   syncStage(0);
@@ -193,7 +193,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     S.phase = 'caught'; S.t = 0; S.excite = 1;
     const mo = stage.mouthPx();
     S.fx.burst(mo.x, mo.y, 'star', 14);   // the full catch name lives on the result card under the HUD
-    S.fx.text(clampX(mo.x, 50), mo.y - 40, `+${pts.toFixed(1)}`, '#2f7a45', 24);
+    S.fx.text(clampX(mo.x, 80), mo.y - 40, `+${pts.toFixed(1)}`, '#2f7a45', 24);
     audio.play('success'); setTimeout(() => audio.play('coin'), 220);
   }
 
@@ -203,7 +203,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     S.phase = 'missed'; S.t = 0; S.disc.landed = true;
     const lq = stage.groundPx(S.disc.x); S.fx.dust(lq.x, lq.y, 8);
     const tooFar = dist > S.reachM + 1.5, wasThere = Math.abs(S.dg.x - S.disc.x) < 70;
-    S.fx.text(clampX(lq.x), lq.y - 70, tooFar ? 'Too far!' : 'So close!', PAL.coral, 22);
+    S.fx.text(clampX(lq.x, 95), Math.max(250, lq.y - 70), tooFar ? 'Too far!' : 'So close!', PAL.coral, 22);
     S.result = tooFar ? { title: `${dist.toFixed(0)} m: too far for ${dog.name}`, sub: `Throw inside the green band (~${S.reachM} m). Practice grows it!`, color: PAL.coral }
       : wasThere ? { title: 'Dropped it!', sub: 'Tap to leap just as the disc comes down to the dog', color: PAL.coral }
       : { title: 'Just out of reach', sub: 'Wind and gusts move the disc. Aim a little shorter', color: PAL.coral };
@@ -327,8 +327,9 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       const live = S.phase === 'ready' || S.phase === 'intro';
       // the dog's reach: label by the flag at the edge of the green band
       if (live) {
-        const q = stage.wpx(stage.gx(X0 + S.reachM * M) + 0.1, 1.95, -2.65);
-        if (!q.behind) text(ctx, `${dog.name}'s reach`, clampX(q.x, 70), q.y - 12, { size: 15, color: '#2f7a45', stroke: { color: '#fff', width: 4 } });
+        // (on the grass, on the near side of the lane, at the band's edge)
+        const q = stage.wpx(stage.gx(X0 + S.reachM * M), 0.01, 1.0);
+        if (!q.behind && q.y > 210 && q.y < H - 250) text(ctx, `${dog.name}'s reach`, clampX(q.x, 80), q.y, { size: 16, color: '#2f7a45', stroke: { color: '#fff', width: 5 } });
       }
       // bonus zone label on the grass
       if (S.zone && S.phase !== 'done') {
@@ -382,6 +383,11 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
           ctx.restore();
         }
       }
+      // a dropped disc gets the same soft halo, so it reads on the grass from afar
+      if ((S.phase === 'missed' || S.phase === 'fetch') && S.disc && !S.disc.caught) {
+        const q = stage.discPx();
+        if (!q.behind) { ctx.save(); ctx.globalAlpha = 0.45 + 0.25 * Math.sin(t * 8); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(q.x, q.y, 22, 11, 0, 0, 7); ctx.stroke(); ctx.restore(); }
+      }
       S.fx.draw(ctx, 0);
 
       // aim guide: an arrow from the throwing hand, in the swipe's direction, growing with the power
@@ -418,8 +424,11 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       if (S.phase === 'return' || S.phase === 'fetch') hint(ctx, S.hurry ? `${dog.name} is hurrying back!` : `${dog.name} brings the disc back · tap to hurry`, t);
       if (S.phase === 'flight' && S.tapHintT > 0 && S.dg.leaps === 0) {
         const a = 0.6 + 0.4 * Math.sin(t * 14);
-        ctx.save(); ctx.globalAlpha = a;
-        text(ctx, 'TAP to leap!', W / 2, Math.max(290, Math.min(H * 0.3, gy() - 380)), { size: 40, color: PAL.coral, stroke: { color: '#fff', width: 8 } });
+        const y = 196, k = 1 + 0.05 * Math.sin(t * 14);
+        ctx.save(); ctx.translate(W / 2, y); ctx.scale(k, k);
+        panel(ctx, -130, -30, 260, 60, { fill: '#fffaf0', r: 30, shadow: true, border: PAL.coral });
+        ctx.globalAlpha = a;
+        text(ctx, 'TAP to leap!', 0, 1, { size: 34, color: PAL.coral, stroke: { color: '#fff', width: 6 } });
         ctx.restore();
       }
       if (S.phase === 'intro') banner(ctx, `Throw 1 of ${THROWS}`, 'Ready, set, fling!');

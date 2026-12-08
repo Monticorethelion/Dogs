@@ -16,7 +16,7 @@
 //   createVenueView(type, dog, opts)  venue intro / practice view: the venue, the announcer and the player's dog
 import { gfx, THREE } from '../gfx/gfx.js';
 import { W, H } from '../config.js';
-import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree } from '../room3d/kit.js';
+import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, matrixOf } from '../room3d/kit.js';
 import { makePerson } from '../walk3d/people3d.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { CONTESTS } from '../contest/data.js';
@@ -157,6 +157,24 @@ export function disposeContact(m) {
   if (!m) return; m.removeFromParent(); m.material.dispose();
   if (--blobUsers <= 0) { blobUsers = 0; if (BLOB) { BLOB.tex.dispose(); BLOB.geo.dispose(); BLOB = null; } }
 }
+// Many soft shadow pools in ONE draw call: pools.set(i, x, z, w, d) (w = 0 hides one). Dispose with pools.dispose().
+export function makeContacts(n) {
+  if (!BLOB) BLOB = { tex: blobTex(), geo: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2) };
+  blobUsers++;
+  const mesh = new THREE.InstancedMesh(BLOB.geo, new THREE.MeshBasicMaterial({ map: BLOB.tex, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), n);
+  mesh.frustumCulled = false; mesh.renderOrder = 1; mesh.userData.contact = true;
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+  const pools = {
+    mesh,
+    set(i, x, z, w, d = w) { mesh.setMatrixAt(i, m4.compose(p.set(x, 0.004, z), q, sc.set(w || 1e-5, 1, d || 1e-5))); mesh.instanceMatrix.needsUpdate = true; },
+    dispose() {
+      mesh.removeFromParent(); mesh.material.dispose(); mesh.dispose?.();
+      if (--blobUsers <= 0) { blobUsers = 0; if (BLOB) { BLOB.tex.dispose(); BLOB.geo.dispose(); BLOB = null; } }
+    },
+  };
+  for (let i = 0; i < n; i++) pools.set(i, 0, 0, 0, 0);
+  return pools;
+}
 
 // ---------------------------------------------------------------- lights
 export function addLights(scene, { indoor = false } = {}) {
@@ -242,13 +260,13 @@ export function makeCrowd(spots, { seed = 7, scale = 1 } = {}) {
     const g = i % 2, sc = (s.s || 1) * scale * (0.9 + R() * 0.2), x = s.x, y = s.y || 0, z = s.z;
     const coat = COATS[Math.floor(R() * COATS.length)], skin = SKINS[Math.floor(R() * SKINS.length)], hair = HAIRS[Math.floor(R() * HAIRS.length)];
     const sit = s.sit ? 0.55 : 1;
-    kb[g].add(blob(0.24 * sc, 0.32 * sc * sit, 0.2 * sc, 8, 6), coat, { p: [x, y + 0.3 * sc * sit + (s.sit ? 0.05 : 0.45) * sc, z] });
+    kb[g].add(blob(0.24 * sc, 0.32 * sc * sit, 0.2 * sc, 7, 5), coat, { p: [x, y + 0.3 * sc * sit + (s.sit ? 0.05 : 0.45) * sc, z] });
     const hy = y + (s.sit ? 0.78 : 1.2) * sc;
-    kb[g].add(blob(0.17 * sc, 0.17 * sc, 0.16 * sc, 8, 6), skin, { p: [x, hy, z] });
-    kb[g].add(blob(0.18 * sc, 0.12 * sc, 0.17 * sc, 8, 5), hair, { p: [x, hy + 0.07 * sc, z - 0.02 * sc] });
+    kb[g].add(blob(0.17 * sc, 0.17 * sc, 0.16 * sc, 8, 5), skin, { p: [x, hy, z] });
+    kb[g].add(blob(0.18 * sc, 0.12 * sc, 0.17 * sc, 7, 4), hair, { p: [x, hy + 0.07 * sc, z - 0.02 * sc] });
     kb[g].add(blob(0.03 * sc, 0.03 * sc, 0.01 * sc, 4, 3), '#2b2421', { p: [x - 0.05 * sc, hy + 0.01 * sc, z + 0.155 * sc] });
     kb[g].add(blob(0.03 * sc, 0.03 * sc, 0.01 * sc, 4, 3), '#2b2421', { p: [x + 0.05 * sc, hy + 0.01 * sc, z + 0.155 * sc] });
-    for (const sx of [-1, 1]) ka[g].add(roundedBox(0.08 * sc, 0.36 * sc, 0.08 * sc, 0.035 * sc, 5, 4), coat, { p: [x + sx * 0.25 * sc, hy + 0.12 * sc, z + 0.02 * sc], r: [0, 0, sx * -0.35] });
+    for (const sx of [-1, 1]) ka[g].add(blob(0.045 * sc, 0.19 * sc, 0.045 * sc, 5, 4), coat, { p: [x + sx * 0.25 * sc, hy + 0.12 * sc, z + 0.02 * sc], r: [0, 0, sx * -0.35] });
   });
   const mat = vcMat({ roughness: 0.9 });
   const group = new THREE.Group();
@@ -272,24 +290,32 @@ export function makeCrowd(spots, { seed = 7, scale = 1 } = {}) {
 
 // ---------------------------------------------------------------- props: rosette, trophy, stand, confetti
 const PLACE_COL = [['#f2c14e', '#d9a12e'], ['#a9d6f0', '#6f9fc9'], ['#ef8a6a', '#c9604a'], ['#c7b6e8', '#9b86c9']];
-export function makeRosette(place = 1, s = 1) {
+// rosette / trophy parts into a kit k under matrix M (so several props can share one merged mesh)
+const _mm = new THREE.Matrix4();
+const under = (M, o) => (M ? { m: _mm.multiplyMatrices(M, matrixOf(o)).clone() } : o);
+export function rosetteInto(k, place = 1, M = null) {
   const [c0, c1] = PLACE_COL[Math.max(0, Math.min(3, place - 1))];
-  const k = kit();
-  for (let i = 0; i < 14; i++) { const a = i / 14 * TAU; k.add(blob(0.05, 0.028, 0.012, 6, 4), i % 2 ? c0 : c1, { p: [Math.cos(a) * 0.075, Math.sin(a) * 0.075, 0], r: [0, 0, a] }); }
-  k.add(cyl(0.062, 0.062, 0.02, 18).rotateX(Math.PI / 2), c1, { p: [0, 0, 0.005] });
-  k.add(cyl(0.045, 0.045, 0.024, 18).rotateX(Math.PI / 2), '#fff6ea', { p: [0, 0, 0.01] });
-  for (const sx of [-1, 1]) k.add(roundedBox(0.045, 0.16, 0.008, 0.004, 4, 3), c0, { p: [sx * 0.03, -0.14, -0.005], r: [0, 0, sx * 0.22] });
-  const m = k.mesh(vcMat({ roughness: 0.6 }), { cast: true, receive: false });
+  for (let i = 0; i < 14; i++) { const a = i / 14 * TAU; k.add(blob(0.05, 0.028, 0.012, 5, 3), i % 2 ? c0 : c1, under(M, { p: [Math.cos(a) * 0.075, Math.sin(a) * 0.075, 0], r: [0, 0, a] })); }
+  k.add(cyl(0.062, 0.062, 0.02, 16).rotateX(Math.PI / 2), c1, under(M, { p: [0, 0, 0.005] }));
+  k.add(cyl(0.045, 0.045, 0.024, 16).rotateX(Math.PI / 2), '#fff6ea', under(M, { p: [0, 0, 0.01] }));
+  for (const sx of [-1, 1]) k.add(roundedBox(0.045, 0.16, 0.008, 0.004, 4, 3), c0, under(M, { p: [sx * 0.03, -0.14, -0.005], r: [0, 0, sx * 0.22] }));
+  return k;
+}
+export function trophyInto(k, M = null) {
+  k.add(lathe([[0, 0], [0.11, 0], [0.11, 0.04], [0.08, 0.05], [0.08, 0.09], [0.03, 0.11], [0.025, 0.17], [0.05, 0.2], [0.12, 0.24], [0.14, 0.34], [0.13, 0.36], [0.0, 0.36]], 20), '#ffd45a', under(M, {}));
+  for (const sx of [-1, 1]) k.add(new THREE.TorusGeometry(0.05, 0.012, 6, 12, Math.PI * 1.2).rotateZ(sx > 0 ? -Math.PI * 0.6 : Math.PI * 0.4 + Math.PI * 0.2), '#f6c445', under(M, { p: [sx * 0.135, 0.3, 0] }));
+  k.add(roundedBox(0.2, 0.06, 0.2, 0.015, 6, 4), '#7a4a2b', under(M, { p: [0, -0.03, 0] }));
+  k.add(blob(0.04, 0.04, 0.012, 8, 6), '#fff6ea', under(M, { p: [0, 0.28, 0.13] }));
+  return k;
+}
+export const trophyMat = () => vcMat({ roughness: 0.32, metalness: 0.12, emissive: new THREE.Color('#4a3200'), emissiveIntensity: 0.35 });
+export function makeRosette(place = 1, s = 1) {
+  const m = rosetteInto(kit(), place).mesh(vcMat({ roughness: 0.6 }), { cast: true, receive: false });
   m.scale.setScalar(s);
   return m;
 }
 export function makeTrophy(s = 1) {
-  const k = kit();
-  k.add(lathe([[0, 0], [0.11, 0], [0.11, 0.04], [0.08, 0.05], [0.08, 0.09], [0.03, 0.11], [0.025, 0.17], [0.05, 0.2], [0.12, 0.24], [0.14, 0.34], [0.13, 0.36], [0.0, 0.36]], 20), '#ffd45a');
-  for (const sx of [-1, 1]) k.add(new THREE.TorusGeometry(0.05, 0.012, 6, 12, Math.PI * 1.2).rotateZ(sx > 0 ? -Math.PI * 0.6 : Math.PI * 0.4 + Math.PI * 0.2), '#f6c445', { p: [sx * 0.135, 0.3, 0] });
-  k.add(roundedBox(0.2, 0.06, 0.2, 0.015, 6, 4), '#7a4a2b', { p: [0, -0.03, 0] });
-  k.add(blob(0.04, 0.04, 0.012, 8, 6), '#fff6ea', { p: [0, 0.28, 0.13] });
-  const m = k.mesh(vcMat({ roughness: 0.32, metalness: 0.12, emissive: new THREE.Color('#4a3200'), emissiveIntensity: 0.35 }), { cast: true, receive: false });
+  const m = trophyInto(kit()).mesh(trophyMat(), { cast: true, receive: false });
   m.scale.setScalar(s);
   return m;
 }
@@ -446,47 +472,66 @@ export function buildVenue(kind = 'grounds', opts = {}) {
     for (const x of [-11, 11]) k.add(cyl(0.06, 0.07, 3.6, 6), '#f6ead6', { p: [x, 1.8, -12.4] });
     for (const [x, z, s] of [[-14, -6, 1.6], [14, -7, 1.5], [-15, -16, 1.6], [15, -17, 1.4]]) tree(k, x, z, s, R);
   } else if (indoor) {
-    // Lantern Hall: warm plank stage, panelled walls, velvet curtains, a balcony crowd and strings of paper lanterns
-    const pt = planksTex(); pt.repeat.set(8, 8); owned.push(pt);
+    // Lantern Hall, built for a tall phone view: a warm plank floor with a patterned rug, tiered velvet seats packed
+    // with a cheering crowd, a panelled back wall with the venue sign, velvet curtains that frame whatever the camera
+    // sees (v.fitWings) and strings of paper lanterns and fairy lights overhead. All merged: a handful of draw calls.
+    const pt = planksTex(); pt.repeat.set(10, 10); owned.push(pt);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: pt, roughness: 0.7 }));
     floor.receiveShadow = true; root.add(floor);
-    const BZ = -8.5;
-    k.add(roundedBox(26, 9, 0.3, 0.05), '#8e5a74', { p: [0, 4.5, BZ - 0.2] });
-    for (let x = -11; x <= 11; x += 1.8) k.add(roundedBox(1.4, 2.6, 0.05, 0.04), '#9a6682', { p: [x, 1.6, BZ] });
-    k.add(roundedBox(26, 0.18, 0.12, 0.04), '#6b3e57', { p: [0, 3.05, BZ + 0.05] });
-    // side walls
-    for (const sx of [-1, 1]) k.add(roundedBox(0.3, 9, 20, 0.05), '#7d4b66', { p: [sx * 9.5, 4.5, BZ + 9] });
-    // balcony with crowd (back wall, raised)
-    k.add(roundedBox(17, 0.25, 2.2, 0.05), '#5d3550', { p: [0, 2.2, BZ + 1.0] });
-    k.add(roundedBox(17, 0.5, 0.15, 0.05), '#8e2f3c', { p: [0, 2.55, BZ + 2.05] });
-    for (let x = -8; x <= 8; x += 0.6) k.add(blob(0.05, 0.05, 0.05, 6, 4), '#f2c14e', { p: [x, 2.55, BZ + 2.14] });
-    k.add(roundedBox(17, 0.25, 1.4, 0.05), '#5d3550', { p: [0, 2.75, BZ + 0.4] });
+    const BZ = HALL.wallZ;
+    // back wall: panels, a wainscot, a picture rail
+    k.add(roundedBox(30, 10, 0.3, 0.05), '#8e5a74', { p: [0, 5, BZ - 0.2] });
+    for (let x = -12; x <= 12; x += 1.6) k.add(roundedBox(1.25, 1.2, 0.05, 0.04), '#9a6682', { p: [x, 2.5, BZ] });
+    k.add(roundedBox(30, 0.12, 0.12, 0.04), '#f2c14e', { p: [0, 3.3, BZ + 0.05] });
+    k.add(roundedBox(30, 0.12, 0.12, 0.04), '#6b3e57', { p: [0, 1.75, BZ + 0.05] });
+    // side walls (far out: only a wide view sees them)
+    for (const sx of [-1, 1]) k.add(roundedBox(0.3, 10, 24, 0.05), '#7d4b66', { p: [sx * 11, 5, BZ + 12] });
+    // tiered seats: velvet risers with gold trim, the crowd sits on them
     crowdSpots = [];
-    for (let i = 0; i < 16; i++) crowdSpots.push({ x: -7.5 + i * 1.0 + R() * 0.2, y: 2.3, z: BZ + 1.4, s: 0.95, sit: true });
-    for (let i = 0; i < 15; i++) crowdSpots.push({ x: -7.0 + i * 1.0 + R() * 0.2, y: 2.85, z: BZ + 0.45, s: 0.95, sit: true });
-    // curtains: pleated columns each side of the stage + valance
-    for (const sx of [-1, 1]) for (let i = 0; i < 7; i++) {
-      const x = sx * (6.2 + i * 0.36);
-      k.add(cyl(0.22, 0.3, 7.6, 8), i % 2 ? '#a83a4b' : '#c0485a', { p: [x, 3.8, BZ + 1.2 + i * 0.15] });
+    const T = HALL.tiers;
+    for (let i = 0; i < T.n; i++) {
+      const z = T.z0 - i * T.d, y = (i + 1) * T.h;
+      k.add(roundedBox(T.w, y, T.d + 0.02, 0.03, 4, 4), i % 2 ? '#7a2836' : '#8e2f3c', { p: [0, y / 2, z - T.d / 2] });
+      k.add(roundedBox(T.w + 0.02, 0.05, 0.05, 0.02, 3, 3), '#f2c14e', { p: [0, y - 0.03, z + 0.01] });
+      const nn = 18 - (i % 2), sp = (T.w - 0.8) / 17;
+      for (let j = 0; j < nn; j++) crowdSpots.push({ x: -T.w / 2 + 0.4 + (j + (i % 2) * 0.5) * sp + (R() - 0.5) * 0.08, y: y - 0.03, z: z - T.d * 0.55, s: 0.6, sit: true });
     }
-    for (let i = 0; i < 22; i++) k.add(blob(0.68, 0.45, 0.25, 8, 6), i % 2 ? '#8e2f3c' : '#a83a4b', { p: [-10.5 + i, 7.2, BZ + 2.6] });
-    for (const sx of [-1, 1]) k.add(blob(0.16, 0.1, 0.1, 6, 4), '#f2c14e', { p: [sx * 6.6, 3.0, BZ + 2.2] });
-    // a hanging name board
-    k.add(roundedBox(3.6, 0.8, 0.08, 0.06), '#7a4a2b', { p: [0, 6.6, BZ + 0.6] });
-    k.add(roundedBox(3.35, 0.6, 0.085, 0.05), '#f6e3c8', { p: [0, 6.6, BZ + 0.62] });
-    for (const sx of [-1.4, 1.4]) k.add(cyl(0.012, 0.012, 2, 3), '#3b2a22', { p: [sx, 7.9, BZ + 0.6] });
+    // a gold-balled rail in front of the seats
+    k.add(roundedBox(T.w, 0.05, 0.05, 0.02, 3, 3), '#c99a3a', { p: [0, 0.46, T.z0 + 0.2] });
+    for (let x = -T.w / 2; x <= T.w / 2 + 1e-3; x += 0.7) { k.add(cyl(0.02, 0.02, 0.46, 5), '#c99a3a', { p: [x, 0.23, T.z0 + 0.2] }); k.add(blob(0.05, 0.05, 0.05, 6, 4), '#f2c14e', { p: [x, 0.49, T.z0 + 0.2] }); }
+    // a scalloped valance across the top of the stage opening
+    for (let i = 0; i < 24; i++) k.add(blob(0.55, 0.36, 0.18, 7, 5), i % 2 ? '#8e2f3c' : '#a83a4b', { p: [-11.5 + i, HALL.valY, HALL.curtZ - 0.1] });
+    k.add(roundedBox(24, 0.12, 0.12, 0.04), '#f2c14e', { p: [0, HALL.valY - 0.3, HALL.curtZ + 0.02] });
+    // little potted palms either side of the rug
+    for (const sx of [-1, 1]) {
+      k.add(cyl(0.22, 0.17, 0.4, 10), '#c46a4a', { p: [sx * 3.1, 0.2, -2.6] });
+      for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; k.add(blob(0.36, 0.08, 0.14, 6, 4), i % 2 ? '#6fa86a' : '#86bb84', { p: [sx * 3.1 + Math.cos(a) * 0.22, 0.62, -2.6 + Math.sin(a) * 0.22], r: [0, -a, -0.5] }); }
+    }
   }
   // static dressing: one mesh (cast none, receive shadows)
   const staticMesh = k.mesh(vcMat({ roughness: 0.88 }), { cast: false, receive: true });
   root.add(staticMesh);
   // hall extras: lanterns (unlit glow material), mat recolour, the name board text
-  if (indoor) fixHall(root, owned, anim, R);
+  const hall = indoor ? fixHall(root, owned, anim, R) : null;
 
   const crowd = crowdSpots.length ? makeCrowd(crowdSpots, { seed: kind.length * 13 }) : null;
   if (crowd) root.add(crowd.group);
 
   const v = {
-    kind, scene, root, lights, crowd, staticMesh,
+    kind, scene, root, lights, crowd, staticMesh, hall,
+    // the hall's curtains frame the view: their inner edges sit `edge` px in from the screen sides (the camera must be
+    // aimed first; venue scale / offset included)
+    fitWings(cam, edge = 56) {
+      if (!hall) return;
+      const zc = root.position.z + HALL.curtZ * root.scale.x;
+      const pl = new THREE.Plane(new THREE.Vector3(0, 0, 1), -zc), xs = [];
+      for (const nx of [1 - 2 * edge / W, -1 + 2 * edge / W]) {
+        _ray.setFromCamera(_ndc.set(nx, 0), cam);
+        const hit = _ray.ray.intersectPlane(pl, _v);
+        xs.push(hit ? (hit.x - root.position.x) / root.scale.x : nx * 3);
+      }
+      hall.setWings(Math.max(0.6, xs[0]), Math.min(-0.6, xs[1]));
+    },
     update(dt, excite = 0) { if (crowd) crowd.update(dt, excite); for (const f of anim) f(dt); },
     // shrink / grow the whole venue about the origin (a miniature fair behind dogs that are framed big), keeping the
     // fog where it was relative to a camera camD from the origin
@@ -502,40 +547,92 @@ export function buildVenue(kind = 'grounds', opts = {}) {
   };
   return v;
 }
-// Lantern Hall details that need their own materials: glowing paper lanterns (sway), the mat colours, the board text.
+// Lantern Hall layout (hall units; the whole hall is scaled with the camera so every dog sees the same composition)
+export const HALL = { wallZ: -7.0, tiers: { n: 5, z0: -4.3, d: 0.46, h: 0.3, w: 8.4 }, curtZ: -3.3, valY: 4.0, signY: 2.55 };
+function rugTex() {
+  return canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = '#d9a441'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#7a3a52'; c.fillRect(8, 8, w - 16, h - 16);
+    c.fillStyle = '#f6e3c8'; c.fillRect(18, 18, w - 36, h - 36);
+    c.fillStyle = '#9b6fb0'; c.fillRect(24, 24, w - 48, h - 48);
+    c.save(); c.beginPath(); c.rect(24, 24, w - 48, h - 48); c.clip();
+    for (let y = 0; y <= 8; y++) for (let x = 0; x <= 8; x++) {
+      const cx = 24 + x * (w - 48) / 8, cy = 24 + y * (h - 48) / 8, r = (w - 48) / 16;
+      c.fillStyle = (x + y) % 2 ? '#b48ac6' : '#8a5fa0';
+      c.beginPath(); c.moveTo(cx, cy - r); c.lineTo(cx + r, cy); c.lineTo(cx, cy + r); c.lineTo(cx - r, cy); c.fill();
+      c.fillStyle = '#f2c14e'; c.beginPath(); c.arc(cx, cy, 2.2, 0, TAU); c.fill();
+    }
+    c.restore();
+    c.strokeStyle = '#f2c14e'; c.lineWidth = 3; c.strokeRect(13, 13, w - 26, h - 26);
+  });
+}
+// Lantern Hall details that need their own materials: the rug and show mat, glowing lanterns and fairy lights (sway),
+// the venue sign, and the two curtains (one instanced mesh, moved by fitWings to frame the view).
 function fixHall(scene, owned, anim, R) {
-  const BZ = -8.5;
-  // the mat was merged white: give the hall's static mesh its colours back by drawing a separate, coloured mat instead
+  const BZ = HALL.wallZ;
+  const rt = rugTex(); owned.push(rt);
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 4.6).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: rt, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  rug.position.set(0, 0.004, -1.5); rug.receiveShadow = true; rug.name = 'rug'; scene.add(rug);
   const mk = kit();
-  mk.add(cyl(2.6, 2.6, 0.012, 40), '#b9a6dc', { p: [0, 0.006, -1.2] });
-  mk.add(cyl(2.35, 2.35, 0.014, 40), '#ece3f7', { p: [0, 0.008, -1.2] });
-  for (let i = 0; i < 40; i++) { const a = i / 40 * TAU; mk.add(blob(0.05, 0.01, 0.025, 4, 3), '#9b86c9', { p: [Math.cos(a) * 2.48, 0.016, -1.2 + Math.sin(a) * 2.48], r: [0, -a, 0] }); }
+  mk.add(cyl(2.6, 2.6, 0.012, 40), '#b9a6dc', { p: [0, 0.006, 0] });
+  mk.add(cyl(2.35, 2.35, 0.014, 40), '#ece3f7', { p: [0, 0.008, 0] });
+  for (let i = 0; i < 40; i++) { const a = i / 40 * TAU; mk.add(blob(0.05, 0.01, 0.025, 4, 3), '#9b86c9', { p: [Math.cos(a) * 2.48, 0.016, Math.sin(a) * 2.48], r: [0, -a, 0] }); }
   const mat = mk.mesh(vcMat({ roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { cast: false, receive: true });
-  mat.name = 'showMat'; scene.add(mat);
+  mat.name = 'showMat'; mat.position.z = -1.2; scene.add(mat);
+  // lanterns + fairy lights + their cords (unlit: they glow)
   const lk = kit();
   const cols = ['#ffd97a', '#f7b98b', '#f4a7b9', '#ffe9a8'];
-  const strings = [[-8, 4.2, -5.8, 8, 4.2, -5.8], [-8, 5.6, -2.5, 8, 5.6, -2.5]];
-  strings.forEach(([x0, y0, z0, x1, y1, z1], s) => {
-    for (let i = 0; i < 9; i++) {
-      const u = (i + 0.5) / 9, x = x0 + (x1 - x0) * u, y = y0 - Math.sin(u * Math.PI) * 0.7, z = z0 + (z1 - z0) * u;
-      lk.add(blob(0.24, 0.3, 0.24, 10, 8), cols[(i + s) % 4], { p: [x, y, z] });
-      lk.add(cyl(0.12, 0.12, 0.06, 8), '#5a3d31', { p: [x, y + 0.31, z] });
-      lk.add(cyl(0.09, 0.09, 0.05, 8), '#5a3d31', { p: [x, y - 0.31, z] });
+  const strings = [[-4.2, 2.85, -2.6, 4.2, 2.85, -2.6, 8], [-5.2, 3.0, -4.0, 5.2, 3.0, -4.0, 10]];
+  strings.forEach(([x0, y0, z0, x1, y1, z1, n], s) => {
+    const P = (u) => [x0 + (x1 - x0) * u, y0 - Math.sin(u * Math.PI) * 0.45, z0 + (z1 - z0) * u];
+    for (let i = 0; i < 16; i++) { const a = P(i / 16), b = P((i + 1) / 16); if (Math.abs(a[0] + b[0]) / 2 < 1.4) continue; const len = Math.hypot(b[0] - a[0], b[1] - a[1]); lk.add(cyl(0.012, 0.012, len, 3).rotateZ(Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.PI / 2), '#3b2a22', { p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[2]] }); }
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = P((i + 0.5) / n);
+      if (Math.abs(x) < 1.5) continue; // (the venue sign hangs between them)
+      lk.add(blob(0.2, 0.25, 0.2, 9, 7), cols[(i + s) % 4], { p: [x, y - 0.3, z] });
+      lk.add(cyl(0.1, 0.1, 0.05, 7), '#5a3d31', { p: [x, y - 0.04, z] });
+      lk.add(cyl(0.075, 0.075, 0.04, 7), '#5a3d31', { p: [x, y - 0.56, z] });
     }
   });
+  // fairy lights looping along the wall above the seats
+  for (const [y0, sag, z] of [[2.05, 0.22, BZ + 0.15], [3.2, 0.2, BZ + 0.15]]) {
+    for (let i = 0; i <= 36; i++) {
+      const u = i / 36, x = -7 + 14 * u, y = y0 - Math.abs(Math.sin(u * Math.PI * 4)) * sag;
+      lk.add(blob(0.05, 0.05, 0.05, 5, 4), i % 3 ? '#fff1c2' : '#ffd0a0', { p: [x, y, z] });
+    }
+  }
   const lmat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
   const lanterns = lk.mesh(lmat, { cast: false, receive: false }); scene.add(lanterns);
   let t = R() * 10;
-  anim.push((dt) => { t += dt; lanterns.position.y = Math.sin(t * 1.1) * 0.03; lanterns.rotation.z = Math.sin(t * 0.7) * 0.004; });
-  const bt = canvasTex(512, 96, (c, w, h) => {
-    c.fillStyle = '#f6e3c8'; c.fillRect(0, 0, w, h);
-    c.font = '800 58px "Baloo 2", "Nunito", system-ui, sans-serif'; c.fillStyle = '#7a62a8'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText('Lantern Hall', w / 2, h / 2 + 4);
-    c.fillStyle = '#f2c14e'; for (const x of [34, w - 34]) { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 7 : 16; c.lineTo(x + Math.cos(a) * r, h / 2 + Math.sin(a) * r); } c.fill(); }
+  anim.push((dt) => { t += dt; lanterns.position.y = Math.sin(t * 1.1) * 0.025; });
+  // the venue sign on the back wall, above the crowd
+  const bt = canvasTex(512, 128, (c, w, h) => {
+    c.fillStyle = '#7a4a2b'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#f6e3c8'; c.fillRect(10, 10, w - 20, h - 20);
+    c.font = '800 62px "Baloo 2", "Nunito", system-ui, sans-serif'; c.fillStyle = '#7a62a8'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('Lantern Hall', w / 2, h / 2 + 5);
+    c.fillStyle = '#f2c14e'; for (const x of [44, w - 44]) { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 8 : 18; c.lineTo(x + Math.cos(a) * r, h / 2 + Math.sin(a) * r); } c.fill(); }
   });
   owned.push(bt);
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 0.58), new THREE.MeshBasicMaterial({ map: bt, fog: false }));
-  board.position.set(0, 6.6, BZ + 0.67); scene.add(board);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: bt, fog: false }));
+  sign.position.set(0, HALL.signY, BZ + 0.12); sign.name = 'sign'; scene.add(sign);
+  // curtains: a pleated velvet drape with a gold tie-back; two instances (left / right)
+  const ck = kit();
+  for (let i = 0; i < 6; i++) ck.add(cyl(0.17, 0.2, 4.6, 7), i % 2 ? '#a83a4b' : '#c0485a', { p: [0.17 + i * 0.3, 2.3, (i % 2) * 0.08] });
+  ck.add(new THREE.TorusGeometry(0.5, 0.05, 5, 12, Math.PI), '#f2c14e', { p: [0.5, 1.35, 0.1], r: [0, 0, Math.PI] });
+  ck.add(blob(0.1, 0.12, 0.08, 6, 4), '#f2c14e', { p: [0.04, 1.3, 0.2] });
+  const cg = ck.geometry();
+  const curtains = new THREE.InstancedMesh(cg, vcMat({ roughness: 0.85 }), 2);
+  curtains.frustumCulled = false; curtains.receiveShadow = true;
+  scene.add(curtains);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
+  const setWings = (x, xl = -x) => {
+    curtains.setMatrixAt(0, m4.compose(pos.set(x, 0, HALL.curtZ), q.identity(), one));
+    curtains.setMatrixAt(1, m4.compose(pos.set(xl, 0, HALL.curtZ), q.setFromAxisAngle(_v.set(0, 1, 0), Math.PI), one));
+    curtains.instanceMatrix.needsUpdate = true;
+  };
+  setWings(3.2);
+  return { sign, curtains, setWings, rug, showMat: mat };
 }
 
 // ---------------------------------------------------------------- venue intro / practice view
@@ -546,18 +643,23 @@ function fixHall(scene, owned, anim, R) {
 export function createVenueView(type, dog, opts = {}) {
   const C = CONTESTS[type] || CONTESTS.disc;
   const v = buildVenue(type);
-  const camera = new THREE.PerspectiveCamera(30, gfx.aspect || W / H, 0.05, 120);
+  const camera = new THREE.PerspectiveCamera(type === 'obedience' ? 36 : 30, gfx.aspect || W / H, 0.05, 120);
   const mode = opts.mode || 'intro';
   const d3 = createDog3D(dog, { idle: true });
   d3.setAction('sit'); d3.setExpression('excited'); d3.setWag(1);
   v.scene.add(d3.root);
   const hh = d3.restAnchor('head', new THREE.Vector3()).y, len = d3.length || 0.6;
-  const shadow = makeContact(len * 0.8, len * 1.1); v.scene.add(shadow);
+  // (the hall's sign would sit behind the 2D title; the show mat belongs to the event)
+  if (v.hall) { v.hall.sign.visible = false; v.hall.showMat.visible = false; }
+  const pools = makeContacts(4); v.scene.add(pools.mesh); // dog, announcer, two rivals: one draw call
   let person = null;
   if (mode === 'intro') { person = makePerson(personSpec(C.announcer.look)); person.root.traverse(o => { if (o.isMesh) o.castShadow = false; }); v.scene.add(person.root); }
   const rivals = [];
   let L = null, t = 0, jumpT = 0;
   const st = { D: 2, p: 0.16 };
+  // the venue is built for a camera this far away; it scales with the real camera distance so every dog gets the
+  // same composition (only the dog's own size differs a little)
+  const VD = type === 'obedience' ? 7.2 : 7.7;
   const view = {
     scene: v.scene, camera, d3, venue: v,
     update(dt) { view.tick(dt); },
@@ -565,56 +667,70 @@ export function createVenueView(type, dog, opts = {}) {
       const key = JSON.stringify(o) + H;
       if (L && L.key === key) return;
       L = { ...o, key };
-      // dog framing: standing head height -> dogPx (small dogs a little smaller, they should read small)
-      const sizeK = 1 - 0.3 * clamp((0.45 - hh) / 0.25, 0, 1);
+      // dog framing: sitting head height -> dogPx (a puppy a little smaller, a big dog a little bigger)
+      const sizeK = 0.86 + 0.14 * clamp((hh - 0.32) / 0.4, 0, 1);
       const want = o.dogPx * sizeK;
       const tv = Math.tan(camera.fov * Math.PI / 360);
       st.D = hh * H / (2 * tv * want);
-      // a small dog gets a cosier (smaller) venue, as in Trick School's yard
-      v.setScale(clamp(Math.sqrt(hh / 0.8), 0.45, 1.1), 0);
       st.final = st.D;
       st.start = mode === 'intro' ? 1.9 : 1.15;
       view.place();
     },
     place() {
       const D = st.D * (L._k || 1);
+      v.setScale(st.D / VD, 0);
       aim(camera, { D, p: st.p, gy: L.gy, cx: 0 });
+      v.fitWings(camera, 30);
       const dp = groundAt(camera, mode === 'intro' ? L.dx : W / 2, L.gy, new THREE.Vector3()) || new THREE.Vector3();
       d3.root.position.copy(dp);
-      d3.root.rotation.y = mode === 'intro' ? -0.55 : 0.35;
-      shadow.position.set(dp.x, 0.004, dp.z);
+      // facing the camera, a touch toward the announcer
+      d3.root.rotation.y = mode === 'intro' ? -0.22 : 0.3;
+      pools.set(0, dp.x, dp.z, len * 0.8, len * 1.0);
+      d3.lookAt(camera.position);
+      let left = 20;
       if (person) {
         // people read a little small beside the dogs (a toy-like show): find the spot where a 0.7-scale announcer is
-        // personPx tall, keep it near the dog's depth, then scale to fit exactly
-        // (the feet stay near the dog's row, at most a little further back; the head stays below headTop)
+        // personPx tall, keep it near the dog's depth, then scale to fit exactly (the head stays below headTop)
         const sp = spotFor(camera, L.ax, 1.85 * 0.55, L.personPx || 200, L.gy - 60, L.gy + 10, new THREE.Vector3());
         const want = Math.max(60, proj(camera, sp).y - (L.headTop || 0));
         const ps = clamp(want / (1.85 * pxPerM(camera, sp)), 0.2, 1.1);
         person.root.scale.setScalar(ps);
         person.root.position.copy(sp); person.root.rotation.y = 0.5;
-        if (!person._sh) { person._sh = makeContact(0.7, 0.5); v.scene.add(person._sh); }
-        person._sh.position.set(sp.x, 0.004, sp.z);
-        const hp = person.head(new THREE.Vector3());
-        d3.lookAt(hp);
-      } else d3.lookAt(camera.position);
+        pools.set(1, sp.x, sp.z, 0.7 * ps, 0.5 * ps);
+        left = L.ax + 0.3 * ps * pxPerM(camera, sp) + 6;
+      }
       const span = Math.max(len, hh * 1.3) * 1.2 + 0.2;
       v.lights.focus(person ? _v.copy(dp).lerp(person.root.position, 0.5) : dp, person ? Math.max(span, dp.distanceTo(person.root.position) * 0.7 + 0.4) : span);
-      // rivals wait on the far side, a little back
-      rivals.forEach((r, i) => {
-        // (waiting their turn between the announcer and your dog, a little further back, at about your dog's size)
-        const sp = spotFor(camera, W * (0.4 + i * 0.13), r.hh, Math.min(L.dogPx * 0.62, 90), (L.top || 150) + 40, L.gy - 30, new THREE.Vector3());
-        if (sp.z > dp.z - 0.3) sp.z = dp.z - 0.3;
-        r.d3.root.position.copy(sp); r.d3.root.rotation.y = 0.3 - i * 0.5; r.sh.position.set(sp.x, 0.004, sp.z);
-        if (person) r.d3.lookAt(person.head(_v));
-      });
+      // rivals wait their turn side by side between the announcer and your dog, a little further back (never
+      // overlapping each other or your dog)
+      if (rivals.length) {
+        const right = proj(camera, _v.copy(dp).setX(dp.x - len * 0.5)).x - 8;
+        // life-size dogs, a step behind yours; further back (smaller) until the two fit side by side
+        const zMax = v.hall ? (HALL.tiers.z0 + 0.6) * v.root.scale.x : dp.z - 6 * hh;
+        let z = dp.z - 0.6 * hh, shrink = 1;
+        for (let pass = 0; pass < 20; pass++) {
+          const ry = proj(camera, _v.set(0, 0, z)).y;
+          let x = left;
+          for (const r of rivals) {
+            const a = groundAt(camera, x, ry, _v2) || _v2.set(0, 0, z);
+            const rs = Math.min(1, hh * 1.05 / r.hh) * shrink, wm = (r.len * 0.62 + 0.08) * rs; // (never towering over yours)
+            r.d3.root.position.set(a.x + wm / 2, 0, z); r.d3.root.rotation.y = 0.55; r.d3.root.scale.setScalar(rs);
+            pools.set(2 + rivals.indexOf(r), a.x + wm / 2, z, r.len * 0.8 * rs, r.len * rs);
+            x = proj(camera, _v.set(a.x + wm, 0, z)).x + 4;
+          }
+          if (x - 4 <= right) break;
+          if (z <= zMax) shrink *= 0.88; // (no deeper room: smaller dogs)
+          z = Math.max(zMax, z - 0.35 * hh - 0.1 * Math.abs(z));
+        }
+        if (person) for (const r of rivals) r.d3.lookAt(person.head(_v));
+      }
     },
     setRivals(field = []) {
       for (const f of field.slice(0, 2)) {
         try {
           const r = createDog3D(f.dogObj, { lod: 1, shadows: false, idle: true });
-          r.setAction('sit'); r.setWag(0.5);
-          const sh = makeContact((r.length || 0.6) * 0.8, (r.length || 0.6) * 1.1);
-          v.scene.add(r.root, sh); rivals.push({ d3: r, sh, hh: r.restAnchor('head', new THREE.Vector3()).y * 1.1 });
+          r.setAction('sit'); r.setWag(0.5); r.root.traverse(o => { if (o.isMesh) o.castShadow = false; });
+          v.scene.add(r.root); rivals.push({ d3: r, len: r.length || 0.6, hh: r.restAnchor('head', new THREE.Vector3()).y });
         } catch (e) { console.warn(e); }
       }
       if (L) view.place();
@@ -639,9 +755,9 @@ export function createVenueView(type, dog, opts = {}) {
     headPx() { return proj(camera, d3.anchor('head', _v)); },
     announcerHeadPx() { return person ? proj(camera, person.head(_v)) : { x: W / 2, y: H / 3 }; },
     dispose() {
-      d3.dispose(); disposeContact(shadow);
-      for (const r of rivals) { r.d3.dispose(); disposeContact(r.sh); }
-      if (person) { disposeContact(person._sh); person.dispose(); }
+      d3.dispose(); pools.dispose();
+      for (const r of rivals) r.d3.dispose();
+      if (person) person.dispose();
       v.dispose();
     },
   };
