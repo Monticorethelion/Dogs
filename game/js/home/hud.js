@@ -86,23 +86,46 @@ export function drawHud(ctx, scene) {
     statBar(ctx, x, y, bw, hf.disp[key], v, ic, c, label, t);
     ctx.restore();
   });
-  // floating "+N Label" ticks rise off the dog itself (never over the HUD labels or portraits)
-  const an = scene.tickAnchor ? scene.tickAnchor() : null;
-  const ticks = hf.ticks.filter(tk => tk.t < 1.6);
-  ticks.forEach((tk, j) => {
-    const side = an && an.x > W * 0.6 ? -1 : 1;
-    const ax = an ? clampN(an.x + side * 92, 74, W - 74) : W / 2;
-    const ay = an ? Math.max(HUD_H + 34, an.y - 10) : HUD_H + 60;
-    const x = ax, y = ay - 24 - j * 30 - Math.min(1, tk.t * 4) * 8;
-    const k = Math.min(1, tk.t * 8, (1.6 - tk.t) * 3), pop = 1 + Math.max(0, 0.3 - tk.t) * 1.2;
-    ctx.save(); ctx.globalAlpha = Math.max(0, k); ctx.translate(x, Math.max(HUD_H + 16, y)); ctx.scale(pop, pop);
-    ctx.font = font(20, 900); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-    const bi = bars.find(b => b[0] === tk.key), tw2 = ctx.measureText(tk.txt).width;
-    ctx.lineWidth = 6; ctx.strokeStyle = '#fff'; ctx.strokeText(tk.txt, 10, 0);
-    ctx.fillStyle = tk.color; ctx.fillText(tk.txt, 10, 0);
-    if (bi) icon(ctx, bi[2], 10 - tw2 / 2 - 14, 0, 20, bi[2] === 'heart' ? PAL.coral : undefined);
+  // One combined chip per action ("+5 Food  +6 Fun"), set beside the dog's face (never over it, nor over the words
+  // floating off the dog), rising a little as it appears.
+  const ticks = hf.ticks.filter(tk => tk.t < 1.8);
+  if (ticks.length) {
+    const order = ['hunger', 'thirst', 'clean', 'energy', 'fun', 'bond'];
+    ticks.sort((p, q) => order.indexOf(p.key) - order.indexOf(q.key));
+    ctx.save(); ctx.font = font(19, 900);
+    const parts = ticks.map(tk => ({ tk, w: ctx.measureText(tk.txt).width + 26 }));
+    const cw = parts.reduce((s2, q) => s2 + q.w, 0) + (parts.length - 1) * 8 + 22, ch = 38;
+    const faces = scene.faceCircles ? scene.faceCircles() : [], an = scene.tickAnchor ? scene.tickAnchor() : null;
+    const yTop = HUD_H + 56, yBot = (scene.bottomY ? scene.bottomY() : 900) - 12;
+    const f0 = faces.find(f => f.active) || (an ? { x: an.x, y: an.y, r: 50 } : null);
+    const cands = f0 ? [[f0.x + f0.r + cw / 2 + 10, f0.y - f0.r * 0.4], [f0.x - f0.r - cw / 2 - 10, f0.y - f0.r * 0.4], [f0.x, f0.y - f0.r - ch / 2 - 14], [f0.x + f0.r * 0.6 + cw / 2, f0.y - f0.r - ch / 2 - 6], [f0.x, f0.y + f0.r + ch / 2 + 14], [W / 2, yTop + ch / 2 + 4]] : [[W / 2, yTop + ch / 2 + 40]];
+    const rects = (scene.fx && scene.fx.rects) || [];
+    const bad = (x, y) => x - cw / 2 < 8 || x + cw / 2 > W - 8 || y - ch / 2 < yTop || y + ch / 2 > yBot
+      || faces.some(f => Math.abs(x - f.x) < cw / 2 + f.r * 0.85 && Math.abs(y - f.y) < ch / 2 + f.r * 0.85)
+      || rects.some(r => x + cw / 2 > r.x0 && x - cw / 2 < r.x1 && y + ch / 2 > r.y0 && y - ch / 2 < r.y1);
+    let pick = cands.find(([x, y]) => !bad(x, y)) || cands.find(([x, y]) => !bad(clampN(x, cw / 2 + 8, W - cw / 2 - 8), clampN(y, yTop + ch / 2, yBot - ch / 2))) || cands[cands.length - 1];
+    let [x, y] = pick; x = clampN(x, cw / 2 + 8, W - cw / 2 - 8); y = clampN(y, yTop + ch / 2, yBot - ch / 2);
+    // stay put once placed, unless the spot goes bad (no jitter as the dog moves a little)
+    const prev = scene._chip;
+    if (prev && ticks.some(tk => tk.t > 0.05) && !bad(prev.x, prev.y)) { x = prev.x; y = prev.y; }
+    scene._chip = { x, y };
+    const age = Math.min(...ticks.map(tk => tk.t)), oldest = Math.max(...ticks.map(tk => tk.t));
+    const k = Math.min(1, age * 8 + 0.4, (1.8 - oldest) * 3), pop = 1 + Math.max(0, 0.25 - age) * 0.9;
+    rects.push({ x0: x - cw / 2, x1: x + cw / 2, y0: y - ch / 2, y1: y + ch / 2 });
+    ctx.globalAlpha = Math.max(0, k); ctx.translate(x, y - Math.min(1, oldest * 2) * 6); ctx.scale(pop, pop);
+    ctx.fillStyle = 'rgba(59,42,34,0.18)'; roundRect(ctx, -cw / 2 + 2, -ch / 2 + 3, cw, ch, ch / 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,250,240,0.96)'; roundRect(ctx, -cw / 2, -ch / 2, cw, ch, ch / 2); ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    let px = -cw / 2 + 11;
+    for (const { tk, w } of parts) {
+      const bi = bars.find(b => b[0] === tk.key);
+      if (bi) icon(ctx, bi[2], px + 10, 1, 19, bi[2] === 'heart' ? PAL.coral : undefined);
+      ctx.fillStyle = tk.color; ctx.fillText(tk.txt, px + 22, 1);
+      px += w + 8;
+    }
     ctx.restore();
-  });
+  } else scene._chip = null;
 }
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -143,7 +166,7 @@ function rewardState(scene, dog, bars, t) {
     hf.pulse[k] = Math.max(0, (hf.pulse[k] || 0) - dt * 1.6);
   }
   for (const tk of hf.ticks) tk.t += dt;
-  hf.ticks = hf.ticks.filter(tk => tk.t < 1.6);
+  hf.ticks = hf.ticks.filter(tk => tk.t < 1.8);
   return hf;
 }
 const shadeDark = c => ({ '#e8b25a': '#b07a1e', '#6cb7e6': '#2f7fb8', '#8fd0f2': '#2f8fc0', '#ffd34d': '#b8900a', '#a6cf5a': '#5d9426', '#f27a96': '#d2456a' }[c] || PAL.terracotta);

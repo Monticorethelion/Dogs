@@ -7,9 +7,9 @@ import { ITEMS } from '../data/items.js';
 export const PX_PER_UNIT = 4.2;   // world pixels per map unit
 const PRIORITY = { water: 4, park: 5, bench: 4, friend: 3, gift: 3, find: 3, poop: 3.5, puddle: 1, sniff: 1, pull: 1, gross: 1, ambient: 0.5 };
 // Random (filler) events allowed per walk, per type, so no beat gets old. Spots and landmarks don't count.
-export const CAP = { sniff: 2, pull: 1, puddle: 2, gross: 1, find: 2, friend: 1, ambient: 5 };
+export const CAP = { sniff: 3, pull: 1, puddle: 2, gross: 1, find: 2, friend: 1, ambient: 9 };
 export const AMBIENT = ['lamp', 'bird', 'wave', 'cat', 'leaves'];
-const START_X = 380, END_PAD = 280;
+const START_X = 300, END_PAD = 240;
 
 const has = (id) => !!ITEMS[id];
 function foundItems() { return Object.entries(ITEMS).filter(([, v]) => v.kind === 'found').map(([id]) => id); }
@@ -85,7 +85,9 @@ export function buildTrack(route, spots, used, stage, seed, opts = {}) {
   if (total > 5200 && priorPoops < 2) add({ type: 'poop', x: Math.max(lo + 900, total * (0.78 + r() * 0.08)) });
 
   // little moments in between: weighted, capped per type, and never the same opening twice in a row
-  const count = {}, amb = new Set();
+  // ambient kinds may come round twice in a walk (never back to back)
+  const count = {}, ambN = {}, amb = { has: (k) => (ambN[k] || 0) >= 2 || lastAmb === k, add: (k) => { ambN[k] = (ambN[k] || 0) + 1; lastAmb = k; } };
+  let lastAmb = null;
   for (const e of prior) { if (e.rand) count[e.type] = (count[e.type] || 0) + 1; if (e.type === 'ambient') amb.add(e.kind); }
   const pup = stage === 'puppy';
   const W8 = { sniff: pup ? 0.2 : 0.16, pull: pup ? 0.12 : 0.09, puddle: 0.1, gross: 0.07, find: 0.08, friend: 0.06, ambient: 0.34 };
@@ -109,7 +111,7 @@ export function buildTrack(route, spots, used, stage, seed, opts = {}) {
   const big = (e) => e.type === 'friend' || e.type === 'park' || e.type === 'bench';
   const gapOf = (e, o) => {
     if (e.fixed && o.fixed) return 200; // two landmarks side by side (café → bakery): they happen one after the other anyway
-    const amb = e.type === 'ambient' || o.type === 'ambient', b = big(e) || big(o); return amb ? (b ? 300 : 200) : (b ? 460 : 280);
+    const amb = e.type === 'ambient' || o.type === 'ambient', b = big(e) || big(o); return amb ? (b ? 260 : 150) : (b ? 400 : 220);
   };
   const near = prior.filter(e => e.x > lo - 600);
   for (const e of events) {
@@ -141,7 +143,7 @@ export function buildTrack(route, spots, used, stage, seed, opts = {}) {
   };
   const free = (e) => e.x >= lo && e.x <= hi && !kept.concat(near).some(k => Math.abs(k.x - e.x) < gapOf(e, k));
   const opening = from === 0;
-  let fx = opening ? 400 + r() * 240 : lo + 100 + r() * 160, nFill = 0;
+  let fx = opening ? 320 + r() * 160 : lo + 100 + r() * 160, nFill = 0;
   while (fx < hi - 100) {
     const th = themeAt(street, fx);
     // the walk opens with a gentle, varied beat (something to look at), never a leash fight
@@ -150,7 +152,7 @@ export function buildTrack(route, spots, used, stage, seed, opts = {}) {
     if (ev && !free(ev)) ev = (count.ambient || 0) < CAP.ambient ? makeEv('ambient', fx, th) : null;
     if (ev && free(ev)) {
       kept.push(ev); count[ev.type] = (count[ev.type] || 0) + 1; if (ev.type === 'ambient') amb.add(ev.kind);
-      nFill++; fx = ev.x + 240 + r() * 160;
+      nFill++; fx = ev.x + 165 + r() * 110;
     } else fx += 70;
   }
   kept.sort((a, b) => a.x - b.x);

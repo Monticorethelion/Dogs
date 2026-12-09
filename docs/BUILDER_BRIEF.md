@@ -53,3 +53,26 @@ see `docs/reference-brief.md`). Aim to **beat** it: lifelike, endearing, tactile
 ## Final report (your last message, under 300 words)
 Files changed; features delivered; exact harness commands/URLs that show each feature (critics use
 these); shared-file changes you need; known gaps.
+
+## 3D (from v0.2): Three.js under the 2D UI
+The game is moving to real 3D with Three.js (vendored at `game/vendor/three/three.module.min.js`, r187;
+import `{ gfx, THREE }` from `game/js/gfx/gfx.js`, never import the vendor file directly). Read the contract
+comments at the top of these files first:
+- `game/js/gfx/gfx.js` WebGL canvas under the 2D canvas. `gfx.use({ scene, camera, update })` in `enter()`;
+  `game.go()` clears it. `gfx.pick(p, meshes)`, `gfx.groundPoint(p)`, `gfx.toLogical(vec3)` map between logical
+  touch points and the world. The 2D canvas stays on top for HUD/buttons/text: while 3D is active, do NOT paint an
+  opaque full-screen background in `draw(ctx)`.
+- `game/js/gfx/camera.js` `createCameraRig()` movable camera: 1-finger orbit, 2-finger pinch/pan, `focus()` tweens,
+  `follow()`. Players must be able to move the camera in rooms and walks (within sensible limits).
+- `game/js/dog3d/dog3d.js` the 3D dog contract (`createDog3D`). Code against the contract, not the placeholder.
+- Units: metres, Y up, dogs face local +Z. Keep the game logic (state.js, data/, economy, fostering rules,
+  brains/timers) separate from rendering so a later engine change only swaps rendering.
+- Look: original, warm, soft, toy-like and cosy (rounded forms, soft light, gentle colour), not a copy of anything.
+  No external models or textures from the internet: build geometry procedurally in code (you may generate small
+  textures on a canvas at runtime).
+- Phone budget (mid-range Android WebView): per scene < 120k triangles, < 150 draw calls, one shadow-casting light
+  with a <= 1024 shadow map, no post-processing passes. Reuse geometries/materials, dispose them in `exit()`.
+  `?stats` style numbers are in `gfx.stats`. Headless screenshots are software-rendered and slow, so judge
+  performance by the counts, not by headless fps.
+- Harness: screenshots capture both canvases. Use `{"eval":"..."}` with `g.gfx` and your scene's debug helpers to
+  orbit the camera, pet, etc. Wait >= 600 ms after loading a 3D scene before a shot.
