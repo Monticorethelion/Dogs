@@ -19,3 +19,4 @@ jobs:
         with:
           name: DogGame-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
