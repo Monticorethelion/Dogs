@@ -11,6 +11,7 @@ import { audio } from '../audio.js';
 import { NEIGHBOURS, neighbourDog } from '../walk/people.js';
 import { Npc } from './npc.js';
 import { navPath } from './nav.js';
+import { laneGoal, laneHint, followPath } from './core.js';
 import { BAKER3D, BRAMBLE3D } from './people3d.js';
 import { wp, frameAt, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, countFriend, popItem, collectItem, loseItem, curNeeds, nameOf, dogNose, dogHead, flat, scr, V, onPave } from './core.js';
 import { WALK_U, PAVE_HW, ROAD_HW, inParkW } from './world.js';
@@ -414,8 +415,14 @@ export const EV = {
       if (e.phase === 'ask') { holdOwner(w); setAct(w, 'sit'); w.expr = 'excited'; w.wag = 1; w.look = w.owner.head(_w); return; }
       if (e.phase === 'enter') {
         // through the gate together, onto the grass; the clip comes off once you're both on the field
-        holdOwner(w); w.noClamp = true; w.ownerGoto = e.gate; w.hurry = Math.max(w.hurry, 0.05); w.expr = 'excited'; w.wag = 1; w.look = e.field; attract(w, e.field, 0.9, 1.0);
-        if (flat(w.opos, e.gate) < 0.7 || e.t - e.at > 9) {
+        // the legal way in: over a zebra crossing if the park is across the road, never straight over it
+        if (!e.inPath) e.inPath = { pts: (navPath(w.opos, (x, z) => Math.hypot(x - e.gate.x, z - e.gate.z) < 0.7, { hint: e.gate }) || [e.gate]).map(p => V(p.x, 0, p.z)), i: 0 };
+        const nxt = followPath(e.inPath, w.opos, 0.5), inPark = inParkW(w.opos.x, w.opos.z);
+        holdOwner(w); w.ownerGoto = nxt || e.gate; w.hurry = Math.max(w.hurry, 0.05); w.expr = 'excited'; w.wag = 1; w.look = e.field;
+        // the dog trots just ahead along the way in, and bounds for the field once you're on the grass
+        attract(w, inPark || !nxt ? e.field : e.inPath.pts[Math.min(e.inPath.i + 1, e.inPath.pts.length - 1)], 0.9, inPark ? 1.0 : 0.3);
+        const onRoad = w.world.nearestStreet(w.opos.x, w.opos.z, {}).d < w.world.KERB_U;
+        if (!onRoad && (flat(w.opos, e.gate) < 0.7 || (!nxt && e.t - e.at > 2) || e.t - e.at > 30)) {
           e.phase = 'free'; e.at = e.t; w.offLeash = true; oneShot(w, 'jump'); audio.play('bark'); w.d3.bark && w.d3.bark();
           w.prompt = 'Tap the grass to throw the ball! Tap a dog to play chase'; floater(w, 'Free!', null, '#3c7a46');
           w.ownerSit = { at: w.opos.clone(), yaw: Math.atan2(e.field.x - w.opos.x, e.field.z - w.opos.z), stand: true };
@@ -460,9 +467,12 @@ export const EV = {
           e.phase = 'leave'; e.at = e.t; e.back = wp(w, w.path.project(w.opos.x, w.opos.z, e.s - 30, e.s + 30).s + 2, WALK_U); return;
         }
       }
-      if (e.phase === 'leave') { // clip back on and out through the gate to the pavement
-        holdOwner(w); w.noClamp = true; w.ownerGoto = e.back; w.wag = 1; w.expr = 'happy';
-        if (flat(w.opos, e.back) < 0.8 || e.t - e.at > 10) return true;
+      if (e.phase === 'leave') { // clip back on and out through the gate to your own pavement, the legal way
+        holdOwner(w); w.wag = 1; w.expr = 'happy';
+        if (!e.outPath) { const pts = navPath(w.opos, laneGoal(w), { hint: laneHint(w) }); e.outPath = pts ? { pts: pts.map(p => V(p.x, 0, p.z)), i: 0 } : null; }
+        const nxt = followPath(e.outPath, w.opos, 0.55);
+        if (nxt) w.ownerGoto = nxt;
+        if (!nxt || e.t - e.at > 40) { if (nxt || !e.outPath) w.rejoinNow = true; return true; } // (the walk-back takes it from here)
       }
     },
     onTap(w, e, p) {
@@ -562,19 +572,29 @@ export const EV = {
         if (!e.thirsty) { w.expr = 'curious'; if (w.prog > e.s + 4) { floater(w, 'Not thirsty, thanks!', null, PAL.cocoa); return true; } return; }
         w.expr = 'excited'; w.wag = 1;
         // across the road: over the zebra crossing first (kerb, crossing, far kerb), then to the bowl
-        if (e.across && !e.way) e.way = { pts: (navPath(w.dpos, (x, z) => Math.hypot(x - e.pos.x, z - e.pos.z) < 0.8, { radius: 40, step: 0.5 }) || []).map(p => V(p.x, w.world.groundY(p.x, p.z), p.z)), i: 0 };
-        if (e.way && e.way.i < e.way.pts.length - 1) { // the way there, over a crossing
+        if (e.across && !e.way) e.way = { pts: (navPath(w.dpos, (x, z) => Math.hypot(x - e.pos.x, z - e.pos.z) < 0.8, { hint: e.pos }) || []).map(p => V(p.x, w.world.groundY(p.x, p.z), p.z)), i: 0 };
+        if (e.way && e.way.i < e.way.pts.length - 1) { // the way there, over a crossing: the dog leads, you walk with it
           const tgt = e.way.pts[e.way.i]; attract(w, tgt, 0.8, 0.05);
-          if (flat(w.dpos, tgt) < 0.8) e.way.i++;
+          if (flat(w.dpos, tgt) < 1.3 || flat(dogNose(w, _v), tgt) < 0.9 || flat(w.opos, tgt) < 0.6) e.way.i++;
+          // you follow the same way, point by point, a step behind (never cutting a corner over the road)
+          e.oi = e.oi || 0; while (e.oi < e.way.i && flat(w.opos, e.way.pts[e.oi]) < 0.6) e.oi++;
+          w.ownerGoto = e.way.pts[Math.min(e.oi, e.way.pts.length - 1)];
           if (!e.saidCross) { e.saidCross = true; w.prompt = `Over the zebra crossing to the café's water bowl!`; }
-          if (e.t > 30) return true;
+          if (e.t > 45) { floater(w, 'The bowl will have to wait...', null, PAL.cocoa); w.prompt = null; return true; }
           return;
         }
         attract(w, e.pos, 0.8, 0.18);
+        if (e.across) {
+          if (!e.standAt) e.standAt = wp(w, e.s - 1.3, -(ROAD_HW + 1.0));
+          while (e.way && e.oi < e.way.pts.length && flat(w.opos, e.way.pts[e.oi]) < 0.6) e.oi++;
+          w.ownerGoto = e.way && e.oi < e.way.pts.length - 1 ? e.way.pts[e.oi] : e.standAt;
+        }
         if (near(w, e.pos, 0.36)) { e.phase = 'drink'; e.at = e.t; e.gain = 0; e.need = clamp(97 - curNeeds(w).thirst, 12, 75); }
-        else if (e.t > 20) return true;
+        else if (e.t > (e.across ? 50 : 20)) { floater(w, 'The bowl will have to wait...', null, PAL.cocoa); w.prompt = null; return true; }
         return;
       }
+      // across the road you wait on the far pavement beside the bowl, never out on the crossing
+      if (e.across) { if (!e.standAt) e.standAt = wp(w, e.s - 1.3, -(ROAD_HW + 1.0)); w.ownerGoto = e.standAt; }
       setAct(w, 'drink'); w.expr = 'blissful'; w.wag = 0.9; w.look = e.pos; attract(w, e.pos, 0.8, 0.18);
       if (w.fingerLead && w.tens > 0.5) { e.pulled = (e.pulled || 0) + dt; if (e.pulled > 1.2) { floater(w, 'Just a sip then...', null, PAL.cocoa); w.prompt = null; return true; } }
       const g = Math.min(dt * 15, e.need - e.gain); e.gain += g; w.res.thirst += g; e.level = Math.max(0.15, 1 - e.gain / 90);

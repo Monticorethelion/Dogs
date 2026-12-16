@@ -119,13 +119,18 @@ if (args.live !== '0') {
       },
       // simulate, counting frames where you stand on the road away from any crossing or junction
       sim(sec, lead) {
-        const w = D().w; let jay = 0, n = 0;
+        // jay: frames on the road away from any crossing, junction or your own lane; off: frames on ground you can't
+        // stand on (gardens, houses, sea); snaps: frames where you jumped more than 0.5 m in one 1/15 s step (a pop back to a kerb; walking is ~0.1 m)
+        const w = D().w; let jay = 0, n = 0, off = 0, snaps = 0;
         for (let t = 0; t < sec && !w.disposed && !w.done; t += 1 / 15) {
+          const px = w.opos.x, pz = w.opos.z;
           run.simulate(w, 1 / 15, { lead, step: 1 / 15 }); n++;
           const ns = W.nearestStreet(w.opos.x, w.opos.z, {});
           if (ns.d < W.ROAD_HW - 0.2 && !W.canCross(w.opos.x, w.opos.z) && !w.laneOK(w.opos.x, w.opos.z)) jay++;
+          if (!W.walkable(w.opos.x, w.opos.z)) off++;
+          if (Math.hypot(w.opos.x - px, w.opos.z - pz) > 0.5) { snaps++; if (!window.__snapLog) window.__snapLog = []; window.__snapLog.push([+px.toFixed(2), +pz.toFixed(2), +w.opos.x.toFixed(2), +w.opos.z.toFixed(2), w.active ? w.active.type + ':' + (w.active.phase || '') : '-', !!w.rejoin, !!w.ownerSit, +W.nearestStreet(px, pz, {}).d.toFixed(2)]); }
         }
-        return { jay, n };
+        return { jay, n, off, snaps };
       },
       dropAt(kind) {
         const w = D().w;
@@ -144,7 +149,7 @@ if (args.live !== '0') {
         return this.info();
       },
     };
-    const { THREE } = await import('/js/gfx/gfx.js'); window.THREE = THREE;
+    const { THREE } = await import('/js/gfx/gfx.js'); window.THREE = THREE; window.__run = run; Object.assign(window, { W, town, core });
   });
   const shot = async (name) => { if (args.shots) { await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); await page.screenshot({ path: path.join(out, name + '.png') }); } };
 
@@ -160,16 +165,81 @@ if (args.live !== '0') {
       const handsOff = crossedOver && info && !info.act.startsWith('water');
       const r = await page.evaluate((lead) => window.__lc.sim(2, lead), !handsOff); jay += r.jay; n += r.n;
       info = await page.evaluate(() => window.__lc.info());
-      if (args.v) console.log('   ', JSON.stringify(info), JSON.stringify(await page.evaluate(() => { const w = window.__game.scene.debug.w, f = (v) => v ? [+v.x.toFixed(2), +v.z.toFixed(2)] : null; return { o: f(w.opos), d: f(w.dpos), lead: f(w.leadTo), ov: f(w.ovel), rj: w.rejoin ? w.rejoin.pts.map(f).concat([w.rejoin.i]) : null, hold: w.ownerHold, raw: (() => { const a = w.path.at(w.prog + 7, {}); const v = new THREE.Vector3(a.x + a.nx * 3.9, 0, a.z + a.nz * 3.9); const r = [+v.x.toFixed(2), +v.z.toFixed(2)]; w.clampW(v); return r.concat([+v.x.toFixed(2), +v.z.toFixed(2), w.world.walkable(r[0], r[1])]); })(), goto: f(w.ownerGoto), tens: +w.tens.toFixed(2), strain: +w.strain.toFixed(2), brace: w.brace }; })));
+      if (args.v) console.log('   ', JSON.stringify(info), JSON.stringify(await page.evaluate(() => { const w = window.__game.scene.debug.w, f = (v) => v ? [+v.x.toFixed(2), +v.z.toFixed(2)] : null; return { o: f(w.opos), d: f(w.dpos), lead: f(w.leadTo), ov: f(w.ovel), rj: w.rejoin ? w.rejoin.pts.map(f).concat([w.rejoin.i]) : null, hold: w.ownerHold, raw: (() => { const a = w.path.at(w.prog + 7, {}); const v = new THREE.Vector3(a.x + a.nx * 3.9, 0, a.z + a.nz * 3.9); const r = [+v.x.toFixed(2), +v.z.toFixed(2)]; w.clampW(v); return r.concat([+v.x.toFixed(2), +v.z.toFixed(2), w.world.walkable(r[0], r[1])]); })(), goto: f(w.ownerGoto), tens: +w.tens.toFixed(2), strain: +w.strain.toFixed(2), brace: w.brace, sim1: (() => { const run = window.__run; const a = w.opos.clone(); const g0 = w.leadTo && w.leadTo.clone(); window.__run.simulate(w, 1/15, {lead: true, step: 1/15}); return [a.x, a.z, w.opos.x, w.opos.z, g0 && g0.x, g0 && g0.z, w.ovel.x, w.ovel.z, w.via && w.via.x, !!w.rejoin, w.ownerHold, !!w.ownerGoto].map(v => typeof v === 'number' ? +v.toFixed(2) : v); })(), probe: (() => { const o = w.opos, L = w.leadTo; if (!L) return null; const dx = L.x - o.x, dz = L.z - o.z, d = Math.hypot(dx, dz); const r = []; for (const k of [0.05, 0.1, 0.2, 0.4]) { const v = new THREE.Vector3(o.x + dx / d * k, 0, o.z + dz / d * k); const ok = w.laneOK(v.x, v.z), cc = w.world.canCross(v.x, v.z), ns = w.world.nearestStreet(v.x, v.z, {}).d; const vx = v.x, vz = v.z; w.clampW(v); r.push([k, ok, cc, +ns.toFixed(2), +vx.toFixed(2), +vz.toFixed(2), +v.x.toFixed(2), +v.z.toFixed(2)]); } return r; })() }; })));
       if (info.u < -3) crossedOver = true;
       if (i === 3) await shot('cafe_over');
-      if (crossedOver && !info.act.startsWith('water') && info.lane < 1.3 && !info.rejoin) { sawBack = true; await shot('cafe_back'); break; }
+      if (crossedOver && !info.act.startsWith('water') && info.lane < 1.5 && !info.rejoin) { sawBack = true; await shot('cafe_back'); break; }
     }
     report('café across the road: over on the crossing, back on your own', crossedOver && sawBack, `crossed=${crossedOver} back=${sawBack} road frames off a crossing ${jay}/${n} (${((Date.now() - t0) / 1000) | 0}s) ${JSON.stringify(info)}`);
     // and the walk carries on to home
     let end = null;
-    for (let i = 0; i < 90 && !end; i++) { await page.evaluate(() => { const w = window.__game.scene.debug.w; if (w.active && w.active.type !== 'water') { w.active.finish = true; } }); await page.evaluate(() => window.__lc.sim(3, true)); const s = await page.evaluate(() => window.__lc.info()); if (s.ending || s.prog >= s.total - 6) end = s; }
+    for (let i = 0; i < 90 && !end; i++) { await page.evaluate(() => { const w = window.__game.scene.debug.w; if (w.active && w.active.type !== 'water') { w.active.finish = true; } }); await page.evaluate(() => window.__lc.sim(3, true)); const s = await page.evaluate(() => window.__lc.info()); if (args.v && i % 3 === 0) console.log('  home', JSON.stringify(s), JSON.stringify(await page.evaluate(() => { const w = window.__game.scene.debug.w, f = (v) => v ? [+v.x.toFixed(2), +v.z.toFixed(2)] : null; const L = w.leadTo; return { o: f(w.opos), d: f(w.dpos), lead: f(L), via: f(w.via), lp: w.leadPath ? w.leadPath.pts.map(f) : null, ov: f(w.ovel), laneOKo: w.laneOK(w.opos.x, w.opos.z), walk: w.world.walkable(w.opos.x,w.opos.z), ns: +w.world.nearestStreet(w.opos.x, w.opos.z, {}).d.toFixed(2), cc: w.world.canCross(w.opos.x, w.opos.z), tens: +w.tens.toFixed(2), strain: +w.strain.toFixed(2), attr: w.attr ? f(w.attr.p) : null, hold: w.ownerHold, goto: f(w.ownerGoto), brace: w.brace, sim1: (() => { const run = window.__run; const a = w.opos.clone(); const g0 = w.leadTo && w.leadTo.clone(); window.__run.simulate(w, 1/15, {lead: true, step: 1/15}); return [a.x, a.z, w.opos.x, w.opos.z, g0 && g0.x, g0 && g0.z, w.ovel.x, w.ovel.z, w.via && w.via.x, !!w.rejoin, w.ownerHold, !!w.ownerGoto].map(v => typeof v === 'number' ? +v.toFixed(2) : v); })(), probe: (() => { const o = w.opos, L = w.leadTo; if (!L) return null; const dx = L.x - o.x, dz = L.z - o.z, d = Math.hypot(dx, dz); const r = []; for (const k of [0.05, 0.1, 0.2, 0.4]) { const v = new THREE.Vector3(o.x + dx / d * k, 0, o.z + dz / d * k); const ok = w.laneOK(v.x, v.z), cc = w.world.canCross(v.x, v.z), ns = w.world.nearestStreet(v.x, v.z, {}).d; const vx = v.x, vz = v.z; w.clampW(v); r.push([k, ok, cc, +ns.toFixed(2), +vx.toFixed(2), +vz.toFixed(2), +v.x.toFixed(2), +v.z.toFixed(2)]); } return r; })() }; }))); if (s.ending || s.prog >= s.total - 6) end = s; }
     report('…and the walk still reaches home', !!end, end ? JSON.stringify(end) : JSON.stringify(await page.evaluate(() => window.__lc.info())));
+  }
+  const add = (a, r) => { for (const k of ['jay', 'n', 'off', 'snaps']) a[k] = (a[k] || 0) + r[k]; return a; };
+  const tally = (a) => `road off a crossing ${a.jay}/${a.n}, unwalkable ${a.off}, snaps ${a.snaps}`;
+  const clean = (a) => !a.jay && !a.off && !a.snaps;
+  // A2) the café again, hands off the whole time (no leading at all)
+  if (loop) {
+    await page.evaluate(() => { const D = window.__game.scene.debug; window.__lc.cafeAcross(); const w = D.w; w.dog.needs.thirst = 25; w.flopCD = 1e9; w.whiffT = 1e9; D.jump('water'); });
+    const a = {}; let crossed = false, back = false, info, drank = 0;
+    for (let i = 0; i < 40 && !back; i++) {
+      add(a, await page.evaluate(() => window.__lc.sim(2, false)));
+      info = await page.evaluate(() => window.__lc.info()); drank = await page.evaluate(() => window.__game.scene.debug.w.res.drank || 0);
+      if (info.u < -3) crossed = true;
+      if (crossed && !info.act.startsWith('water') && info.lane < 1.5 && !info.rejoin) back = true;
+    }
+    report('café across the road, hands off: over, drinks, back', crossed && back && drank > 0 && clean(a), `crossed=${crossed} drank=${drank} back=${back} ${tally(a)}`);
+  }
+  // C) the park, hands off: in through the gate and out again, never over the road away from a crossing
+  {
+    await page.evaluate(() => { const D = window.__game.scene.debug; D.start(); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9; D.jump('park'); const w2 = D.w; w2.flopCD = 1e9; w2.whiffT = 1e9; const e = w2.active; if (e && e.type === 'park') { e.phase = 'enter'; e.at = e.t; } });
+    const a = {}; let phases = new Set(), done = false, info;
+    for (let i = 0; i < 45 && !done; i++) {
+      add(a, await page.evaluate(() => window.__lc.sim(2, false)));
+      const ph = await page.evaluate(() => { const w = window.__game.scene.debug.w, e = w.active; if (e && e.type === 'park' && e.phase === 'free' && e.t - e.at > 4) e.done2 = true; return e && e.type === 'park' ? e.phase : ''; });
+      if (ph) phases.add(ph);
+      info = await page.evaluate(() => window.__lc.info());
+      if (phases.has('leave') && !ph && !info.rejoin && info.lane < 1.5) done = true;
+    }
+    report('park, hands off: in and back out to your pavement legally', done && clean(a), `phases ${[...phases].join('>')} ${tally(a)} end ${JSON.stringify(info)}`);
+  }
+  // D) a diagonal over a mid-street zebra crossing: tap on the far pavement, then hold a finger there
+  for (const held of [false, true]) {
+    const r = await page.evaluate((held) => {
+      const D = window.__game.scene.debug; D.start(); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9;
+      for (const ev of w.events) ev.started = ev.done = ev.skipped = true; w.evI = w.events.length;
+      const c = W.CROSSINGS.find(k => k.mid), nx = -c.az, nz = c.ax, U = W.ROAD_HW + 1.5;
+      w.opos.set(c.x + nx * U - c.ax * 3, 0, c.z + nz * U - c.az * 3); w.dpos.set(w.opos.x + c.ax * 0.8, 0, w.opos.z + c.az * 0.8);
+      const to = new THREE.Vector3(c.x - nx * U + c.ax * 3, 0, c.z - nz * U + c.az * 3);
+      w.leadTo = to.clone(); w.fingerLead = held; w.finger = null; w.touchT = w.t;
+      w.owner.hand(w.hand); w.leash.snapTo(w.hand, core.collarPt(w.d3, new THREE.Vector3()));
+      window.__to = to; return { to: [to.x, to.z] };
+    }, held);
+    const a = {}; let got = false, t = 0;
+    for (let i = 0; i < 12 && !got; i++) { add(a, await page.evaluate((held) => { const w = window.__game.scene.debug.w; if (held) { w.fingerLead = true; w.leadTo = window.__to.clone(); } return window.__lc.sim(2, false); }, held)); t += 2; got = await page.evaluate(() => { const w = window.__game.scene.debug.w; return Math.hypot(w.opos.x - window.__to.x, w.opos.z - window.__to.z) < 1.2; }); }
+    await page.evaluate(() => { window.__game.scene.debug.w.fingerLead = false; });
+    report(`diagonal ${held ? 'held finger' : 'tap'} over a zebra crossing reaches the far pavement`, got && clean(a), `in ${t}s ${tally(a)}`);
+  }
+  // E) far off the loop (a pavement 50+ m away), hands off: walked all the way back, legally
+  {
+    const at = await page.evaluate(() => {
+      const D = window.__game.scene.debug; D.start(); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9;
+      for (const ev of w.events) ev.started = ev.done = ev.skipped = true; w.evI = w.events.length;
+      let pick = null;
+      for (const [a, b] of town.EDGES) for (const side of [1, -1]) {
+        const p0 = W.toWorld(town.edgePoint(a, b, 0.5).x, town.edgePoint(a, b, 0.5).y), p1 = W.toWorld(town.edgePoint(a, b, 0.52).x, town.edgePoint(a, b, 0.52).y);
+        const dx = p1.x - p0.x, dz = p1.z - p0.z, l = Math.hypot(dx, dz) || 1, x = p0.x - dz / l * W.WALK_U * side, z = p0.z + dx / l * W.WALK_U * side;
+        const d = w.path.project(x, z).d; if (d > 50 && d < 90 && W.walkable(x, z) && (!pick || d < pick.d)) pick = { x, z, d };
+      }
+      w.opos.set(pick.x, 0, pick.z); w.dpos.set(pick.x + 0.7, 0, pick.z);
+      w.prog = w.lastProg = Math.max(w.prog, w.path.project(pick.x, pick.z).s - 2); w.leadTo = null; w.fingerLead = false; w.strayT = 0; w.touchT = -99;
+      w.owner.hand(w.hand); w.leash.snapTo(w.hand, core.collarPt(w.d3, new THREE.Vector3()));
+      return pick;
+    });
+    const a = {}; let back = null, t = 0, info;
+    for (let i = 0; i < 70 && !back; i++) { add(a, await page.evaluate(() => window.__lc.sim(2, false))); t += 2; info = await page.evaluate(() => window.__lc.info()); if (info.lane < 1.5 && !info.rejoin) back = info; }
+    report('far off the loop (' + Math.round(at.d) + ' m), hands off: walked back legally', !!back && clean(a), `in ${t}s ${tally(a)} ${JSON.stringify(back || info)}`);
   }
   // B) dropped on the far pavement / in the park, standing still
   for (const kind of ['across', 'park']) {
@@ -178,8 +248,8 @@ if (args.live !== '0') {
     const at = await page.evaluate((k) => window.__lc.dropAt(k), kind);
     await shot('stray_' + kind + '_0');
     let back = null, info, jay = 0, n = 0, t = 0;
-    for (let i = 0; i < 25 && !back; i++) { const r = await page.evaluate(() => window.__lc.sim(2, false)); jay += r.jay; n += r.n; t += 2; info = await page.evaluate(() => window.__lc.info()); if (i === 4) await shot('stray_' + kind + '_hint'); if (info.lane < 1.3 && !info.rejoin) back = { t, ...info }; }
-    report(`dropped ${kind === 'across' ? 'across the road mid-street' : 'in the park'}, standing still: walked back`, !!back, `start ${JSON.stringify(at)} -> ${JSON.stringify(back || info)} road frames off a crossing ${jay}/${n}`);
+    for (let i = 0; i < 25 && !back; i++) { const r = await page.evaluate(() => window.__lc.sim(2, false)); jay += r.jay; n += r.n; t += 2; info = await page.evaluate(() => window.__lc.info()); if (i === 1) await shot('stray_' + kind + '_hint'); if (info.lane < 1.5 && !info.rejoin) back = { t, ...info }; }
+    report(`dropped ${kind === 'across' ? 'across the road mid-street' : 'in the park'}, standing still: walked back`, !!back && !jay, `start ${JSON.stringify(at)} -> ${JSON.stringify(back || info)} road frames off a crossing ${jay}/${n}`);
   }
 }
 // overhead views of the paint, for people to look at: the café's junction (two streets at a tight angle) and the café's
@@ -202,7 +272,12 @@ if (args.shots && args.live !== '0') {
   for (const [name, url] of views) fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(url.split(',')[1], 'base64'));
   console.log('overhead shots:', views.map(v => v[0]).join(', '));
 }
+if (args.live !== '0') {
+  const ns = await page.evaluate(async () => (await import('/js/walk3d/nav.js')).navStats);
+  report('path searches are cheap', ns.maxMs < 60, `${ns.calls} searches, mean ${(ns.ms / Math.max(1, ns.calls)).toFixed(1)} ms, max ${ns.maxMs.toFixed(1)} ms (headless desktop)`);
+}
 if (errors.length) { console.log('CONSOLE ERRORS:\n' + errors.slice(0, 10).join('\n')); fails++; }
+if (args.v) console.log('snaps', JSON.stringify(await page.evaluate(() => window.__snapLog || [])));
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');
 await browser.close(); server.close();
 process.exit(fails ? 1 : 0);

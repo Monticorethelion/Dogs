@@ -20,10 +20,10 @@ import { makePerson, YOU, PASSERS } from './people3d.js';
 import { makeLeash } from './leash3d.js';
 import { Props } from './props3d.js';
 import { Npc } from './npc.js';
-import { navPath } from './nav.js';
+import { navPath, lineClear as footClear } from './nav.js';
 import { EV } from './events3d.js';
 import { makeCamBrain, camPos } from './cam3d.js';
-import { collarPt, PACE, DISP, V, wp, frameAt, scr, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, collectItem, curNeeds, nameOf, itemName, dogHead, flat, ease } from './core.js';
+import { laneGoal, laneHint, followPath, collarPt, PACE, DISP, V, wp, frameAt, scr, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, collectItem, curNeeds, nameOf, itemName, dogHead, flat, ease } from './core.js';
 
 const HURRY_S = 2.6, MAX_FORKS = 2, FORK_MIN_T = 10;
 const SHORT = { bakery: 'Bakery', pond: 'Pond', park: 'Park', cafe: 'Café', shop: 'Market Lane', foster: 'Foster Centre', hill: 'Lookout Hill', beach: 'Beach', garden: 'Daisy Row', home: 'Home' };
@@ -57,10 +57,13 @@ export function createWalk({ dog, P, stage, seed, track, route, routeM, hooks })
   const trail = new THREE.InstancedMesh(props.geo(new THREE.PlaneGeometry(0.34, 0.34).rotateX(-Math.PI / 2)), pawMat, 14); trail.frustumCulled = false; world.scene.add(trail);
   const ringM = new THREE.Mesh(props.geo(new THREE.RingGeometry(0.3, 0.42, 24).rotateX(-Math.PI / 2)), props.keep(new THREE.MeshBasicMaterial({ color: PAL.coral, transparent: true, depthWrite: false, toneMapped: false })));
   ringM.visible = false; world.scene.add(ringM);
+  // a soft glow laid over the zebra crossing to use when you've strayed across the road
+  const crossGlow = new THREE.Mesh(props.geo(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)), props.keep(new THREE.MeshBasicMaterial({ color: '#ffb066', transparent: true, opacity: 0, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3 })));
+  crossGlow.visible = false; world.scene.add(crossGlow);
 
   const w = {
     dog, P, stage, seed, track, street: track.street, route: route.slice(), routeM, hooks, pace,
-    world, props, d3, owner, leash, path, rig, trail, ringM, camBase: base,
+    world, props, d3, owner, leash, path, rig, trail, ringM, crossGlow, camBase: base,
     events: [], evI: 0, active: null, forks: 0, forkS: 0,
     t: 0, prog: 0, lastProg: 0, total: path.total,
     opos: wp({ path, world }, 3.4, WALK_U + 0.5), ovel: V(), oyaw: 0,
@@ -75,7 +78,10 @@ export function createWalk({ dog, P, stage, seed, track, route, routeM, hooks })
     flopCD: 10, whiffT: 7 + Math.random() * 4, idleT: 0, ending: 0, shopAfter: false, startedAt: now, offLeash: false, pantT: 0,
   };
   // the walking lane of the loop (pavement, and the short hops where it crosses a side street) is always fine
-  w.laneOK = (x, z) => { const pr = w.path.project(x, z, w.prog - 15, w.prog + 25), f = w.path.at(pr.s, {}), u = (x - f.x) * f.nx + (z - f.z) * f.nz; return pr.d < 9 && Math.abs(u - WALK_U) < 1.3 && w.world.nearestStreet(x, z, {}).key !== keyAt(w, pr.s); };
+  // (the lane is the loop's centreline pushed over onto the pavement; where two streets meet at a tight angle one
+  // street's lane runs over the other's road, so this is measured from the lane line itself, not from the nearest
+  // point of the loop, which there can be on the other street)
+  w.laneOK = (x, z) => laneDist(w, x, z) < 1.3;
   w.clampW = (v) => w.world.clampWalk(v, w.laneOK);
   w.groundAt = (p) => { const g = gfx.view ? gfx.groundPoint(p, w.dpos.y) : null; if (!g || g.distanceTo(w.dpos) > 45) return null; return g; };
   w.takeFork = (e, k, walked, auto) => takeFork(w, e, k, walked, auto);
@@ -107,6 +113,7 @@ function conv(w, e) {
       for (let ds = -12; ds <= 12; ds += 0.5) for (const side of [-1, 1]) {
         const s = pr.s + ds, p = wp(w, s, side * 4.4), ns = w.world.nearestStreet(p.x, p.z, {});
         if (ns.d < ROAD_HW + 0.8 || ns.d > PAVE_HW - 0.3 || w.world.nearJunction(p.x, p.z, CROSS_D + 2.5)) continue;
+        if (side < 0 && w.world.nearJunction(p.x, p.z, 11.5)) continue; // across the road: room for its own straight crossing, clear of the junction's
         const d = flat(p, door); if (!best || d < best.d) best = { d, p, s, side };
       }
       if (best && best.d < 12) {
@@ -150,8 +157,11 @@ export function walkUpdate(w, dt) {
     }
   }
 
-  // ---- moments ----
-  if (!w.active && !w.ending && !w.flop && !w.rejoin) {
+  leadVia(w);
+
+  // ---- moments ---- (never starting one while you stand out on the road on a crossing)
+  const onRoad = w.world.nearestStreet(w.opos.x, w.opos.z, {}).d < w.world.KERB_U - 0.3 && !w.laneOK(w.opos.x, w.opos.z);
+  if (!w.active && !w.ending && !w.flop && !w.rejoin && !onRoad) {
     if (!maybeFork(w)) {
       const e = w.events[w.evI];
       if (e && w.prog >= e.s - (EV[e.type].pre || 0)) {
@@ -184,7 +194,7 @@ export function walkUpdate(w, dt) {
     }
     if (w.ending > 6 || (w.homeAt && w.ending - w.homeAt > 2.2)) { w.hooks.finish(false); return; }
   }
-  strayCheck(w, dt);
+  strayCheck(w, dt); glowUpdate(w, dt);
   bodyUpdate(w, dt);
   moveOwner(w, dt);
   moveDog(w, dt);
@@ -229,11 +239,24 @@ function endEvent(w, e) {
 }
 
 // Never stranded: if you end up across the road from your loop (or off it, in a park or on the sand) and stop making
-// headway, a hint points to the nearest zebra crossing; leave it a few seconds (or come out of the café's bowl across
-// the road) and you both walk back over a crossing to your pavement on your own. Steering with a finger cancels it.
-function laneGoal(w) {
-  const s0 = w.prog - 8, s1 = w.prog + 30;
-  return (x, z) => { const pr = w.path.project(x, z, s0, s1); if (pr.d > 7) return false; const f = w.path.at(pr.s, {}), u = (x - f.x) * f.nx + (z - f.z) * f.nz; return Math.abs(u - WALK_U) < 0.9 && Math.abs(pr.d - Math.abs(u)) < 0.3 && !w.world.nearJunction(x, z); }; // (off a corner, the nearest point of the loop is the corner itself: not on the lane)
+// headway, the hint and the prompt point you to the nearest zebra crossing (which glows); leave it a while with your
+// hands off (or come out of the café's bowl across the road) and you both walk back over a crossing to your pavement.
+// Touching the screen hands control straight back to you, and nothing builds up while you're steering.
+// distance from a point to your lane line (the loop offset onto the walking pavement), near where you are on it
+function lanePts(w) {
+  if (w._lane && w._lane.path === w.path) return w._lane.pts;
+  const P = w.path.pts, out = [];
+  for (let i = 0; i < P.length; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1; out.push({ x: P[i].x - dz / l * WALK_U, z: P[i].z + dx / l * WALK_U, s: P[i].s }); }
+  w._lane = { path: w.path, pts: out }; return out;
+}
+function laneDist(w, x, z, s0 = w.prog - 15, s1 = w.prog + 25, out = null) {
+  const L = lanePts(w); let best = 1e9;
+  for (let i = 1; i < L.length; i++) {
+    const a = L[i - 1], b = L[i]; if (b.s < s0 || a.s > s1) continue;
+    const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1; let t = ((x - a.x) * dx + (z - a.z) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t); if (d < best) { best = d; if (out) out.s = a.s + (b.s - a.s) * t; }
+  }
+  return best;
 }
 function laneU(w) { const pr = w.path.project(w.opos.x, w.opos.z, w.prog - 15, w.prog + 25), f = w.path.at(pr.s, {}); return (w.opos.x - f.x) * f.nx + (w.opos.z - f.z) * f.nz; }
 function strayWhere(w) {
@@ -243,30 +266,84 @@ function strayWhere(w) {
   if (u < -1.2 && !w.world.nearJunction(w.opos.x, w.opos.z)) return 'across';
   return null;
 }
+// the way back to your lane, legal all the way (same rules as clampWalk); null if there is none (then we just keep
+// pointing at the crossing and try again a little later: never a straight line through gardens)
 export function startRejoin(w) {
-  const pts = navPath(w.opos, laneGoal(w));
-  if (pts && pts.length) w.rejoin = { pts: pts.map(p => V(p.x, 0, p.z)), i: 0, t: 0 };
-  else { const f = frameAt(w, w.prog + 2); w.rejoin = { pts: [V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)], i: 0, t: 0, direct: true }; }
-  w.strayT = 0; w.leadTo = null;
+  const pts = navPath(w.opos, laneGoal(w), { hint: laneHint(w) });
+  w.strayT = 0; w.leadTo = null; w.leadPath = null;
+  if (!pts || !pts.length) { w.rejoin = null; w.rejoinRetry = 3; return null; }
+  w.rejoin = { pts: pts.map(p => V(p.x, 0, p.z)), i: 0, t: 0 };
+  if (!w.strayPlan || w.t - w.strayPlan.at > 1) planStray(w);
   return w.rejoin;
 }
+export function cancelRejoin(w) { w.rejoin = null; w.strayT = 0; w.touchT = w.t; }
 function strayCheck(w, dt) {
   if (w.ending || w.offLeash || w.ownerSit) { w.rejoin = null; w.strayT = 0; w.stray = null; w.rejoinNow = false; return; }
-  if (w.rejoinNow && !w.active) { w.rejoinNow = false; if (strayWhere(w) || laneU(w) < ROAD_HW) { startRejoin(w); floater(w, 'Back over the crossing!', null, '#3c7a46'); } }
+  if (w.fingerLead) w.touchT = w.t;
+  if (w.rejoinRetry > 0) w.rejoinRetry -= dt;
+  if (w.rejoinNow && !w.active) { w.rejoinNow = false; if (!w.fingerLead && (strayWhere(w) || laneU(w) < ROAD_HW)) { if (startRejoin(w)) floater(w, 'Back over the crossing!', null, '#3c7a46'); } }
   if (w.rejoin) {
     const r = w.rejoin; r.t += dt;
-    if (w.fingerLead) { w.rejoin = null; w.strayT = 0; return; } // you're steering: your call
-    const p = r.pts[r.i];
-    w.ownerGoto = p; if (r.direct || r.t > 30) w.noClamp = true;
-    if (flat(w.opos, p) < 0.55) { r.i++; if (r.i >= r.pts.length) { w.rejoin = null; w.stray = null; } }
+    if (w.fingerLead) { cancelRejoin(w); return; } // you're steering: your call
+    let p = r.pts[r.i];
+    if (flat(w.opos, p) < 0.55) { r.i++; if (r.i >= r.pts.length) { w.rejoin = null; w.stray = null; return; } p = r.pts[r.i]; }
+    w.ownerGoto = p;
+    if (r.t > 45) { w.rejoin = null; w.rejoinRetry = 2; } // got blocked somehow: look again
     return;
   }
   if (w.active) { w.strayT = 0; w.stray = null; return; } // a moment is steering; its own ending brings you back
   w.stray = strayWhere(w);
-  if (!w.stray) { w.strayT = 0; return; }
-  const moving = w.fingerLead || (w.leadTo && flat(w.leadTo, w.opos) > 0.4);
-  w.strayT = (w.strayT || 0) + dt * (moving ? 0.25 : 1);
-  if (w.strayT > 7 && !w.fingerLead) { startRejoin(w); floater(w, 'This way, back to our route!', null, '#3c7a46'); }
+  if (!w.stray) { w.strayT = 0; w.strayPlan = null; w.strayCross = null; return; }
+  // only time with your hands off counts, and not the first few seconds after you let go
+  const handsOff = !w.fingerLead && !(w.leadTo && flat(w.leadTo, w.opos) > 0.4) && w.t - (w.touchT ?? -99) > 3;
+  w.strayT = (w.strayT || 0) + (handsOff ? dt : 0);
+  if (!handsOff && w.strayT > 1.3) w.strayT = 1.3; // keep the hint up while you steer, but no walk-back
+  // just chose a street at a junction but ended up on its far side: a short hop over the junction, as soon as you let go
+  const wait = w.stray === 'across' && w.t - (w.forkAt ?? -99) < 15 && w.world.nearJunction(w.opos.x, w.opos.z, 16) ? 0.5 : w.stray === 'lost' ? 10 : 7;
+  if (w.strayT > 1.2 && (!w.strayPlan || w.t - w.strayPlan.at > 2.5)) planStray(w);
+  if (w.strayT > wait && !(w.rejoinRetry > 0)) { if (startRejoin(w)) floater(w, 'This way, back to our route!', null, '#3c7a46'); }
+}
+// which crossing (or junction) the way back uses: the hint points at it and it glows
+function planStray(w) {
+  const pts = navPath(w.opos, laneGoal(w), { hint: laneHint(w) });
+  w.strayPlan = { at: w.t }; w.strayTo = null; w.strayCross = null;
+  if (!pts || !pts.length) return;
+  let a = w.opos;
+  for (const p of pts) {
+    const n = Math.max(1, Math.ceil(flat(a, p) / 0.5));
+    for (let k = 1; k <= n; k++) {
+      const x = a.x + (p.x - a.x) * k / n, z = a.z + (p.z - a.z) * k / n;
+      if (w.world.nearestStreet(x, z, {}).d < ROAD_HW) {
+        w.strayTo = V(x, 0, z);
+        w.strayCross = w.world.crossings.find(c => { const dx = x - c.x, dz = z - c.z; return Math.abs(dx * c.ax + dz * c.az) < c.hw + 1.6 && Math.abs(dx * c.az - dz * c.ax) < c.hl; }) || { x, z, ax: 1, az: 0, hw: 2.5, paintHalf: 2.5, junction: true };
+        return;
+      }
+    }
+    a = p;
+  }
+  const L = pts[pts.length - 1]; w.strayTo = V(L.x, 0, L.z);
+}
+function glowUpdate(w, dt) {
+  const g = w.crossGlow, c = w.strayCross, on = !!c && !w.active && ((w.stray && w.strayT > 1.2) || w.rejoin);
+  if (!on) { g.visible = false; g.material.opacity = 0; return; }
+  g.visible = true; g.position.set(c.x, w.world.groundY(c.x, c.z) + 0.075, c.z);
+  g.rotation.y = Math.atan2(c.ax, c.az); g.scale.set((c.paintHalf + 0.5) * 2, 1, (c.hw + 0.5) * 2);
+  g.material.opacity = 0.28 + 0.2 * Math.sin(w.t * 4);
+}
+// Leading with a finger toward somewhere you can't reach in a straight line (over a road away from a crossing): you
+// walk there the legal way, over the nearest crossing, instead of grinding along the kerb.
+function leadVia(w) {
+  w.via = null;
+  const to = w.leadTo;
+  if (!to || w.ownerGoto || w.ownerHold || w.ownerSit || w.rejoin) { if (!to) w.leadPath = null; return; }
+  if (footClear(w.opos, to, w.laneOK)) { w.leadPath = null; return; }
+  let lp = w.leadPath;
+  if (!lp || flat(lp.to, to) > 1.5 || w.t - lp.at > 1.5) {
+    const pts = navPath(w.opos, (x, z) => Math.hypot(x - to.x, z - to.z) < 1.0, { hint: to, maxCells: 20000 });
+    lp = w.leadPath = pts ? { to: to.clone(), at: w.t, pts: pts.map(p => V(p.x, 0, p.z)), i: 0 } : { to: to.clone(), at: w.t, pts: [], i: 0 };
+  }
+  while (lp.i < lp.pts.length - 1 && flat(w.opos, lp.pts[lp.i]) < 0.5) lp.i++;
+  if (lp.i < lp.pts.length - 1) w.via = lp.pts[lp.i];
 }
 
 // Thirst, tiredness and the nose: how the dog's body shapes the walk.
@@ -319,12 +396,12 @@ function bodyUpdate(w, dt) {
 function moveOwner(w, dt) {
   const nd = curNeeds(w), slow = (nd.energy < 12 ? 0.65 : w.tired ? 0.8 : 1) * (w.thirsty ? 0.9 : 1);
   let vx = 0, vz = 0;
-  const goal = w.ownerGoto || (!w.ownerHold ? w.leadTo : null);
+  const goal = w.ownerGoto || (!w.ownerHold ? (w.via || w.leadTo) : null);
   if (goal && !w.ownerSit) {
     const dx = goal.x - w.opos.x, dz = goal.z - w.opos.z, d = Math.hypot(dx, dz);
     const sp = (w.hurry > 0 ? w.pace.walk * 1.7 : w.pace.walk) * slow * (w.ownerGoto ? 0.8 : 1);
     if (d > 0.3) { const s = w.fingerLead ? sp * Math.min(1, 0.55 + d * 0.5) : Math.min(sp, 0.45 + d * 1.2); vx = dx / d * s; vz = dz / d * s; }
-    else if (!w.fingerLead && !w.ownerGoto) w.leadTo = null;
+    else if (!w.fingerLead && !w.ownerGoto && goal === w.leadTo) w.leadTo = null;
     // a dog sitting tight behind you slows you down
     if (w.tens > 0.6 && !w.ownerGoto) { const bx = w.dpos.x - w.opos.x, bz = w.dpos.z - w.opos.z; if (bx * vx + bz * vz < 0) { vx *= 0.55; vz *= 0.55; } }
   }
@@ -971,6 +1048,7 @@ function takeFork(w, e, k, walked, auto = false) {
   if (k === e.nose && !auto) { w.res.fun += 3; w.res.bond += 0.5; w.res.nose++; hearts(w, 2); floater(w, `Following ${nameOf(w)}'s nose!`, null, '#3c7a46'); audio.play('success'); }
   else { floater(w, `This way: ${opt.label}!`, null, PAL.cocoa); audio.play('tap'); }
   if (k !== e.planned) reroute(w, e.idx, opt.path);
+  w.forkAt = w.t; // picked a street by walking off down it, maybe on its far pavement: hop over at the junction
   return true;
 }
 function reroute(w, i, path) {
@@ -994,7 +1072,7 @@ export function walkDown(w, p) {
   const id = p.id ?? 1;
   w.ptrs.set(id, { x: p.x, y: p.y, x0: p.x, y0: p.y, t0: w.t, hist: [{ x: p.x, y: p.y, t: performance.now() }] });
   if (w.ptrs.size >= 2) { w.fingerLead = false; w.finger = null; w.camGesture = snap(w); return; }
-  w.interacted = true;
+  w.interacted = true; if (w.rejoin) cancelRejoin(w); w.touchT = w.t;
   if (tapThings(w, p)) { w.ptrs.get(id).used = true; return; }
   const g = w.groundAt(p);
   if (!g) { w.ptrs.get(id).cam = true; w.camGesture = snap(w); return; }
@@ -1083,7 +1161,9 @@ export function simulate(w, seconds, { lead = true, step = 1 / 30 } = {}) {
     if (lead && (!w.active || !w.ownerHold) && !w.ending && !w.rejoin) {
       // lead 7 m on along the lane (further if that lands under your feet: where two streets meet at a tight angle
       // one street's pavement runs over the other's road, and the nearest point of the loop can lag behind)
-      for (let a = 7; a < 30; a += 3) { const f = frameAt(w, w.prog + a); w.leadTo = w.clampW(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)); if (flat(w.leadTo, w.opos) > 2) break; }
+      // (measured along the lane line from where you are on it, so it never flips between two streets)
+      const o = { s: w.prog }; if (laneDist(w, w.opos.x, w.opos.z, w.prog - 10, w.prog + 30, o) > 3) o.s = w.prog;
+      for (let a = 7; a < 30; a += 3) { const f = frameAt(w, Math.max(o.s, w.prog) + a); w.leadTo = w.clampW(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)); if (flat(w.leadTo, w.opos) > 2) break; }
     }
     walkUpdate(w, step);
     if (!w.disposed) { w.rig.update(step); camGuard(w); }
@@ -1176,6 +1256,15 @@ function drawFloaters(ctx, w) {
   }
 }
 // ghost finger: shows what this moment wants, on the thing itself, only until you do it
+// a pulsing arrow on the edge of the clear area, pointing at an off-screen spot
+function edgeArrow(ctx, tx, ty, t) {
+  const cx = W / 2, cy = (230 + H - 300) / 2, dx = tx - cx, dy = ty - cy, k = Math.min((W / 2 - 34) / (Math.abs(dx) || 1), ((H - 300 - 230) / 2 - 20) / (Math.abs(dy) || 1));
+  const x = cx + dx * k, y = cy + dy * k, a = Math.atan2(dy, dx), s = 1 + 0.12 * Math.sin(t * 6);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(s, s);
+  ctx.fillStyle = PAL.terracotta; ctx.strokeStyle = '#fff'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(-14, -18); ctx.lineTo(-6, 0); ctx.lineTo(-14, 18); ctx.closePath(); ctx.stroke(); ctx.fill();
+  ctx.restore();
+}
 export function ghostFinger(ctx, x, y, t, mode = 'tap', lab = null, dir = null) {
   let ox = 0, oy = 0, press = 0;
   if (mode === 'tap') { const k = (t * 1.3) % 1; press = k < 0.3 ? Math.sin(k / 0.3 * Math.PI) : 0; oy = 10 - press * 10; }
@@ -1207,11 +1296,15 @@ function drawHints(ctx, w) {
     return;
   }
   if (w.flop && w.flop.pep === 0 && w.flop.t > 0.8) { ghostFinger(ctx, dg.x, dg.y, t, 'tap', 'Pep talk!'); return; }
-  if (!e && w.stray === 'across' && w.strayT > 1.2 && !w.rejoin) {
-    const n = w.world.nearestCrossing(w.opos.x, w.opos.z), c = n.c;
-    if (c) { const s = scr(V(c.x, w.world.groundY(c.x, c.z) + 0.1, c.z)); label(ctx, 'Cross back at the zebra crossing', clamp(s.x, 120, W - 120), clamp(s.y - 30, 240, H - 260), PAL.terracotta); }
+  if (!e && w.stray && w.strayT > 1.2 && !w.rejoin && w.strayTo) {
+    // a ghost finger dragging from you toward the glowing crossing (or back to the loop), with an edge arrow if it's off screen
+    const c = w.strayTo, s = scr(V(c.x, w.world.groundY(c.x, c.z) + 0.1, c.z));
+    let dx = s.x - ow.x, dy = s.y - ow.y; if (s.behind) { dx = -dx; dy = -dy; } const l = Math.hypot(dx, dy) || 1;
+    ghostFinger(ctx, clamp(ow.x, 70, W - 70), clamp(ow.y, 280, H - 330), t, 'drag', w.stray === 'across' ? 'Lead over the zebra crossing' : 'Lead back to your loop', { x: dx / l, y: dy / l });
+    const off = s.behind || s.x < 30 || s.x > W - 30 || s.y < 230 || s.y > H - 300;
+    if (off) edgeArrow(ctx, ow.x + dx / l * 2000, ow.y + dy / l * 2000, t);
   }
-  if (w.offRoute > 3 && !e && w.stray !== 'across' && !w.rejoin) { const f = frameAt(w, w.path.project(w.dpos.x, w.dpos.z).s + 3), ah = scr(V(f.x, w.dpos.y, f.z)); label(ctx, 'Your loop is this way', clamp(ah.x, 100, W - 100), clamp(ah.y - 30, 240, H - 260), PAL.terracotta); }
+  if (w.offRoute > 3 && !e && !(w.stray && w.strayT > 1.2) && !w.rejoin) { const f = frameAt(w, w.path.project(w.dpos.x, w.dpos.z).s + 3), ah = scr(V(f.x, w.dpos.y, f.z)); label(ctx, 'Your loop is this way', clamp(ah.x, 100, W - 100), clamp(ah.y - 30, 240, H - 260), PAL.terracotta); }
   if (!e) { if (w.strain > 0.45 && !w.brace && w.t - (w.lastBraceHint || -9) > 0) { ghostFinger(ctx, ow.x, ow.y, t, 'hold', 'Press and hold to brace'); } return; }
   const since = e.t || 0;
   if (want === 'brace' && !w.brace && since > 0.3) { const dx = ow.x - dg.x, dy = ow.y - dg.y, l = Math.hypot(dx, dy) || 1; ghostFinger(ctx, ow.x, ow.y, t, 'drag', 'Press & drag back!', { x: dx / l, y: dy / l }); return; }
@@ -1315,7 +1408,8 @@ function drawPad(ctx, w, choice) {
   drawMiniMap(ctx, w, mx, my, mw, mh);
   const x0 = 26, x1 = mx - 12, pw = x1 - x0, chH = 50, chY = top + 12;
   const e = w.active, def = e ? EV[e.type] : null, nm = nameOf(w);
-  const soft = w.ending ? 'Home sweet home!' : w.offLeash ? '' : w.hurry > 0 ? 'Hurrying along!' : w.strain > 0.4 && !w.brace ? `${nm} is pulling you along! Press and hold to brace`
+  const soft = w.ending ? 'Home sweet home!' : w.offLeash ? '' : w.rejoin ? 'Heading back over the zebra crossing. Drag to take over'
+    : w.stray === 'across' && w.strayT > 1.2 ? 'Across the road! Lead back over the zebra crossing' : w.stray === 'lost' && w.strayT > 1.2 ? 'Off your loop: lead back to the paw prints' : w.hurry > 0 ? 'Hurrying along!' : w.strain > 0.4 && !w.brace ? `${nm} is pulling you along! Press and hold to brace`
     : w.brace && w.strain > 0.2 ? `Holding steady... ${nm} eases off` : w.thirsty ? `${nm} is panting. ${w.events.some(v => v.type === 'water' && !v.started) ? 'Water bowl at the Waggle Café ahead!' : 'A drink at home soon!'}`
     : w.tired ? `${nm} is tired: nice and easy now` : w.moved < 4 ? `Drag ahead on the street to lead ${nm}. Follow the paw prints!` : w.idleT > 1.8 ? `Stopped for a sniff. Lead on when you're ready` : `Walking ${nm} around ${town.TOWN_NAME}`;
   const msg = choice ? '' : (w.prompt || soft), strong = !!w.prompt && !choice;

@@ -7,7 +7,7 @@ import { clamp, addItem } from '../state.js';
 import { ITEMS } from '../data/items.js';
 import { audio } from '../audio.js';
 import { M_PER_UNIT } from '../walk/town.js';
-import { S, ROAD_HW } from './world.js';
+import { S, ROAD_HW, WALK_U } from './world.js';
 
 export const DISP = M_PER_UNIT / S;     // displayed metres per world metre (the map's numbers)
 // per growth stage: walking pace of you two (m/s), the dog's trot, and how far ahead it likes to be
@@ -115,4 +115,20 @@ export function onPave(w, v, margin = 0.7) {
   const u = (v.x - a.x) * a.nx + (v.z - a.z) * a.nz, min = ROAD_HW + margin;
   if (Math.abs(u) < min) { const su = (u < 0 ? -1 : 1) * min; v.x = a.x + a.nx * su; v.z = a.z + a.nz * su; }
   return v;
+}
+
+// ---- getting back to the loop (see run.js strayCheck and walk3d/nav.js)
+// cells on your own lane of the loop, a little behind to well ahead of where you are
+export function laneGoal(w) {
+  const s0 = w.prog - 8, s1 = w.prog + 30;
+  // (off a corner, the nearest point of the loop is the corner itself: not on the lane)
+  return (x, z) => { const pr = w.path.project(x, z, s0, s1); if (pr.d > 7) return false; const f = w.path.at(pr.s, {}), u = (x - f.x) * f.nx + (z - f.z) * f.nz; return Math.abs(u - WALK_U) < 0.9 && Math.abs(pr.d - Math.abs(u)) < 0.3 && !w.world.nearJunction(x, z); };
+}
+export function laneHint(w) { const pr = w.path.project(w.opos.x, w.opos.z, w.prog - 8, w.prog + 30), f = w.path.at(pr.s + 2, {}); return { x: f.x + f.nx * WALK_U, z: f.z + f.nz * WALK_U }; }
+// walk a nav path: returns the point to head for now (advancing as you reach them), or null at the end.
+// path: {pts:[V], i}; r: how close counts as reached
+export function followPath(path, pos, r = 0.55) {
+  if (!path) return null;
+  while (path.i < path.pts.length && flat(pos, path.pts[path.i]) < r) path.i++;
+  return path.i < path.pts.length ? path.pts[path.i] : null;
 }

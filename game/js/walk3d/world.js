@@ -44,15 +44,34 @@ for (const [a, b] of town.EDGES) {
   EDGEPTS[k] = { a, b, pts };
   for (let i = 1; i < pts.length; i++) SEGS.push({ ax: pts[i - 1].x, az: pts[i - 1].z, bx: pts[i].x, bz: pts[i].z, key: k });
 }
-// nearest point on any street centreline
-export function nearestStreet(x, z, out = {}) {
-  let best = 1e18;
-  for (const s of SEGS) {
-    const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz || 1;
-    let t = ((x - s.ax) * dx + (z - s.az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const px = s.ax + dx * t, pz = s.az + dz * t, d = (x - px) ** 2 + (z - pz) ** 2;
-    if (d < best) { best = d; out.x = px; out.z = pz; out.key = s.key; }
+// nearest point on any street centreline (exact; a bucket grid makes the common, near-a-street case cheap: it runs
+// several times a frame for clamping and thousands of times for a path search)
+const NB = 8, NB_R = 12, NBX0 = -130, NBZ0 = -150, NBW = Math.ceil(260 / NB), NBH = Math.ceil(300 / NB);
+const BUCKETS = new Array(NBW * NBH);
+function segD2(s, x, z, out) {
+  const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz || 1;
+  let t = ((x - s.ax) * dx + (z - s.az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const px = s.ax + dx * t, pz = s.az + dz * t; if (out) { out.px = px; out.pz = pz; }
+  return (x - px) ** 2 + (z - pz) ** 2;
+}
+{
+  const reach = NB_R + NB * 0.7072, _o = {};
+  for (let j = 0; j < NBH; j++) for (let i = 0; i < NBW; i++) {
+    const cx = NBX0 + (i + 0.5) * NB, cz = NBZ0 + (j + 0.5) * NB;
+    BUCKETS[j * NBW + i] = SEGS.filter(sg => segD2(sg, cx, cz, _o) <= reach * reach);
   }
+}
+const _sp = {};
+function scan(list, x, z, out) {
+  let best = 1e18;
+  for (const sg of list) { const d = segD2(sg, x, z, _sp); if (d < best) { best = d; out.x = _sp.px; out.z = _sp.pz; out.key = sg.key; } }
+  return best;
+}
+export function nearestStreet(x, z, out = {}) {
+  const i = Math.floor((x - NBX0) / NB), j = Math.floor((z - NBZ0) / NB);
+  let best = 1e18;
+  if (i >= 0 && j >= 0 && i < NBW && j < NBH) best = scan(BUCKETS[j * NBW + i], x, z, out);
+  if (best > NB_R * NB_R) best = scan(SEGS, x, z, out);
   out.d = Math.sqrt(best); return out;
 }
 const _ns = {};
@@ -70,11 +89,28 @@ export const KERB_U = ROAD_HW + 0.34;
 // crossing an event adds (the café's bowl across the road). A crossing is a band you may walk over the road on.
 //   {x, z: centre on the road; ax, az: unit along the street; hw: half width along the street; hl: half length across}
 export const CROSSINGS = [];
+let crossVer = 0; export const crossingsVersion = () => crossVer; // bumps when an event adds one (path caches reset)
 const CROSS_SLACK = 0.9; // a little give either side of the paint, so you can cut the corner a touch
 export function onCrossing(x, z) {
   for (const c of CROSSINGS) {
     const dx = x - c.x, dz = z - c.z;
     if (Math.abs(dx * c.ax + dz * c.az) < c.hw + CROSS_SLACK && Math.abs(dx * c.az - dz * c.ax) < c.hl) return true;
+  }
+  return false;
+}
+// on the road just past the side of a crossing's band (or a junction's circle): put the point back on its edge,
+// keeping how far across you are, so a diagonal drag slides over the crossing instead of snapping to a kerb
+function backOntoCrossing(v) {
+  for (const c of CROSSINGS) {
+    const dx = v.x - c.x, dz = v.z - c.z, along = dx * c.ax + dz * c.az, across = dx * c.az - dz * c.ax, edge = c.hw + CROSS_SLACK;
+    if (Math.abs(across) < c.hl && Math.abs(along) < edge + 0.5) {
+      const a = Math.sign(along) * (edge - 0.02);
+      v.x = c.x + c.ax * a + c.az * across; v.z = c.z + c.az * a - c.ax * across; return true;
+    }
+  }
+  for (const p of NODEW) {
+    const dx = v.x - p.x, dz = v.z - p.z, r = Math.hypot(dx, dz);
+    if (r < JUNCTION_R + 0.5 && r > 1e-3) { const k = (JUNCTION_R - 0.02) / r; v.x = p.x + dx * k; v.z = p.z + dz * k; return true; }
   }
   return false;
 }
@@ -140,6 +176,7 @@ export function clampWalk(v, laneOK = null) {
   }
   const n = nearestStreet(v.x, v.z, _ns);
   if (n.d < KERB_U && !canCross(v.x, v.z) && !(laneOK && laneOK(v.x, v.z))) {
+    if (backOntoCrossing(v)) return v; // stepped off the side of a crossing mid-road: slide along it, never pop back
     let dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz);
     if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
     v.x = n.x + dx / d * KERB_U; v.z = n.z + dz / d * KERB_U;
@@ -708,14 +745,15 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   const _v = new THREE.Vector3(), _bc = new THREE.Color();
   const world = {
     scene, places, lamps, trees, houses, walls, flowerSpots, signs, groundY, walkable, clampWalk, nearestStreet, nearJunction, park: PARK, hill: HILL, inPark: inParkW, PAVE_HW,
-    get tod() { return cur.id; }, setTod, crossings: CROSSINGS, onCrossing, canCross, nearestCrossing,
+    get tod() { return cur.id; }, setTod, crossings: CROSSINGS, onCrossing, canCross, nearestCrossing, KERB_U,
     // a mid-street zebra crossing (an event's: the café's bowl across the road). at: a point on the road; ax, az: unit
     // along the street. Lives until the walk ends.
     addCrossing(at, ax, az) {
       const c = { x: at.x, z: at.z, ax, az, hw: 0.6, hl: ROAD_HW + 0.6 + 0.6, paintHalf: ROAD_HW + 0.1, extra: true };
       // a crossing already close by (a junction's) does the job: never paint one over another
-      const near = CROSSINGS.find(o => Math.hypot(o.x - c.x, o.z - c.z) < (o.paintHalf || ROAD_HW) + 3.5); if (near) return near;
-      CROSSINGS.push(c);
+      // a straight mid-street crossing right there already does the job (never paint one over another)
+      const near = CROSSINGS.find(o => o.mid && Math.hypot(o.x - c.x, o.z - c.z) < 6); if (near) return near;
+      CROSSINGS.push(c); crossVer++;
       const g = paintZebra(new Geo(), c, 0.062), m = new THREE.Mesh(track(g.build()), matSolid); m.receiveShadow = true; scene.add(m);
       return c;
     },
@@ -779,7 +817,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       }
     },
     dispose() {
-      CROSSINGS.length = BASE_CROSSINGS; // drop this walk's mid-street crossings
+      CROSSINGS.length = BASE_CROSSINGS; crossVer++; // drop this walk's mid-street crossings
       for (const o of disposables) o.dispose && o.dispose();
       disposables.length = 0;
       disposePrims();
