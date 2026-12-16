@@ -39,18 +39,24 @@ const report = (name, ok, detail) => { if (!ok) fails++; console.log(`${ok ? 'PA
 const st = args.static === '0' ? null : await page.evaluate(async () => {
   const W = await import('/js/walk3d/world.js'), N = await import('/js/walk3d/nav.js'), town = await import('/js/walk/town.js');
   const r = { arms: 0, armsCovered: 0, armsOldPainted: 0, crossings: W.CROSSINGS.length, crossFail: [], edgeFail: [], edges: 0 };
-  // 1) arms covered by a crossing (and how many the old rule painted: it skipped every arm in a tight pair)
+  // 1) every street that meets a junction has its own crossing there (the old rule painted none on either of two
+  //    streets meeting at a tight angle), both ends of it on clear pavement, and no two crossings' paint touching
+  r.overlaps = []; r.badEnds = [];
   for (const [id, n] of Object.entries(town.NODES)) {
     const w = W.toWorld(n.x, n.y);
     const dirs = (town.ADJ[id] || []).map(m => { const q = town.edgePoint(id, m, 0.05), qw = W.toWorld(q.x, q.y); return Math.atan2(qw.x - w.x, qw.z - w.z); });
-    for (const da of dirs) {
+    for (const [k, m] of (town.ADJ[id] || []).entries()) {
       r.arms++;
-      if (!dirs.some(db => db !== da && Math.abs(Math.atan2(Math.sin(db - da), Math.cos(db - da))) < 0.95)) r.armsOldPainted++;
-      // a crossing at this node whose band spans this arm's road
-      const tx = Math.sin(da), tz = Math.cos(da);
-      const ok = W.CROSSINGS.filter(c => c.node === id).some(c => { const ex = w.x + tx * (W.CROSS_D + 1), ez = w.z + tz * (W.CROSS_D + 1); return W.onCrossing ? Math.abs((ex - c.x) * c.az - (ez - c.z) * c.ax) < c.paintHalf + 0.3 && Math.abs((ex - c.x) * c.ax + (ez - c.z) * c.az) < 3 : false; });
-      if (ok) r.armsCovered++;
+      const da = dirs[k]; if (!dirs.some(db => db !== da && Math.abs(Math.atan2(Math.sin(db - da), Math.cos(db - da))) < 0.95)) r.armsOldPainted++;
+      if (W.CROSSINGS.some(c => c.node === id && c.edge === town.edgeKey(id, m))) r.armsCovered++;
     }
+  }
+  const seg = (c) => { const nx = -c.az, nz = c.ax, L = c.paintHalf + 0.3; return [{ x: c.x + nx * L, z: c.z + nz * L }, { x: c.x - nx * L, z: c.z - nz * L }]; };
+  const sd = (a, b, c, d) => { const pd = (p, q, r2) => { const dx = r2.x - q.x, dz = r2.z - q.z, l2 = dx * dx + dz * dz || 1; let t = ((p.x - q.x) * dx + (p.z - q.z) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; return Math.hypot(p.x - q.x - dx * t, p.z - q.z - dz * t); }; const o = (p, q, r2) => (q.x - p.x) * (r2.z - p.z) - (q.z - p.z) * (r2.x - p.x); if (o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0) return 0; return Math.min(pd(a, c, d), pd(b, c, d), pd(c, a, b), pd(d, a, b)); };
+  for (let i = 0; i < W.CROSSINGS.length; i++) {
+    const c = W.CROSSINGS[i], [A, B] = seg(c);
+    for (const e of [A, B]) { const nx = -c.az, nz = c.ax, sg = Math.sign((e.x - c.x) * nx + (e.z - c.z) * nz), q = { x: c.x + nx * sg * (W.KERB_U + 0.6), z: c.z + nz * sg * (W.KERB_U + 0.6) }; if (W.nearestStreet(q.x, q.z, {}).d < W.KERB_U || !W.walkable(q.x, q.z)) r.badEnds.push(c.node || 'mid'); }
+    for (let j = i + 1; j < W.CROSSINGS.length; j++) { const [C2, D2] = seg(W.CROSSINGS[j]); if (sd(A, B, C2, D2) < 1.2) r.overlaps.push((c.node || 'mid') + '/' + (W.CROSSINGS[j].node || 'mid')); }
   }
   // 2) each crossing: kerb to kerb on foot
   for (const c of W.CROSSINGS) {
@@ -59,15 +65,27 @@ const st = args.static === '0' ? null : await page.evaluate(async () => {
     const p = N.navPath(A, (x, z) => Math.hypot(x - B.x, z - B.z) < 0.9, { radius: 14, step: 0.4 });
     if (!p) r.crossFail.push({ node: c.node, x: +c.x.toFixed(1), z: +c.z.toFixed(1) });
   }
-  // 3) both pavements of every street are linked (mid-street, one side to the other)
+  // 3) both pavements of every street link up, and never by a silly detour: from points every 5 m along every street
+  //    (both sides), the legal way straight across is at most twice the walk to the nearest crossing + 10 m
+  r.detours = []; r.samples = 0; r.worst = 0;
+  const crossPts = W.CROSSINGS.map(c => ({ x: c.x, z: c.z })).concat(Object.values(town.NODES).map(n => W.toWorld(n.x, n.y)));
   for (const [a, b] of town.EDGES) {
     r.edges++;
-    const p0 = W.toWorld(town.edgePoint(a, b, 0.48).x, town.edgePoint(a, b, 0.48).y), p1 = W.toWorld(town.edgePoint(a, b, 0.52).x, town.edgePoint(a, b, 0.52).y);
-    const dx = p1.x - p0.x, dz = p1.z - p0.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
-    const A = { x: p0.x + nx * W.WALK_U, z: p0.z + nz * W.WALK_U }, B = { x: p0.x - nx * W.WALK_U, z: p0.z - nz * W.WALK_U };
-    if (!N.passable(A.x, A.z) || !N.passable(B.x, B.z)) continue; // a pavement that is not there (coast road)
-    const p = N.navPath(A, (x, z) => Math.hypot(x - B.x, z - B.z) < 1.0, { radius: Math.max(40, town.edgeLen(a, b) * W.S * 0.6 + 15), step: 0.6 });
-    if (!p) r.edgeFail.push(a + b); else r.maxDetour = Math.max(r.maxDetour || 0, p.reduce((s, q, i) => s + (i ? Math.hypot(q.x - p[i - 1].x, q.z - p[i - 1].z) : Math.hypot(q.x - A.x, q.z - A.z)), 0));
+    const L = town.edgeLen(a, b) * W.S;
+    for (let d = 3; d < L - 3; d += 5) for (const side of [1, -1]) {
+      const t = d / L, q0 = town.edgePoint(a, b, t), q1 = town.edgePoint(a, b, Math.min(1, t + 0.01)), p0 = W.toWorld(q0.x, q0.y), p1 = W.toWorld(q1.x, q1.y);
+      const dx = p1.x - p0.x, dz = p1.z - p0.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l * side, nz = dx / l * side;
+      const A = { x: p0.x + nx * W.WALK_U, z: p0.z + nz * W.WALK_U }, B = { x: p0.x - nx * W.WALK_U, z: p0.z - nz * W.WALK_U };
+      if (!N.passable(A.x, A.z) || !N.passable(B.x, B.z) || W.nearestStreet(A.x, A.z, {}).d < W.KERB_U || W.nearestStreet(B.x, B.z, {}).d < W.KERB_U) continue;
+      r.samples++;
+      const p = N.navPath(A, (x, z) => Math.hypot(x - B.x, z - B.z) < 1.0, { hint: B });
+      if (!p) { r.edgeFail.push(a + b + '@' + Math.round(d)); continue; }
+      let len = 0, prev = A; for (const q of p) { len += Math.hypot(q.x - prev.x, q.z - prev.z); prev = q; }
+      const dc = Math.min(...crossPts.map(c => Math.hypot(c.x - A.x, c.z - A.z))), allow = 2 * dc + 10 + Math.hypot(B.x - A.x, B.z - A.z);
+      r.worst = Math.max(r.worst, len / allow);
+      if (len > allow) r.detours.push(`${a}${b}@${Math.round(d)}${side > 0 ? '+' : '-'}: ${Math.round(len)} m (crossing ${Math.round(dc)} m away)`);
+      r.maxDetour = Math.max(r.maxDetour || 0, len);
+    }
   }
   // 4) islands: flood fill the whole town
   const step = 0.8, X0 = -110, Z0 = -130, NX = Math.ceil(220 / step), NZ = Math.ceil(260 / step);
@@ -89,9 +107,10 @@ const st = args.static === '0' ? null : await page.evaluate(async () => {
   return r;
 });
 if (st) {
-report('every junction arm has a zebra crossing', st.armsCovered === st.arms, `${st.armsCovered}/${st.arms} arms (old rule painted ${st.armsOldPainted}/${st.arms}); ${st.crossings} crossings`);
+report('every street at every junction has its own zebra crossing', st.armsCovered === st.arms, `${st.armsCovered}/${st.arms} arms (old rule painted ${st.armsOldPainted}/${st.arms}); ${st.crossings} crossings`);
+report('no crossings painted over each other, both ends on clear pavement', !st.overlaps.length && !st.badEnds.length, `${st.overlaps.length ? 'overlaps ' + st.overlaps.join(' ') : ''} ${st.badEnds.length ? 'bad ends ' + st.badEnds.join(' ') : ''}`);
 report('every crossing can be walked kerb to kerb', !st.crossFail.length, st.crossFail.length ? JSON.stringify(st.crossFail) : '');
-report('both pavements of every street link up on foot', !st.edgeFail.length, `${st.edges} streets${st.edgeFail.length ? ', cut off: ' + st.edgeFail.join(' ') : ''}; longest detour ${Math.round(st.maxDetour || 0)} m`);
+report('across any street from anywhere: linked, and no silly detours', !st.edgeFail.length && !st.detours.length, `${st.samples} spots; ${st.edgeFail.length ? 'cut off: ' + st.edgeFail.join(' ') + '; ' : ''}${st.detours.length ? 'detours: ' + st.detours.slice(0, 6).join('; ') : 'worst ' + (st.worst * 100 | 0) + '% of the allowance'}`);
 // an island is only a trap if something can put you on it: every event spot sits on your own pavement or in the park
 // (checked live below), and clampWalk never lets you step onto one, so islands are listed for information
 console.log(`INFO  ground you can stand on: main area ${st.mainArea} m²${st.islands.length ? '; cut-off islands nothing can take you to (the sand past the grass verge of Shore Road): ' + JSON.stringify(st.islands) : ', no islands'}`);
@@ -241,6 +260,89 @@ if (args.live !== '0') {
     for (let i = 0; i < 70 && !back; i++) { add(a, await page.evaluate(() => window.__lc.sim(2, false))); t += 2; info = await page.evaluate(() => window.__lc.info()); if (info.lane < 1.5 && !info.rejoin) back = info; }
     report('far off the loop (' + Math.round(at.d) + ' m), hands off: walked back legally', !!back && clean(a), `in ${t}s ${tally(a)} ${JSON.stringify(back || info)}`);
   }
+  // F) out-and-back loop (A-E-H-E-A): standing on the far pavement short of the turnaround, hands off. The pavement you
+  //    come back along later is not where you should be now: you're walked over once (or it's fine where you are),
+  //    and the walk-back never fires over and over without moving you
+  for (const before of [25, 12, 4]) {
+    const r = await page.evaluate((before) => {
+      const D = window.__game.scene.debug; D.start(['A', 'E', 'H', 'E', 'A']); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9;
+      for (const ev of w.events) ev.started = ev.done = ev.skipped = true; w.evI = w.events.length;
+      const sH = w.track.nodeX[2] * W.PXM, s0 = sH - before, o = core.wp(w, s0, -W.WALK_U);
+      w.prog = w.lastProg = s0; w.opos.copy(o); w.dpos.set(o.x + 0.5, 0, o.z); w.leadTo = null; w.fingerLead = false; w.strayT = 0; w.rejoin = null; w.touchT = -99;
+      w.owner.hand(w.hand); w.leash.snapTo(w.hand, core.collarPt(w.d3, new THREE.Vector3()));
+      let starts = 0, was = false; const a = { jay: 0, n: 0, off: 0, snaps: 0 };
+      for (let k = 0; k < 40; k++) { const q = window.__lc.sim(1, false); for (const kk in a) a[kk] += q[kk]; if (w.rejoin && !was) starts++; was = !!w.rejoin; }
+      // ...then lead on: the walk carries on round the turnaround and home
+      const p0 = w.prog; for (let k = 0; k < 60 && !w.ending; k++) window.__lc.sim(1, true);
+      return { a, starts, laneNow: +core.laneDist(w, w.opos.x, w.opos.z).toFixed(2), gain: +(w.prog - p0).toFixed(1), ending: !!w.ending };
+    }, before);
+    report(`out-and-back, far pavement ${before} m before the turn, hands off: no walk-back loop, walk carries on`, r.starts <= 2 && clean(r.a) && (r.ending || r.gain > 40), `walk-backs ${r.starts}, ${tally(r.a)}, then +${r.gain} m${r.ending ? ' (home)' : ''}`);
+  }
+  // G) a bench offered while you stand across the road: you get to the seat over a crossing, or it lets you go;
+  //    never frozen on the kerb
+  {
+    const r = await page.evaluate(() => {
+      const D = window.__game.scene.debug; D.start(['A', 'C', 'E', 'B', 'A']); D.jump('bench'); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9;
+      const e = w.active, s = w.prog, o = core.wp(w, s - 1.3, -W.WALK_U), d = core.wp(w, s, -W.WALK_U + 0.3);
+      w.opos.copy(o); w.dpos.copy(d); w.leadTo = null; w.fingerLead = false;
+      w.owner.hand(w.hand); w.leash.snapTo(w.hand, core.collarPt(w.d3, new THREE.Vector3()));
+      e.phase = 'rest'; e.at = e.t; // you pressed "Rest"
+      const a = { jay: 0, n: 0, off: 0, snaps: 0 }; let t = 0;
+      for (; t < 60 && w.active === e; t += 1) { const q = window.__lc.sim(1, false); for (const kk in a) a[kk] += q[kk]; }
+      return { a, t, seated: !!e.seated, over: w.active !== e };
+    });
+    report('bench from across the road: over to the seat (or let go), never frozen', r.over && clean(r.a), `${r.seated ? 'sat down' : 'gave up'}, moment over in ${r.t}s, ${tally(r.a)}`);
+  }
+  // H) "which way?" at a junction, picked with real touches (finger down on the screen and held down a street), from
+  //    either pavement: the street you point down is the one you get
+  {
+    const rows = []; let bad = 0;
+    for (const trial of [0, 1, 2, 3]) for (const k of [0, 1]) for (const side of [1, -1]) {
+      const r = await page.evaluate(({ trial, k, side }) => {
+        const ROUTES = [['A', 'C', 'F', 'I', 'H', 'E', 'A'], ['A', 'B', 'D', 'G', 'H', 'E', 'A'], ['A', 'E', 'G', 'K', 'L', 'H', 'E', 'A'], ['A', 'C', 'E', 'H', 'I', 'F', 'C', 'A']];
+        const D = window.__game.scene.debug; D.start(ROUTES[trial]); const w0 = D.w; w0.flopCD = 1e9; w0.whiffT = 1e9;
+        D.jump('fork'); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9; const e = w.active;
+        if (!e || e.type !== 'fork') return { skip: true };
+        __run.camSnap(w);
+        const opt = e.opts[k], E = town.edgePoint, L = town.edgeLen(opt.path[0], opt.path[1]) * W.S;
+        const at = (m) => { const t = Math.min(0.8, m / L), p = E(opt.path[0], opt.path[1], t), q = E(opt.path[0], opt.path[1], Math.min(0.85, t + 0.02)), a = W.toWorld(p.x, p.y), b = W.toWorld(q.x, q.y), tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1; return new THREE.Vector3(a.x - tz / l * W.WALK_U * side, 0, a.z + tx / l * W.WALK_U * side); };
+        // the finger goes on that street's pavement where it shows on screen (7-16 m down it); if none of it is on
+        // screen from here, the finger is put on the ground there directly (as a drag that ended there would)
+        const onScreen = () => { for (const m of [16, 13, 10, 8, 7]) { const v = at(m), p = core.scr(new THREE.Vector3(v.x, w.world.groundY(v.x, v.z), v.z)); if (!p.behind && p.x > 10 && p.x < 530 && p.y > 240 && p.y < 1100) return p; } return null; };
+        let p = onScreen(), touch = !!p, picked = null;
+        if (touch) __run.walkDown(w, { x: p.x, y: p.y, id: 1 });
+        for (let i = 0; i < 40 && picked == null; i++) {
+          if (touch) { const q = onScreen(); if (q) { p = q; __run.walkMove(w, { x: p.x, y: p.y, id: 1 }); } }
+          else { w.fingerLead = true; w.finger = null; w.leadTo = at(16); w.touchT = w.t; }
+          window.__lc.sim(0.25, false); if (e.finish) picked = e.choice;
+        }
+        if (touch) __run.walkUp(w, { x: p.x, y: p.y, id: 1 }); else w.fingerLead = false;
+        return { labels: e.opts.map(o => o.label), want: k, picked, side, touch };
+      }, { trial, k, side });
+      if (r.skip) { rows.push('skip'); continue; }
+      if (r.picked !== r.want) bad++;
+      rows.push(`${r.labels[r.want]}(${r.side > 0 ? 'near' : 'far'}${r.touch ? ', touch' : ''})→${r.picked == null ? 'none' : r.labels[r.picked]}`);
+    }
+    report('which way? the street you point down (either pavement, real touches) is the one you get', !bad && rows.some(x => x !== 'skip'), rows.join(', '));
+  }
+  // I) a moment comes up while you're on the far pavement (hands off): it plays out and you end up back on your lane
+  {
+    const rows = []; let bad = 0;
+    for (const ty of ['find', 'friend', 'poop', 'sniff', 'puddle', 'gift', 'water']) {
+      const r = await page.evaluate((ty) => {
+        const D = window.__game.scene.debug; D.start(); D.w.dog.needs.thirst = 25; D.jump(ty); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9;
+        const s = w.prog, o = core.wp(w, s - 1.3, -W.WALK_U), d = core.wp(w, s, -W.WALK_U + 0.3);
+        w.opos.copy(o); w.dpos.copy(d); w.leadTo = null; w.fingerLead = false; w.touchT = -99;
+        w.owner.hand(w.hand); w.leash.snapTo(w.hand, core.collarPt(w.d3, new THREE.Vector3()));
+        const e = w.active, a = { jay: 0, n: 0, off: 0, snaps: 0 }; let t = 0, endT = null;
+        for (; t < 120; t += 1) { const q = window.__lc.sim(1, false); for (const kk in a) a[kk] += q[kk]; if (endT == null && w.active !== e) endT = t; if (endT != null && !w.rejoin && core.laneDist(w, w.opos.x, w.opos.z) < 1.7) break; }
+        return { a, endT, t, laneNow: +core.laneDist(w, w.opos.x, w.opos.z).toFixed(1) };
+      }, ty);
+      const ok = r.endT != null && r.laneNow < 1.7 && !r.a.jay && !r.a.off; if (!ok) bad++;
+      rows.push(`${ty}: ${ok ? 'ok' : 'FAIL'} (ends ${r.endT ?? '-'}s, on lane by ${r.t}s${r.a.jay || r.a.off ? ', ' + tally(r.a) : ''})`);
+    }
+    report('moments that start while you are across the road play out and you get back', !bad, rows.join('; '));
+  }
   // B) dropped on the far pavement / in the park, standing still
   for (const kind of ['across', 'park']) {
     await page.evaluate(() => window.__game.scene.debug.start());
@@ -274,7 +376,7 @@ if (args.shots && args.live !== '0') {
 }
 if (args.live !== '0') {
   const ns = await page.evaluate(async () => (await import('/js/walk3d/nav.js')).navStats);
-  report('path searches are cheap', ns.maxMs < 60, `${ns.calls} searches, mean ${(ns.ms / Math.max(1, ns.calls)).toFixed(1)} ms, max ${ns.maxMs.toFixed(1)} ms (headless desktop)`);
+  report('path searches are cheap', ns.maxMs < 60, `${ns.calls} searches, mean ${(ns.ms / Math.max(1, ns.calls)).toFixed(1)} ms, max ${ns.maxMs.toFixed(1)}${ns.slowest ? ' ' + JSON.stringify(ns.slowest) : ''} ms (headless desktop)`);
 }
 if (errors.length) { console.log('CONSOLE ERRORS:\n' + errors.slice(0, 10).join('\n')); fails++; }
 if (args.v) console.log('snaps', JSON.stringify(await page.evaluate(() => window.__snapLog || [])));

@@ -11,10 +11,11 @@ import { audio } from '../audio.js';
 import { NEIGHBOURS, neighbourDog } from '../walk/people.js';
 import { Npc } from './npc.js';
 import { navPath } from './nav.js';
-import { laneGoal, laneHint, followPath } from './core.js';
+import { laneGoal, laneHint, followPath, walkTo, reachable } from './core.js';
 import { BAKER3D, BRAMBLE3D } from './people3d.js';
 import { wp, frameAt, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, countFriend, popItem, collectItem, loseItem, curNeeds, nameOf, dogNose, dogHead, flat, scr, V, onPave } from './core.js';
-import { WALK_U, PAVE_HW, ROAD_HW, inParkW } from './world.js';
+import { WALK_U, PAVE_HW, ROAD_HW, KERB_U, inParkW, streetDist } from './world.js';
+import { edgeKey } from '../walk/town.js';
 
 const SNIFF_FINDS = ['bottle_cap', 'button', 'pretty_rock', 'marble', 'acorn', 'feather'];
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
@@ -368,6 +369,7 @@ export const EV = {
   },
   // ---------------------------------------------------------------- Clover Park: off-leash zoomies with other dogs
   park: {
+    maxT: 150,
     pre: 0,
     hint: (w, e) => (e.phase === 'free' && !e.chase && (e.fetches || 0) < 1 && e.ball && e.ball.state === 'hand' && w.t - (e.lastTap || -9) > 2.5 ? 'throw' : null),
     // name tags ride just above each pal's own head (and only for pals in view), so a name always sits on its dog
@@ -505,11 +507,21 @@ export const EV = {
     meter: (w, e) => (e.phase === 'rest' ? { label: `Resting · ${e.pets || 0} cuddle${e.pets === 1 ? '' : 's'}`, v: (e.t - e.at) / 7, col: PAL.lilac } : null),
     bubble: (w, e) => (e.phase === 'ask' ? { at: e.pos.clone().setY(e.pos.y + 1.0), msg: `A bench at ${e.place}. Sit and rest a moment together?` } : null),
     update(w, e, dt) {
-      if (e.phase === 'ask') { w.look = e.pos; if (e.t > 16) return true; return; }
+      if (e.phase === 'ask') {
+        w.look = e.pos;
+        if (e.canReach == null) e.canReach = reachable(w, e.seat); // never offer a seat you can't get to
+        if (!e.canReach || e.t > 16) return true;
+        return;
+      }
       if (e.phase === 'rest') {
         holdOwner(w);
-        // walk to the bench, then sit; the dog settles at your feet
-        if (!e.seated) { w.ownerGoto = e.seat; if (flat(w.opos, e.seat) < 0.25) { e.seated = true; e.at = e.t; } return; }
+        // walk to the bench (over a crossing if you've wandered across the road), then sit; the dog settles at your feet
+        if (!e.seated) {
+          const st = walkTo(w, e, 'toSeat', e.seat, { r: 0.25, timeout: 25 });
+          if (st === 'there') { e.seated = true; e.at = e.t; }
+          else if (st === 'stuck') { floater(w, "Let's rest another time", null, PAL.cocoa); w.prompt = null; return true; }
+          return;
+        }
         w.ownerSit = { at: e.seat, yaw: e.m.rotation.y };
         w.dogPin = e.feet; w.dogPinSpeed = 1.2; if (flat(w.dpos, e.feet) < 0.2) { setAct(w, e.petT && w.t - e.petT < 1.2 ? 'sit' : (e.t - e.at > 3.5 ? 'lie' : 'sit')); w.dogFace = e.seat; }
         w.expr = 'blissful'; w.wag = 0.6; w.look = w.owner.head(_w);
@@ -536,12 +548,18 @@ export const EV = {
       const nosePt = e.dirs[e.nose]; w.look = V(e.node.x + nosePt.x * 6, e.node.y, e.node.z + nosePt.z * 6);
       if (Math.floor(e.t * 1.2) !== Math.floor((e.t - dt) * 1.2) && e.t < 6) floater(w, 'sniff sniff', null, PAL.cocoa);
       if (!w.fingerLead && !w.leadTo) attract(w, V(e.node.x + nosePt.x * 3, 0, e.node.z + nosePt.z * 3), 0.35, 0.2);
-      // walking down one of the streets picks it
-      const dx = w.dpos.x - e.node.x, dz = w.dpos.z - e.node.z, d = Math.hypot(dx, dz);
-      if (d > 5.5) {
-        let best = -1, bd = 0.55; e.dirs.forEach((v, i) => { const dot = (dx * v.x + dz * v.z) / d; if (dot > bd) { bd = dot; best = i; } });
-        if (best >= 0) return w.takeFork(e, best, true);
-      }
+      // pointing down one of the streets (a finger on it, either pavement), or you walking off down it, picks it: the
+      // street goes by where you point and where you are, never by where the dog's nose happens to be
+      if (!e.keys) e.keys = e.opts.map(o => edgeKey(o.path[0], o.path[1]));
+      const pickAt = (p, min) => {
+        if (!p || Math.hypot(p.x - e.node.x, p.z - e.node.z) < min) return -1;
+        // on (or by) exactly one of the streets on offer; where two pavements overlap near the corner, wait until it's clear
+        const on = e.keys.map((k, i) => (streetDist(p.x, p.z, k) < PAVE_HW + 0.4 ? i : -1)).filter(i => i >= 0);
+        return on.length === 1 ? on[0] : -1;
+      };
+      let k = (w.fingerLead || w.leadTo) ? pickAt(w.leadTo, 6) : -1;
+      if (k < 0 && w.world.nearestStreet(w.opos.x, w.opos.z, {}).d >= KERB_U) k = pickAt(w.opos, 5.5);
+      if (k >= 0) return w.takeFork(e, k, true);
       if (e.t > 14) return w.takeFork(e, e.planned, false, true);
     },
     cleanup(w, e) { w.props.remove(e.sign); },

@@ -38,8 +38,8 @@ export function lineClear(a, b, extra = null) {
 
 // A* from `from` to the nearest cell where isGoal(x, z) holds. hint {x, z}: where the goal roughly is (guides the
 // search; leave it out for a plain breadth-first flood). Returns simplified {x, z} waypoints ending on the goal, or null.
-export function navPath(from, isGoal, { hint = null, maxCells = 60000 } = {}) {
-  const t0 = performance.now(); grid();
+export function navPath(from, isGoal, { hint = null, maxCells = 30000 } = {}) {
+  const t0 = performance.now(); grid(); let n = 0;
   const ci = (x) => Math.round((x - X0) / STEP), cj = (z) => Math.round((z - Z0) / STEP);
   let si = ci(from.x), sj = cj(from.z);
   if (!open(si, sj)) { // you may be standing a hair over a kerb: start from the nearest open cell
@@ -54,7 +54,7 @@ export function navPath(from, isGoal, { hint = null, maxCells = 60000 } = {}) {
   const heap = []; const push = (f, k) => { heap.push([f, k]); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
   const k0 = sj * NX + si; g.set(k0, 0); push(h(si, sj), k0);
-  let goal = -1, n = 0;
+  let goal = -1;
   while (heap.length && n < maxCells) {
     const [, k] = pop(); if (closed.has(k)) continue; closed.add(k); n++;
     const i = k % NX, j = (k - i) / NX;
@@ -79,5 +79,5 @@ export function navPath(from, isGoal, { hint = null, maxCells = 60000 } = {}) {
   for (let i = 1; i < raw.length; i++) if (!lineClear(a, raw[i])) { out.push(raw[i - 1]); a = raw[i - 1]; }
   out.push(raw[raw.length - 1]);
   return done(out);
-  function done(r) { const ms = performance.now() - t0; navStats.calls++; navStats.ms += ms; navStats.last = ms; navStats.maxMs = Math.max(navStats.maxMs, ms); return r; }
+  function done(r) { const ms = performance.now() - t0; navStats.calls++; navStats.ms += ms; navStats.last = ms; if (ms > navStats.maxMs) { navStats.maxMs = ms; navStats.slowest = { from: [+from.x.toFixed(1), +from.z.toFixed(1)], hint: hint && [+hint.x.toFixed(1), +hint.z.toFixed(1)], found: !!r, cells: n }; } return r; }
 }
