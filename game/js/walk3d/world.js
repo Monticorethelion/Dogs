@@ -44,17 +44,39 @@ for (const [a, b] of town.EDGES) {
   EDGEPTS[k] = { a, b, pts };
   for (let i = 1; i < pts.length; i++) SEGS.push({ ax: pts[i - 1].x, az: pts[i - 1].z, bx: pts[i].x, bz: pts[i].z, key: k });
 }
-// nearest point on any street centreline
-export function nearestStreet(x, z, out = {}) {
-  let best = 1e18;
-  for (const s of SEGS) {
-    const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz || 1;
-    let t = ((x - s.ax) * dx + (z - s.az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const px = s.ax + dx * t, pz = s.az + dz * t, d = (x - px) ** 2 + (z - pz) ** 2;
-    if (d < best) { best = d; out.x = px; out.z = pz; out.key = s.key; }
+// nearest point on any street centreline (exact; a bucket grid makes the common, near-a-street case cheap: it runs
+// several times a frame for clamping and thousands of times for a path search)
+const NB = 8, NB_R = 12, NBX0 = -130, NBZ0 = -150, NBW = Math.ceil(260 / NB), NBH = Math.ceil(300 / NB);
+const BUCKETS = new Array(NBW * NBH);
+function segD2(s, x, z, out) {
+  const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz || 1;
+  let t = ((x - s.ax) * dx + (z - s.az) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const px = s.ax + dx * t, pz = s.az + dz * t; if (out) { out.px = px; out.pz = pz; }
+  return (x - px) ** 2 + (z - pz) ** 2;
+}
+{
+  const reach = NB_R + NB * 0.7072, _o = {};
+  for (let j = 0; j < NBH; j++) for (let i = 0; i < NBW; i++) {
+    const cx = NBX0 + (i + 0.5) * NB, cz = NBZ0 + (j + 0.5) * NB;
+    BUCKETS[j * NBW + i] = SEGS.filter(sg => segD2(sg, cx, cz, _o) <= reach * reach);
   }
+}
+const _sp = {};
+function scan(list, x, z, out) {
+  let best = 1e18;
+  for (const sg of list) { const d = segD2(sg, x, z, _sp); if (d < best) { best = d; out.x = _sp.px; out.z = _sp.pz; out.key = sg.key; } }
+  return best;
+}
+export function nearestStreet(x, z, out = {}) {
+  const i = Math.floor((x - NBX0) / NB), j = Math.floor((z - NBZ0) / NB);
+  let best = 1e18;
+  if (i >= 0 && j >= 0 && i < NBW && j < NBH) best = scan(BUCKETS[j * NBW + i], x, z, out);
+  if (best > NB_R * NB_R) best = scan(SEGS, x, z, out);
   out.d = Math.sqrt(best); return out;
 }
+// distance from a point to one street's centreline (by its edge key)
+const SEGS_BY_KEY = {}; for (const sg of SEGS) (SEGS_BY_KEY[sg.key] = SEGS_BY_KEY[sg.key] || []).push(sg);
+export function streetDist(x, z, key) { const l = SEGS_BY_KEY[key]; return l ? Math.sqrt(scan(l, x, z, {})) : 1e9; }
 const _ns = {};
 export function walkable(x, z) {
   if (beachK(x, z) > -2) return false;
@@ -66,6 +88,124 @@ const NODEW = Object.values(town.NODES).map(n => toWorld(n.x, n.y));
 export const CROSS_D = ROAD_HW * 1.25 + 1.5, JUNCTION_R = CROSS_D + 1.0;
 export function nearJunction(x, z, r = JUNCTION_R) { for (const p of NODEW) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r && Math.hypot(p.x - x, p.z - z) < r) return true; return false; }
 export const KERB_U = ROAD_HW + 0.34;
+// zebra crossings: every junction arm gets one (arms meeting at a tight angle share a wider one), plus any mid-street
+// crossing an event adds (the café's bowl across the road). A crossing is a band you may walk over the road on.
+//   {x, z: centre on the road; ax, az: unit along the street; hw: half width along the street; hl: half length across}
+export const CROSSINGS = [];
+let crossVer = 0; export const crossingsVersion = () => crossVer; // bumps when an event adds one (path caches reset)
+const CROSS_SLACK = 0.9; // a little give either side of the paint, so you can cut the corner a touch
+export function onCrossing(x, z) {
+  for (const c of CROSSINGS) {
+    const dx = x - c.x, dz = z - c.z;
+    if (Math.abs(dx * c.ax + dz * c.az) < c.hw + CROSS_SLACK && Math.abs(dx * c.az - dz * c.ax) < c.hl) return true;
+  }
+  return false;
+}
+// on the road just past the side of a crossing's band (or a junction's circle): put the point back on its edge,
+// keeping how far across you are, so a diagonal drag slides over the crossing instead of snapping to a kerb
+function backOntoCrossing(v) {
+  for (const c of CROSSINGS) {
+    const dx = v.x - c.x, dz = v.z - c.z, along = dx * c.ax + dz * c.az, across = dx * c.az - dz * c.ax, edge = c.hw + CROSS_SLACK;
+    if (Math.abs(across) < c.hl && Math.abs(along) < edge + 0.5) {
+      const a = Math.sign(along) * (edge - 0.02);
+      v.x = c.x + c.ax * a + c.az * across; v.z = c.z + c.az * a - c.ax * across; return true;
+    }
+  }
+  for (const p of NODEW) {
+    const dx = v.x - p.x, dz = v.z - p.z, r = Math.hypot(dx, dz);
+    if (r < JUNCTION_R + 0.5 && r > 1e-3) { const k = (JUNCTION_R - 0.02) / r; v.x = p.x + dx * k; v.z = p.z + dz * k; return true; }
+  }
+  return false;
+}
+// a junction and its arm crossings are one crossable area: the bit of road between the junction's circle and each arm's
+// zebra (an arm's crossing sits a few metres out when streets meet at a tight angle) is open too, so the rules match
+// what you'd expect from the paint and there's never a blocked sliver to get pinned in
+function inApron(x, z) {
+  for (const c of CROSSINGS) {
+    if (!c.node || c.extra) continue;
+    const N = c.N; if (Math.abs(x - N.x) > c.d + 4 || Math.abs(z - N.z) > c.d + 4) continue;
+    if (Math.hypot(x - N.x, z - N.z) < c.d + c.hw && streetDist(x, z, c.edge) < KERB_U + 0.05) return true;
+  }
+  return false;
+}
+export const canCross = (x, z) => nearJunction(x, z) || onCrossing(x, z) || inApron(x, z);
+// nearest crossing to a point: {c, d}
+export function nearestCrossing(x, z) {
+  let best = null, bd = 1e9;
+  for (const c of CROSSINGS) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
+  return { c: best, d: bd };
+}
+// per junction: one crossing per street that meets it, as close in as it can go while both of its ends land on clear
+// pavement (never in the next street's road, which happens near the node when two streets meet at a tight angle) and
+// it stays clear of the other crossings at that junction (no stripes painted over each other)
+function segSegD(a, b, c, d) { // distance between segments ab and cd (2D, x/z)
+  const pd = (p, q, r) => { const dx = r.x - q.x, dz = r.z - q.z, l2 = dx * dx + dz * dz || 1; let t = ((p.x - q.x) * dx + (p.z - q.z) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; return Math.hypot(p.x - q.x - dx * t, p.z - q.z - dz * t); };
+  const o = (p, q, r) => (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x);
+  if (o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0) return 0;
+  return Math.min(pd(a, c, d), pd(b, c, d), pd(c, a, b), pd(d, a, b));
+}
+function edgeFrom(node, other) { // the street's centreline points, starting at `node`, with running length
+  const E = EDGEPTS[town.edgeKey(node, other)], pts = E.a === node ? E.pts : E.pts.slice().reverse(), cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+  return { pts, cum, L: cum[cum.length - 1], key: town.edgeKey(node, other) };
+}
+function alongEdge(e, d) {
+  let i = 1; while (i < e.pts.length - 1 && e.cum[i] < d) i++;
+  const a = e.pts[i - 1], b = e.pts[i], t = Math.min(1, (d - e.cum[i - 1]) / Math.max(1e-6, e.cum[i] - e.cum[i - 1])), dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+  return { x: a.x + dx * t, z: a.z + dz * t, ax: dx / l, az: dz / l };
+}
+function crossingArms() {
+  const out = [];
+  for (const [id] of Object.entries(town.NODES)) {
+    const here = [];
+    for (const m of town.ADJ[id] || []) {
+      const e = edgeFrom(id, m), half = ROAD_HW + 0.1, reachEnd = KERB_U + 0.6;
+      let pick = null, fallback = null;
+      for (let d = CROSS_D; d <= Math.min(26, e.L * 0.42); d += 0.4) {
+        const p = alongEdge(e, d), nx = -p.az, nz = p.ax;
+        const A = { x: p.x + nx * reachEnd, z: p.z + nz * reachEnd }, B = { x: p.x - nx * reachEnd, z: p.z - nz * reachEnd };
+        const clearEnds = [A, B].every(q => nearestStreet(q.x, q.z, {}).d >= KERB_U + 0.15 && walkable(q.x, q.z));
+        if (!clearEnds) continue;
+        if (!fallback) fallback = { p, d };
+        if (here.every(c => segSegD(A, B, c.A, c.B) > 1.8)) { pick = { p, d }; break; }
+      }
+      const PK = pick || fallback || { p: alongEdge(e, CROSS_D), d: CROSS_D }, P = PK.p, nx = -P.az, nz = P.ax;
+      const c = { node: id, N: e.pts[0], d: PK.d, edge: e.key, x: P.x, z: P.z, ax: P.ax, az: P.az, hw: 0.6, hl: half + 0.6 + 0.6, paintHalf: half,
+        A: { x: P.x + nx * (KERB_U + 0.6), z: P.z + nz * (KERB_U + 0.6) }, B: { x: P.x - nx * (KERB_U + 0.6), z: P.z - nz * (KERB_U + 0.6) } };
+      here.push(c); out.push(c);
+    }
+  }
+  return out;
+}
+// is (x, z) on the paint of a crossing (pad: extra margin)? kerb lines and centre dashes stop there
+export function inCrossPaint(x, z, pad = 0.3) {
+  for (const c of CROSSINGS) { const dx = x - c.x, dz = z - c.z; if (Math.abs(dx * c.ax + dz * c.az) < c.hw + pad && Math.abs(dx * c.az - dz * c.ax) < c.paintHalf + 0.6 + pad) return true; }
+  return false;
+}
+// stripes of a zebra crossing into a Geo builder (white bars along the street, spaced across it)
+export function paintZebra(g, c, y0 = 0.058) {
+  const nx = -c.az, nz = c.ax, K = Math.max(3, Math.floor((c.paintHalf - 0.22) / 0.74));
+  for (let k = -K; k <= K; k++) {
+    const u0 = k * 0.74 - 0.22, u1 = u0 + 0.44, a0 = -c.hw, a1 = c.hw;
+    const P4 = (a, u) => { const x = c.x + c.ax * a + nx * u, z = c.z + c.az * a + nz * u; return [x, groundY(x, z) + y0, z]; };
+    g.ribbon([[P4(a0, u0), P4(a0, u1)], [P4(a1, u0), P4(a1, u1)]], '#f7f1e6');
+  }
+  return g;
+}
+for (const c of crossingArms()) CROSSINGS.push(c);
+// and on longer streets, a crossing part way along too (every ~40 m), so the other pavement is never a long way round
+for (const E of Object.values(EDGEPTS)) {
+  const pts = E.pts, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+  const L = cum[cum.length - 1], n = Math.floor(L / 40);
+  for (let k = 1; k <= n; k++) {
+    const at = L * k / (n + 1); let i = 1; while (i < pts.length - 1 && cum[i] < at) i++;
+    const a = pts[i - 1], b = pts[i], t = (at - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]), dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+    const x = a.x + dx * t, z = a.z + dz * t;
+    if (nearJunction(x, z, 14) || CROSSINGS.some(c => Math.hypot(c.x - x, c.z - z) < 9)) continue;
+    CROSSINGS.push({ x, z, ax: dx / l, az: dz / l, hw: 0.6, hl: ROAD_HW + 1.2, paintHalf: ROAD_HW + 0.1, mid: true, edge: E.a < E.b ? town.edgeKey(E.a, E.b) : town.edgeKey(E.a, E.b) });
+  }
+}
+const BASE_CROSSINGS = CROSSINGS.length;
 // push a point back into the walkable area (slides along the pavement edge), and off the road except at crossings
 export function clampWalk(v, laneOK = null) {
   if (!walkable(v.x, v.z)) {
@@ -75,7 +215,8 @@ export function clampWalk(v, laneOK = null) {
     return v;
   }
   const n = nearestStreet(v.x, v.z, _ns);
-  if (n.d < KERB_U && !nearJunction(v.x, v.z) && !(laneOK && laneOK(v.x, v.z))) {
+  if (n.d < KERB_U && !canCross(v.x, v.z) && !(laneOK && laneOK(v.x, v.z))) {
+    if (backOntoCrossing(v)) return v; // stepped off the side of a crossing mid-road: slide along it, never pop back
     let dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz);
     if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
     v.x = n.x + dx / d * KERB_U; v.z = n.z + dz / d * KERB_U;
@@ -189,13 +330,14 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(L - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
       return { x: p.x, z: p.z, nx: -dz / l, nz: dx / l };
     });
-    const strip = (u0, u1, y, col, skipEnds = 0, jitter = 0) => {
+    const strip = (u0, u1, y, col, skipEnds = 0, jitter = 0, clip = false) => {
       let acc = 0;
       for (let i = 1; i < L; i++) {
         const a = frame[i - 1], b = frame[i];
         acc += Math.hypot(b.x - a.x, b.z - a.z);
         const total = (L - 1) * 1.6;
         if (skipEnds && (acc < skipEnds || acc > total - skipEnds)) continue;
+        if (clip) { const um = (u0 + u1) / 2, hit = (f) => inCrossPaint(f.x + f.nx * um, f.z + f.nz * um, 0.35); if (hit(a) || hit(b) || hit({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, nx: (a.nx + b.nx) / 2, nz: (a.nz + b.nz) / 2 })) continue; }
         const P4 = (f, u) => [f.x + f.nx * u, gy(f.x + f.nx * u, f.z + f.nz * u) + y, f.z + f.nz * u];
         const c = cellOf((a.x + b.x) / 2, (a.z + b.z) / 2).flat;
         const col2 = jitter ? new THREE.Color(col).offsetHSL(0, 0, (i % 2 ? 1 : -1) * jitter) : col;
@@ -204,11 +346,12 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
     };
     strip(-PAVE_HW, PAVE_HW, 0.03, C.pave, 0, 0.012);
     strip(-ROAD_HW, ROAD_HW, 0.045, C.road);
-    strip(ROAD_HW, ROAD_HW + 0.22, 0.06, C.kerb, 6.5);
-    strip(-ROAD_HW - 0.22, -ROAD_HW, 0.06, C.kerb, 6.5);
+    strip(ROAD_HW, ROAD_HW + 0.22, 0.06, C.kerb, 6.5, 0, true);
+    strip(-ROAD_HW - 0.22, -ROAD_HW, 0.06, C.kerb, 6.5, 0, true);
     // dashed centre line
     for (let i = 4; i < L - 4; i += 2) {
       const a = frame[i], b = frame[i + 1]; if (!b) break;
+      if (inCrossPaint(a.x, a.z, 0.4) || inCrossPaint(b.x, b.z, 0.4) || inCrossPaint((a.x + b.x) / 2, (a.z + b.z) / 2, 0.4)) continue; // no dashes through a zebra
       const c = cellOf(a.x, a.z).flat, P4 = (f, u) => [f.x + f.nx * u, gy(f.x, f.z) + 0.052, f.z + f.nz * u];
       c.ribbon([[P4(a, -0.07), P4(a, 0.07)], [P4(b, -0.07), P4(b, 0.07)]], '#f7efe0');
     }
@@ -217,19 +360,9 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
     const w = toWorld(n.x, n.y), c = cellOf(w.x, w.z).flat, y = gy(w.x, w.z);
     c.add(P.disc, { p: [w.x, y + 0.035, w.z], s: [PAVE_HW * 2.15, 1, PAVE_HW * 2.15] }, C.pave);
     c.add(P.disc, { p: [w.x, y + 0.05, w.z], s: [ROAD_HW * 2.5, 1, ROAD_HW * 2.5] }, C.road);
-    // a zebra crossing over every street that meets here
-    const dirs = (town.ADJ[id] || []).map(m => { const q = town.edgePoint(id, m, 0.05), qw = toWorld(q.x, q.y); return Math.atan2(qw.x - w.x, qw.z - w.z); });
-    for (const da of dirs) {
-      // streets meeting at a tight angle share one crossing (no stripes painted over each other)
-      if (dirs.some(db => db !== da && Math.abs(Math.atan2(Math.sin(db - da), Math.cos(db - da))) < 0.95)) continue;
-      const tx = Math.sin(da), tz = Math.cos(da), nx = -tz, nz = tx;
-      for (let k = -3; k <= 3; k++) {
-        const u0 = k * 0.74 - 0.22, u1 = u0 + 0.44, a0 = CROSS_D - 0.6, a1 = CROSS_D + 0.6;
-        const P4 = (a, u) => { const x = w.x + tx * a + nx * u, z = w.z + tz * a + nz * u; return [x, gy(x, z) + 0.058, z]; };
-        c.ribbon([[P4(a0, u0), P4(a0, u1)], [P4(a1, u0), P4(a1, u1)]], '#f7f1e6');
-      }
-    }
   }
+  // a zebra crossing over every street that meets a junction (tight arms share one wide crossing)
+  for (let i = 0; i < BASE_CROSSINGS; i++) { const c = CROSSINGS[i]; paintZebra(cellOf(c.x, c.z).flat, c); }
 
   // ---- places: anchors in the widest gap between a node's streets ----
   function gapDir(node) {
@@ -654,7 +787,20 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   const _v = new THREE.Vector3(), _bc = new THREE.Color();
   const world = {
     scene, places, lamps, trees, houses, walls, flowerSpots, signs, groundY, walkable, clampWalk, nearestStreet, nearJunction, park: PARK, hill: HILL, inPark: inParkW, PAVE_HW,
-    get tod() { return cur.id; }, setTod,
+    get tod() { return cur.id; }, setTod, crossings: CROSSINGS, onCrossing, canCross, nearestCrossing, KERB_U,
+    // a mid-street zebra crossing (an event's: the café's bowl across the road). at: a point on the road; ax, az: unit
+    // along the street. Lives until the walk ends.
+    addCrossing(at, ax, az) {
+      const c = { x: at.x, z: at.z, ax, az, hw: 0.6, hl: ROAD_HW + 0.6 + 0.6, paintHalf: ROAD_HW + 0.1, extra: true };
+      // a crossing already close by (a junction's) does the job: never paint one over another
+      // a straight mid-street crossing right there already does the job (never paint one over another)
+      const near = CROSSINGS.find(o => Math.hypot(o.x - c.x, o.z - c.z) < 8); if (near) return near;
+      CROSSINGS.push(c); crossVer++;
+      const g = new Geo(), nx = -az, nz = ax, P4 = (a, u) => { const x = c.x + ax * a + nx * u, z = c.z + az * a + nz * u; return [x, groundY(x, z) + 0.056, z]; };
+      g.ribbon([[P4(-c.hw - 0.5, -ROAD_HW), P4(-c.hw - 0.5, ROAD_HW)], [P4(c.hw + 0.5, -ROAD_HW), P4(c.hw + 0.5, ROAD_HW)]], C.road); // tarmac over the centre dashes
+      paintZebra(g, c, 0.062); const m = new THREE.Mesh(track(g.build()), matSolid); m.receiveShadow = true; scene.add(m);
+      return c;
+    },
     // focus: the dog's position (shadows, lamp pools and culling follow it)
     update(dt, focus, camera) {
       time += dt;
@@ -715,6 +861,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       }
     },
     dispose() {
+      CROSSINGS.length = BASE_CROSSINGS; crossVer++; // drop this walk's mid-street crossings
       for (const o of disposables) o.dispose && o.dispose();
       disposables.length = 0;
       disposePrims();
