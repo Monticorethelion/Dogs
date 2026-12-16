@@ -20,6 +20,7 @@ import { makePerson, YOU, PASSERS } from './people3d.js';
 import { makeLeash } from './leash3d.js';
 import { Props } from './props3d.js';
 import { Npc } from './npc.js';
+import { navPath } from './nav.js';
 import { EV } from './events3d.js';
 import { makeCamBrain, camPos } from './cam3d.js';
 import { collarPt, PACE, DISP, V, wp, frameAt, scr, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, collectItem, curNeeds, nameOf, itemName, dogHead, flat, ease } from './core.js';
@@ -105,10 +106,14 @@ function conv(w, e) {
       let best = null;
       for (let ds = -12; ds <= 12; ds += 0.5) for (const side of [-1, 1]) {
         const s = pr.s + ds, p = wp(w, s, side * 4.4), ns = w.world.nearestStreet(p.x, p.z, {});
-        if (ns.d < ROAD_HW + 0.8 || ns.d > PAVE_HW - 0.3 || w.world.nearJunction(p.x, p.z, CROSS_D + 0.5)) continue;
-        const d = flat(p, door); if (!best || d < best.d) best = { d, p, s };
+        if (ns.d < ROAD_HW + 0.8 || ns.d > PAVE_HW - 0.3 || w.world.nearJunction(p.x, p.z, CROSS_D + 2.5)) continue;
+        const d = flat(p, door); if (!best || d < best.d) best = { d, p, s, side };
       }
-      if (best && best.d < 12) { e.s = Math.max(2, best.s); e.bowlAt = best.p; e.cafe = true; }
+      if (best && best.d < 12) {
+        e.s = Math.max(2, best.s); e.bowlAt = best.p; e.cafe = true;
+        // across the road: a zebra crossing right there, so you go over on it and come back on it
+        if (best.side < 0) e.crossS = best.s;
+      }
     }
   }
   return e;
@@ -146,7 +151,7 @@ export function walkUpdate(w, dt) {
   }
 
   // ---- moments ----
-  if (!w.active && !w.ending && !w.flop) {
+  if (!w.active && !w.ending && !w.flop && !w.rejoin) {
     if (!maybeFork(w)) {
       const e = w.events[w.evI];
       if (e && w.prog >= e.s - (EV[e.type].pre || 0)) {
@@ -179,6 +184,7 @@ export function walkUpdate(w, dt) {
     }
     if (w.ending > 6 || (w.homeAt && w.ending - w.homeAt > 2.2)) { w.hooks.finish(false); return; }
   }
+  strayCheck(w, dt);
   bodyUpdate(w, dt);
   moveOwner(w, dt);
   moveDog(w, dt);
@@ -220,6 +226,47 @@ function endEvent(w, e) {
   if (e.spotId && e.type !== 'friend' && e.type !== 'find') markSpot(e.spotId);
   if (e.k) e.k.leaving = true; if (e.npc && e.npc.goto) e.npc.done = true; if (e.who && e.who.goto) e.who.done = true;
   w.dogPin = null; w.dogPinSpeed = 0; w.ownerSit = null; w.dogFace = null; w.leashSlack = 0; w.squat = 0; w.spin = 0; w.offLeash = false;
+}
+
+// Never stranded: if you end up across the road from your loop (or off it, in a park or on the sand) and stop making
+// headway, a hint points to the nearest zebra crossing; leave it a few seconds (or come out of the café's bowl across
+// the road) and you both walk back over a crossing to your pavement on your own. Steering with a finger cancels it.
+function laneGoal(w) {
+  const s0 = w.prog - 8, s1 = w.prog + 30;
+  return (x, z) => { const pr = w.path.project(x, z, s0, s1); if (pr.d > 7) return false; const f = w.path.at(pr.s, {}), u = (x - f.x) * f.nx + (z - f.z) * f.nz; return Math.abs(u - WALK_U) < 0.9 && Math.abs(pr.d - Math.abs(u)) < 0.3 && !w.world.nearJunction(x, z); }; // (off a corner, the nearest point of the loop is the corner itself: not on the lane)
+}
+function laneU(w) { const pr = w.path.project(w.opos.x, w.opos.z, w.prog - 15, w.prog + 25), f = w.path.at(pr.s, {}); return (w.opos.x - f.x) * f.nx + (w.opos.z - f.z) * f.nz; }
+function strayWhere(w) {
+  const pr = w.path.project(w.opos.x, w.opos.z, w.prog - 15, w.prog + 25), f = w.path.at(pr.s, {});
+  const u = (w.opos.x - f.x) * f.nx + (w.opos.z - f.z) * f.nz;
+  if (pr.d > 11) return 'lost';
+  if (u < -1.2 && !w.world.nearJunction(w.opos.x, w.opos.z)) return 'across';
+  return null;
+}
+export function startRejoin(w) {
+  const pts = navPath(w.opos, laneGoal(w));
+  if (pts && pts.length) w.rejoin = { pts: pts.map(p => V(p.x, 0, p.z)), i: 0, t: 0 };
+  else { const f = frameAt(w, w.prog + 2); w.rejoin = { pts: [V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)], i: 0, t: 0, direct: true }; }
+  w.strayT = 0; w.leadTo = null;
+  return w.rejoin;
+}
+function strayCheck(w, dt) {
+  if (w.ending || w.offLeash || w.ownerSit) { w.rejoin = null; w.strayT = 0; w.stray = null; w.rejoinNow = false; return; }
+  if (w.rejoinNow && !w.active) { w.rejoinNow = false; if (strayWhere(w) || laneU(w) < ROAD_HW) { startRejoin(w); floater(w, 'Back over the crossing!', null, '#3c7a46'); } }
+  if (w.rejoin) {
+    const r = w.rejoin; r.t += dt;
+    if (w.fingerLead) { w.rejoin = null; w.strayT = 0; return; } // you're steering: your call
+    const p = r.pts[r.i];
+    w.ownerGoto = p; if (r.direct || r.t > 30) w.noClamp = true;
+    if (flat(w.opos, p) < 0.55) { r.i++; if (r.i >= r.pts.length) { w.rejoin = null; w.stray = null; } }
+    return;
+  }
+  if (w.active) { w.strayT = 0; w.stray = null; return; } // a moment is steering; its own ending brings you back
+  w.stray = strayWhere(w);
+  if (!w.stray) { w.strayT = 0; return; }
+  const moving = w.fingerLead || (w.leadTo && flat(w.leadTo, w.opos) > 0.4);
+  w.strayT = (w.strayT || 0) + dt * (moving ? 0.25 : 1);
+  if (w.strayT > 7 && !w.fingerLead) { startRejoin(w); floater(w, 'This way, back to our route!', null, '#3c7a46'); }
 }
 
 // Thirst, tiredness and the nose: how the dog's body shapes the walk.
@@ -885,7 +932,11 @@ function hurry(w) {
 // ===================================================================== debug: walk the route for N seconds (no rendering)
 export function simulate(w, seconds, { lead = true, step = 1 / 30 } = {}) {
   for (let t = 0; t < seconds && !w.disposed && !w.done; t += step) {
-    if (lead && (!w.active || !w.ownerHold) && !w.ending) { const f = frameAt(w, w.prog + 7); w.leadTo = w.clampW(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)); }
+    if (lead && (!w.active || !w.ownerHold) && !w.ending && !w.rejoin) {
+      // lead 7 m on along the lane (further if that lands under your feet: where two streets meet at a tight angle
+      // one street's pavement runs over the other's road, and the nearest point of the loop can lag behind)
+      for (let a = 7; a < 30; a += 3) { const f = frameAt(w, w.prog + a); w.leadTo = w.clampW(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)); if (flat(w.leadTo, w.opos) > 2) break; }
+    }
     walkUpdate(w, step);
     if (!w.disposed) { w.rig.update(step); camGuard(w); }
   }
@@ -1008,7 +1059,11 @@ function drawHints(ctx, w) {
     return;
   }
   if (w.flop && w.flop.pep === 0 && w.flop.t > 0.8) { ghostFinger(ctx, dg.x, dg.y, t, 'tap', 'Pep talk!'); return; }
-  if (w.offRoute > 3 && !e) { const f = frameAt(w, w.path.project(w.dpos.x, w.dpos.z).s + 3), ah = scr(V(f.x, w.dpos.y, f.z)); label(ctx, 'Your loop is this way', clamp(ah.x, 100, W - 100), clamp(ah.y - 30, 240, H - 260), PAL.terracotta); }
+  if (!e && w.stray === 'across' && w.strayT > 1.2 && !w.rejoin) {
+    const n = w.world.nearestCrossing(w.opos.x, w.opos.z), c = n.c;
+    if (c) { const s = scr(V(c.x, w.world.groundY(c.x, c.z) + 0.1, c.z)); label(ctx, 'Cross back at the zebra crossing', clamp(s.x, 120, W - 120), clamp(s.y - 30, 240, H - 260), PAL.terracotta); }
+  }
+  if (w.offRoute > 3 && !e && w.stray !== 'across' && !w.rejoin) { const f = frameAt(w, w.path.project(w.dpos.x, w.dpos.z).s + 3), ah = scr(V(f.x, w.dpos.y, f.z)); label(ctx, 'Your loop is this way', clamp(ah.x, 100, W - 100), clamp(ah.y - 30, 240, H - 260), PAL.terracotta); }
   if (!e) { if (w.strain > 0.45 && !w.brace && w.t - (w.lastBraceHint || -9) > 0) { ghostFinger(ctx, ow.x, ow.y, t, 'hold', 'Press and hold to brace'); } return; }
   const since = e.t || 0;
   if (want === 'brace' && !w.brace && since > 0.3) { const dx = ow.x - dg.x, dy = ow.y - dg.y, l = Math.hypot(dx, dy) || 1; ghostFinger(ctx, ow.x, ow.y, t, 'drag', 'Press & drag back!', { x: dx / l, y: dy / l }); return; }

@@ -66,6 +66,70 @@ const NODEW = Object.values(town.NODES).map(n => toWorld(n.x, n.y));
 export const CROSS_D = ROAD_HW * 1.25 + 1.5, JUNCTION_R = CROSS_D + 1.0;
 export function nearJunction(x, z, r = JUNCTION_R) { for (const p of NODEW) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r && Math.hypot(p.x - x, p.z - z) < r) return true; return false; }
 export const KERB_U = ROAD_HW + 0.34;
+// zebra crossings: every junction arm gets one (arms meeting at a tight angle share a wider one), plus any mid-street
+// crossing an event adds (the café's bowl across the road). A crossing is a band you may walk over the road on.
+//   {x, z: centre on the road; ax, az: unit along the street; hw: half width along the street; hl: half length across}
+export const CROSSINGS = [];
+const CROSS_SLACK = 0.9; // a little give either side of the paint, so you can cut the corner a touch
+export function onCrossing(x, z) {
+  for (const c of CROSSINGS) {
+    const dx = x - c.x, dz = z - c.z;
+    if (Math.abs(dx * c.ax + dz * c.az) < c.hw + CROSS_SLACK && Math.abs(dx * c.az - dz * c.ax) < c.hl) return true;
+  }
+  return false;
+}
+export const canCross = (x, z) => nearJunction(x, z) || onCrossing(x, z);
+// nearest crossing to a point: {c, d}
+export function nearestCrossing(x, z) {
+  let best = null, bd = 1e9;
+  for (const c of CROSSINGS) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } }
+  return { c: best, d: bd };
+}
+function crossingArms() { // per junction: one crossing per arm, tight arms merged onto their bisector
+  const out = [];
+  for (const [id, n] of Object.entries(town.NODES)) {
+    const w = toWorld(n.x, n.y);
+    const dirs = (town.ADJ[id] || []).map(m => { const q = town.edgePoint(id, m, 0.05), qw = toWorld(q.x, q.y); return Math.atan2(qw.x - w.x, qw.z - w.z); }).sort((a, b) => a - b);
+    const groups = [];
+    for (const da of dirs) {
+      const g = groups.find(gr => gr.some(db => Math.abs(Math.atan2(Math.sin(db - da), Math.cos(db - da))) < 0.95));
+      if (g) g.push(da); else groups.push([da]);
+    }
+    for (const g of groups) {
+      const sx = g.reduce((a, v) => a + Math.sin(v), 0), sz = g.reduce((a, v) => a + Math.cos(v), 0), mid = Math.atan2(sx, sz);
+      let spread = 0; for (const v of g) spread = Math.max(spread, Math.abs(Math.atan2(Math.sin(v - mid), Math.cos(v - mid))));
+      const dist = CROSS_D + (g.length > 1 ? 1.2 : 0);
+      const half = ROAD_HW + 0.1 + Math.sin(spread) * dist; // wide enough to span every street in the group
+      const tx = Math.sin(mid), tz = Math.cos(mid);
+      out.push({ node: id, x: w.x + tx * dist, z: w.z + tz * dist, ax: tx, az: tz, hw: 0.6, hl: half + 0.6, paintHalf: half });
+    }
+  }
+  return out;
+}
+// stripes of a zebra crossing into a Geo builder (white bars along the street, spaced across it)
+export function paintZebra(g, c, y0 = 0.058) {
+  const nx = -c.az, nz = c.ax, K = Math.max(3, Math.floor((c.paintHalf - 0.22) / 0.74));
+  for (let k = -K; k <= K; k++) {
+    const u0 = k * 0.74 - 0.22, u1 = u0 + 0.44, a0 = -c.hw, a1 = c.hw;
+    const P4 = (a, u) => { const x = c.x + c.ax * a + nx * u, z = c.z + c.az * a + nz * u; return [x, groundY(x, z) + y0, z]; };
+    g.ribbon([[P4(a0, u0), P4(a0, u1)], [P4(a1, u0), P4(a1, u1)]], '#f7f1e6');
+  }
+  return g;
+}
+for (const c of crossingArms()) CROSSINGS.push(c);
+// and on longer streets, a crossing part way along too (every ~40 m), so the other pavement is never a long way round
+for (const E of Object.values(EDGEPTS)) {
+  const pts = E.pts, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+  const L = cum[cum.length - 1], n = Math.floor(L / 40);
+  for (let k = 1; k <= n; k++) {
+    const at = L * k / (n + 1); let i = 1; while (i < pts.length - 1 && cum[i] < at) i++;
+    const a = pts[i - 1], b = pts[i], t = (at - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]), dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
+    const x = a.x + dx * t, z = a.z + dz * t;
+    if (nearJunction(x, z, 14)) continue;
+    CROSSINGS.push({ x, z, ax: dx / l, az: dz / l, hw: 0.6, hl: ROAD_HW + 1.2, paintHalf: ROAD_HW + 0.1, mid: true });
+  }
+}
+const BASE_CROSSINGS = CROSSINGS.length;
 // push a point back into the walkable area (slides along the pavement edge), and off the road except at crossings
 export function clampWalk(v, laneOK = null) {
   if (!walkable(v.x, v.z)) {
@@ -75,7 +139,7 @@ export function clampWalk(v, laneOK = null) {
     return v;
   }
   const n = nearestStreet(v.x, v.z, _ns);
-  if (n.d < KERB_U && !nearJunction(v.x, v.z) && !(laneOK && laneOK(v.x, v.z))) {
+  if (n.d < KERB_U && !canCross(v.x, v.z) && !(laneOK && laneOK(v.x, v.z))) {
     let dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz);
     if (d < 1e-3) { dx = 1; dz = 0; d = 1; }
     v.x = n.x + dx / d * KERB_U; v.z = n.z + dz / d * KERB_U;
@@ -217,19 +281,9 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
     const w = toWorld(n.x, n.y), c = cellOf(w.x, w.z).flat, y = gy(w.x, w.z);
     c.add(P.disc, { p: [w.x, y + 0.035, w.z], s: [PAVE_HW * 2.15, 1, PAVE_HW * 2.15] }, C.pave);
     c.add(P.disc, { p: [w.x, y + 0.05, w.z], s: [ROAD_HW * 2.5, 1, ROAD_HW * 2.5] }, C.road);
-    // a zebra crossing over every street that meets here
-    const dirs = (town.ADJ[id] || []).map(m => { const q = town.edgePoint(id, m, 0.05), qw = toWorld(q.x, q.y); return Math.atan2(qw.x - w.x, qw.z - w.z); });
-    for (const da of dirs) {
-      // streets meeting at a tight angle share one crossing (no stripes painted over each other)
-      if (dirs.some(db => db !== da && Math.abs(Math.atan2(Math.sin(db - da), Math.cos(db - da))) < 0.95)) continue;
-      const tx = Math.sin(da), tz = Math.cos(da), nx = -tz, nz = tx;
-      for (let k = -3; k <= 3; k++) {
-        const u0 = k * 0.74 - 0.22, u1 = u0 + 0.44, a0 = CROSS_D - 0.6, a1 = CROSS_D + 0.6;
-        const P4 = (a, u) => { const x = w.x + tx * a + nx * u, z = w.z + tz * a + nz * u; return [x, gy(x, z) + 0.058, z]; };
-        c.ribbon([[P4(a0, u0), P4(a0, u1)], [P4(a1, u0), P4(a1, u1)]], '#f7f1e6');
-      }
-    }
   }
+  // a zebra crossing over every street that meets a junction (tight arms share one wide crossing)
+  for (let i = 0; i < BASE_CROSSINGS; i++) { const c = CROSSINGS[i]; paintZebra(cellOf(c.x, c.z).flat, c); }
 
   // ---- places: anchors in the widest gap between a node's streets ----
   function gapDir(node) {
@@ -654,7 +708,17 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
   const _v = new THREE.Vector3(), _bc = new THREE.Color();
   const world = {
     scene, places, lamps, trees, houses, walls, flowerSpots, signs, groundY, walkable, clampWalk, nearestStreet, nearJunction, park: PARK, hill: HILL, inPark: inParkW, PAVE_HW,
-    get tod() { return cur.id; }, setTod,
+    get tod() { return cur.id; }, setTod, crossings: CROSSINGS, onCrossing, canCross, nearestCrossing,
+    // a mid-street zebra crossing (an event's: the café's bowl across the road). at: a point on the road; ax, az: unit
+    // along the street. Lives until the walk ends.
+    addCrossing(at, ax, az) {
+      const c = { x: at.x, z: at.z, ax, az, hw: 0.6, hl: ROAD_HW + 0.6 + 0.6, paintHalf: ROAD_HW + 0.1, extra: true };
+      // a crossing already close by (a junction's) does the job: never paint one over another
+      const near = CROSSINGS.find(o => Math.hypot(o.x - c.x, o.z - c.z) < (o.paintHalf || ROAD_HW) + 3.5); if (near) return near;
+      CROSSINGS.push(c);
+      const g = paintZebra(new Geo(), c, 0.062), m = new THREE.Mesh(track(g.build()), matSolid); m.receiveShadow = true; scene.add(m);
+      return c;
+    },
     // focus: the dog's position (shadows, lamp pools and culling follow it)
     update(dt, focus, camera) {
       time += dt;
@@ -715,6 +779,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       }
     },
     dispose() {
+      CROSSINGS.length = BASE_CROSSINGS; // drop this walk's mid-street crossings
       for (const o of disposables) o.dispose && o.dispose();
       disposables.length = 0;
       disposePrims();

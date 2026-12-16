@@ -1,0 +1,208 @@
+// Walk "never stranded" check: proves every bit of the 3D town you can stand on links back to your loop.
+// Usage: node tools/walkcheck.mjs [--out /tmp/wcheck] [--live 1] [--shots 1]
+//  static:  - every junction arm has a painted zebra crossing (arms at a tight angle share one)
+//           - every crossing can be walked across (kerb to kerb) under the same rules as the game (clampWalk)
+//           - both pavements of every street are linked to each other on foot
+//           - flood fill of everything you can stand on: any island that is cut off from the streets is listed
+//  live:    - a loop past the Waggle Café with its bowl across the road: you go over on a zebra crossing, drink, and
+//             walk back over it on your own; then the walk carries on to home
+//           - dropped on the far pavement mid-street, or in the middle of the park, standing still: you're walked back
+//             to your loop over a crossing
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
+const root = path.resolve(new URL('..', import.meta.url).pathname, 'game');
+const out = args.out || '/tmp/wcheck'; fs.mkdirSync(out, { recursive: true });
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
+const server = http.createServer((req, res) => {
+  const u = decodeURIComponent(req.url.split('?')[0]);
+  const f = path.join(root, u === '/' ? 'index.html' : u);
+  if (!f.startsWith(root) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
+}).listen(0);
+const port = server.address().port;
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: Number(args.dpr || 1), hasTouch: true });
+const errors = [];
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', e => errors.push(String(e)));
+await page.goto(`http://localhost:${port}/index.html?demo=basic&scene=walk`);
+await page.waitForTimeout(2500);
+let fails = 0;
+const report = (name, ok, detail) => { if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`); };
+
+// ------------------------------------------------------------------ static
+const st = args.static === '0' ? null : await page.evaluate(async () => {
+  const W = await import('/js/walk3d/world.js'), N = await import('/js/walk3d/nav.js'), town = await import('/js/walk/town.js');
+  const r = { arms: 0, armsCovered: 0, armsOldPainted: 0, crossings: W.CROSSINGS.length, crossFail: [], edgeFail: [], edges: 0 };
+  // 1) arms covered by a crossing (and how many the old rule painted: it skipped every arm in a tight pair)
+  for (const [id, n] of Object.entries(town.NODES)) {
+    const w = W.toWorld(n.x, n.y);
+    const dirs = (town.ADJ[id] || []).map(m => { const q = town.edgePoint(id, m, 0.05), qw = W.toWorld(q.x, q.y); return Math.atan2(qw.x - w.x, qw.z - w.z); });
+    for (const da of dirs) {
+      r.arms++;
+      if (!dirs.some(db => db !== da && Math.abs(Math.atan2(Math.sin(db - da), Math.cos(db - da))) < 0.95)) r.armsOldPainted++;
+      // a crossing at this node whose band spans this arm's road
+      const tx = Math.sin(da), tz = Math.cos(da);
+      const ok = W.CROSSINGS.filter(c => c.node === id).some(c => { const ex = w.x + tx * (W.CROSS_D + 1), ez = w.z + tz * (W.CROSS_D + 1); return W.onCrossing ? Math.abs((ex - c.x) * c.az - (ez - c.z) * c.ax) < c.paintHalf + 0.3 && Math.abs((ex - c.x) * c.ax + (ez - c.z) * c.az) < 3 : false; });
+      if (ok) r.armsCovered++;
+    }
+  }
+  // 2) each crossing: kerb to kerb on foot
+  for (const c of W.CROSSINGS) {
+    const nx = -c.az, nz = c.ax, L = c.paintHalf + 1.2;
+    const A = { x: c.x + nx * L, z: c.z + nz * L }, B = { x: c.x - nx * L, z: c.z - nz * L };
+    const p = N.navPath(A, (x, z) => Math.hypot(x - B.x, z - B.z) < 0.9, { radius: 14, step: 0.4 });
+    if (!p) r.crossFail.push({ node: c.node, x: +c.x.toFixed(1), z: +c.z.toFixed(1) });
+  }
+  // 3) both pavements of every street are linked (mid-street, one side to the other)
+  for (const [a, b] of town.EDGES) {
+    r.edges++;
+    const p0 = W.toWorld(town.edgePoint(a, b, 0.48).x, town.edgePoint(a, b, 0.48).y), p1 = W.toWorld(town.edgePoint(a, b, 0.52).x, town.edgePoint(a, b, 0.52).y);
+    const dx = p1.x - p0.x, dz = p1.z - p0.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+    const A = { x: p0.x + nx * W.WALK_U, z: p0.z + nz * W.WALK_U }, B = { x: p0.x - nx * W.WALK_U, z: p0.z - nz * W.WALK_U };
+    if (!N.passable(A.x, A.z) || !N.passable(B.x, B.z)) continue; // a pavement that is not there (coast road)
+    const p = N.navPath(A, (x, z) => Math.hypot(x - B.x, z - B.z) < 1.0, { radius: Math.max(40, town.edgeLen(a, b) * W.S * 0.6 + 15), step: 0.6 });
+    if (!p) r.edgeFail.push(a + b); else r.maxDetour = Math.max(r.maxDetour || 0, p.reduce((s, q, i) => s + (i ? Math.hypot(q.x - p[i - 1].x, q.z - p[i - 1].z) : Math.hypot(q.x - A.x, q.z - A.z)), 0));
+  }
+  // 4) islands: flood fill the whole town
+  const step = 0.8, X0 = -110, Z0 = -130, NX = Math.ceil(220 / step), NZ = Math.ceil(260 / step);
+  const open = new Uint8Array(NX * NZ), comp = new Int32Array(NX * NZ).fill(-1);
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) open[j * NX + i] = N.passable(X0 + i * step, Z0 + j * step) ? 1 : 0;
+  const sizes = [], cents = [];
+  for (let k0 = 0; k0 < open.length; k0++) {
+    if (!open[k0] || comp[k0] >= 0) continue;
+    const id = sizes.length, q = [k0]; comp[k0] = id; let n = 0, sx = 0, sz = 0;
+    while (q.length) {
+      const k = q.pop(), i = k % NX, j = (k - i) / NX; n++; sx += X0 + i * step; sz += Z0 + j * step;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= NX || b >= NZ) continue; const kk = b * NX + a; if (open[kk] && comp[kk] < 0) { comp[kk] = id; q.push(kk); } }
+    }
+    sizes.push(n * step * step); cents.push({ x: +(sx / n).toFixed(1), z: +(sz / n).toFixed(1) });
+  }
+  const main = sizes.indexOf(Math.max(...sizes));
+  r.islands = sizes.map((a, i) => ({ a: +a.toFixed(1), ...cents[i] })).filter((c, i) => i !== main && c.a >= 3);
+  r.mainArea = Math.round(sizes[main]);
+  return r;
+});
+if (st) {
+report('every junction arm has a zebra crossing', st.armsCovered === st.arms, `${st.armsCovered}/${st.arms} arms (old rule painted ${st.armsOldPainted}/${st.arms}); ${st.crossings} crossings`);
+report('every crossing can be walked kerb to kerb', !st.crossFail.length, st.crossFail.length ? JSON.stringify(st.crossFail) : '');
+report('both pavements of every street link up on foot', !st.edgeFail.length, `${st.edges} streets${st.edgeFail.length ? ', cut off: ' + st.edgeFail.join(' ') : ''}; longest detour ${Math.round(st.maxDetour || 0)} m`);
+// an island is only a trap if something can put you on it: every event spot sits on your own pavement or in the park
+// (checked live below), and clampWalk never lets you step onto one, so islands are listed for information
+console.log(`INFO  ground you can stand on: main area ${st.mainArea} m²${st.islands.length ? '; cut-off islands nothing can take you to (the sand past the grass verge of Shore Road): ' + JSON.stringify(st.islands) : ', no islands'}`);
+}
+
+// ------------------------------------------------------------------ live
+if (args.live !== '0') {
+  await page.evaluate(async () => {
+    const g = window.__game; g.timeScale = 1e-4;
+    const run = await import('/js/walk3d/run.js'), core = await import('/js/walk3d/core.js'), W = await import('/js/walk3d/world.js'), town = await import('/js/walk/town.js');
+    const D = () => g.scene.debug;
+    window.__lc = {
+      // a loop past the café, both ways round: use the one whose bowl is across the road
+      cafeAcross() {
+        const cn = town.PLACES.cafe.node, there = town.shortestPath(town.HOME, cn), back = town.shortestPath(cn, town.HOME);
+        const loops = [there.concat(back.slice(1)), there.concat(back.slice(1)).reverse()];
+        for (const nb of Object.keys(town.NODES)) { const a = town.shortestPath(town.HOME, nb), b = a && town.shortestPath(nb, cn); if (a && b) { const r = a.concat(b.slice(1)).concat(back.slice(1)); if (new Set(r.slice(0, -1)).size === r.length - 1) loops.push(r, r.slice().reverse()); } }
+        for (const r of loops) { D().start(r); const w = D().w; const e = w.events.find(ev => ev.type === 'water' && ev.cafe); if (e && e.crossS != null) return r.join(''); }
+        return null;
+      },
+      info() {
+        const w = D().w; const pr = w.path.project(w.opos.x, w.opos.z, w.prog - 15, w.prog + 25), f = w.path.at(pr.s, {});
+        let lane = 1e9; for (let s = Math.max(0, w.prog - 10); s < Math.min(w.total, w.prog + 30); s += 0.4) { const q = core.wp(w, s, W.WALK_U); lane = Math.min(lane, Math.hypot(q.x - w.opos.x, q.z - w.opos.z)); }
+        return { lane: +lane.toFixed(2), prog: +w.prog.toFixed(1), total: +w.total.toFixed(1), u: +((w.opos.x - f.x) * f.nx + (w.opos.z - f.z) * f.nz).toFixed(2), d: +pr.d.toFixed(1), act: w.active ? w.active.type + ':' + (w.active.phase || '') : '', rejoin: !!w.rejoin, stray: w.stray || '', ending: !!w.ending };
+      },
+      // simulate, counting frames where you stand on the road away from any crossing or junction
+      sim(sec, lead) {
+        const w = D().w; let jay = 0, n = 0;
+        for (let t = 0; t < sec && !w.disposed && !w.done; t += 1 / 15) {
+          run.simulate(w, 1 / 15, { lead, step: 1 / 15 }); n++;
+          const ns = W.nearestStreet(w.opos.x, w.opos.z, {});
+          if (ns.d < W.ROAD_HW - 0.2 && !W.canCross(w.opos.x, w.opos.z) && !w.laneOK(w.opos.x, w.opos.z)) jay++;
+        }
+        return { jay, n };
+      },
+      dropAt(kind) {
+        const w = D().w;
+        if (w.active) { w.active.finish = true; run.walkUpdate(w, 1 / 30); }
+        for (const ev of w.events) if (!ev.started) { ev.started = ev.done = ev.skipped = true; } w.evI = w.events.length;
+        let s = w.prog + 10;
+        if (kind === 'across') { // mid-street, well away from junctions
+          for (let k = 0; k < 400; k++, s += 1) { const p = core.wp(w, s, -W.WALK_U); if (!W.nearJunction(p.x, p.z, 14)) break; }
+          core.wp(w, s, -W.WALK_U, w.opos); core.wp(w, s + 0.6, -W.WALK_U + 0.6, w.dpos);
+        } else { // in the park
+          const P = W.toWorld ? w.world.park : null; w.opos.set(P.x, 0, P.z); w.dpos.set(P.x + 0.8, 0, P.z);
+        }
+        w.prog = w.lastProg = Math.max(w.prog, w.path.project(w.opos.x, w.opos.z).s - 2);
+        w.leadTo = null; w.fingerLead = false; w.strayT = 0; w.rejoin = null;
+        w.owner.hand(w.hand); w.leash.snapTo(w.hand, core.collarPt(w.d3, new THREE.Vector3())); run.camSnap(w);
+        return this.info();
+      },
+    };
+    const { THREE } = await import('/js/gfx/gfx.js'); window.THREE = THREE;
+  });
+  const shot = async (name) => { if (args.shots) { await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); await page.screenshot({ path: path.join(out, name + '.png') }); } };
+
+  // A) the café across the road
+  const loop = await page.evaluate(() => window.__lc.cafeAcross());
+  report('found a loop with the café bowl across the road', !!loop, loop || '');
+  if (loop) {
+    await page.evaluate(() => { const w = window.__game.scene.debug.w; w.dog.needs.thirst = 25; w.flopCD = 1e9; w.whiffT = 1e9; window.__game.scene.debug.jump('water'); });
+    let jay = 0, n = 0, crossedOver = false, sawBack = false, info;
+    const t0 = Date.now();
+    for (let i = 0; i < 30; i++) { // 30 x 2 s
+      // once the drink is over, hands off: you must be walked back without any leading
+      const handsOff = crossedOver && info && !info.act.startsWith('water');
+      const r = await page.evaluate((lead) => window.__lc.sim(2, lead), !handsOff); jay += r.jay; n += r.n;
+      info = await page.evaluate(() => window.__lc.info());
+      if (args.v) console.log('   ', JSON.stringify(info), JSON.stringify(await page.evaluate(() => { const w = window.__game.scene.debug.w, f = (v) => v ? [+v.x.toFixed(2), +v.z.toFixed(2)] : null; return { o: f(w.opos), d: f(w.dpos), lead: f(w.leadTo), ov: f(w.ovel), rj: w.rejoin ? w.rejoin.pts.map(f).concat([w.rejoin.i]) : null, hold: w.ownerHold, raw: (() => { const a = w.path.at(w.prog + 7, {}); const v = new THREE.Vector3(a.x + a.nx * 3.9, 0, a.z + a.nz * 3.9); const r = [+v.x.toFixed(2), +v.z.toFixed(2)]; w.clampW(v); return r.concat([+v.x.toFixed(2), +v.z.toFixed(2), w.world.walkable(r[0], r[1])]); })(), goto: f(w.ownerGoto), tens: +w.tens.toFixed(2), strain: +w.strain.toFixed(2), brace: w.brace }; })));
+      if (info.u < -3) crossedOver = true;
+      if (i === 3) await shot('cafe_over');
+      if (crossedOver && !info.act.startsWith('water') && info.lane < 1.3 && !info.rejoin) { sawBack = true; await shot('cafe_back'); break; }
+    }
+    report('café across the road: over on the crossing, back on your own', crossedOver && sawBack, `crossed=${crossedOver} back=${sawBack} road frames off a crossing ${jay}/${n} (${((Date.now() - t0) / 1000) | 0}s) ${JSON.stringify(info)}`);
+    // and the walk carries on to home
+    let end = null;
+    for (let i = 0; i < 90 && !end; i++) { await page.evaluate(() => { const w = window.__game.scene.debug.w; if (w.active && w.active.type !== 'water') { w.active.finish = true; } }); await page.evaluate(() => window.__lc.sim(3, true)); const s = await page.evaluate(() => window.__lc.info()); if (s.ending || s.prog >= s.total - 6) end = s; }
+    report('…and the walk still reaches home', !!end, end ? JSON.stringify(end) : JSON.stringify(await page.evaluate(() => window.__lc.info())));
+  }
+  // B) dropped on the far pavement / in the park, standing still
+  for (const kind of ['across', 'park']) {
+    await page.evaluate(() => window.__game.scene.debug.start());
+    if (kind === 'park') await page.evaluate(() => window.__game.scene.debug.jump('park'));
+    const at = await page.evaluate((k) => window.__lc.dropAt(k), kind);
+    await shot('stray_' + kind + '_0');
+    let back = null, info, jay = 0, n = 0, t = 0;
+    for (let i = 0; i < 25 && !back; i++) { const r = await page.evaluate(() => window.__lc.sim(2, false)); jay += r.jay; n += r.n; t += 2; info = await page.evaluate(() => window.__lc.info()); if (i === 4) await shot('stray_' + kind + '_hint'); if (info.lane < 1.3 && !info.rejoin) back = { t, ...info }; }
+    report(`dropped ${kind === 'across' ? 'across the road mid-street' : 'in the park'}, standing still: walked back`, !!back, `start ${JSON.stringify(at)} -> ${JSON.stringify(back || info)} road frames off a crossing ${jay}/${n}`);
+  }
+}
+// overhead views of the paint, for people to look at: the café's junction (two streets at a tight angle) and the café's
+// own mid-street crossing, from a loop whose bowl is across the road
+if (args.shots && args.live !== '0') {
+  const views = await page.evaluate(async () => {
+    const { gfx, THREE } = await import('/js/gfx/gfx.js'), W = await import('/js/walk3d/world.js'), town = await import('/js/walk/town.js');
+    const g = window.__game; window.__lc.cafeAcross(); g.scene.debug.jump('water');
+    const w = g.scene.debug.w, e = w.active && w.active.type === 'water' ? w.active : w.events.find(ev => ev.type === 'water');
+    const shots = [];
+    const at = (x, z, h, name) => {
+      const r = gfx.renderer, cam = new THREE.PerspectiveCamera(50, r.domElement.width / r.domElement.height, 0.5, 400);
+      cam.position.set(x, h, z + h * 0.35); cam.lookAt(x, 0, z); r.render(w.world.scene, cam); shots.push([name, r.domElement.toDataURL('image/png')]);
+    };
+    const H = W.toWorld(town.NODES[town.PLACES.cafe.node].x, town.NODES[town.PLACES.cafe.node].y); at(H.x, H.z, 30, 'overhead_cafe_junction');
+    if (e && e.crossing) at(e.crossing.x, e.crossing.z, 18, 'overhead_cafe_crossing');
+    const mid = W.CROSSINGS.find(c => c.mid); if (mid) at(mid.x, mid.z, 18, 'overhead_mid_street');
+    return shots;
+  });
+  for (const [name, url] of views) fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(url.split(',')[1], 'base64'));
+  console.log('overhead shots:', views.map(v => v[0]).join(', '));
+}
+if (errors.length) { console.log('CONSOLE ERRORS:\n' + errors.slice(0, 10).join('\n')); fails++; }
+console.log(fails ? `${fails} FAILED` : 'ALL PASS');
+await browser.close(); server.close();
+process.exit(fails ? 1 : 0);

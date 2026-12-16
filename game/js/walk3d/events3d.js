@@ -10,9 +10,10 @@ import { ITEMS } from '../data/items.js';
 import { audio } from '../audio.js';
 import { NEIGHBOURS, neighbourDog } from '../walk/people.js';
 import { Npc } from './npc.js';
+import { navPath } from './nav.js';
 import { BAKER3D, BRAMBLE3D } from './people3d.js';
 import { wp, frameAt, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, countFriend, popItem, collectItem, loseItem, curNeeds, nameOf, dogNose, dogHead, flat, scr, V, onPave } from './core.js';
-import { WALK_U, PAVE_HW, inParkW } from './world.js';
+import { WALK_U, PAVE_HW, ROAD_HW, inParkW } from './world.js';
 
 const SNIFF_FINDS = ['bottle_cap', 'button', 'pretty_rock', 'marble', 'acorn', 'feather'];
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
@@ -541,6 +542,11 @@ export const EV = {
     prep(w, e) {
       e.pos = wp(w, e.s, 4.3);
       if (e.bowlAt) e.pos = e.bowlAt.clone(); // outside the café (placed when the loop was planned)
+      if (e.crossS != null) { // the café is across the road: a zebra crossing straight over to it
+        const f = frameAt(w, e.crossS), c = wp(w, e.crossS, 0);
+        e.crossing = w.world.addCrossing(c, f.tx, f.tz); // (or the junction's crossing, if one is right there)
+        e.across = true;
+      }
       e.m = w.props.bowl(); e.m.position.copy(e.pos); e.m.scale.setScalar(clamp(0.2 + (w.d3.height || 0.4) * 1.6, 0.4, 1.1)); e.level = 1; },
     hint: (w, e) => (e.phase === 'drink' ? 'wait' : null),
     start(w, e) {
@@ -548,12 +554,23 @@ export const EV = {
       if (e.thirsty) { floater(w, curNeeds(w).thirst < 30 ? 'WATER!' : 'A water bowl!', null, '#3d7fae'); audio.play('bark'); w.prompt = `${nameOf(w)} spotted the café's water bowl. Let them drink!`; }
     },
     meter: (w, e) => (e.phase === 'drink' ? { label: 'Lap lap lap...', v: e.gain / e.need, col: '#7ab8e0' } : null),
+    // whatever happened at the bowl, if it was across the road you both walk back over the crossing afterwards
+    cleanup(w, e) { if (e.across) w.rejoinNow = true; },
     update(w, e, dt) {
-      if (e.cafe) w.noClamp = true; // the café's bowl may be across the road: you both cross over to it
       if (e.phase === 'go') {
         w.look = e.pos;
         if (!e.thirsty) { w.expr = 'curious'; if (w.prog > e.s + 4) { floater(w, 'Not thirsty, thanks!', null, PAL.cocoa); return true; } return; }
-        attract(w, e.pos, 0.8, 0.18); w.expr = 'excited'; w.wag = 1;
+        w.expr = 'excited'; w.wag = 1;
+        // across the road: over the zebra crossing first (kerb, crossing, far kerb), then to the bowl
+        if (e.across && !e.way) e.way = { pts: (navPath(w.dpos, (x, z) => Math.hypot(x - e.pos.x, z - e.pos.z) < 0.8, { radius: 40, step: 0.5 }) || []).map(p => V(p.x, w.world.groundY(p.x, p.z), p.z)), i: 0 };
+        if (e.way && e.way.i < e.way.pts.length - 1) { // the way there, over a crossing
+          const tgt = e.way.pts[e.way.i]; attract(w, tgt, 0.8, 0.05);
+          if (flat(w.dpos, tgt) < 0.8) e.way.i++;
+          if (!e.saidCross) { e.saidCross = true; w.prompt = `Over the zebra crossing to the café's water bowl!`; }
+          if (e.t > 30) return true;
+          return;
+        }
+        attract(w, e.pos, 0.8, 0.18);
         if (near(w, e.pos, 0.36)) { e.phase = 'drink'; e.at = e.t; e.gain = 0; e.need = clamp(97 - curNeeds(w).thirst, 12, 75); }
         else if (e.t > 20) return true;
         return;
