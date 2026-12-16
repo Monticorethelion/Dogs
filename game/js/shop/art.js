@@ -552,12 +552,45 @@ function rareAura(ctx, t) {
 }
 
 // ---------------- entry point ----------------
-export function drawItemArt(ctx, id, x, y, size, { t = 0, locked = false, bob = true } = {}) {
+// Greyed-out (locked) and blacked-out (silhouette) items are painted ONCE into a small cached sprite with the
+// filter applied a single time, then blitted each frame. Never set ctx.filter in a per-frame draw: on phones every
+// shape drawn under a filter costs a full-canvas filter pass (the Sell cart took ~485 ms a frame that way).
+const LOCK_FILTERS = { locked: 'grayscale(1) brightness(0.75) contrast(0.8)', silhouette: 'brightness(0)' };
+const SPRITE_EXT = 90;                       // half-size of the sprite box, in the art's 100-unit space
+const sprites = new Map();
+function filteredSprite(id, mode, px) {
+  const key = id + '|' + mode + '|' + px;
+  let c = sprites.get(key);
+  if (c) return c;
+  const k = px / (SPRITE_EXT * 2);
+  const raw = document.createElement('canvas'); raw.width = raw.height = px;
+  const rc = raw.getContext('2d');
+  rc.setTransform(k, 0, 0, k, px / 2, px / 2);
+  drawArtBody(rc, id, 0, true);
+  c = document.createElement('canvas'); c.width = c.height = px;
+  const cc = c.getContext('2d');
+  cc.filter = LOCK_FILTERS[mode]; cc.drawImage(raw, 0, 0);
+  if (sprites.size > 300) sprites.clear();
+  sprites.set(key, c);
+  return c;
+}
+export function drawItemArt(ctx, id, x, y, size, { t = 0, locked = false, silhouette = false, bob = true } = {}) {
   const it = ITEMS[id]; if (!it) return;
   ctx.save();
   ctx.translate(x, y + (bob ? Math.sin(t * 2 + id.length) * size * 0.015 : 0));
   ctx.scale(size / 100, size / 100);
-  if (locked) ctx.filter = 'grayscale(1) brightness(0.75) contrast(0.8)';
+  if (locked || silhouette) {
+    const m = ctx.getTransform(), dev = Math.hypot(m.a, m.b);   // device pixels per art unit
+    const px = Math.min(1024, Math.max(16, Math.ceil(SPRITE_EXT * 2 * dev / 8) * 8));
+    ctx.drawImage(filteredSprite(id, silhouette ? 'silhouette' : 'locked', px), -SPRITE_EXT, -SPRITE_EXT, SPRITE_EXT * 2, SPRITE_EXT * 2);
+    ctx.restore();
+    return;
+  }
+  drawArtBody(ctx, id, t, false);
+  ctx.restore();
+}
+function drawArtBody(ctx, id, t, locked) {
+  const it = ITEMS[id];
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   // soft ground shadow
   ctx.fillStyle = 'rgba(59,42,34,0.13)'; ell(ctx, 0, 44, 34, 6); ctx.fill();
@@ -593,5 +626,4 @@ export function drawItemArt(ctx, id, x, y, size, { t = 0, locked = false, bob = 
     case 'galaxyball': galaxyBallArt(ctx, t); break;
     default: ell(ctx, 0, 0, 30, 30); fs(ctx, it.c1 || PAL.peach);
   }
-  ctx.restore();
 }
