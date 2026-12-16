@@ -138,7 +138,7 @@ export const EV = {
   },
   // ---------------------------------------------------------------- a dropped sandwich: "Leave it!"
   gross: {
-    pre: 6,
+    pre: 6, autoStop: () => false, // the route walks you on past it (unless the dog gets there first)
     prep(w, e) { e.pos = wp(w, e.s + 2, 3.3); e.m = w.props.sandwich(); e.m.position.copy(e.pos); e.m.rotation.y = Math.random() * 6; e.stink = w.props.scent(); e.stink.position.copy(e.pos); },
     hint: (w, e) => (e.phase === 'eat' || e.finish ? null : 'tug'),
     start(w, e) { w.prompt = 'A dropped sandwich! Flick back on the leash: "Leave it!"'; },
@@ -164,7 +164,8 @@ export const EV = {
   },
   // ---------------------------------------------------------------- a puddle: lead around it (or splash!)
   puddle: {
-    pre: 9, hint: (w, e) => (e.hit || e.dodged ? null : 'lead'),
+    // walked on through (round it only if you steer)
+    pre: 9, autoStop: () => false, hint: (w, e) => (e.hit || e.dodged ? null : 'lead'),
     prep(w, e) { const f = frameAt(w, e.s); e.u = 3.9 + (e.lane || 0) * 1.3; e.pos = wp(w, e.s, e.u); e.m = w.props.puddle(1.25, 0.8); e.m.position.copy(e.pos); e.m.rotation.y = Math.atan2(f.tx, f.tz) + Math.PI / 2; e.dry = wp(w, e.s, e.u + (e.u > 3.9 ? -2.1 : 2.0)); },
     start(w, e) { w.prompt = `Puddle! Lead ${nameOf(w)} around it`; },
     meter: (w, e) => ({ label: e.hit ? 'Splash!' : e.dodged ? 'Dodged!' : 'Puddle ahead', v: clamp(1 - (e.s - w.prog) / 9, 0, 1), col: '#7ab8e0' }),
@@ -198,14 +199,14 @@ export const EV = {
       if (!e.phase) {
         attract(w, e.pos, 0.65, 0.1); w.expr = 'curious'; w.look = e.pos;
         if (near(w, e.pos, 0.5)) { e.phase = 'dig'; e.at = e.t; e.digs = 0; w.prompt = 'Tap the spot to dig!'; audio.play('sniff'); }
-        else if (e.t > 25) return true;
+        else if (e.t > 12) return true;
         return;
       }
       if (e.phase === 'dig') {
         holdOwner(w); w.expr = 'excited'; w.wag = 1; w.look = e.pos;
         setAct(w, e.digT > 0 ? 'dig' : 'sniff'); if (e.digT > 0) e.digT -= dt;
         if (e.digT > 0 && Math.random() < dt * 16) digDirt(w, 2);
-        if (e.t - e.at > 6 && e.digs < 3) { e.digs += dt * 0.8; e.digT = 0.3; } // a little help if nobody taps
+        if (e.t - e.at > 4 && e.digs < 3) { e.digs += dt * 1.1; e.digT = 0.3; } // nobody taps: the dog digs it up on its own
         if (e.digs >= 3) {
           e.phase = 'wait'; w.props.remove(e.spot); e.spot = null;
           popItem(w, e, e.item, e.pos.clone().setY(e.pos.y + 0.05), inFront(w, 0.8).lerp(w.opos, 0.25));
@@ -261,13 +262,15 @@ export const EV = {
         }
         return;
       }
-      if (e.phase === 'ask') { w.look = per.head(_w); e.askT = (e.askT || 0) + dt; if (e.askT > 12) return true; }
+      if (e.phase === 'ask') { w.look = per.head(_w); }
     },
     cleanup(w, e) { if (e.npc) { e.npc.goto(e.home || w.world.places[e.place3].door, 0.8); e.npc.faceTo = null; e.npc.leaving = true; } },
   },
   // ---------------------------------------------------------------- nature calls: scoop it!
   poop: {
-    pre: 0, hint: (w, e) => (e.poop && !e.got && !e.miss && e.phase === 'after' ? 'tap' : null),
+    pre: 0,
+    // you wait for it, and a while for a scoop; nobody scoops it and the walk goes on (and it's left behind)
+    autoStop: (w, e) => !(e.phase === 'after' && e.t - e.at > 7), hint: (w, e) => (e.poop && !e.got && !e.miss && e.phase === 'after' ? 'tap' : null),
     tapTargets: (w, e) => (e.poop && !e.got && e.phase === 'after' ? [{ v: e.poop.position, r: 80 }] : []),
     start(w, e) { audio.play('whine'); e.phase = 'circle'; w.prompt = null; floater(w, `${nameOf(w)} needs to go...`, null, PAL.cocoa); e.spot = onPave(w, w.dpos.clone(), 0.9); e.spot.y = 0; },
     meter: (w, e) => (e.poop && !e.got && e.phase === 'after' ? { label: 'Scoop it!', v: clamp(1 - ownerDist(w, e.poop.position) / 9, 0, 1), col: '#9cc5a1' } : null),
@@ -345,7 +348,7 @@ export const EV = {
         const ct = e.t - e.at; w.expr = 'blissful'; w.wag = 1; w.look = k.p.head(_w); setAct(w, 'sit');
         k.goto(w.dpos.clone().lerp(k.pos, 0.7).lerp(w.dpos, ct < 0.8 ? 0 : 0), 0.9);
         if (ct > 0.8) { k.p.pose = 'crouch'; k.p.pet = Math.min(1, (ct - 0.8) * 2); k.p.petTarget = dogHead(w, V()); if (!e.petted && ct > 1.3) { e.petted = true; hearts(w, 3); audio.play('heart'); w.res.bond += 0.5; } w.petHit = { point: dogHead(w, V()), region: 'head' }; }
-        if (ct > 14) e.phase = 'bye';
+        if (ct > 20) e.phase = 'bye'; // (the choice clock usually says bye first)
         return;
       }
       k.p.pose = 'stand'; k.p.pet = 0;
@@ -510,7 +513,7 @@ export const EV = {
       if (e.phase === 'ask') {
         w.look = e.pos;
         if (e.canReach == null) e.canReach = reachable(w, e.seat); // never offer a seat you can't get to
-        if (!e.canReach || e.t > 16) return true;
+        if (!e.canReach) return true;
         return;
       }
       if (e.phase === 'rest') {
@@ -541,7 +544,7 @@ export const EV = {
   // ---------------------------------------------------------------- a junction: choose the way (buttons, or just walk it)
   fork: {
     pre: 0, hint: () => null,
-    meter: (w, e) => ({ label: 'Which way? Walk down a street or tap a sign', v: 1 - e.t / 14, col: PAL.sky }),
+    meter: (w, e) => ({ label: 'Which way? Tap a sign, or walk down a street', v: 1 - (e.chT || 0) / 9, col: PAL.sky }),
     bubble: (w, e) => (e.t < 6 ? { at: dogHead(w, _w), msg: `Which way? ${nameOf(w)}'s nose says ${e.opts[e.nose].label}!`, small: true } : null),
     update(w, e, dt) {
       w.expr = 'curious'; w.wag = 0.8;
@@ -557,16 +560,19 @@ export const EV = {
         const on = e.keys.map((k, i) => (streetDist(p.x, p.z, k) < PAVE_HW + 0.4 ? i : -1)).filter(i => i >= 0);
         return on.length === 1 ? on[0] : -1;
       };
-      let k = (w.fingerLead || w.leadTo) ? pickAt(w.leadTo, 6) : -1;
-      if (k < 0 && w.world.nearestStreet(w.opos.x, w.opos.z, {}).d >= KERB_U) k = pickAt(w.opos, 5.5);
+      // (only your own leading counts: the walk going on along the route by itself never picks for you)
+      if (e.w0 == null) e.w0 = w.t;
+      const yours = w.fingerLead || (w.leadTo && !w.autoLead), touched = (w.touchT ?? -99) >= e.w0;
+      let k = yours ? pickAt(w.leadTo, 6) : -1;
+      if (k < 0 && touched && w.world.nearestStreet(w.opos.x, w.opos.z, {}).d >= KERB_U) k = pickAt(w.opos, 5.5);
       if (k >= 0) return w.takeFork(e, k, true);
-      if (e.t > 14) return w.takeFork(e, e.planned, false, true);
+      if (e.t > 30) return w.takeFork(e, e.planned, false, true);
     },
     cleanup(w, e) { w.props.remove(e.sign); },
   },
   // ---------------------------------------------------------------- the Waggle Café's water bowl
   water: {
-    pre: 8,
+    pre: 8, autoStop: (w, e) => !!e.thirsty, // a thirsty dog stops for a drink; otherwise you walk on by
     prep(w, e) {
       e.pos = wp(w, e.s, 4.3);
       if (e.bowlAt) e.pos = e.bowlAt.clone(); // outside the café (placed when the loop was planned)
@@ -633,7 +639,7 @@ export const EV = {
   },
   // ---------------------------------------------------------------- little things between the big moments
   ambient: {
-    pre: 3,
+    pre: 3, autoStop: (w, e) => e.kind === 'lamp' && !(e.t > 8), // a lamp post: stop for the news; the rest you walk on past
     hint: (w, e) => (e.kind === 'lamp' && e.phase === 'sniff' ? 'wait' : e.kind === 'wave' && !e.waved && e.said ? 'tap' : e.kind === 'cat' && !e.judged && !e.calm ? 'tap' : null),
     tapTargets: (w, e) => (e.kind === 'wave' && !e.waved && e.said ? [{ v: e.who.p.head(_w), r: 90, label: `Say hi to ${e.whoSpec.name}!` }] : e.kind === 'cat' && !e.judged && !e.calm && e.started ? [{ v: dogHead(w, _w), r: 95, label: `Calm ${nameOf(w)}` }] : []),
     bubble: (w, e) => (e.kind === 'wave' && e.said && e.t - e.sayT < 3 ? { at: e.who.p.head(_w), msg: e.waved ? `Ha! Can I give ${nameOf(w)} a scratch?` : `${greeting(w)}, ${nameOf(w)}!`, small: true } : null),
@@ -684,7 +690,7 @@ export const EV = {
           e.m.position.y = e.pos.y + Math.abs(Math.sin(e.t * 5)) * 0.05; e.m.rotation.y = Math.sin(e.t * 1.3) * 1.5;
           w.look = e.m.position; w.expr = 'excited'; w.wag = 1; attract(w, e.m.position, 0.55, 0.5);
           if (flat(w.dpos, e.pos) < 2.4) { e.flew = true; e.ft = e.t; oneShot(w, 'jump'); audio.play('whistle'); floater(w, 'Birdie!', null, PAL.terracotta); w.res.fun += 1; }
-          else if (w.prog > e.s + 6) return true;
+          else if (w.prog > e.s + 6 || e.t > 15) return true;
           return;
         }
         const ft = e.t - e.ft; e.m.position.y = e.pos.y + ft * ft * 1.5 + ft * 2; e.m.position.x += dt * 2; w.look = e.m.position; w.expr = 'excited';
@@ -700,7 +706,7 @@ export const EV = {
           if (flat(dogNose(w, _v), e.pos) < 1.2) { e.who.p.pet = 1; e.who.p.petTarget = dogHead(w, V()); w.petHit = { point: dogHead(w, V()), region: 'head' }; w.expr = 'blissful'; if (!e.petAt) { e.petAt = e.t; hearts(w, 3); w.res.bond += 0.5; } }
           if (e.petAt && e.t - e.petAt > 2.2) { e.who.p.pet = 0; e.who.p.wave = 1; return true; }
         } else if (d < 9) { w.look = e.who.p.head(_w); w.wag = 1; }
-        if (w.prog > e.s + 12 || (e.t > 30 && !e.waved)) { if (e.who) e.who.p.wave = 0; return true; }
+        if (w.prog > e.s + 12 || (e.t > 16 && !e.waved)) { if (e.who) e.who.p.wave = 0; return true; }
         return;
       }
       if (e.kind === 'cat') {
@@ -713,7 +719,7 @@ export const EV = {
           w.prompt = null;
         }
         if (e.hiss != null && e.t - e.hiss < 1.2) { e.c.scale.set(1.15, 1.25, 1.0); } else e.c.scale.setScalar(1);
-        if (w.prog > e.s + 10) { w.prompt = null; return true; }
+        if (w.prog > e.s + 10 || e.t > 15) { w.prompt = null; return true; }
         return;
       }
       if (e.kind === 'leaves') {

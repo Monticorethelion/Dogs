@@ -160,10 +160,11 @@ export function walkUpdate(w, dt) {
     const g = w.groundAt(w.finger);
     if (g) {
       const dx = g.x - w.opos.x, dz = g.z - w.opos.z, d = Math.hypot(dx, dz);
-      if (d > 0.35) { const L = Math.max(3, d); w.leadTo = w.clampW(V(w.opos.x + dx / d * L, 0, w.opos.z + dz / d * L)); }
+      if (d > 0.35) { const L = Math.max(3, d); w.leadTo = w.clampW(V(w.opos.x + dx / d * L, 0, w.opos.z + dz / d * L)); w.leadByPlayer = true; w.autoLead = false; }
     }
   }
 
+  autoWalk(w, dt);
   leadVia(w);
 
   // ---- moments ---- (never starting one while you stand out on the road on a crossing)
@@ -183,7 +184,8 @@ export function walkUpdate(w, dt) {
   if (e) {
     e.t += dt;
     // a moment that somehow never ends lets you go on your walk (the park has its own clock)
-    if (e.t > (EV[e.type].maxT || 75) && !e.finish) { e.finish = true; w.prompt = null; }
+    if (e.t > (EV[e.type].maxT || 40) && !e.finish) { e.finish = true; w.prompt = null; }
+    choiceTimeout(w, e, dt);
     const done = e.finish || EV[e.type].update(w, e, dt);
     if (done) endEvent(w, e);
   }
@@ -246,6 +248,58 @@ function endEvent(w, e) {
   if (e.spotId && e.type !== 'friend' && e.type !== 'find') markSpot(e.spotId);
   if (e.k) e.k.leaving = true; if (e.npc && e.npc.goto) e.npc.done = true; if (e.who && e.who.goto) e.who.done = true;
   w.dogPin = null; w.dogPinSpeed = 0; w.ownerSit = null; w.dogFace = null; w.leashSlack = 0; w.squat = 0; w.spin = 0; w.offLeash = false;
+}
+
+// ===================================================================== walking the route on your own
+// Once you set off you both walk the loop you drew without any input: along your pavement, over the crossings, at a
+// steady pace. Moments still happen as you reach them; the ones you need to stop for (a great smell, a dig spot, a
+// friend, a choice) pause the walk where they hold you, and the rest you walk on through. Your finger always wins:
+// drag, hold or tap to explore (free roam); let go and, after a short breather, you're walked back to the route and on.
+const ROAM_GRACE = 2.0;  // s after your last touch (or after reaching where you tapped) before the route takes over again
+export const CHOICE_T = 9; // s a choice waits (park, bench, market, friend chat, which way) before it carries on for you
+function autoWalk(w, dt) {
+  const e = w.active;
+  if (w.leadByPlayer && !w.leadTo) { w.leadByPlayer = false; w.roamEnd = w.t; } // got where you tapped
+  const roaming = w.fingerLead || (w.leadByPlayer && w.leadTo) || w.t - (w.touchT ?? -99) < ROAM_GRACE || w.t - (w.roamEnd ?? -99) < ROAM_GRACE;
+  w.freeRoam = !!roaming;
+  w.autoWalk = false;
+  const autoLead = () => { if (w.autoLead) { w.autoLead = false; if (!w.leadByPlayer) w.leadTo = null; } };
+  if (roaming || w.ending || w.flop || w.ownerSit || w.offLeash || w.disposed) { if (!roaming) autoLead(); else w.roamBack = true; return; }
+  if (e && !e.finish && (EV[e.type].autoStop ? EV[e.type].autoStop(w, e) : true)) { autoLead(); w.autoPaused = true; w.autoProgT = w.t; return; }
+  w.autoPaused = false;
+  if (w.rejoin) { autoLead(); w.autoWalk = true; w.autoProgT = w.t; return; } // the walk-back is taking you to the route
+  if (w.prog > (w.autoProg ?? -1) + 0.3) { w.autoProg = w.prog; w.autoProgT = w.t; }
+  // off the route (across the road, in the park...): walked back to it, straight after you let go, or if following
+  // the lane has got nowhere for a while. Not otherwise: crossing over to your lane at a sharp corner or at the end
+  // of an out-and-back takes you off it for a few seconds, and that's the lane walk doing its job.
+  const check = w.roamBack || w.t - (w.autoProgT ?? w.t) > 6;
+  w.roamBack = false;
+  if (!e && check && strayWhere(w)) {
+    autoLead(); w.autoProgT = w.t;
+    if (!(w.rejoinRetry > 0) && startRejoin(w)) { w.autoWalk = true; return; }
+  }
+  // a point a couple of metres on along your lane (measured along the lane line from where you are on it, so it
+  // never flips between two streets at a tight corner; stepped in small bits so it follows the lane round corners
+  // rather than cutting them)
+  const o = { s: w.prog }; if (laneDist(w, w.opos.x, w.opos.z, w.prog - 10, w.prog + 30, o) > 3) o.s = w.prog;
+  const s0 = Math.max(o.s, w.prog);
+  let to = null;
+  for (let a = 1; a < 30; a += 0.5) { const f = frameAt(w, s0 + a); to = w.clampW(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)); if (flat(to, w.opos) > 2.2) break; }
+  if (s0 >= w.total - 2) to = null;
+  w.leadTo = to; w.autoLead = !!to; w.autoWalk = !!to;
+}
+// a choice on screen (buttons) that nobody answers carries on by itself after CHOICE_T (the clock stops while you touch)
+export function choiceOpen(e) {
+  return !!e && !e.finish && ((e.type === 'friend' && e.phase === 'chat') || (e.type === 'park' && e.phase === 'ask') || (e.type === 'bench' && e.phase === 'ask') || e.type === 'fork' || (e.type === 'gift' && e.phase === 'ask'));
+}
+function choiceTimeout(w, e, dt) {
+  if (!choiceOpen(e)) { e.chT = 0; return; }
+  if (!w.fingerLead) e.chT = (e.chT || 0) + dt;
+  if (e.chT < CHOICE_T) return;
+  e.timedOut = true;
+  if (e.type === 'friend') { e.phase = 'bye'; e.at = e.t; }
+  else if (e.type === 'fork') { if (takeFork(w, e, e.planned, false, true)) e.finish = true; }
+  else e.finish = true; // park, bench, market: keep going
 }
 
 // Never stranded: if you end up across the road from your loop (or off it, in a park or on the sand) and stop making
@@ -1295,7 +1349,7 @@ export function walkDown(w, p) {
   const g = w.groundAt(p);
   if (!g) { w.ptrs.get(id).cam = true; w.camGesture = snap(w); return; }
   if (w.ownerSit || w.offLeash || w.ending) { w.ptrs.get(id).used = true; return; }
-  w.fingerLead = true; w.finger = { x: p.x, y: p.y }; w.leadTo = w.clampW(g);
+  w.fingerLead = true; w.finger = { x: p.x, y: p.y }; w.leadTo = w.clampW(g); w.leadByPlayer = true; w.autoLead = false;
 }
 export function walkMove(w, p) {
   const id = p.id ?? 1, ptr = w.ptrs.get(id); if (!ptr) return;
@@ -1324,12 +1378,15 @@ export function walkUp(w, p) {
     const rt = ptr.hist.length > 1 ? ptr.hist[ptr.hist.length - 1].t - ptr.hist[0].t : 0;
     if (rt > 25 && moved / rt > 1.4) { hurry(w); return; } // a real, fast flick (not a slow drag)
   }
-  if (held < 0.3 && moved < 18) { const g = w.groundAt(p); if (g) { w.leadTo = w.clampW(g); w.ring = { at: w.leadTo.clone(), t: 0 }; } return; }
-  // let go after leading: you carry on to where your finger was
+  w.touchT = w.t;
+  if (held < 0.3 && moved < 18) { const g = w.groundAt(p); if (g) { w.leadTo = w.clampW(g); w.leadByPlayer = true; w.autoLead = false; w.ring = { at: w.leadTo.clone(), t: 0 }; } return; }
+  // let go after holding a finger down a while: you stop where you are (and after a breather the walk carries on);
+  // a short drag toward somewhere carries you on to where your finger was
+  if (held > 0.8) { w.leadTo = null; w.leadByPlayer = false; w.leadPath = null; return; }
   const g = w.groundAt(p) || lastG;
   if (!g) { w.leadTo = null; return; }
   const gx = g.x - w.opos.x, gz = g.z - w.opos.z, gd = Math.hypot(gx, gz) || 1, L = clamp(gd, 3, 9);
-  w.leadTo = w.clampW(V(w.opos.x + gx / gd * L, 0, w.opos.z + gz / gd * L)); w.ring = { at: w.leadTo.clone(), t: 0 };
+  w.leadTo = w.clampW(V(w.opos.x + gx / gd * L, 0, w.opos.z + gz / gd * L)); w.leadByPlayer = true; w.autoLead = false; w.ring = { at: w.leadTo.clone(), t: 0 };
 }
 function snap(w) {
   const a = [...w.ptrs.values()], n = a.length; if (!n) return null;
@@ -1435,9 +1492,16 @@ export function walkDraw(ctx, w) {
   drawFloaters(ctx, w);
   drawHints(ctx, w);
   drawHud(ctx, w);
-  const choice = e && ((e.type === 'friend' && e.phase === 'chat') || (e.type === 'park' && e.phase === 'ask') || (e.type === 'bench' && e.phase === 'ask') || (e.type === 'fork' && !e.finish) || (e.type === 'gift' && e.phase === 'ask'));
+  const choice = choiceOpen(e);
   const pad = drawPad(ctx, w, choice);
   if (choice) {
+    // how long until it carries on by itself
+    const left = Math.max(0, CHOICE_T - (e.chT || 0)), cy = pad.chY + pad.chH + 12, cw = pad.x1 - pad.x0;
+    if (e.type !== 'fork') {
+      text(ctx, left > 0.5 ? `Carrying on in ${Math.ceil(left)}...` : 'Carrying on...', pad.x0 + cw / 2, cy + 10, { size: 15, color: PAL.cocoa });
+      ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, pad.x0 + 20, cy + 26, cw - 40, 8, 4); ctx.fill();
+      ctx.fillStyle = PAL.sky; roundRect(ctx, pad.x0 + 20, cy + 26, Math.max(8, (cw - 40) * left / CHOICE_T), 8, 4); ctx.fill();
+    }
     const bw = (pad.x1 - pad.x0 - 10) / 2, bhh = pad.chH, y1 = pad.chY, xA = pad.x0, xB = pad.x0 + bw + 10;
     const two = (a, b) => { ui.button(ctx, { x: xA, y: y1, w: bw, h: bhh, size: 18, ...a }); ui.button(ctx, { x: xB, y: y1, w: bw, h: bhh, size: 18, style: 'secondary', ...b }); };
     if (e.type === 'friend') two({ id: 'walk_play', label: 'Play!', icon: 'heart', onTap: () => { e.phase = 'play'; e.at = e.t; audio.play('bark'); countFriend2(w, e); } }, { id: 'walk_bye', label: 'Wave bye', onTap: () => { e.phase = 'bye'; w.owner.wave = 1; w.ownerWaveT = 1.2; } });
@@ -1630,7 +1694,7 @@ function drawPad(ctx, w, choice) {
   const soft = w.ending ? 'Home sweet home!' : w.offLeash ? '' : w.rejoin ? 'Heading back over the zebra crossing. Drag to take over'
     : w.stray === 'across' && w.strayT > 1.2 ? 'Across the road! Lead back over the zebra crossing' : w.stray === 'lost' && w.strayT > 1.2 ? 'Off your loop: lead back to the paw prints' : w.hurry > 0 ? 'Hurrying along!' : w.strain > 0.4 && !w.brace ? `${nm} is pulling you along! Press and hold to brace`
     : w.brace && w.strain > 0.2 ? `Holding steady... ${nm} eases off` : w.thirsty ? `${nm} is panting. ${w.events.some(v => v.type === 'water' && !v.started) ? 'Water bowl at the Waggle Café ahead!' : 'A drink at home soon!'}`
-    : w.tired ? `${nm} is tired: nice and easy now` : w.moved < 4 ? `Drag ahead on the street to lead ${nm}. Follow the paw prints!` : w.idleT > 1.8 ? `Stopped for a sniff. Lead on when you're ready` : `Walking ${nm} around ${town.TOWN_NAME}`;
+    : w.tired ? `${nm} is tired: nice and easy now` : w.freeRoam && !w.fingerLead && !(w.leadByPlayer && w.leadTo) ? `Back to your route in a moment...` : w.freeRoam ? `Exploring! Let go to carry on along your route` : w.autoWalk ? `Walking your route. Drag to explore` : w.idleT > 1.8 ? `Stopped for a sniff` : `Walking ${nm} around ${town.TOWN_NAME}`;
   const msg = choice ? '' : (w.prompt || soft), strong = !!w.prompt && !choice;
   if (msg) {
     ctx.font = font(strong ? 19 : 17);
