@@ -45,7 +45,8 @@ await page.evaluate(async () => {
       case 'poop': return e.poop ? V(e.poop.position, 0.1, e.poop) : null;
       case 'friend': return e.k ? V(e.k.dpos.clone().setY(e.k.dpos.y + (e.k.d3 ? e.k.d3.height * 0.5 : 0.2)), e.k.d3 ? e.k.d3.height * 0.5 : 0.25, e.k.d3 && e.k.d3.root) : null;
       case 'pull': return e.c ? V(e.c.position, 0.15, e.c) : null;
-      case 'find': case 'sniff': case 'gross': return e.pos ? V(e.pos, 0.15) : null;
+      case 'find': return e.pos ? V(e.pos, 0.15, e.spot && e.spot.visible ? e.spot : null) : null;
+      case 'sniff': case 'gross': return e.pos ? V(e.pos, 0.15, e.prop || e.m || e.stink || null) : null;
       case 'water': return e.m ? V(e.m.position, 0.15, e.m) : e.pos ? V(e.pos, 0.15) : null;
       case 'gift': return e.npc ? V(e.npc.pos.clone().setY(e.npc.pos.y + 0.9), 0.9, e.npc.p && e.npc.p.root) : null;
       case 'ambient': return e.who ? V(e.who.pos.clone().setY(e.who.pos.y + 0.9), 0.9, e.who.p && e.who.p.root) : e.c ? V(e.c.position, 0.15, e.c) : e.m ? V(e.m.position, 0.2, e.m) : null;
@@ -81,16 +82,45 @@ await page.evaluate(async () => {
     const ins = (p) => !p.behind && p.x >= safe.x0 && p.x <= safe.x1 && p.y >= safe.y0 && p.y <= safe.y1;
     const e = w.active, tg = wc.target();
     const dv = vis(w.d3.root, cam);
-    const res = { ev: e ? e.type + ':' + (e.kind || '') + ':' + (e.phase || '') : 'none', fade: +(w.ownerFade ?? 1).toFixed(2), leashF: +(w.leashFade ?? 1).toFixed(2), camDist: +cam.position.distanceTo(w.dpos).toFixed(2), dogVis: dv.visFrac, dogScr: dv.scrFrac, dogBox: dv.box };
+    const hp = w.hand ? P(w.hand) : { behind: true }, handOn = !hp.behind && hp.x > 0 && hp.x < W && hp.y > 0 && hp.y < H;
+    const res = { ev: e ? e.type + ':' + (e.kind || '') + ':' + (e.phase || '') : 'none', evOK: !wc.want || (!!e && e.type === wc.want),
+      ownerHidden: !!w.ownerHidden || !w.owner.root.visible, leashAir: !w.owner.root.visible && w.leash.mesh.visible && handOn, rejoin: !!w.rejoin, fade: +(w.ownerFade ?? 1).toFixed(2), leashF: +(w.leashFade ?? 1).toFixed(2), camDist: +cam.position.distanceTo(w.dpos).toFixed(2), dogVis: dv.visFrac, dogScr: dv.scrFrac, dogBox: dv.box };
     const ov = vis(w.owner.root, cam); res.ownerScr = ov.scrFrac; const lv = w.leash.mesh.visible ? vis(w.leash.mesh, cam) : { scrFrac: 0 }; res.leashScr = lv.scrFrac;
-    if (tg) { const c = P(tg.p); res.tgtIn = ins(c); res.tgtXY = [Math.round(c.x), Math.round(c.y)]; if (tg.obj) { const tv = vis(tg.obj, cam); res.tgtVis = tv.visFrac; res.tgtScr = tv.scrFrac; res.tgtBox = tv.box; } }
+    if (tg) { const c = P(tg.p); res.tgtIn = ins(c); res.tgtXY = [Math.round(c.x), Math.round(c.y)]; if (tg.obj) { const tv = vis(tg.obj, cam); res.tgtVis = tv.visFrac; res.tgtScr = tv.scrFrac; res.tgtBox = tv.box;
+      // the target's whole drawn box inside the clear area (not just its middle): under the top bar or the panel is out
+      res.tgtBoxIn = !!tv.box && tv.box[0] >= safe.x0 && tv.box[2] <= safe.x1 && tv.box[1] >= safe.y0 && tv.box[3] <= safe.y1; } }
+    // the dog cut by a screen edge, the top bar or the bottom panel
+    res.dogEdge = !dv.box || dv.box[0] <= 2 || dv.box[2] >= W - 2 || dv.box[1] <= safe.y0 || dv.box[3] >= safe.y1;
     // inside geometry? ray from camera along view hits something within 0.3
     const rc = new THREE.Raycaster(); const dir = new THREE.Vector3(); cam.getWorldDirection(dir); rc.set(cam.position, dir); rc.near = 0; rc.far = 0.25; rc.camera = cam; const hits = rc.intersectObjects(w.world.scene.children.filter(o => !o.isSprite), true).filter(h => h.object.isMesh && !h.object.isSkinnedMesh && h.object.visible && !w.owner.root.getObjectById(h.object.id) && h.object !== w.leash.mesh); res.nearHit = hits.length ? (hits[0].object.name || hits[0].object.type) : null;
     if (w.dbgG) { res.guards = [...new Set(w.dbgG.map(g => g.replace(/[0-9.]+$/, '')))].join(','); res.ev2 = w.evDbg; res.cd = w.camDbg; const st = w.rig.state; res.st = [st.yaw, st.pitch, st.dist, st.target.x - w.dpos.x, st.target.y - w.dpos.y, st.target.z - w.dpos.z].map(v => +v.toFixed(2)); res.gl = [w.rig.goal.dist, w.rig.goal.target.y - w.dpos.y].map(v => +v.toFixed(2)); w.dbgG = []; }
     return res;
   };
 }, {});
-const plan = { walk: [3, 6, 9], idle: [2, 4, 6], puddle: [1.5, 3, 5], poop: [2, 5, 6, 7, 8], friend: [2, 5, 8, 11], pull: [1, 2.5, 4], find: [1.5, 3.5, 6], sniff: [1.5, 3.5, 6], gross: [1.5, 3, 5], water: [1.5, 3.5, 6], gift: [1.5, 3.5, 6], ambient: [1, 2.5, 4], park: [2, 5, 9, 13, 18], bench: [2, 5, 8], fork: [0.5, 2, 4] };
+// ---- the zebra-crossing walk-back: put on the far pavement mid-street, hands off, and watch the camera bring you back
+if (args.zebra) {
+  const rep2 = [];
+  await page.evaluate(() => window.__wc.start(false)); await page.evaluate(t => window.__wc.tod(t), args.tod || null);
+  await page.evaluate(() => window.__wc.walkTo(0.3));
+  await page.evaluate(async () => { const w = window.__game.scene._s.w; const core = await import('/js/walk3d/core.js'), world = await import('/js/walk3d/world.js'), run = await import('/js/walk3d/run.js'); let s0 = w.prog + 6; for (let k = 0; k < 300; k++, s0 += 1) { const q = core.wp(w, s0, -world.WALK_U); if (!world.nearJunction(q.x, q.z, 14)) break; } core.wp(w, s0, -world.WALK_U - 0.3, w.opos); core.wp(w, s0 + 1.2, -world.WALK_U - 0.6, w.dpos); w.prog = w.lastProg = Math.max(w.prog, s0 - 2); w.leadTo = null; w.touchT = -99; run.walkUpdate(w, 1 / 30); w.owner.hand(w.hand); run.camSnap(w); });
+  let prev = null, maxDeg = 0, k = 0;
+  for (let i = 0; i < 40 * 15 && k < 40; i++) {
+    await page.evaluate(() => window.__wc.step(1 / 15, false));
+    const cs = await page.evaluate(() => window.__wc.camState()); if (prev) maxDeg = Math.max(maxDeg, Math.acos(Math.min(1, prev.dir[0] * cs.dir[0] + prev.dir[1] * cs.dir[1] + prev.dir[2] * cs.dir[2])) * 180 / Math.PI); prev = cs;
+    if (i % 15 === 14) {
+      const rj = await page.evaluate(() => !!window.__game.scene._s.w.rejoin);
+      if (!rj && k > 0 && rep2.some(r => r.rejoin)) break;
+      if (!rj && i < 20 * 15) continue; // (waiting for the walk-back to start)
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const m = await page.evaluate(() => window.__wc.measure()); m.t = +(i / 15).toFixed(1); m.jerk = { degPerFrame: +maxDeg.toFixed(1), mPerFrame: 0, dogPx: 0, tgtPx: 0 }; maxDeg = 0;
+      rep2.push(m); if (k % 3 === 0) await page.screenshot({ path: path.join(out, `${tag}_zebra_${k}.png`) }); k++;
+      console.log('zebra'.padEnd(12), 't' + m.t, JSON.stringify(m));
+    }
+  }
+  fs.writeFileSync(path.join(out, `${tag}_zebra.json`), JSON.stringify({ zebra: rep2 }, null, 1));
+  await browser.close(); server.close(); process.exit(0);
+}
+const plan = { walk: [3, 6, 9], idle: [3, 4.5, 6], puddle: [2.5, 3.5, 5], poop: [2.5, 5, 6, 7, 8], friend: [2.5, 5, 8, 11], pull: [2.5, 3.5, 4.5], find: [2.5, 3.5, 6], sniff: [2.5, 3.5, 6], gross: [2.5, 3.5, 5], water: [2.5, 3.5, 6], gift: [2.5, 3.5, 6], ambient: [2.5, 3.5, 4.5], park: [2.5, 5, 9, 13, 18], bench: [2.5, 5, 8], fork: [2.5, 3.5, 4.5] };
 const report = {};
 for (const T of TYPES) try {
   const [type, kind] = T.split(':'); const nm = T.replace(':', '-');
@@ -99,7 +129,10 @@ for (const T of TYPES) try {
   else { await page.evaluate(([t, k]) => window.__wc.jump(t, k), [type, kind]); await page.evaluate(t => window.__wc.tod(t), args.tod || null);
     let st = ''; for (let i = 0; i < 40; i++) { st = await page.evaluate(() => window.__wc.step(0.5, true)); if (!st.startsWith('none')) break; }
     if (st.startsWith('none')) { console.log(nm, 'never started'); continue; } await page.evaluate(() => window.__wc.force()); }
+  await page.evaluate(t => { window.__wc.want = t === 'walk' || t === 'idle' ? null : t; }, type);
   const samples = []; let tPrev = 0;
+  // the first 2 s of the moment, every frame: the biggest swing of the view (the start of a moment is where cuts hide)
+  { let prev = null, mx = 0; for (let i = 0; i < 30; i++) { await page.evaluate(([lead]) => window.__wc.step(1 / 15, lead), [type !== 'idle' && type !== 'bench']); const cs = await page.evaluate(() => window.__wc.camState()); if (prev) mx = Math.max(mx, Math.acos(Math.min(1, prev.dir[0] * cs.dir[0] + prev.dir[1] * cs.dir[1] + prev.dir[2] * cs.dir[2])) * 180 / Math.PI); prev = cs; } tPrev = 2; samples.first2 = +mx.toFixed(1); const gd = await page.evaluate(() => { const w = window.__game.scene._s.w, g = (w.dbgG || []).join(' '); w.dbgG = window.__wcDbg ? [] : null; return g; }); console.log(nm.padEnd(12), 'first 2 s: max swing', mx.toFixed(1), 'deg/frame', gd ? 'guards: ' + gd.slice(0, 300) : ''); }
   for (const [k, ts] of (plan[type] || [1.5, 3, 5]).entries()) {
     await page.evaluate(([dt, lead]) => window.__wc.step(dt, lead), [ts - tPrev, type !== 'idle' && type !== 'bench']); tPrev = ts;
     // burst: 12 consecutive 1/15 s frames, track camera + screen positions
@@ -112,7 +145,7 @@ for (const T of TYPES) try {
     samples.push(m); await page.screenshot({ path: path.join(out, `${tag}_${nm}_${k}.png`) });
     console.log(nm.padEnd(12), 't' + ts, JSON.stringify(m));
   }
-  report[nm] = samples;
+  report[nm] = samples; report[nm + '#first2'] = [{ first2: samples.first2 }];
   fs.writeFileSync(path.join(out, `${tag}.json`), JSON.stringify(report, null, 1));
 } catch (err) { console.log(T, 'FAILED:', String(err).split('\n')[0]); errors.push(T + ': ' + String(err).split('\n')[0]); }
 fs.writeFileSync(path.join(out, `${tag}.json`), JSON.stringify(report, null, 1));
