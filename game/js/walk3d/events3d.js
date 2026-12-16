@@ -590,8 +590,13 @@ export const EV = {
       // (only your own leading counts: the walk going on along the route by itself never picks for you)
       if (e.w0 == null) e.w0 = w.t;
       const yours = w.fingerLead || (w.leadTo && !w.autoLead), touched = (w.touchT ?? -99) >= e.w0;
-      let k = yours ? pickAt(w.leadTo, 6) : -1;
-      if (k < 0 && touched && w.world.nearestStreet(w.opos.x, w.opos.z, {}).d >= KERB_U) k = pickAt(w.opos, 5.5);
+      // a held finger walks a locked direction a few steps ahead of you: the street is the one under the finger itself
+      let k = yours ? pickAt(w.fingerLead && w.roamPoint ? w.roamPoint : w.leadTo, 6) : -1;
+      // ...or the street you've walked off down: further out from the corner than you stood when the question came up
+      // (standing a few metres down one street's pavement when it pops up never picks that street for you)
+      const od = Math.hypot(w.opos.x - e.node.x, w.opos.z - e.node.z);
+      if (e.od0 == null) e.od0 = od;
+      if (k < 0 && touched && od > Math.max(5.5, e.od0 + 2) && w.world.nearestStreet(w.opos.x, w.opos.z, {}).d >= KERB_U) k = pickAt(w.opos, 5.5);
       if (k >= 0) return w.takeFork(e, k, true);
       if (e.t > 30) return w.takeFork(e, e.planned, false, true);
     },

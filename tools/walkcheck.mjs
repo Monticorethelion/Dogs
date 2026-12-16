@@ -336,7 +336,10 @@ if (args.live !== '0') {
         const at = (m) => { const t = Math.min(0.8, m / L), p = E(opt.path[0], opt.path[1], t), q = E(opt.path[0], opt.path[1], Math.min(0.85, t + 0.02)), a = W.toWorld(p.x, p.y), b = W.toWorld(q.x, q.y), tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1; return new THREE.Vector3(a.x - tz / l * W.WALK_U * side, 0, a.z + tx / l * W.WALK_U * side); };
         // the finger goes on that street's pavement where it shows on screen (7-16 m down it); if none of it is on
         // screen from here, the finger is put on the ground there directly (as a drag that ended there would)
-        const onScreen = () => { for (const m of [16, 13, 10, 8, 7]) { const v = at(m), p = core.scr(new THREE.Vector3(v.x, w.world.groundY(v.x, v.z), v.z)); if (!p.behind && p.x > 10 && p.x < 530 && p.y > 240 && p.y < 1100) return p; } return null; };
+        const onScreen = () => { for (const m of [16, 13, 10, 8, 7]) { const v = at(m), p = core.scr(new THREE.Vector3(v.x, w.world.groundY(v.x, v.z), v.z)); if (!p.behind && p.x > 10 && p.x < 530 && p.y > 240 && p.y < 1100 && !onYou(p)) return p; } return null; };
+        // (never a point over you or your dog: a finger there pats the dog instead of pointing down a street)
+        // (the same reach as the game's pat: run.js tapThings, plus a finger's width)
+        function onYou(p) { const h = core.scr(core.dogHead(w)), b = core.scr(w.dpos.clone().setY(w.dpos.y + (w.d3.height || 0.4) * 0.6)), r = Math.max(55, Math.abs(b.y - h.y) * 1.4 + 30) + 20; return Math.hypot(p.x - h.x, p.y - h.y) < r * 0.8 || Math.hypot(p.x - b.x, p.y - b.y) < r; }
         let p = onScreen(), touch = !!p, picked = null;
         if (touch) __run.walkDown(w, { x: p.x, y: p.y, id: 1 });
         for (let i = 0; i < 40 && picked == null; i++) {
@@ -477,8 +480,13 @@ if (args.live !== '0') {
       // a spot 7 m back along the lane (behind you): walking there is plainly the player's doing
       const tgt = () => { const v = core.wp(w, Math.max(0, p0 - 7), W.WALK_U - 0.6); return new THREE.Vector3(v.x, w.world.groundY(v.x, v.z), v.z); };
       let p = core.scr(tgt());
-      if (p.behind || p.x < 5 || p.x > 407 || p.y < 200 || p.y > 900) { // off screen: a point on screen below the dog (toward the camera)
-        const dv = core.scr(w.dpos.clone()); p = { x: dv.x, y: Math.min(880, dv.y + 260) };
+      if (p.behind || p.x < 60 || p.x > 480 || p.y < 260 || p.y > 900) { // off screen: open ground on screen, clear of you two and anything tappable
+        const dv = core.scr(w.dpos.clone()), ov = core.scr(w.opos.clone());
+        const cands = []; for (let y = 300; y <= 880; y += 40) for (let x = 60; x <= 480; x += 40) cands.push({ x, y });
+        // ...and about as far off as the spot 7 m back would be (a tap walks you all the way there)
+        const gd = (c) => { const g = w.groundAt(c); return g ? Math.hypot(g.x - w.opos.x, g.z - w.opos.z) : 1e9; };
+        const ok = (c) => Math.hypot(c.x - dv.x, c.y - dv.y) > 170 && Math.hypot(c.x - ov.x, c.y - ov.y) > 170 && gd(c) > 4 && gd(c) < 9;
+        p = cands.filter(ok).sort((a, b) => Math.abs(gd(a) - 7) - Math.abs(gd(b) - 7))[0] || { x: 270, y: 500 };
       }
       __run.walkDown(w, { x: p.x, y: p.y, id: 1 });
       let roamDuring = true, autoDuring = false;

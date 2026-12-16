@@ -163,10 +163,10 @@ export function walkUpdate(w, dt) {
     const fa = w.roamAnchor;
     if (!w.roamDir || !fa || Math.hypot(w.finger.x - fa.x, w.finger.y - fa.y) > 28) {
       const g = w.groundAt(w.finger);
-      if (g) { const dx = g.x - w.opos.x, dz = g.z - w.opos.z, d = Math.hypot(dx, dz); if (d > 0.6) { w.roamDir = { x: dx / d, z: dz / d }; w.roamAnchor = { x: w.finger.x, y: w.finger.y }; } }
+      if (g) { const dx = g.x - w.opos.x, dz = g.z - w.opos.z, d = Math.hypot(dx, dz); if (d > 0.6) { w.roamDir = { x: dx / d, z: dz / d }; w.roamAnchor = { x: w.finger.x, y: w.finger.y }; w.roamPoint = g.clone(); } }
     }
     if (w.roamDir) { w.leadTo = w.clampW(V(w.opos.x + w.roamDir.x * 3, 0, w.opos.z + w.roamDir.z * 3)); w.leadByPlayer = true; w.autoLead = false; }
-  } else if (!w.fingerLead) { w.roamDir = null; w.roamAnchor = null; }
+  } else if (!w.fingerLead) { w.roamDir = null; w.roamAnchor = null; w.roamPoint = null; }
 
   autoWalk(w, dt);
   leadVia(w);
