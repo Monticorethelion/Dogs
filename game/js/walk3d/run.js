@@ -156,13 +156,17 @@ export function walkUpdate(w, dt) {
   if (w.ownerWaveT > 0) { w.ownerWaveT -= dt; if (w.ownerWaveT <= 0) w.owner.wave = 0; }
   // where your finger is leading (re-read every frame: holding still keeps walking as the camera follows)
   // a held finger is a direction: you keep walking that way at a steady pace for as long as it stays down
+  // The direction is read from the ground under your finger when you press, and again only when the finger moves a
+  // real distance on the screen: a finger held still walks a straight line (re-reading it every frame while the
+  // view turns with you made you walk in circles). w.roamDir is that direction (the camera may use it).
   if (w.fingerLead && w.finger) {
-    const g = w.groundAt(w.finger);
-    if (g) {
-      const dx = g.x - w.opos.x, dz = g.z - w.opos.z, d = Math.hypot(dx, dz);
-      if (d > 0.35) { const L = Math.max(3, d); w.leadTo = w.clampW(V(w.opos.x + dx / d * L, 0, w.opos.z + dz / d * L)); w.leadByPlayer = true; w.autoLead = false; }
+    const fa = w.roamAnchor;
+    if (!w.roamDir || !fa || Math.hypot(w.finger.x - fa.x, w.finger.y - fa.y) > 28) {
+      const g = w.groundAt(w.finger);
+      if (g) { const dx = g.x - w.opos.x, dz = g.z - w.opos.z, d = Math.hypot(dx, dz); if (d > 0.6) { w.roamDir = { x: dx / d, z: dz / d }; w.roamAnchor = { x: w.finger.x, y: w.finger.y }; } }
     }
-  }
+    if (w.roamDir) { w.leadTo = w.clampW(V(w.opos.x + w.roamDir.x * 3, 0, w.opos.z + w.roamDir.z * 3)); w.leadByPlayer = true; w.autoLead = false; }
+  } else if (!w.fingerLead) { w.roamDir = null; w.roamAnchor = null; }
 
   autoWalk(w, dt);
   leadVia(w);
@@ -172,7 +176,7 @@ export function walkUpdate(w, dt) {
   if (!w.active && !w.ending && !w.flop && !w.rejoin && !onRoad) {
     if (!maybeFork(w)) {
       const e = w.events[w.evI];
-      if (e && w.prog >= e.s - (EV[e.type].pre || 0)) {
+      if (e && w.prog >= e.s - (EV[e.type].pre || 0) && (w.prog >= (w.evGapS ?? -1) || w.t - (w.evGapT ?? -99) > 8)) {
         w.evI++;
         if (w.prog > e.s + 18 && !e.spotId && !e.fixed && e.type !== 'poop') { e.done = true; e.skipped = true; }
         else { w.active = e; e.t = 0; e.started = true; if (!e.prepped) prep(w, e); EV[e.type].start && EV[e.type].start(w, e); }
@@ -184,7 +188,7 @@ export function walkUpdate(w, dt) {
   if (e) {
     e.t += dt;
     // a moment that somehow never ends lets you go on your walk (the park has its own clock)
-    if (e.t > (EV[e.type].maxT || 40) && !e.finish) { e.finish = true; w.prompt = null; }
+    if (e.t > (EV[e.type].maxT || 40) && !e.finish) { e.finish = true; w.prompt = null; floater(w, 'On we go!', null, PAL.cocoa); }
     choiceTimeout(w, e, dt);
     const done = e.finish || EV[e.type].update(w, e, dt);
     if (done) endEvent(w, e);
@@ -243,6 +247,7 @@ export function walkUpdate(w, dt) {
 }
 function prep(w, e) { e.prepped = true; const d = EV[e.type]; if (d.prep) d.prep(w, e); }
 function endEvent(w, e) {
+  w.evGapS = w.prog + 4; w.evGapT = w.t; // a few steps of plain walking before the next moment
   e.done = true; w.active = null; w.prompt = null;
   if (EV[e.type].cleanup) EV[e.type].cleanup(w, e);
   if (e.spotId && e.type !== 'friend' && e.type !== 'find') markSpot(e.spotId);
@@ -255,12 +260,14 @@ function endEvent(w, e) {
 // steady pace. Moments still happen as you reach them; the ones you need to stop for (a great smell, a dig spot, a
 // friend, a choice) pause the walk where they hold you, and the rest you walk on through. Your finger always wins:
 // drag, hold or tap to explore (free roam); let go and, after a short breather, you're walked back to the route and on.
-const ROAM_GRACE = 2.0;  // s after your last touch (or after reaching where you tapped) before the route takes over again
+const ROAM_GRACE = 0.8;  // s after reaching where you tapped (or dragged you on to) before the route takes over again
 export const CHOICE_T = 9; // s a choice waits (park, bench, market, friend chat, which way) before it carries on for you
+const choiceT = (e) => (EV[e.type] && EV[e.type].choiceT) || CHOICE_T; // a moment can ask for less (a follow-up offer)
 function autoWalk(w, dt) {
   const e = w.active;
   if (w.leadByPlayer && !w.leadTo) { w.leadByPlayer = false; w.roamEnd = w.t; } // got where you tapped
-  const roaming = w.fingerLead || (w.leadByPlayer && w.leadTo) || w.t - (w.touchT ?? -99) < ROAM_GRACE || w.t - (w.roamEnd ?? -99) < ROAM_GRACE;
+  // (a touch on its own, petting the dog, tapping a find, a pinch, never pauses the walk: only leading does)
+  const roaming = w.fingerLead || (w.leadByPlayer && w.leadTo) || w.t - (w.roamEnd ?? -99) < ROAM_GRACE;
   w.freeRoam = !!roaming;
   w.autoWalk = false;
   const autoLead = () => { if (w.autoLead) { w.autoLead = false; if (!w.leadByPlayer) w.leadTo = null; } };
@@ -283,8 +290,15 @@ function autoWalk(w, dt) {
   // rather than cutting them)
   const o = { s: w.prog }; if (laneDist(w, w.opos.x, w.opos.z, w.prog - 10, w.prog + 30, o) > 3) o.s = w.prog;
   const s0 = Math.max(o.s, w.prog);
+  // a puddle on the way: you both go round it on its dry side (the dog led along that line too)
+  const pd = w.events.find(v => v.type === 'puddle' && v.prepped && !v.hit && !v.dodged && v.dryU != null && v.s - s0 < 6 && v.s - s0 > -3);
+  const uAt = (s) => (pd && Math.abs(s - pd.s) < 4 ? pd.dryU : WALK_U);
+  if (pd) {
+    const dp = w.path.project(w.dpos.x, w.dpos.z, w.prog - 6, w.prog + 12).s;
+    if (dp > pd.s - 4.5 && dp < pd.s + 2.5) { attract(w, wp(w, dp + 1.3, pd.dryU), 0.3, 0.05); pd.autoDodge = true; }
+  }
   let to = null;
-  for (let a = 1; a < 30; a += 0.5) { const f = frameAt(w, s0 + a); to = w.clampW(V(f.x + f.nx * WALK_U, 0, f.z + f.nz * WALK_U)); if (flat(to, w.opos) > 2.2) break; }
+  for (let a = 1; a < 30; a += 0.5) { const f = frameAt(w, s0 + a), u = uAt(s0 + a); to = w.clampW(V(f.x + f.nx * u, 0, f.z + f.nz * u)); if (flat(to, w.opos) > 2.2) break; }
   if (s0 >= w.total - 2) to = null;
   w.leadTo = to; w.autoLead = !!to; w.autoWalk = !!to;
 }
@@ -295,10 +309,10 @@ export function choiceOpen(e) {
 function choiceTimeout(w, e, dt) {
   if (!choiceOpen(e)) { e.chT = 0; return; }
   if (!w.fingerLead) e.chT = (e.chT || 0) + dt;
-  if (e.chT < CHOICE_T) return;
+  if (e.chT < choiceT(e)) return;
   e.timedOut = true;
   if (e.type === 'friend') { e.phase = 'bye'; e.at = e.t; }
-  else if (e.type === 'fork') { if (takeFork(w, e, e.planned, false, true)) e.finish = true; }
+  else if (e.type === 'fork') { if (takeFork(w, e, e.planned, false, e.planned !== e.nose)) e.finish = true; } // the nose's way: still a nose bonus
   else e.finish = true; // park, bench, market: keep going
 }
 
@@ -552,6 +566,7 @@ function moveDog(w, dt) {
       const vr = (w.dvel.x * cx + w.dvel.z * cz) / cd; if (vr > 0) { w.dvel.x -= cx / cd * vr; w.dvel.z -= cz / cd * vr; }
       const want = w.attr ? w.attr.k : w.hurry > 0 ? 0.4 : 0;
       w.strain = clamp(want * (0.5 + Math.min(1, (cd - R) * 6)), 0, 1);
+      if (!w.noClamp) w.clampW(w.dpos); // the lead's pull never drags the dog out onto the road off a crossing
     }
   }
   // the real ground speed goes to the dog's gait so its feet never skate
@@ -1565,7 +1580,7 @@ export function walkDraw(ctx, w) {
   }
   // items: countdown ring
   for (const o of w.items) if (!o.got && !o.lost && o.landed) {
-    const s = scr(_v.copy(o.m.position).setY(o.m.position.y + 0.2)), k = clamp(1 - (w.t - o.landAt) / o.life, 0, 1);
+    const s = scr(_v.copy(o.m.position).setY(o.m.position.y + 0.2)), k = clamp(1 - (w.t - o.landAt) / (o.effLife || o.life), 0, 1);
     ctx.save(); ctx.strokeStyle = k < 0.35 ? PAL.terracotta : '#fff'; ctx.lineWidth = 6; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(s.x, s.y, 46, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke(); ctx.restore();
   }
@@ -1587,18 +1602,19 @@ export function walkDraw(ctx, w) {
   const pad = drawPad(ctx, w, choice);
   if (choice) {
     // how long until it carries on by itself
-    const left = Math.max(0, CHOICE_T - (e.chT || 0)), cy = pad.chY + pad.chH + 12, cw = pad.x1 - pad.x0;
-    if (e.type !== 'fork') {
-      text(ctx, left > 0.5 ? `Carrying on in ${Math.ceil(left)}...` : 'Carrying on...', pad.x0 + cw / 2, cy + 10, { size: 15, color: PAL.cocoa });
+    const left = Math.max(0, choiceT(e) - (e.chT || 0)), cy = pad.chY + pad.chH + 12, cw = pad.x1 - pad.x0;
+    {
+      const what = e.type === 'fork' ? `Taking ${e.opts[e.planned].label}` : 'Carrying on';
+      text(ctx, left > 0.5 ? `${what} in ${Math.ceil(left)}...` : `${what}...`, pad.x0 + cw / 2, cy + 10, { size: 15, color: PAL.cocoa });
       ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, pad.x0 + 20, cy + 26, cw - 40, 8, 4); ctx.fill();
-      ctx.fillStyle = PAL.sky; roundRect(ctx, pad.x0 + 20, cy + 26, Math.max(8, (cw - 40) * left / CHOICE_T), 8, 4); ctx.fill();
+      ctx.fillStyle = PAL.sky; roundRect(ctx, pad.x0 + 20, cy + 26, Math.max(8, (cw - 40) * left / choiceT(e)), 8, 4); ctx.fill();
     }
     const bw = (pad.x1 - pad.x0 - 10) / 2, bhh = pad.chH, y1 = pad.chY, xA = pad.x0, xB = pad.x0 + bw + 10;
     const two = (a, b) => { ui.button(ctx, { x: xA, y: y1, w: bw, h: bhh, size: 18, ...a }); ui.button(ctx, { x: xB, y: y1, w: bw, h: bhh, size: 18, style: 'secondary', ...b }); };
     if (e.type === 'friend') two({ id: 'walk_play', label: 'Play!', icon: 'heart', onTap: () => { e.phase = 'play'; e.at = e.t; audio.play('bark'); countFriend2(w, e); } }, { id: 'walk_bye', label: 'Wave bye', onTap: () => { e.phase = 'bye'; w.owner.wave = 1; w.ownerWaveT = 1.2; } });
     else if (e.type === 'park') two({ id: 'walk_offleash', label: 'Off-leash!', icon: 'bolt', onTap: () => { e.phase = 'enter'; e.at = e.t; w.prompt = `Into the park with ${nameOf(w)}...`; audio.play('bark'); } }, { id: 'walk_skip', label: 'Keep going', onTap: () => { e.finish = true; } });
     else if (e.type === 'bench') two({ id: 'walk_rest', label: 'Rest', icon: 'star', onTap: () => { e.phase = 'rest'; e.at = e.t; w.prompt = `Tap ${nameOf(w)} for a cuddle`; audio.play('pant'); } }, { id: 'walk_skip', label: 'Keep going', onTap: () => { e.finish = true; } });
-    else if (e.type === 'fork') e.opts.forEach((o, i) => ui.button(ctx, { id: 'walk_fork' + i, x: i ? xB : xA, y: y1, w: bw, h: bhh, size: 18, label: o.label, icon: e.nose === i ? 'paw' : 'map', style: e.nose === i ? undefined : 'secondary', onTap: () => { if (takeFork(w, e, i)) endEvent(w, e); } }));
+    else if (e.type === 'fork') e.opts.forEach((o, i) => ui.button(ctx, { id: 'walk_fork' + i, x: i ? xB : xA, y: y1, w: bw, h: bhh, size: 18, label: o.label, icon: e.nose === i ? 'paw' : 'map', style: e.planned === i ? undefined : 'secondary' /* the way it'll take is the bright one */, onTap: () => { if (takeFork(w, e, i)) endEvent(w, e); } }));
     else if (e.type === 'gift') two({ id: 'walk_market', label: 'After the walk!', icon: 'bag', onTap: () => { w.shopAfter = true; e.finish = true; floater(w, 'See you soon!', e.npc.p.head(_v), '#3c7a46'); audio.play('coin'); } }, { id: 'walk_nomarket', label: 'Not today', onTap: () => { e.finish = true; } });
   }
   if (e && e.type === 'park' && e.phase === 'free' && e.t - e.at > 3 && !e.done2) ui.button(ctx, { id: 'walk_parkdone', x: pad.x1 - 150, y: pad.chY - 66, w: 150, h: 48, size: 16, label: 'Clip lead on', icon: 'paw', style: 'secondary', onTap: () => { e.done2 = true; audio.play('tap'); } });
@@ -1663,7 +1679,7 @@ function drawHints(ctx, w) {
   const e = w.active, t = w.t, want = e && EV[e.type].hint ? EV[e.type].hint(w, e) : null;
   const dg = scr(_v.copy(w.dpos).setY(w.dpos.y + (w.d3.height || 0.4) * 0.7)), ow = scr(_u.copy(w.opos).setY(w.opos.y + 0.2));
   // first steps: how to lead
-  if (!w.interacted && w.t > 1.2 && !e && w.prog < 12 && w.moved < 6) {
+  if (!w.interacted && !w.autoWalk && w.t > 1.2 && !e && w.prog < 12 && w.moved < 6) {
     const f = frameAt(w, w.prog + 7), ah = scr(V(f.x + f.nx * WALK_U, w.dpos.y, f.z + f.nz * WALK_U));
     ghostFinger(ctx, clamp(ah.x, 80, W - 80), clamp(ah.y + 40, 260, H - 330), t, 'drag', 'Drag ahead to lead the way', { x: (ah.x - dg.x) / (Math.hypot(ah.x - dg.x, ah.y - dg.y) || 1) * 0.6, y: -0.8 });
     return;

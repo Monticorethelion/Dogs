@@ -438,26 +438,32 @@ if (args.live !== '0') {
           const w = window.__game.scene.debug.w, h = window.__hw;
           for (let i = 0; i < 300 && !w.disposed && !w.done && !w.ending; i++) {
             const r = window.__lc.sim(1 / 15, false); h.jay += r.jay; h.off += r.off; h.n += r.n; h.t += 1 / 15;
+            // the dog too: never out on the road away from a crossing (or your lane's own hop over a side street)
+            if (W.nearestStreet(w.dpos.x, w.dpos.z, {}).d < W.ROAD_HW - 0.2 && !W.canCross(w.dpos.x, w.dpos.z) && !w.laneOK(w.dpos.x, w.dpos.z)) h.djay = (h.djay || 0) + 1;
             const a = w.active, key = a ? a.type + (a.kind ? '/' + a.kind : '') : null;
             if (a) h.maxEv[key] = Math.max(h.maxEv[key] || 0, a.t);
             if (key !== h.last) { if (key) h.log.push(key + '@' + h.t.toFixed(0)); h.last = key; }
-            if (w.prog > h.lastProg + 0.5) { h.lastProg = w.prog; h.lastT = h.t; h.cur = []; }
+            // headway: further along the route, or (when the route's mark jumped ahead to a moment's spot) walking on with no moment on
+            const walked = !a && Math.hypot(w.opos.x - (h.hx ?? 1e9), w.opos.z - (h.hz ?? 1e9)) > 0.5;
+            if (w.prog > h.lastProg + 0.5 || walked) { h.lastProg = Math.max(h.lastProg, w.prog); h.lastT = h.t; h.cur = []; h.hx = w.opos.x; h.hz = w.opos.z; }
             if (key && !(h.cur || (h.cur = [])).includes(key)) h.cur.push(key);
             // standing still with no moment on (stepping less than 1.5 cm a frame)
             const st = Math.hypot(w.opos.x - (h.ox ?? 1e9), w.opos.z - (h.oz ?? 1e9)) < 0.015; h.ox = w.opos.x; h.oz = w.opos.z;
             h.idleT = a || !st ? 0 : (h.idleT || 0) + 1 / 15; h.idle = Math.max(h.idle || 0, h.idleT);
-            if (h.t - h.lastT > h.stall) { h.stall = h.t - h.lastT; h.stallAt = Math.round(w.prog) + ' m' + (h.cur.length ? ' (' + h.cur.join(', ') + ')' : ''); }
+            if (Math.floor(h.t) !== Math.floor(h.t - 1 / 15)) { (h.tr || (h.tr = [])).push(Math.floor(h.t) + ':' + w.prog.toFixed(1) + ':' + (key || '-') + (a && a.phase ? '.' + a.phase : '') + ':' + Math.hypot(w.opos.x - w.dpos.x, w.opos.z - w.dpos.z).toFixed(1)); if (h.tr.length > 30) h.tr.shift(); }
+            if (h.t - h.lastT > h.stall) { h.stall = h.t - h.lastT; h.stallAt = Math.round(w.prog) + ' m' + (h.cur.length ? ' (' + h.cur.join(', ') + ')' : ''); h.stallTr = (h.tr || []).slice(-24).join(' '); }
           }
           const open = w.events.filter(ev => ev.started && !ev.done && ev !== w.active).length;
           const unstarted = w.events.filter(ev => !ev.started && ev.s < w.total - 3).length;
-          return { R: h.R, t: Math.round(h.t), home: !!(w.ending || w.done), prog: Math.round(w.prog), total: Math.round(w.total), jay: h.jay, off: h.off, stall: +h.stall.toFixed(1), stallAt: h.stallAt, idle: +(h.idle || 0).toFixed(1), longest: Math.max(0, ...Object.values(h.maxEv)), open, unstarted, ev: Object.entries(h.maxEv).map(([k, v]) => k + ' ' + v.toFixed(0) + 's').join(', ') };
+          const rs = w.res;
+          return { djay: h.djay || 0, splash: rs.splashes, lost: rs.lost, missed: rs.missed, R: h.R, t: Math.round(h.t), home: !!(w.ending || w.done), prog: Math.round(w.prog), total: Math.round(w.total), jay: h.jay, off: h.off, stall: +h.stall.toFixed(1), stallAt: h.stallAt, stallTr: h.stallTr, idle: +(h.idle || 0).toFixed(1), longest: Math.max(0, ...Object.values(h.maxEv)), open, unstarted, ev: Object.entries(h.maxEv).map(([k, v]) => k + ' ' + v.toFixed(0) + 's').join(', ') };
         });
         if (q.home || q.t - 0 > 2.5 * q.total + 200) break;
       }
-      const ok = q.home && !q.jay && !q.off && q.idle < 6 && q.longest < 25 && q.stall < 40 && !q.open && !q.unstarted && q.t < 2 * q.total + 120; if (!ok) bad++;
-      rows.push(`${q.R}: ${ok ? 'ok' : 'FAIL'} ${q.home ? 'home' : 'NOT home (' + q.prog + '/' + q.total + ' m)'} in ${q.t}s for ${q.total} m, no headway for ${q.stall}s at most (at ${q.stallAt}), standing about with no moment on ${q.idle}s at most, jay ${q.jay} off ${q.off}, unresolved ${q.open + q.unstarted} [${q.ev}]`);
+      const ok = q.home && !q.jay && !q.djay && !q.off && q.idle < 4 && q.longest < 20 && q.stall < 15 && !q.open && !q.unstarted && !q.splash && !q.lost && !q.missed && q.t < 2 * q.total + 120; if (!ok) bad++;
+      rows.push(`${q.R}: ${ok ? 'ok' : 'FAIL'} ${q.home ? 'home' : 'NOT home (' + q.prog + '/' + q.total + ' m)'} in ${q.t}s for ${q.total} m, no headway for ${q.stall}s at most (at ${q.stallAt}), standing about with no moment on ${q.idle}s at most, you/dog on the road off a crossing ${q.jay}/${q.djay}, off ${q.off}, splashes ${q.splash}, finds lost ${q.lost}, poops missed ${q.missed}, unresolved ${q.open + q.unstarted} [${q.ev}]` + (ok ? '' : '\n        trace before the longest stall: ' + q.stallTr));
     }
-    report('auto-walk, hands off from the door: follows the route, every moment over in < 25 s, never standing about, home with nothing left hanging', !bad, '\n      ' + rows.join('\n      '));
+    report('auto-walk, hands off from the door: follows the route, every moment over in < 20 s, no stall over 15 s, no splashes, lost finds or missed poops, home with nothing left hanging', !bad, '\n      ' + rows.join('\n      '));
   }
   // M) free roam with real touches: put a finger down behind you and drag about; you go where it points (auto-walk is
   //    off). Let go: you stay put a moment, then auto-walk takes you back to the route and on along it. A quick tap
@@ -481,15 +487,39 @@ if (args.live !== '0') {
       } else sim(1 / 15);
       const pHeld = w.prog, oHeld = w.opos.clone();
       __run.walkUp(w, { x: p.x, y: p.y, id: 1 });
-      // straight after letting go: still yours for a moment
-      let roamAfter = 0; for (let i = 0; i < 45; i++) { sim(1 / 15); if (w.freeRoam) roamAfter += 1 / 15; else break; }
+      // straight after letting go: a drag hands straight back to the route; a tap walks you there, then a short breather
+      let roamAfter = 0, movingAt = null;
+      for (let i = 0; i < 60; i++) { sim(1 / 15); if (w.freeRoam && movingAt == null) roamAfter += 1 / 15; const sp = Math.hypot(w.ovel.x, w.ovel.z); if (movingAt == null && !w.freeRoam && sp > 0.5) movingAt = (i + 1) / 15; if (movingAt != null && !w.freeRoam) break; }
       const moved = Math.hypot(w.opos.x - oHeld.x, w.opos.z - oHeld.z);
       let back = null; for (let t = 0; t < 40; t += 0.5) { sim(0.5); if (w.autoWalk && !w.rejoin && core.laneDist(w, w.opos.x, w.opos.z) < 1.7 && w.prog > Math.max(p0, pHeld) + 3) { back = +(t + 0.5).toFixed(1); break; } }
-      return { auto0, roamDuring, autoDuring, wentBack: +(p0 - pHeld).toFixed(1), roamAfter: +roamAfter.toFixed(1), moved: +moved.toFixed(1), back, a, prompt: w.prompt };
+      return { auto0, roamDuring, autoDuring, wentBack: +(p0 - pHeld).toFixed(1), roamAfter: +roamAfter.toFixed(1), movingAt: movingAt == null ? null : +movingAt.toFixed(1), moved: +moved.toFixed(1), back, a, prompt: w.prompt };
     }, how);
-    const ok = q.auto0 && q.roamDuring && !q.autoDuring && q.roamAfter >= 1.2 && q.roamAfter <= 4 && q.back != null && clean(q.a) && (how === 'tap' || q.moved < 2.5);
-    report(`free roam by ${how === 'drag' ? 'a held, dragged finger' : 'a quick tap'}: you go where you point, then (after a pause) auto-walk takes you back on`, ok,
-      `auto-walking before ${q.auto0}, roaming while held ${q.roamDuring} (auto-walk on while held: ${q.autoDuring}), still yours ${q.roamAfter}s after letting go (moved ${q.moved} m), back on the route and walking on ${q.back}s after that, ${tally(q.a)}`);
+    const ok = q.auto0 && q.roamDuring && !q.autoDuring && (how === 'drag' ? q.roamAfter <= 0.2 : q.roamAfter <= 6) && q.movingAt != null && q.movingAt - q.roamAfter <= (how === 'drag' ? 0.8 : 1.4) && q.back != null && clean(q.a);
+    report(`free roam by ${how === 'drag' ? 'a held, dragged finger' : 'a quick tap'}: you go where you point; let go and auto-walk picks up at once (a tap: after a breath)`, ok,
+      `auto-walking before ${q.auto0}, roaming while held ${q.roamDuring} (auto-walk on while held: ${q.autoDuring}), still yours ${q.roamAfter}s after letting go, walking again (> 0.5 m/s) at ${q.movingAt}s, back on the route and walking on ${q.back}s after that, ${tally(q.a)}`);
+  }
+  // M2) a finger held still on the screen walks a straight line (the view turning with you must not curl it round);
+  //     a tap on the dog (a pet) or a pinch never pauses the auto-walk
+  {
+    const q = await page.evaluate(() => {
+      const D = window.__game.scene.debug; D.start(['A', 'C', 'F', 'I', 'H', 'E', 'A']); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9; w.forks = 99;
+      for (const ev of w.events) ev.started = ev.done = ev.skipped = true; w.evI = w.events.length;
+      window.__lc.sim(6, false);
+      const p = { x: 330, y: 560 };
+      __run.walkDown(w, { x: p.x, y: p.y, id: 1 });
+      let turn = 0, len = 0, y0 = w.oyaw; const o0 = w.opos.clone(); let prev = w.opos.clone(), py = w.oyaw;
+      for (let i = 0; i < 90; i++) { __run.walkMove(w, { x: p.x, y: p.y, id: 1 }); window.__lc.sim(1 / 15, false); turn += Math.abs(Math.atan2(Math.sin(w.oyaw - py), Math.cos(w.oyaw - py))); py = w.oyaw; len += Math.hypot(w.opos.x - prev.x, w.opos.z - prev.z); prev = w.opos.clone(); }
+      const disp = Math.hypot(w.opos.x - o0.x, w.opos.z - o0.z);
+      __run.walkUp(w, { x: p.x, y: p.y, id: 1 });
+      window.__lc.sim(3, false);
+      // a pet: tap the dog while walking
+      const dv = core.scr(w.d3.anchor('head', new THREE.Vector3())); let minSp = 9, roamed = false;
+      __run.walkDown(w, { x: dv.x, y: dv.y, id: 1 }); __run.walkUp(w, { x: dv.x, y: dv.y, id: 1 });
+      for (let i = 0; i < 20; i++) { window.__lc.sim(1 / 15, false); if (i > 3) minSp = Math.min(minSp, Math.hypot(w.ovel.x, w.ovel.z)); if (w.freeRoam) roamed = true; }
+      return { turn: +turn.toFixed(2), len: +len.toFixed(1), straight: +(disp / Math.max(0.01, len)).toFixed(2), petMinSpeed: +minSp.toFixed(2), petRoamed: roamed };
+    });
+    report('a held finger walks a straight line, and petting the dog never pauses the walk', q.len > 2 && q.straight > 0.85 && q.turn < 1.2 && q.petMinSpeed > 0.6 && !q.petRoamed,
+      `held 6 s: walked ${q.len} m, straightness ${q.straight}, total turning ${q.turn} rad; after a pet: slowest ${q.petMinSpeed} m/s, roaming ${q.petRoamed}`);
   }
   // N) every moment that waits for a choice or a tap moves on by itself after about 9 s (no input at all), and the
   //    auto-walk carries on along the route afterwards
@@ -508,14 +538,14 @@ if (args.live !== '0') {
           if (w.active !== e) gone = t;
         }
         const p1 = w.prog; let moved = false; for (let i = 0; i < 20 && !moved; i++) { window.__lc.sim(1, false); if (w.prog > p1 + 4) moved = true; }
-        return { type, open, choice: open == null ? null : +((shut ?? t) - open).toFixed(1), total: +(gone ?? t).toFixed(1), timedOut: !!e.timedOut, moved, a };
+        return { type, open, choice: open == null ? null : +((shut ?? t) - open).toFixed(1), total: +(gone ?? t).toFixed(1), timedOut: !!e.timedOut, moved, a, splash: w.res.splashes, lost: w.res.lost, missed: w.res.missed };
       }, { type, kind });
       if (q.skip) { rows.push(`${type}: no moment (${q.skip})`); bad++; continue; }
-      const waits = q.open != null, ok = q.total < 59 && q.moved && clean(q.a) && (!waits || (q.choice <= 10 && q.timedOut)) && q.total <= (type === 'park' ? 30 : 25);
+      const waits = q.open != null, ok = q.total < 59 && q.moved && clean(q.a) && (!waits || (q.choice <= 10 && q.timedOut)) && q.total <= 20 && !q.splash && !q.lost && !q.missed;
       if (!ok) bad++;
-      rows.push(`${type}: ${ok ? 'ok' : 'FAIL'} ${waits ? `asks, gives up after ${q.choice}s,` : 'no question,'} moment over in ${q.total}s, walking on ${q.moved}`);
+      rows.push(`${type}: ${ok ? 'ok' : 'FAIL'} ${waits ? `asks, gives up after ${q.choice}s,` : 'no question,'} moment over in ${q.total}s, walking on ${q.moved}${q.splash ? ', SPLASH' : ''}${q.lost ? ', find LOST' : ''}${q.missed ? ', poop MISSED' : ''}`);
     }
-    report('every moment moves on by itself hands off (choices give up after ~9 s) and the walk carries on', !bad, rows.join('; '));
+    report('every moment moves on by itself hands off within 20 s (choices give up after ~9 s), nothing punished, and the walk carries on', !bad, rows.join('; '));
   }
   // B) dropped on the far pavement / in the park, standing still
   for (const kind of ['across', 'park']) {
