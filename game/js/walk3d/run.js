@@ -524,10 +524,9 @@ function camSubjects(w, e) {
   if (!e) return out.length ? { pts: out, kind } : null;
   switch (e.type) {
     case 'friend': if (e.k) { add(e.k.dpos, 0.05); add(e.k.d3 ? e.k.d3.anchor('head', V()) : null, 0.1); if (e.phase === 'chat' || e.phase === 'sniff') add(e.k.p.head(V()), 0.7); kind = e.phase === 'approach' ? 'person' : 'dog'; } break;
-    case 'gift': if (e.npc) { add(e.npc.pos, 0); add(e.npc.p.head(V()), 0.75); kind = 'person'; } break;
+    case 'gift': if (e.npc) { add(e.npc.pos, 0); add(e.npc.p.head(V()), 0.2); kind = 'person'; } break;
     case 'find': case 'sniff': case 'water': case 'gross': case 'puddle': if (e.pos && !(e.type === 'sniff' && !e.prop && e.phase !== 'pop')) add(e.pos, 0.05);
       if (e.type === 'find' && e.spot && e.spot.visible) add(e.pos, 0.45 + (w.d3.height || 0.4) * 1.6); // the "?" pin over the spot
-      if (e.type === 'water' && e.m) add(e.m.position, 0.9); // a glimpse of the café behind
       break;
     case 'poop': if (e.poop && e.phase === 'after') add(e.poop.position, 0.05); break;
     case 'pull': if (e.c) { add(e.c.position, 0.15); add(e.c.position, -0.05); } break;
@@ -539,16 +538,16 @@ function camSubjects(w, e) {
       const sd = Math.sin(ry + 0.6) * fx + Math.cos(ry + 0.6) * fz >= Math.sin(ry - 0.6) * fx + Math.cos(ry - 0.6) * fz ? 1 : -1;
       return { pts: out, kind: 'thing', yaw: ry + 0.75 * sd, fixed: true };
     } break;
-    case 'fork': if (e.sign) add(e.sign.position, 2.4); break;
+    case 'fork': if (e.sign) { add(e.sign.position, 2.35); add(e.sign.position, 1.1); kind = 'person'; } break; // the arms of the signpost, low lens
     case 'ambient':
-      if (e.kind === 'wave' && e.who) { add(e.who.pos, 0); add(e.who.p.head(V()), 0.7); kind = 'person'; }
-      else if (e.kind === 'cat' && e.c) add(e.c.position, 0.3);
+      if (e.kind === 'wave' && e.who) { add(e.who.p.head(V()), 0.2); add(e.who.p.head(V()), -0.6); kind = 'person'; } // (their feet are behind the wall)
+      else if (e.kind === 'cat' && e.c) { add(e.c.position, 0.35); add(e.c.position, -0.1); kind = 'person'; }
       else if ((e.kind === 'lamp' || e.kind === 'bird') && e.m) add(e.m.position, e.kind === 'lamp' ? 0.6 : 0.1);
       break;
     case 'park': {
       kind = 'wide';
       if (e.phase === 'ask' && e.field) { add(e.field, 0); yaw = Math.atan2(w.dpos.x - e.field.x, w.dpos.z - e.field.z) + 0.5; }
-      else if (e.phase === 'enter' && e.gate) { if (flat(e.gate, w.dpos) < 5) add(e.gate, 0); kind = 'dog'; yaw = Math.atan2(w.dpos.x - e.field.x, w.dpos.z - e.field.z) + 0.5; }
+      else if (e.phase === 'enter' && e.gate) { if (flat(e.gate, w.dpos) < 5) add(e.gate, 0); add(e.field, 0); yaw = Math.atan2(w.dpos.x - e.field.x, w.dpos.z - e.field.z) + 0.5; }
       else if (e.pals && e.field && e.phase !== 'leave') {
         // the dog plus the nearest (or chased) pal; the view looks across the field from your side
         const b = e.ball;
@@ -563,18 +562,17 @@ function camSubjects(w, e) {
   }
   // small things on the pavement (a dig spot, a puddle, a bowl, a smell): look from the open road side, down past the dog
   // onto the thing, never from over a garden fence
-  if (e.type === 'water' && e.cafe && e.m) { // from the street, looking past the dog and the bowl at the café's front door
-    const door = w.world.places.cafe.door, b = e.m.position;
-    return { pts: out, kind, yaw: Math.atan2(b.x - door.x, b.z - door.z) + 0.35, fixed: true };
-  }
+  // (the café's bowl used to be a set piece from the café door's side; the bowl was cut off or hidden while the dog
+  // drank. It is now framed like any small thing under the nose: from the side, off the leash line.)
   // (small things on the pavement used to be shot side-on from the road; a portrait screen is narrow, so anything a few
   // steps ahead fell off its edge. They now get the over-the-shoulder framing in camera(): dog low, the thing above it.)
   return out.length || yaw != null ? { pts: out, kind, yaw } : null;
 }
 function camera(w, dt) {
   const rig = w.rig, mode = CAMS[w.camMode], e = w.active, cc = w.cam;
-  w.evFraming = false;
+  w.evFraming = false; w.camTgt = null; (e || w).nose = null;
   const recent = w.t - w.camUser < 4;
+  const needView = w.t < (w.needViewUntil || 0); // the real visibility check says the dog is hidden: look again
   // heading: along the loop; a deliberate lead somewhere else turns the view
   const mv = Math.hypot(w.ovel.x, w.ovel.z) > 0.3;
   let head = null;
@@ -613,6 +611,7 @@ function camera(w, dt) {
     // frame the dog with its subject(s)
     // near subjects are framed together with the dog; far ones only steer the view (over the dog's shoulder)
     const others = sub.pts.filter(p => flat(p, w.dpos) < (sub.far ? 30 : sub.kind === 'person' ? 13 : sub.kind === 'wide' ? 9 : 7.5));
+    w.camTgt = others.length ? others.slice(0, 3) : null;
     let mx = 0, mz = 0, my = 0; for (const p of others) { mx += p.x; my += p.y; mz += p.z; }
     const n = others.length;
     // EVENT FRAMING (portrait screen): look over the dog's shoulder at what it is meeting, so the dog sits low in the frame
@@ -631,13 +630,16 @@ function camera(w, dt) {
       // further subjects need a straighter look down the line (the portrait frame is only ~26 degrees wide)
       const off = (sub.kind === 'person' ? 0.32 : sub.kind === 'dog' ? 0.38 : 0.28) * clamp(1.5 / Math.max(sd, 0.1), 0.35, 1.4);
       yaw = A + Math.PI + key.evSide * off + w.yawOff;
+      // something right under the nose (a sniff, a poop, a dig spot, a bowl): look from the side, square to the lead, so
+      // the leash never runs up the screen through your dog (the lens keeps off the you-dog line either way)
+      if (sd < 1.3 && !w.offLeash && flat(w.opos, w.dpos) > 0.3) { key.nose = Math.atan2(w.opos.x - w.dpos.x, w.opos.z - w.dpos.z); yaw = key.nose + key.evSide * Math.PI / 2 + w.yawOff; }
       // aim between them; for a far subject aim nearer the dog (it stays low and whole, the subject sits up the frame)
       const kT = clamp(1.4 / Math.max(sd, 0.1), 0.25, 0.5);
       T = _T.set(chest.x + (tx - chest.x) * kT, Math.max(chest.y, chest.y + (ty - chest.y) * kT), chest.z + (tz - chest.z) * kT);
       const pts = dogPts.concat(others);
       // the dog may shrink to ~9% of the screen height to keep its subject in shot, never smaller
-      const dMinE = base * 0.9 * w.distK, dMaxE = Math.max(base * DOG_FRAC / 0.09, 3.4) * Math.max(1, w.distK);
-      const PITCH = sub.kind === 'person' ? [0.5, 0.4, 0.3, 0.22] : sub.kind === 'dog' ? [0.72, 0.58, 0.44, 0.34, 0.26] : [0.86, 0.7, 0.55, 0.42, 0.32, 0.24];
+      const dMinE = base * 0.9 * w.distK, dMaxE = Math.max(base * DOG_FRAC / (sub.kind === 'person' || sd > 4 ? 0.07 : 0.09), sub.kind === 'person' || sd > 4 ? 4.4 : 3.4) * Math.max(1, w.distK);
+      const PITCH = (sub.kind === 'person' ? [0.5, 0.4, 0.3, 0.22] : sub.kind === 'dog' ? [0.72, 0.58, 0.44, 0.34, 0.26] : [0.86, 0.7, 0.55, 0.42, 0.32, 0.24]).concat(w.t < (w.lowUntil || 0) ? [0.16] : []);
       const pn = w.pitch - CAMS[0].pitch; // your own tilt still counts
       const fitAt = (p) => cc.fit(pts, T, yaw0, p, dMinE, dMaxE, safe, fov);
       // try each tilt (high first) that holds both, find its clearest lens position around the line, and take the best:
@@ -645,7 +647,7 @@ function camera(w, dt) {
       let yaw0 = yaw, pk = null, tried = 0;
       const keepBV = key.bvYaw;
       const search = () => PITCH.forEach((p0, i) => {
-        if (tried >= 3 || (pk && pk.sc > -0.35)) return;
+        if ((tried >= 3 && pk && pk.sc > -1.5) || (pk && pk.sc > -0.35)) return; // (all high views blocked, e.g. under a crown: keep going lower)
         const p = clamp(p0 + pn, 0.2, 1.2), d = fitAt(p); if (d >= dMaxE * 0.99) return;
         tried++;
         key.bvYaw = keepBV;
@@ -658,18 +660,20 @@ function camera(w, dt) {
       });
       // already framing this moment and the current view still holds both, clear: keep it (no chasing a dog that circles
       // its poop or a squirrel that darts; the lens only moves when the shot breaks)
-      if (key.evYaw != null && !recent) {
-        const hy = rig.goal.yaw;
+      if (key.evYaw != null && !recent && !needView) {
+        const hy = rig.goal.yaw, young = w.t - (key.evYawT || -9) < 1.0; // a view just chosen is held a full second
         for (const p of [key.evP, ...PITCH.map(p0 => clamp(p0 + pn, 0.2, 1.2))]) {
           const d = cc.fit(pts, T, hy, p, dMinE, dMaxE, safe, fov); if (d >= dMaxE * 0.99) continue;
           camPos(T, hy, p, d, _ec); cc.gather(T);
-          if (cc.clear(T, _ec) < 0.95 || cc.crowd(_ec) > 0.3 || !lineClear(w, chest, _ec)) continue;
-          pk = { p, d, yaw: hy, sc: 0.5 }; break;
+          if (!lineClear(w, chest, _ec) || seeFrac(w, _ec, dogSee(w)) < 0.66) continue;
+          if (!young && (cc.clear(T, _ec) < 0.95 || cc.crowd(_ec) > 0.3)) continue;
+          if (key.nose != null && Math.abs(Math.sin(angTo(hy, key.nose))) < 0.6) continue; // drifted onto the lead line
+          pk = { p, d: Math.min(d, dMaxE), yaw: hy, sc: 0.5 }; break;
         }
       }
       if (!pk) search();
       // every view around the line is cramped (a squirrel by a hedge-lined garden): look down from overhead instead
-      if (!recent && (!pk || pk.sc < -1.2)) for (const p of [1.1, 1.25]) {
+      if (!recent && sub.kind === 'thing' && (!pk || pk.sc < -2.6)) for (const p of [1.1, 1.25]) {
         const d = fitAt(p); if (d >= dMaxE * 0.99) continue;
         key.bvYaw = keepBV; const bv = bestView(w, T, pts, yaw0, p, dMinE, dMaxE, safe, key, EV_OFF);
         camPos(T, bv.yaw, p, bv.dist, _ec); const sc = bv.sc - 0.5 - (lineClear(w, chest, _ec) ? 0 : 1.5);
@@ -678,17 +682,21 @@ function camera(w, dt) {
       // nothing holds both because the eased heading lags a subject that moved (the dog stepped round its poop): re-aim now
       if (!pk && Math.abs(angTo(A, a)) > 0.12) { key.evA = a; yaw = yaw0 = a + Math.PI + key.evSide * off + w.yawOff; tried = 0; search(); }
       if (!pk) { // nothing holds both: the dog wins, from the clearest low view
-        const p = clamp(0.62 + pn, 0.2, 1.2); T.lerp(chest, 0.6); key.bvYaw = keepBV; // a mid tilt: clear of hedges, the dog whole, the subject at the top if it fits
+        T.lerp(chest, 0.6); key.bvYaw = keepBV; // a mid tilt: clear of hedges, the dog whole, the subject at the top if it fits
+        let p = clamp(0.62 + pn, 0.2, 1.2);
+        for (const q of [p, 0.36, 0.16]) { camPos(T, yaw0, q, fitAt(q), _ec); if (lineClear(w, chest, _ec) && seeFrac(w, _ec, dogSee(w)) >= 0.66) { p = q; break; } } // (lower, to see in under leaves)
         const bv = recent ? { yaw: yaw0, dist: fitAt(p) } : bestView(w, T, pts, yaw0, p, dMinE, dMaxE, safe, key, EV_OFF);
         pk = { p, d: bv.dist, yaw: bv.yaw };
       }
+      if (key.evYaw == null || Math.abs(angTo(key.evYaw, pk.yaw)) > 0.2) key.evYawT = w.t;
       key.bvYaw = pk.yaw; key.evYaw = pk.yaw;
       if (Math.abs(pk.p - (key.evP ?? -9)) > 0.01) { key.evP = pk.p; key.evPT = w.t; }
       pitch = pk.p; dist = pk.d; yaw = pk.yaw;
       if (w.dbgCam) w.evDbg = { A: +A.toFixed(2), y0: +yaw0.toFixed(2), y: +yaw.toFixed(2), p: pitch, d: +dist.toFixed(2), dMax: +dMaxE.toFixed(2), n, sd: +sd.toFixed(1), sc: pk.sc != null ? +pk.sc.toFixed(2) : null };
       searched = true;
       dist = Math.max(dist, base * 0.95 * Math.min(1, w.distK));
-      for (let i = 0; i < 6 && cc.outside(dogPts, T, yaw, pitch, dist, safe) > 0; i++) T.lerp(chest, 0.4);
+      // the dog not whole: first step back (keeps its subject in shot too), only then slide the aim onto the dog
+      for (let i = 0; i < 8 && cc.outside(dogPts, T, yaw, pitch, dist, safe) > 0; i++) { if (i < 4 && dist < dMaxE) dist = Math.min(dMaxE, dist * 1.18); else T.lerp(chest, 0.4); }
       w.evFraming = true;
     } else {
     T = _T.copy(chest);
@@ -720,7 +728,7 @@ function camera(w, dt) {
       else if (e && (e.type === 'water' || e.type === 'pull')) pitch = clamp(w.pitch - 0.14, 0.25, 0.6); // low: the café frontage behind the bowl, the critter under the leaves
       dist = cc.fit(dogPts.concat(others), T, yaw, pitch, base, base * (sub.far || 2.6) * Math.max(1, w.distK), safe, rig.camera.fov); searched = true;
       w.camFit = { base: +base.toFixed(2), fit: +dist.toFixed(2) };
-    } else if (!recent) { const bv = bestView(w, T, dogPts.concat(others, youIn), yaw, pitch, base * (sub.kind === 'wide' ? 1.5 : 0.85) * w.distK, dMax, safe, e || w); yaw = bv.yaw; dist = bv.dist; searched = true; }
+    } else if (!recent) { const bv = bestView(w, T, dogPts.concat(others, youIn), yaw, pitch, base * (sub.kind === 'wide' ? 1.5 : 0.85) * w.distK, dMax, safe, e || w, sub.yaw != null && !needView ? [0, 0.3, -0.3] : BV_OFF); yaw = bv.yaw; dist = bv.dist; searched = true; }
     else dist = cc.fit(dogPts.concat(others, youIn), T, yaw, pitch, base * 0.85 * w.distK, dMax, safe, rig.camera.fov);
     if (dist >= dMax * 0.99 && youIn.length) dist = cc.fit(dogPts.concat(others), T, yaw, pitch, base * 0.85 * w.distK, dMax, safe, rig.camera.fov);
     // can't fit everyone: the dog wins (slide the aim toward it until it is whole in the shot)
@@ -751,7 +759,7 @@ function camera(w, dt) {
     // never straight up your dog's tail: keep at least a 3/4 view of it
     if (!recent && w.dspeed > 0.3) { const o = angTo(w.dyaw + Math.PI, yaw); if (Math.abs(o) < 0.6) yaw += (o >= 0 ? 1 : -1) * (0.6 - Math.abs(o)); }
     // standing together (a sniff, a poop, a chat): look for the best clear view with both of you in it
-    if (!recent && w.faceK > 0.2) { const bv = bestView(w, T, dogPts.concat(youPts), yaw, pitch, base * 0.5 * w.distK, Math.max(base * 3.2, 7), safe, w); yaw = bv.yaw; dist = Math.max(dist * 0.8, bv.dist); searched = true; }
+    if (!recent && (w.faceK > 0.2 || needView)) { const bv = bestView(w, T, dogPts.concat(youPts), yaw, pitch, base * 0.5 * w.distK, Math.max(base * 3.2, 7), safe, w); yaw = bv.yaw; dist = Math.max(dist * 0.8, bv.dist); searched = true; }
   }
   if (w.shake > 0) { T.x += (Math.random() - 0.5) * w.shake * 0.08; T.z += (Math.random() - 0.5) * w.shake * 0.08; }
   // clearance: swing to the nearest clear viewpoint (only a little while the player is steering the camera)
@@ -762,56 +770,81 @@ function camera(w, dt) {
   w.camPick = pk.off; yaw = pk.yaw; dist = pk.dist;
   // (a moment whose framing broke swings round briskly, so the subject is not off screen for a whole second)
   const kk = Math.min(1, dt * (w.evFraming && Math.abs(angTo(rig.goal.yaw, yaw)) > 0.6 ? 6 : 3.2));
-  rig.goal.yaw += angTo(rig.goal.yaw, yaw) * kk;
-  rig.goal.pitch += (clamp(pitch, 0.06, 1.3) - rig.goal.pitch) * kk;
+  // never a cut: the view turns at most ~2.4 rad/s (about 2.3 degrees a frame), a little faster only to catch a dog
+  // that has bolted out of the frame; your own orbiting is never slowed
+  const bigAim = w.evFraming && Math.abs(angTo(rig.goal.yaw, yaw)) > 1.2; // a moment re-aiming right round (the poop is behind you now)
+  const capY = recent ? 99 : dt * (w.t < (w.dogLostUntil || 0) || bigAim ? 4.0 : 2.4), capP = recent ? 99 : dt * 1.1;
+  rig.goal.yaw += clamp(angTo(rig.goal.yaw, yaw) * kk, -capY, capY);
+  rig.goal.pitch += clamp((clamp(pitch, 0.06, 1.3) - rig.goal.pitch) * kk, -capP, capP);
   rig.goal.dist += (clamp(dist, 0.5, 22) - rig.goal.dist) * Math.min(1, dt * (dist < rig.goal.dist ? 6 : 2.5));
   const g = rig.goal.target, kt = Math.min(1, dt * 10);
   g.x += (T.x - g.x) * kt; g.y += (T.y - g.y) * kt; g.z += (T.z - g.z) * kt;
-  // you are always in the scene; only if you stand right between the lens and your dog do you go see-through
-  const cp = rig.camera.position, star = false;
-  let hide = false;
-  if (!star) {
-    const ax = chest.x - cp.x, az = chest.z - cp.z, L2 = ax * ax + az * az || 1, bx = w.opos.x - cp.x, bz = w.opos.z - cp.z;
-    const k = (bx * ax + bz * az) / L2, off = Math.abs(bx * az - bz * ax) / Math.sqrt(L2), ly = cp.y + (chest.y - cp.y) * k - w.opos.y;
-    hide = k > 0.04 && k < 0.92 && off < 0.42 && ly < 1.75;
-    if (Math.hypot(bx, bz) < 1.1 && cp.y - w.opos.y < 2.1) hide = 2; // right up against the lens: gone
-    // a giant leg: the lens is dog-sized (a puppy's is a metre away), so you, a grown-up a step behind, can tower over
-    // the frame. When your body would cover a big slice of the screen you go see-through (the leash hand stays solid).
-    if (!hide && !w.ownerStar && !w.ending) { w.ownerCover = ownerCover(w, rig.camera); if (w.ownerCover > (w.ownerGhost ? 0.08 : 0.11)) hide = 1; }
-  }
-  w.ownerGhost = !!hide;
-  w.ownerFade = clamp((w.ownerFade == null ? 1 : w.ownerFade) + (hide ? -dt * 5 : dt * 4), hide === 2 ? 0 : 0.15, 1);
-  w.owner.fade(w.ownerFade); w.owner.root.visible = w.ownerFade > 0.02;
   // the leash right in front of the lens (your hand close by) thins to a see-through ribbon instead of a red wall
   if (!w.offLeash) {
     // (distance from the lens to the lead itself: hand to collar, as the line it roughly runs along)
     const cp2 = rig.camera.position, a = w.hand, b = collarPt(w.d3, _lc), abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
     const tl = clamp(((cp2.x - a.x) * abx + (cp2.y - a.y) * aby + (cp2.z - a.z) * abz) / (abx * abx + aby * aby + abz * abz || 1), 0, 1);
-    const hd = Math.hypot(a.x + abx * tl - cp2.x, a.y + aby * tl - cp2.y, a.z + abz * tl - cp2.z), lf = clamp((hd - 0.35) / 0.5, 0.3, 1);
+    const hd = Math.hypot(a.x + abx * tl - cp2.x, a.y + aby * tl - cp2.y, a.z + abz * tl - cp2.z), lf = clamp((hd - 0.3) / 0.6, 0.12, 1);
     w.leashFade = (w.leashFade ?? 1) + (lf - (w.leashFade ?? 1)) * Math.min(1, dt * 6);
     const lm = w.leash.mesh.material, see = w.leashFade < 0.98;
     if (lm.transparent !== see) { lm.transparent = see; lm.depthWrite = !see; lm.needsUpdate = true; }
     lm.opacity = see ? w.leashFade : 1;
   }
 }
-// share of the screen your body's outline box covers (0..1), from the lens as it is now
-const _oc = new THREE.Vector3(), _lc = new THREE.Vector3();
-const OWN_PTS = [[0, 0.05, 0.13], [0, 0.05, -0.13], [0, 0.5, 0.14], [0, 0.5, -0.14], [0, 0.95, 0.17], [0, 0.95, -0.17], [0, 1.35, 0.24], [0, 1.35, -0.24], [0, 1.72, 0]];
+// ---- what the lens can actually see ----
+// your body: the world boxes of its parts (arms, legs, coat, head), refreshed once a frame
+const _ob = new THREE.Box3(), _lc = new THREE.Vector3(), _oc = new THREE.Vector3();
+function ownerBoxes(w) {
+  if (w._obT === w.t && w._ob) return w._ob;
+  const out = w._ob || (w._ob = []); out.length = 0;
+  w.owner.root.updateMatrixWorld();
+  // (each part's own box corners, carried into the world: an arm swung forward stays a slim arm, not a fat world box)
+  w.owner.root.traverse(o => { if (o.isMesh && o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox; for (let k = 0; k < 8; k++) out.push(new THREE.Vector3(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z).applyMatrix4(o.matrixWorld)); } });
+  w._obT = w.t; return out;
+}
+// share of the screen your body covers (0..1) seen from `cam` (any camera: the real one, or a candidate view): each
+// part's box is projected and rasterised onto a coarse grid, so arms and legs count but the gaps between them don't
+const OC_GX = 18, OC_GY = 40, _ocGrid = new Uint8Array(OC_GX * OC_GY);
 function ownerCover(w, cam) {
-  cam.updateMatrixWorld();
-  const s = Math.sin(w.oyaw), c = Math.cos(w.oyaw);
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, n = 0;
-  for (const [, y, l] of OWN_PTS) {
-    _oc.set(w.opos.x + c * l, w.opos.y + y, w.opos.z - s * l).project(cam);
-    if (_oc.z > 1) { if (cam.position.distanceTo(w.opos) < 2.5) return 1; continue; } // behind the lens, close by: huge
-    const x = (_oc.x + 1) / 2, yy = (1 - _oc.y) / 2; n++;
-    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, yy); y1 = Math.max(y1, yy);
+  cam.updateMatrixWorld(); if (cam.matrixWorldInverse) cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+  const bx = ownerBoxes(w); _ocGrid.fill(0); let n = 0;
+  for (let b = 0; b < bx.length; b += 8) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, behind = 0;
+    for (let k = 0; k < 8; k++) {
+      _oc.copy(bx[b + k]).project(cam);
+      if (_oc.z > 1 || _oc.z < -1) { behind++; continue; }
+      const x = (_oc.x + 1) / 2, y = (1 - _oc.y) / 2; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    if (behind) { if (behind < 8 && cam.position.distanceTo(bx[b]) < 1.2) return 1; continue; } // a part straddling the lens: it fills the screen
+    const gx0 = Math.max(0, Math.floor(x0 * OC_GX)), gx1 = Math.min(OC_GX - 1, Math.floor(x1 * OC_GX)), gy0 = Math.max(0, Math.floor(y0 * OC_GY)), gy1 = Math.min(OC_GY - 1, Math.floor(y1 * OC_GY));
+    for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) { const k = gy * OC_GX + gx; if (!_ocGrid[k]) { _ocGrid[k] = 1; n++; } }
   }
-  // the leash arm reaches out toward the dog: its hand counts too
-  for (const v of [w.hand]) { _oc.copy(v).project(cam); if (_oc.z > 1) continue; const x = (_oc.x + 1) / 2, yy = (1 - _oc.y) / 2; n++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, yy); y1 = Math.max(y1, yy); }
-  if (!n) return 0;
-  x0 = clamp(x0, 0, 1); x1 = clamp(x1, 0, 1); y0 = clamp(y0, 0, 1); y1 = clamp(y1, 0, 1);
-  return Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+  return n / (OC_GX * OC_GY);
+}
+const _ocCam = new THREE.PerspectiveCamera(55, W / H, 0.08, 100);
+function ownerCoverAt(w, T, C) { const r = w.rig.camera; if (_ocCam.fov !== r.fov) { _ocCam.fov = r.fov; _ocCam.updateProjectionMatrix(); } _ocCam.position.copy(C); _ocCam.lookAt(T); return ownerCover(w, _ocCam); }
+// the dog's body points a view must see (head, chest, rump/tail) and the cheap check of how many it does: the camera
+// brain's model of houses, garden walls, hedges, tree crowns and trunks and lamps (gathered round the aim)
+function dogSee(w) { const H0 = w.d3.height || 0.4, a = w._dsee || (w._dsee = [V(), V(), V()]); w.d3.anchor('head', a[0]); a[1].set(w.dpos.x, w.dpos.y + H0 * 0.6, w.dpos.z); w.d3.anchor('tail', a[2]); a[2].y = Math.max(a[2].y, w.dpos.y + H0 * 0.4); return a; }
+function seeFrac(w, C, pts) { if (!pts || !pts.length) return 1; let k = 0; for (const p of pts) if (w.cam.clear(p, C) > 0.97) k++; return k / pts.length; }
+// ...and the real thing: rays against every visible mesh in the town (props, flower beds, people, other dogs too)
+function viewBlockers(w) {
+  if (w._vb && w.t - w._vbT < 0.5) return w._vb;
+  const out = [], skip = new Set([w.d3.root, w.owner.root, w.leash.mesh]);
+  const visit = (o) => {
+    if (!o.visible || skip.has(o)) return;
+    if ((o.isMesh || o.isInstancedMesh) && !o.isSkinnedMesh) { const m = o.material; if (m && !Array.isArray(m) && !m.transparent && m.side !== THREE.BackSide && m.colorWrite !== false && m.fog !== false) out.push(o); }
+    if (o.isSkinnedMesh && o.parent) out.push(o); // other dogs
+    for (const c of o.children) visit(c);
+  };
+  visit(w.world.scene);
+  w._vb = out; w._vbT = w.t; return out;
+}
+const _vr = new THREE.Raycaster(), _vd = new THREE.Vector3();
+function rayFrac(w, C, pts) {
+  if (!pts || !pts.length) return 1; const bl = viewBlockers(w); let k = 0;
+  for (const p of pts) { _vd.copy(C).sub(p); const L = _vd.length(); if (!(L > 0.1)) { k++; continue; } _vd.divideScalar(L); _vr.set(p, _vd); _vr.near = 0.06; _vr.far = L - 0.05; if (!_vr.intersectObjects(bl, false).length) k++; }
+  return k / pts.length;
 }
 // Score a ring of viewpoints around the nominal one and take the best: everyone in shot (dog, you, the subject),
 // nothing in the way, not crammed in a tree, you not blocking your dog, never straight up its tail; sticky.
@@ -820,7 +853,7 @@ const _bc = new THREE.Vector3(), _nsb = {};
 const EV_OFF = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.25, -1.25]; // event framing: stay near the over-the-shoulder line
 function bestView(w, T, pts, yaw0, pitch, dMin, dMax, safe, key, ring = BV_OFF) {
   const cc = w.cam, fov = w.rig.camera.fov; cc.gather(T);
-  let best = null;
+  const cands = [];
   const offs = key.bvYaw != null && Math.abs(angTo(yaw0, key.bvYaw)) <= ring[ring.length - 1] + 0.01 ? ring.concat([angTo(yaw0, key.bvYaw)]) : ring;
   for (const o of offs) {
     const yaw = yaw0 + o, d = cc.fit(pts, T, yaw, pitch, dMin, dMax, safe, fov), ok = d < dMax * 0.99;
@@ -840,8 +873,25 @@ function bestView(w, T, pts, yaw0, pitch, dMin, dMax, safe, key, ring = BV_OFF) 
     // moments: the lens stays over the street (pavement, road) or the park, never out over a garden, behind its fence
     if (ring === EV_OFF && w.world.nearestStreet(_bc.x, _bc.z, _nsb).d > PAVE_HW + 0.6 && !w.world.inPark(_bc.x, _bc.z)) sc -= 0.9;
     if (key.bvYaw != null && Math.abs(angTo(key.bvYaw, yaw)) < 0.05) sc += 0.35; // sticky: only move for a clearly better view
-    if (!best || sc > best.sc) best = { sc, yaw, dist: d, ok };
-    if (w.dbgBV) w.dbgBV.push([o, +sc.toFixed(2), +d.toFixed(1), ok, +clr.toFixed(2)]);
+    // can it actually SEE your dog (head, chest, rump) and the thing it is meeting? hedges, crowns and walls in the way
+    // of the dog itself (not just of the aim point) sink a view; under 60% of the dog visible is no view at all
+    const dv = seeFrac(w, _bc, dogSee(w)), tv = seeFrac(w, _bc, w.camTgt);
+    sc -= (1 - dv) * 3 + (dv < 0.6 ? 2 : 0) + (1 - tv) * 1.2;
+    // your own body filling the frame (measured from this very view, arms and legs and all)
+    if (!w.offLeash && !w.ownerStar) sc -= Math.max(0, ownerCoverAt(w, T, _bc) - 0.14) * 4;
+    // something right under the nose: stay well off the leash line (never looking along the lead, either way)
+    if (key.nose != null) sc -= 2.5 * Math.max(0, 0.94 - Math.abs(Math.sin(angTo(yaw, key.nose))));
+    // a view the real check (rays against every mesh) found blocked a moment ago
+    if (key.badYaws) for (const b of key.badYaws) if (w.t - b.t < 3 && Math.abs(angTo(b.yaw, yaw)) < 0.3) sc -= 2;
+    cands.push({ sc, yaw, dist: d, ok, x: _bc.x, y: _bc.y, z: _bc.z });
+    if (w.dbgBV) w.dbgBV.push([o, +sc.toFixed(2), +d.toFixed(1), ok, +clr.toFixed(2), dv, tv]);
+  }
+  // the best few by that score are checked for real, against every mesh in the town (props, flower beds, people too)
+  cands.sort((a, b) => b.sc - a.sc);
+  let best = cands[0];
+  for (let i = 0; i < Math.min(3, cands.length); i++) {
+    const c = cands[i]; _bc.set(c.x, c.y, c.z);
+    if (rayFrac(w, _bc, dogSee(w)) >= 0.66 && rayFrac(w, _bc, w.camTgt) >= 0.5) { best = c; break; }
   }
   key.bvYaw = best.yaw;
   return best;
@@ -865,8 +915,10 @@ function camGuard(w) {
     // (while a moment is framed the dog sits low with its subject above it: only rescue it once it leaves the clear area)
     const x0 = W * (w.evFraming ? 0.12 : 0.2), x1 = W * (w.evFraming ? 0.88 : 0.8), y0 = w.evFraming ? 200 : 260, y1 = w.evFraming ? H - 218 : H - 300;
     if (p.behind || p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) {
-      const k = p.behind ? 1 : clamp(Math.max(x0 - p.x, p.x - x1, y0 - p.y, p.y - y1) / 120, 0.15, 1);
-      st.target.lerp(_keep, k); rig.goal.target.lerp(_keep, k * 0.6); rig.update(0);
+      // (eased: a bolting dog is caught over a few frames, never in one jump of the whole view)
+      const k = p.behind ? 0.5 : clamp(Math.max(x0 - p.x, p.x - x1, y0 - p.y, p.y - y1) / 120, 0.08, 0.32);
+      st.target.lerp(_keep, k); rig.goal.target.lerp(_keep, Math.min(1, k * 2)); rig.update(0);
+      w.dogLostUntil = w.t + 0.6; if (w.dbgG) w.dbgG.push('rescue' + k.toFixed(2));
     }
   }
   _pre.copy(rig.camera.position);
@@ -877,15 +929,68 @@ function camGuard(w) {
     const H0 = w.d3.height || 0.4; _keep.set(w.dpos.x, w.dpos.y + H0 * 0.7, w.dpos.z);
     const near = Math.max(0.8, (w.camBase || 1.5) * 0.6), now = rig.camera.position.distanceTo(_keep);
     if (now < near && _pre.distanceTo(_keep) > now * 1.4) {
+      let found = false;
       for (const [dy, dp] of LIFTS) {
         camPos(st.target, st.yaw + dy, Math.min(1.4, st.pitch + dp), st.dist, _oc2);
         if (_oc2.y < w.world.groundY(_oc2.x, _oc2.z) + 0.35 || w.cam.clear(_keep, _oc2) < 0.98 || w.cam.crowd(_oc2) > 0.3 || !lineClear(w, _keep, _oc2)) continue;
-        rig.camera.position.copy(_oc2); rig.camera.lookAt(st.target); rig.camera.updateMatrixWorld(); break;
+        easeTo(w, st.yaw + dy, Math.min(1.4, st.pitch + dp)); found = true; break;
+      }
+      // nothing over the top (your dog is under a tree's crown): get down low and look in under the leaves
+      if (!found) for (const dy of LOW_YAWS) for (const p of [0.18, 0.1]) {
+        if (found) break;
+        camPos(st.target, st.yaw + dy, p, Math.max(st.dist, (w.camBase || 1.5) * 1.1), _oc2);
+        if (_oc2.y < w.world.groundY(_oc2.x, _oc2.z) + 0.22 || w.cam.clear(_keep, _oc2) < 0.98 || !lineClear(w, _keep, _oc2)) continue;
+        easeTo(w, st.yaw + dy, p); w.lowUntil = w.t + 2; found = true;
       }
     }
   }
   occlusionGuard(w);
+  viewWatch(w);
+  ownerFadeUpdate(w);
 }
+// a guard found a clear view: the rig heads there over ~0.3 s (goal set, the lens itself steps a bounded amount now)
+function easeTo(w, yaw, pitch) {
+  if (w.dbgG) w.dbgG.push('ease');
+  const rig = w.rig, st = rig.state, key = w.active || w;
+  (key.badYaws || (key.badYaws = [])).push({ yaw: st.yaw, t: w.t }); if (key.badYaws.length > 8) key.badYaws.shift();
+  // (the goal moves only as far as the lens does: the rig must not then rush the rest of the way in a few frames)
+  const dy = clamp(angTo(st.yaw, yaw), -0.1, 0.1), dp = clamp(pitch - st.pitch, -0.06, 0.06);
+  st.yaw += dy; st.pitch += dp; rig.goal.yaw = st.yaw; rig.goal.pitch = st.pitch;
+  key.evYaw = null; key.bvYaw = null; w.needViewUntil = w.t + 0.6; // the moment's framing looks again, steering clear of the blocked yaw
+  rig.update(0); rig.camera.updateMatrixWorld();
+}
+// every 0.2 s: can the lens really see the dog (rays against every mesh)? hidden for a third of a second: look again
+function viewWatch(w) {
+  if (w.done || w.disposed) return;
+  if (w.t - (w._vwT ?? -9) < 0.2) return;
+  const dt = Math.min(0.5, w.t - (w._vwT ?? w.t)); w._vwT = w.t;
+  const cam = w.rig.camera; cam.updateMatrixWorld();
+  w.dogVisR = rayFrac(w, cam.position, dogSee(w));
+  w.hidT = w.dogVisR < 0.6 ? (w.hidT || 0) + dt : 0;
+  if (w.hidT > 0.3) {
+    const key = w.active || w; (key.badYaws || (key.badYaws = [])).push({ yaw: w.rig.state.yaw, t: w.t }); if (key.badYaws.length > 8) key.badYaws.shift();
+    key.evYaw = null; key.bvYaw = null; w.needViewUntil = w.t + 1.2; w.hidT = 0;
+  }
+}
+// you: solid, unless your body would fill the screen or you stand between the lens and your dog. Then you are hidden
+// (quickly, completely: a giant see-through ghost is worse than no legs at all); the view search avoids both anyway.
+function ownerFadeUpdate(w) {
+  const dt = clamp(w.t - (w._ofT ?? w.t), 0, 0.2); w._ofT = w.t;
+  const cam = w.rig.camera, cp = cam.position;
+  let hide = false;
+  if (!w.ownerStar && !w.ending) {
+    const H0 = w.d3.height || 0.4, chest = _CH2.set(w.dpos.x, w.dpos.y + H0 * 0.6, w.dpos.z);
+    const ax = chest.x - cp.x, az = chest.z - cp.z, L2 = ax * ax + az * az || 1, bx = w.opos.x - cp.x, bz = w.opos.z - cp.z;
+    const k = (bx * ax + bz * az) / L2, off = Math.abs(bx * az - bz * ax) / Math.sqrt(L2), ly = cp.y + (chest.y - cp.y) * k - w.opos.y;
+    if (k > 0.04 && k < 0.92 && off < 0.4 && ly < 1.75) hide = true;              // right between the lens and your dog
+    if (Math.hypot(bx, bz) < 1.0 && cp.y - w.opos.y < 2.1) hide = true;           // right up against the lens
+    if (!hide) { w.ownerCover = ownerCover(w, cam); if (w.ownerCover > (w.ownerGhost ? 0.24 : 0.3)) hide = true; } // a giant leg
+  }
+  w.ownerGhost = hide;
+  w.ownerFade = clamp((w.ownerFade == null ? 1 : w.ownerFade) + (hide ? -dt * 6 : dt * 4), 0, 1);
+  w.owner.fade(w.ownerFade); w.owner.root.visible = w.ownerFade > 0.02;
+}
+const _CH2 = new THREE.Vector3();
 // Last line of defence against a lens buried in a hedge, bench, trunk or wall (a full-screen wash of one colour): cast a
 // ray from the dog to the lens against the real solid meshes and pull the lens in front of the first thing it meets.
 const _ray = new THREE.Raycaster(), _od = new THREE.Vector3(), _of = new THREE.Vector3();
@@ -924,14 +1029,29 @@ export function occlusionGuard(w) {
     const p = Math.min(1.4, st.pitch + dp);
     camPos(tgt, st.yaw + dy, p, st.dist, _oc2);
     if (_oc2.y < w.world.groundY(_oc2.x, _oc2.z) + 0.35) continue;
-    if (lineClear(w, _of, _oc2) && lineClear(w, tgt, _oc2)) { cam.position.copy(_oc2); cam.lookAt(tgt); cam.updateMatrixWorld(); return; }
+    if (lineClear(w, _of, _oc2) && lineClear(w, tgt, _oc2)) {
+      // head there smoothly; if the lens is still blocked on the way this frame, it steps in front of the blocker below
+      easeTo(w, st.yaw + dy, p);
+      _od.copy(cam.position).sub(_of); const L2 = _od.length(); _od.divideScalar(L2); _ray.set(_of, _od); _ray.far = L2 + cam.near * 2;
+      if (!_ray.intersectObjects(solidsOf(w), false).length) return;
+      break;
+    }
   }
-  const d = Math.max(Math.min(0.35, L), hits[0].distance - 0.15);
-  if (d >= L) return;
-  cam.position.copy(_of).addScaledVector(_od, d);
-  cam.lookAt(_of); cam.updateMatrixWorld();
+  // step in along the view's own line (a zoom, never a swing) until nothing is between the lens and the dog
+  _pre.copy(cam.position);
+  for (const f of [0.8, 0.62, 0.48, 0.36]) {
+    _oc2.copy(tgt).addScaledVector(_pre.clone().sub(tgt), f);
+    if (_oc2.y > w.world.groundY(_oc2.x, _oc2.z) + 0.15 && lineClear(w, _of, _oc2) && _oc2.distanceTo(_of) > (w.camBase || 1.5) * 0.45) { cam.position.copy(_oc2); cam.lookAt(tgt); cam.updateMatrixWorld(); if (w.dbgG) w.dbgG.push('zoomin'); return; }
+  }
+  _od.copy(cam.position).sub(_of); const L3 = _od.length(); _od.divideScalar(L3); _ray.set(_of, _od); _ray.far = L3 + cam.near * 2;
+  const hits3 = _ray.intersectObjects(solidsOf(w), false); if (!hits3.length) return;
+  const d = Math.max(Math.min(0.35, L3), hits3[0].distance - 0.15);
+  if (d >= L3) return;
+  cam.position.copy(_of).addScaledVector(_od, d); if (w.dbgG) w.dbgG.push('pullin' + (L3 - d).toFixed(2));
+  cam.lookAt(tgt); cam.updateMatrixWorld(); // (same aim: the view steps in along its line, it doesn't swing)
 }
 const _keep = new THREE.Vector3(), _kp = { x: 0, y: 0, behind: false }, _pre = new THREE.Vector3();
+const LOW_YAWS = [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, 3.14];
 const LIFTS = [[0, 0.25], [0, 0.5], [0, 0.75], [0.5, 0.2], [-0.5, 0.2], [1.0, 0.3], [-1.0, 0.3]]; // (yaw, tilt) steps to get a lens up over / round a blocker
 export function camOrbit(w, dx, dy) { w.yawOff -= dx * 0.008; w.pitch = clamp(w.pitch + dy * 0.005, 0.08, 1.25); w.camUser = w.t; }
 export function camZoom(w, f) { w.distK = clamp(w.distK / f, 0.45, 2.5); w.camUser = w.t; }
