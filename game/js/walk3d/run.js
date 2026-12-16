@@ -570,7 +570,7 @@ function camSubjects(w, e) {
 }
 function camera(w, dt) {
   const rig = w.rig, mode = CAMS[w.camMode], e = w.active, cc = w.cam;
-  w.evFraming = false; w.camTgt = null; (e || w).nose = null;
+  w.evFraming = false; w.camTgt = null; (e || w).camNose = null;
   const recent = w.t - w.camUser < 4;
   const needView = w.t < (w.needViewUntil || 0); // the real visibility check says the dog is hidden: look again
   // heading: along the loop; a deliberate lead somewhere else turns the view
@@ -632,7 +632,7 @@ function camera(w, dt) {
       yaw = A + Math.PI + key.evSide * off + w.yawOff;
       // something right under the nose (a sniff, a poop, a dig spot, a bowl): look from the side, square to the lead, so
       // the leash never runs up the screen through your dog (the lens keeps off the you-dog line either way)
-      if (sd < 1.3 && !w.offLeash && flat(w.opos, w.dpos) > 0.3) { key.nose = Math.atan2(w.opos.x - w.dpos.x, w.opos.z - w.dpos.z); yaw = key.nose + key.evSide * Math.PI / 2 + w.yawOff; }
+      if (sd < 1.3 && !w.offLeash && flat(w.opos, w.dpos) > 0.3) { key.camNose = Math.atan2(w.opos.x - w.dpos.x, w.opos.z - w.dpos.z); yaw = key.camNose + key.evSide * Math.PI / 2 + w.yawOff; }
       // aim between them; for a far subject aim nearer the dog (it stays low and whole, the subject sits up the frame)
       const kT = clamp(1.4 / Math.max(sd, 0.1), 0.25, 0.5);
       T = _T.set(chest.x + (tx - chest.x) * kT, Math.max(chest.y, chest.y + (ty - chest.y) * kT), chest.z + (tz - chest.z) * kT);
@@ -667,7 +667,7 @@ function camera(w, dt) {
           camPos(T, hy, p, d, _ec); cc.gather(T);
           if (!lineClear(w, chest, _ec) || seeFrac(w, _ec, dogSee(w)) < 0.66) continue;
           if (!young && (cc.clear(T, _ec) < 0.95 || cc.crowd(_ec) > 0.3)) continue;
-          if (key.nose != null && Math.abs(Math.sin(angTo(hy, key.nose))) < 0.6) continue; // drifted onto the lead line
+          if (key.camNose != null && Math.abs(Math.sin(angTo(hy, key.camNose))) < 0.6) continue; // drifted onto the lead line
           pk = { p, d: Math.min(d, dMaxE), yaw: hy, sc: 0.5 }; break;
         }
       }
@@ -880,7 +880,7 @@ function bestView(w, T, pts, yaw0, pitch, dMin, dMax, safe, key, ring = BV_OFF) 
     // your own body filling the frame (measured from this very view, arms and legs and all)
     if (!w.offLeash && !w.ownerStar) sc -= Math.max(0, ownerCoverAt(w, T, _bc) - 0.14) * 4;
     // something right under the nose: stay well off the leash line (never looking along the lead, either way)
-    if (key.nose != null) sc -= 2.5 * Math.max(0, 0.94 - Math.abs(Math.sin(angTo(yaw, key.nose))));
+    if (key.camNose != null) sc -= 2.5 * Math.max(0, 0.94 - Math.abs(Math.sin(angTo(yaw, key.camNose))));
     // a view the real check (rays against every mesh) found blocked a moment ago
     if (key.badYaws) for (const b of key.badYaws) if (w.t - b.t < 3 && Math.abs(angTo(b.yaw, yaw)) < 0.3) sc -= 2;
     cands.push({ sc, yaw, dist: d, ok, x: _bc.x, y: _bc.y, z: _bc.z });
