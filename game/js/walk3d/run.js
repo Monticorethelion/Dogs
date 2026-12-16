@@ -33,7 +33,7 @@ function keyAt(w, s) { const a = w.path.at(s, {}); return w.world.nearestStreet(
 const angTo = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 // yaw: how far the lens swings off "right behind" toward the road side (rad); pitch; k: distance factor
 const CAMS = [{ name: 'Follow', yaw: 1.7, pitch: 0.5, k: 1, auto: true }, { name: 'Side', yaw: 1.45, pitch: 0.32, k: 0.95 }, { name: 'High', yaw: 0.75, pitch: 0.92, k: 1.25 }, { name: 'Face', yaw: 2.45, pitch: 0.2, k: 0.8 }];
-const _T = new THREE.Vector3(), _CH = new THREE.Vector3();
+const _T = new THREE.Vector3(), _CH = new THREE.Vector3(); const _CHm = new THREE.Vector3();
 const DOG_FRAC = 0.32; // the dog's share of the screen height in Follow
 const _hip = new THREE.Vector3(), _feet = new THREE.Vector3();
 
@@ -622,7 +622,8 @@ function camSubjects(w, e) {
       // framed from the first circling on (the spot, then where it lands behind the tail, then the poop as the dog steps
       // away); never a whip round to find it once you walk on: past 3 m it is left to the pointer
       const H = w.d3.height || 0.4;
-      if (e.poop) { if (flat(e.poop.position, w.dpos) < 3) { add(e.poop.position, 0.05); add(e.poop.position, 0.05 + H * 0.5); } }
+      // (once you have walked on past it, it stays behind for good: no flapping back and forth at the 3 m line)
+      if (e.poop) { if (flat(e.poop.position, w.dpos) > 3) e.camLeft = true; if (!e.camLeft) { add(e.poop.position, 0.05); add(e.poop.position, 0.05 + H * 0.5); } }
       else if (e.phase === 'squat') { const bx = -Math.sin(w.dyaw), bz = -Math.cos(w.dyaw); add(V(w.dpos.x + bx * (H * 1.2 + 0.1), w.dpos.y, w.dpos.z + bz * (H * 1.2 + 0.1)), 0.05); }
       else if (e.spot) add(e.spot, 0.05);
       break;
@@ -636,7 +637,7 @@ function camSubjects(w, e) {
       const sd = Math.sin(ry + 0.6) * fx + Math.cos(ry + 0.6) * fz >= Math.sin(ry - 0.6) * fx + Math.cos(ry - 0.6) * fz ? 1 : -1;
       return { pts: out, kind: 'thing', yaw: ry + 1.0 * sd, fixed: true, far: 3.4 };
     } break;
-    case 'fork': if (e.sign) { add(e.sign.position, 2.35); add(e.sign.position, 1.1); kind = 'person'; } break; // the arms of the signpost, low lens
+    case 'fork': if (e.sign) { add(e.sign.position, 1.95); add(e.sign.position, 0.8); kind = 'person'; } break; // the arms of the signpost, low lens (kept clear of the top bar)
     case 'ambient':
       if (e.kind === 'wave' && e.who) { add(e.who.p.head(V()), 0.2); add(e.who.p.head(V()), -0.6); kind = 'person'; } // (their feet are behind the wall)
       else if (e.kind === 'cat' && e.c) { add(e.c.position, 0.35); add(e.c.position, -0.1); kind = 'person'; }
@@ -644,7 +645,7 @@ function camSubjects(w, e) {
       break;
     case 'park': {
       kind = 'wide';
-      if (e.phase === 'ask' && e.field) { add(e.field, 0); yaw = Math.atan2(w.dpos.x - e.field.x, w.dpos.z - e.field.z) + 0.5; }
+      if (e.phase === 'ask' && e.field) { add(e.field, 0); add(e.field, 0.8); yaw = Math.atan2(w.dpos.x - e.field.x, w.dpos.z - e.field.z) + 0.5; return { pts: out, kind, yaw, far: 4.2 }; } // (far enough back that your dog's back never fills the screen)
       else if (e.phase === 'enter' && e.gate) { // through the gate together: you, your dog, the gate and the grass beyond, side-on
         add(e.gate, 0.4); add(e.field, 0); add(w.opos, 1.2); add(w.opos, 0.1);
         if (e.camYaw == null) { const a = Math.atan2(e.field.x - w.dpos.x, e.field.z - w.dpos.z), ox = w.opos.x - w.dpos.x, oz = w.opos.z - w.dpos.z; e.camYaw = a + Math.PI + ((Math.sin(a + 1.2) * ox + Math.cos(a + 1.2) * oz) > 0 ? 1.2 : -1.2); } // (the lens on the far side from you: you stand beyond your dog, in shot)
@@ -675,12 +676,14 @@ function camSubjects(w, e) {
 // walking, the lens is a fixed follow view behind and above you both, looking along the route. Only moments that want
 // something from you (a tap, a choice, a thing to watch for) move it, easing in and back out; whiffs, sniffs, glances,
 // lamp posts, birds and passers-by never do. Off the main path near a junction it pulls back a little to show the way.
-const STEADY = { off: 1.0, pitch: 0.75, k: 1.6, minD: 2.6, yawRate: 0.75, pitchRate: 0.35, zoomK: 0.5, zoomP: 0.26 };
+const STEADY = { off: 0.45, pitch: 0.55, k: 1.75, minD: 2.6, yawRate: 0.75, pitchRate: 0.35, zoomK: 0.5, zoomP: 0.26, lead: 2.1 };
+const MOMENT_YAW = 0.45; // how far (rad, ~26 degrees) a moment may turn the view from the steady walking view
 // does this moment want the player (and so the lens)?
 function interactive(w, e) {
   if (w.items.some(o => !o.got && !o.lost && o.landed)) return true; // something to tap up
   if (!e) return !!w.ending;
   if (e.type === 'ambient') return e.kind === 'wave' || e.kind === 'cat';
+  if (e.type === 'poop' && e.camLeft) return false; // walked on past it: back to the steady view
   if (e.type === 'sniff') return !!(e.prop || e.phase === 'pop'); // only once there is something to see (a find pops up)
   return true; // friend, park, bench, gift, fork, find, poop, puddle, pull, gross, water
 }
@@ -694,11 +697,13 @@ function steadyHead(w, dt) {
   // walked back to the loop: along that path; steering off the path yourself: the way you are walking (smoothed); else the route
   let head = null;
   const mv = Math.hypot(w.ovel.x, w.ovel.z);
-  if (w.rejoin && w.rejoin.pts && w.rejoin.pts.length) {
+  // (a short way back to the lane, a few steps after a moment, keeps the route's heading: no swing round and back)
+  const rjLeft = w.rejoin && w.rejoin.pts ? w.rejoin.pts.slice(w.rejoin.i || 0).reduce((a2, p, i, arr) => a2 + (i ? flat(p, arr[i - 1]) : flat(p, w.opos)), 0) : 0;
+  if (w.rejoin && w.rejoin.pts && w.rejoin.pts.length && rjLeft > 9) {
     const r = w.rejoin, P0 = r.pts[Math.min(r.i, r.pts.length - 1)]; let px = P0.x, pz = P0.z;
     if (flat(P0, w.opos) < 2.5 && r.pts[r.i + 1]) { px = r.pts[r.i + 1].x; pz = r.pts[r.i + 1].z; }
     if (Math.hypot(px - w.opos.x, pz - w.opos.z) > 0.6) head = Math.atan2(px - w.opos.x, pz - w.opos.z);
-  } else if (w.steadyOff) { if (mv > 0.5) head = Math.atan2(w.ovel.x, w.ovel.z); }
+  } else if (w.steadyOff && !w.rejoin) { if (mv > 0.5) head = Math.atan2(w.ovel.x, w.ovel.z); }
   else head = routeHead(w);
   if (head != null) { const d = angTo(w.camHead, head); w.camHead += clamp(d * Math.min(1, dt * 1.2), -STEADY.yawRate * dt, STEADY.yawRate * dt); }
 }
@@ -717,17 +722,21 @@ function camera(w, dt) {
   if (head == null && mv) head = Math.atan2(w.ovel.x, w.ovel.z);
   // being walked back to the loop (over a zebra crossing): the view looks the way you are going, along that path, from
   // behind your shoulder, so the crossing ahead is in shot (not the loop's own heading, side-on to where you walk)
-  if (w.rejoin && w.rejoin.pts && w.rejoin.pts.length) {
+  // (a short way back to the lane, a few steps after a moment, keeps the route's heading: no swing round and back)
+  const rjLeft = w.rejoin && w.rejoin.pts ? w.rejoin.pts.slice(w.rejoin.i || 0).reduce((a2, p, i, arr) => a2 + (i ? flat(p, arr[i - 1]) : flat(p, w.opos)), 0) : 0;
+  if (w.rejoin && w.rejoin.pts && w.rejoin.pts.length && rjLeft > 9) {
     const r = w.rejoin, P0 = r.pts[Math.min(r.i, r.pts.length - 1)]; let px = P0.x, pz = P0.z;
     if (flat(P0, w.opos) < 2.5 && r.pts[r.i + 1]) { px = r.pts[r.i + 1].x; pz = r.pts[r.i + 1].z; }
     if (Math.hypot(px - w.opos.x, pz - w.opos.z) > 0.6) head = Math.atan2(px - w.opos.x, pz - w.opos.z);
   }
-  if (head != null && !w.offLeash) w.camHead += angTo(w.camHead, head) * Math.min(1, dt * 1.6);
+  // (steady camera: a moment keeps the walking view's own heading, so the view it eases back to is where it already is)
+  if (mode.auto && !w.offLeash) steadyHead(w, dt);
+  else if (head != null && !w.offLeash) w.camHead += angTo(w.camHead, head) * Math.min(1, dt * 1.6);
   // the road side of the dog (open sky, no gardens): + when the dog walks the pavement the loop runs along
   const pr = frameAt(w, w.path.project(w.dpos.x, w.dpos.z, w.prog - 6, w.prog + 12).s), u = (w.dpos.x - pr.x) * pr.nx + (w.dpos.z - pr.z) * pr.nz;
   const roadSide = u >= 0 ? -1 : 1; // sign for a yaw offset that swings the lens over the road
   // stopped for a while: swing round to see your dog's face
-  const idle = !w.ending && !w.rejoin && !(w.stray && !e) && w.dspeed < 0.25 && Math.hypot(w.ovel.x, w.ovel.z) < 0.2 && (e ? w.ownerHold || w.ownerSit : w.idleT > 1.6) && mode.auto;
+  const idle = !mode.auto && !w.ending && !w.rejoin && !(w.stray && !e) && w.dspeed < 0.25 && Math.hypot(w.ovel.x, w.ovel.z) < 0.2 && (e ? w.ownerHold || w.ownerSit : w.idleT > 1.6) && mode.auto;
   w.faceK = clamp((w.faceK || 0) + (idle ? dt * 0.5 : -dt * 1.2), 0, 1);
   const H0 = w.d3.height || 0.4;
   // the dog's body points (whole dog must be in the clear part of the screen)
@@ -905,6 +914,24 @@ function camera(w, dt) {
     // standing together (a sniff, a poop, a chat): look for the best clear view with both of you in it
     if (!recent && (w.faceK > 0.2 || needView)) { const bv = bestView(w, T, dogPts.concat(youPts), yaw, pitch, base * 0.5 * w.distK, Math.max(base * 3.2, 7), safe, w); yaw = bv.yaw; dist = Math.max(dist * 0.8, bv.dist); searched = true; }
   }
+  // STEADY: a moment is a small turn of the walking view, never a different camera. The lens stays within ~35 degrees of
+  // where the steady view sits (same side of the walk), steps back to hold both if it must, and so eases back out in a
+  // second when the moment ends (Monti 12/16: big swings in and out of every moment read as "pulled around").
+  // (set pieces keep their own composition: the park field, the bench, the front door at home)
+  const clampM = mode.auto && !w.offLeash && !(sub && (sub.fixed || sub.kind === 'wide')) && !w.ending && !recent;
+  if (clampM) {
+    if (w.steadySide == null) w.steadySide = roadSide;
+    const ref = w.camHead + Math.PI + w.steadySide * STEADY.off + w.yawOff, dd = angTo(ref, yaw);
+    if (Math.abs(dd) > MOMENT_YAW) {
+      yaw = ref + Math.sign(dd) * MOMENT_YAW;
+      const fp = dogPts.concat(w.camTgt || []);
+      const dMx = Math.max(dist * 1.7, base * 3.2);
+      dist = Math.max(dist, cc.fit(fp, T, yaw, pitch, dist, dMx, safe, rig.camera.fov));
+      for (let i = 0; i < 6 && cc.outside(dogPts, T, yaw, pitch, dist, safe) > 0; i++) T.lerp(chest, 0.4);
+      searched = true;
+    }
+    w.momentRef = ref;
+  } else w.momentRef = null;
   if (w.shake > 0) { T.x += (Math.random() - 0.5) * w.shake * 0.08; T.z += (Math.random() - 0.5) * w.shake * 0.08; }
   // clearance: swing to the nearest clear viewpoint (only a little while the player is steering the camera)
   cc.gather(T);
@@ -912,6 +939,19 @@ function camera(w, dt) {
   if (sub && (sub.fixed || w.evFraming)) pk.dist = Math.max(pk.dist, dist * 0.97); // set pieces and moments keep their framing (the ray guard still stops real blockers)
   w.camDbg = { want: +yaw.toFixed(2), got: +pk.yaw.toFixed(2), off: pk.off, dist: +pk.dist.toFixed(2), sub: sub ? sub.kind + ':' + sub.pts.length : null, head: +w.camHead.toFixed(2) };
   w.camPick = pk.off; yaw = pk.yaw; dist = pk.dist;
+  if (w.momentRef != null) {
+    const dd = angTo(w.momentRef, yaw);
+    if (Math.abs(dd) > MOMENT_YAW) {
+      // the pick wanted further round (a blocker): the clear yaw inside the band nearest to it, a person or hedge never
+      // between the lens and your dog; else the band's edge
+      const ch = _CHm.set(w.dpos.x, w.dpos.y + H0 * 0.7, w.dpos.z); let best = null;
+      for (const f of [1, 0.66, 0.33, 0, -0.33, -0.66, -1]) {
+        const y2 = w.momentRef + Math.sign(dd) * MOMENT_YAW * f; camPos(T, y2, pitch, dist, _ec);
+        if (_ec.y > w.world.groundY(_ec.x, _ec.z) + 0.3 && lineClear(w, ch, _ec) && !personAt(w, _ec) && !personBetween(w, ch, _ec)) { best = y2; break; }
+      }
+      yaw = best ?? w.momentRef + Math.sign(dd) * MOMENT_YAW;
+    }
+  }
   // (a moment whose framing broke swings round briskly, so the subject is not off screen for a whole second)
   // (steady camera: moments ease in gently too, never a whip; a moment just begun eases in slower still)
   const easeIn = w.t - (w.steadyOut ?? -9) < 1.5;
@@ -949,7 +989,7 @@ function leashFadeUpdate(w, dt) {
     // (distance from the lens to the lead itself: hand to collar, as the line it roughly runs along)
     const cp2 = rig.camera.position, a = w.hand, b = collarPt(w.d3, _lc), abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
     const tl = clamp(((cp2.x - a.x) * abx + (cp2.y - a.y) * aby + (cp2.z - a.z) * abz) / (abx * abx + aby * aby + abz * abz || 1), 0, 1);
-    const hd = Math.hypot(a.x + abx * tl - cp2.x, a.y + aby * tl - cp2.y, a.z + abz * tl - cp2.z), lf = clamp((hd - 0.3) / 0.6, 0.12, 1);
+    const hd = Math.hypot(a.x + abx * tl - cp2.x, a.y + aby * tl - cp2.y, a.z + abz * tl - cp2.z), lf = Math.min(clamp((hd - 0.3) / 0.6, 0.12, 1), w.ownerHidden && w.armHidden ? 0.45 : 1);
     w.leashFade = (w.leashFade ?? 1) + (lf - (w.leashFade ?? 1)) * Math.min(1, dt * 6);
     const lm = w.leash.mesh.material, see = w.leashFade < 0.98;
     if (lm.transparent !== see) { lm.transparent = see; lm.depthWrite = !see; lm.needsUpdate = true; }
@@ -987,17 +1027,35 @@ function steadyCam(w, dt) {
   const dist = clamp(Math.max(w.steadyBase * ST.k, ST.minD) * w.distK * (1 + ST.zoomK * zk), 0.8, 14);
   // aim: the dog, led a little into the walk (along the view's heading, not the dog's twitchy steps)
   const lk = clamp(H0 / 0.5, 0.3, 1), T = _T.copy(chest);
-  T.x += Math.sin(w.camHead) * 0.35 * lk; T.z += Math.cos(w.camHead) * 0.35 * lk;
-  // a lens blocked for a moment lifts over the blocker (no swinging round); the lift drains away once clear
-  if (w.t - (w.steadyLiftT ?? -9) > 1.5) w.steadyLift = Math.max(0, (w.steadyLift || 0) - dt * 0.12);
+  // (led well into the walk: the road ahead shows above your dog, who sits in the lower third)
+  const lk2 = clamp(lk, 0.85, 1); T.x += Math.sin(w.camHead) * ST.lead * lk2; T.z += Math.cos(w.camHead) * ST.lead * lk2; T.y -= H0 * 0.25;
+  // a hedge, wall, trunk or person between the lens and the dog: rise over it at once (checked ahead, 5 times a second,
+  // from where the view is heading), and settle back slowly once clear. Never a swing round it.
+  if (w.t - (w._sbT ?? -9) > 0.2 || recent) {
+    w._sbT = w.t; let want = 0.7, dk = 0.5;
+    const p0 = clamp(w.pitch - CAMS[0].pitch + ST.pitch + ST.zoomP * zk, 0.12, 1.3);
+    // (the same tests the hard guard makes: meshes, tree crowns, hedges and gardens, people; so it never has to shove
+    // the lens in at the last moment. Rising first, then also stepping in a little, both eased)
+    const ok = (C) => C.y > w.world.groundY(C.x, C.z) + 0.3 && lineClear(w, chest, C) && cc.clear(chest, C) >= 0.98 && cc.crowd(C) < 1.4 && !personAt(w, C) && !overGarden(w, C);
+    search: for (const f of [1, 0.82, 0.66, 0.5]) for (const lift of [0, 0.1, 0.2, 0.32, 0.45, 0.6, 0.7]) {
+      camPos(T, yaw, Math.min(1.3, p0 + lift), dist * f, _ec);
+      if (ok(_ec)) { want = lift; dk = f; break search; }
+    }
+    w.steadyLiftWant = Math.max(want, w.t - (w.steadyLiftT ?? -9) < 0.6 ? (w.steadyLift || 0) : 0);
+    w.steadyDollyWant = dk;
+  }
+  { const cur = w.steadyLift || 0, wl = w.steadyLiftWant || 0; w.steadyLift = cur + clamp(wl - cur, -dt * 0.2, dt * 1.6); }
+  { const cur = w.steadyDolly ?? 1, wl = w.steadyDollyWant ?? 1; w.steadyDolly = cur + clamp(wl - cur, -dt * 0.9, dt * 0.25); }
   w.camDbg = { steady: true, want: +yaw.toFixed(2), head: +w.camHead.toFixed(2), off: w.steadyOff, zoom: +zk.toFixed(2), lift: +(w.steadyLift || 0).toFixed(2), dist: +dist.toFixed(2) };
   // ease the rig there: gentle, rate-capped (coming back from a moment eases out the same way)
   const back = w.t - w.steadyIn < 2.5; // just back from a moment: a slower, softer return
-  const capY = recent ? 99 : dt * (back ? 0.6 : 0.9), capP = recent ? 99 : dt * STEADY.pitchRate;
-  const kk = Math.min(1, dt * (back ? 1.2 : 2.2));
+  // (back from a moment the view is at most ~35 degrees off: a short blend, a second or so)
+  const capY = recent ? 99 : dt * (back ? 0.75 : 0.9), capP = recent ? 99 : dt * (w.steadyLiftWant > (w.steadyLift || 0) + 0.05 ? 1.6 : STEADY.pitchRate);
+  const kk = Math.min(1, dt * (back ? 2.0 : 2.2));
   rig.goal.yaw += clamp(angTo(rig.goal.yaw, yaw) * kk, -capY, capY);
   rig.goal.pitch += clamp((pitch - rig.goal.pitch) * kk, -capP, capP);
-  rig.goal.dist += clamp((dist - rig.goal.dist) * Math.min(1, dt * 1.2), -dt * 0.8, dt * 0.8);
+  const dist2 = dist * (w.steadyDolly ?? 1), din = dist2 < rig.goal.dist - 0.05 && (w.steadyDollyWant ?? 1) < 1;
+  rig.goal.dist += clamp((dist2 - rig.goal.dist) * Math.min(1, dt * (din ? 3 : 1.2)), -dt * (din ? 2.2 : 0.8), dt * 0.8);
   const g = rig.goal.target, kt = Math.min(1, dt * 4);
   g.x += (T.x - g.x) * kt; g.y += (T.y - g.y) * kt; g.z += (T.z - g.z) * kt;
   leashFadeUpdate(w, dt);
@@ -1163,6 +1221,7 @@ function camGuard(w) {
     }
   }
   occlusionGuard(w);
+  personGuard(w);
   viewWatch(w);
   ownerFadeUpdate(w);
 }
@@ -1170,6 +1229,7 @@ function camGuard(w) {
 function easeTo(w, yaw, pitch) {
   if (w.dbgG) w.dbgG.push('ease');
   const rig = w.rig, st = rig.state, key = w.active || w;
+  if (w.momentRef != null && !w.steadyOn) { const dd = angTo(w.momentRef, yaw); if (Math.abs(dd) > MOMENT_YAW) yaw = w.momentRef + Math.sign(dd) * MOMENT_YAW; } // (a guard dodging a blocker stays inside the moment's band too)
   (key.badYaws || (key.badYaws = [])).push({ yaw: st.yaw, t: w.t }); if (key.badYaws.length > 8) key.badYaws.shift();
   // (the goal moves only as far as the lens does: the rig must not then rush the rest of the way in a few frames)
   const dy = clamp(angTo(st.yaw, yaw), -0.1, 0.1), dp = clamp(pitch - st.pitch, -0.06, 0.06);
@@ -1214,14 +1274,27 @@ function ownerFadeUpdate(w) {
   // out of thin air; only when that hand is right at the lens does it go too (the lead fades near the lens anyway)
   if (w.ownerHidden) {
     w.ownerFade = 0; o.fade(1); o.armOnly(true);
-    const hd = w.hand ? cp.distanceTo(w.hand) : 9; o.root.visible = hd > 0.55;
+    const hd = w.hand ? cp.distanceTo(w.hand) : 9;
+    // ...but a lone arm over your dog or over what it is meeting (a poop, a cat) is worse than a lead from the edge: then
+    // the arm goes too and the lead fades a little instead
+    let over = false;
+    if (w.hand) {
+      cam.updateMatrixWorld(); const hs = gfx.toLogical(w.hand, _kp2);
+      if (!hs.behind) {
+        const near = (v) => { const q = gfx.toLogical(v, _kp3); return !q.behind && Math.hypot(q.x - hs.x, q.y - hs.y) < 120; };
+        over = near(_kq.set(w.dpos.x, w.dpos.y + (w.d3.height || 0.4) * 0.6, w.dpos.z)) || (w.camTgt || []).some(near);
+        // (an arm reads as yours only when it comes in from the edge of the screen; a hand floating in the middle goes too)
+        const m = 70; if (hs.x > m && hs.x < W - m && hs.y > m && hs.y < H - m) over = true;
+      }
+    }
+    o.root.visible = hd > 0.55 && !over; w.armHidden = !o.root.visible;
   } else {
-    o.armOnly(false); o.root.visible = true;
+    o.armOnly(false); o.root.visible = true; w.armHidden = false;
     w.ownerFade = clamp((w.ownerFade == null ? 1 : w.ownerFade) + dt * 5, 0, 1); // back in over 0.2 s (only when small on screen)
     o.fade(w.ownerFade);
   }
 }
-const _kq = new THREE.Vector3(), _kp2 = { x: 0, y: 0, behind: false };
+const _kq = new THREE.Vector3(), _kp2 = { x: 0, y: 0, behind: false }, _kp3 = { x: 0, y: 0, behind: false };
 const _CH2 = new THREE.Vector3(), _sw = new THREE.Vector3();
 // would you (your body) stand right in the way from a lens at C: between it and your dog, or right up against it?
 function ownerBlocks(w, C) {
@@ -1250,7 +1323,7 @@ const _ec = new THREE.Vector3(), _oc2 = new THREE.Vector3(), _lr = new THREE.Ray
 // is the straight line from a to b free of real solid meshes (walls, hedges, trunks, benches)?
 function lineClear(w, a, b) {
   _ld.copy(b).sub(a); const L = _ld.length(); if (!(L > 0.05)) return true;
-  _ld.divideScalar(L); _lr.set(a, _ld); _lr.near = 0.02; _lr.far = L;
+  _ld.divideScalar(L); _lr.set(a, _ld); _lr.near = Math.min(0.2, L * 0.3); _lr.far = L; // (not the skin of a hedge the dog brushes against)
   return _lr.intersectObjects(solidsOf(w), false).length === 0;
 }
 export function occlusionGuard(w) {
@@ -1259,7 +1332,7 @@ export function occlusionGuard(w) {
   _od.copy(cam.position).sub(_of); const L = _od.length();
   if (!(L > 0.2) || !Number.isFinite(L)) return;
   _od.divideScalar(L);
-  _ray.set(_of, _od); _ray.near = 0.02; _ray.far = L + cam.near * 2;
+  _ray.set(_of, _od); _ray.near = 0.2; _ray.far = L + cam.near * 2; // (a hedge the dog brushes against, right at its chest, hides nothing)
   const hits = _ray.intersectObjects(solidsOf(w), false);
   if (!hits.length) return;
   // first try lifting the lens up and over the blocker (looking down on your dog beats a lens shoved against its back)
@@ -1293,7 +1366,38 @@ export function occlusionGuard(w) {
   cam.lookAt(tgt); cam.updateMatrixWorld(); // (same aim: the view steps in along its line, it doesn't swing)
 }
 const _keep = new THREE.Vector3(), _kp = { x: 0, y: 0, behind: false }, _pre = new THREE.Vector3();
-function steadyLiftUp(w) { w.steadyLift = Math.min(0.6, (w.steadyLift || 0) + 0.03); w.steadyLiftT = w.t; }
+// a lens over a front garden below the hedge tops (the hard guard would shove it up)
+const _gns = {};
+function overGarden(w, C) {
+  const wd = w.world; if (!wd.nearestStreet || wd.inPark(C.x, C.z)) return false;
+  const ns = wd.nearestStreet(C.x, C.z, _gns); if (ns.d <= wd.PAVE_HW - 0.1) return false;
+  return C.y < wd.groundY(C.x, C.z) + 1.55 + Math.min(1.2, (ns.d - wd.PAVE_HW) * 0.5);
+}
+function steadyLiftUp(w) { w.steadyLiftWant = Math.min(0.7, Math.max(w.steadyLiftWant || 0, (w.steadyLift || 0) + 0.15)); w.steadyLiftT = w.t; }
+// is a lens at C inside (or right against) a person: a neighbour, a passer-by, the baker?
+function personAt(w, C) {
+  for (const n of w.npcs.concat(w.passers)) { const P = n.pos; if (P && Math.abs(P.x - C.x) < 0.7 && Math.abs(P.z - C.z) < 0.7 && Math.hypot(P.x - C.x, P.z - C.z) < 0.62 && C.y < P.y + 1.95) return true; }
+  return false;
+}
+// a person (neighbour, passer-by) standing on the line from the lens to your dog
+function personBetween(w, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1;
+  for (const n of w.npcs.concat(w.passers)) {
+    const P = n.pos; if (!P) continue; const t = ((P.x - a.x) * dx + (P.z - a.z) * dz) / L2; if (t < 0.15 || t > 1) continue;
+    const y = a.y + (b.y - a.y) * t; if (y > P.y + 1.8) continue;
+    if (Math.hypot(a.x + dx * t - P.x, a.z + dz * t - P.z) < 0.35) return true;
+  }
+  return false;
+}
+// the lens inside a person: step in along the view's own line until it is clear of them (a zoom, never a swing)
+function personGuard(w) {
+  const cam = w.rig.camera; if (!personAt(w, cam.position)) return;
+  const tgt = w.rig.state.target; _pre.copy(cam.position);
+  for (const f of [0.82, 0.66, 0.52, 0.4]) {
+    _oc2.copy(tgt).addScaledVector(_pre.clone().sub(tgt), f);
+    if (!personAt(w, _oc2)) { cam.position.copy(_oc2); cam.lookAt(tgt); cam.updateMatrixWorld(); const key = w.active || w; key.evYaw = null; key.bvYaw = null; w.needViewUntil = w.t + 0.6; return; }
+  }
+}
 const LOW_YAWS = [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, 3.14];
 const LIFTS = [[0, 0.25], [0, 0.5], [0, 0.75], [0.5, 0.2], [-0.5, 0.2], [1.0, 0.3], [-1.0, 0.3]]; // (yaw, tilt) steps to get a lens up over / round a blocker
 export function camOrbit(w, dx, dy) { w.yawOff -= dx * 0.008; w.pitch = clamp(w.pitch + dy * 0.005, 0.08, 1.25); w.camUser = w.t; }
