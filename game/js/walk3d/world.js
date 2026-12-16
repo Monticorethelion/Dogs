@@ -117,7 +117,18 @@ function backOntoCrossing(v) {
   }
   return false;
 }
-export const canCross = (x, z) => nearJunction(x, z) || onCrossing(x, z);
+// a junction and its arm crossings are one crossable area: the bit of road between the junction's circle and each arm's
+// zebra (an arm's crossing sits a few metres out when streets meet at a tight angle) is open too, so the rules match
+// what you'd expect from the paint and there's never a blocked sliver to get pinned in
+function inApron(x, z) {
+  for (const c of CROSSINGS) {
+    if (!c.node || c.extra) continue;
+    const N = c.N; if (Math.abs(x - N.x) > c.d + 4 || Math.abs(z - N.z) > c.d + 4) continue;
+    if (Math.hypot(x - N.x, z - N.z) < c.d + c.hw && streetDist(x, z, c.edge) < KERB_U + 0.05) return true;
+  }
+  return false;
+}
+export const canCross = (x, z) => nearJunction(x, z) || onCrossing(x, z) || inApron(x, z);
 // nearest crossing to a point: {c, d}
 export function nearestCrossing(x, z) {
   let best = null, bd = 1e9;
@@ -158,8 +169,8 @@ function crossingArms() {
         if (!fallback) fallback = { p, d };
         if (here.every(c => segSegD(A, B, c.A, c.B) > 1.8)) { pick = { p, d }; break; }
       }
-      const P = (pick || fallback || { p: alongEdge(e, CROSS_D), d: CROSS_D }).p, nx = -P.az, nz = P.ax;
-      const c = { node: id, edge: e.key, x: P.x, z: P.z, ax: P.ax, az: P.az, hw: 0.6, hl: half + 0.6 + 0.6, paintHalf: half,
+      const PK = pick || fallback || { p: alongEdge(e, CROSS_D), d: CROSS_D }, P = PK.p, nx = -P.az, nz = P.ax;
+      const c = { node: id, N: e.pts[0], d: PK.d, edge: e.key, x: P.x, z: P.z, ax: P.ax, az: P.az, hw: 0.6, hl: half + 0.6 + 0.6, paintHalf: half,
         A: { x: P.x + nx * (KERB_U + 0.6), z: P.z + nz * (KERB_U + 0.6) }, B: { x: P.x - nx * (KERB_U + 0.6), z: P.z - nz * (KERB_U + 0.6) } };
       here.push(c); out.push(c);
     }

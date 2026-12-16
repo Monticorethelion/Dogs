@@ -20,7 +20,7 @@ import { makePerson, YOU, PASSERS } from './people3d.js';
 import { makeLeash } from './leash3d.js';
 import { Props } from './props3d.js';
 import { Npc } from './npc.js';
-import { navPath, lineClear as footClear } from './nav.js';
+import { navPath, lineClear as footClear, navBlock, navUnblockAll } from './nav.js';
 import { EV } from './events3d.js';
 import { makeCamBrain, camPos } from './cam3d.js';
 import { laneGoal, laneHint, laneDist, followPath, walkTo, collarPt, PACE, DISP, V, wp, frameAt, scr, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, collectItem, curNeeds, nameOf, itemName, dogHead, flat, ease } from './core.js';
@@ -39,6 +39,7 @@ const _hip = new THREE.Vector3(), _feet = new THREE.Vector3();
 
 // ===================================================================== create / dispose
 export function createWalk({ dog, P, stage, seed, track, route, routeM, hooks }) {
+  navUnblockAll(); // spots a past walk-back got stuck at don't carry over
   const now = game.now();
   const world = buildWorld({ tod: timeOfDay(now), seed });
   const props = new Props(world.scene);
@@ -289,7 +290,18 @@ function strayCheck(w, dt) {
     const p = followPath(r, w.opos, 0.55);
     if (!p) { w.rejoin = null; w.stray = strayWhere(w); if (w.stray) { w.rejoinFails = (w.rejoinFails || 0) + 1; w.rejoinRetry = w.rejoinFails >= 4 ? 25 : 2; } else w.rejoinFails = 0; return; }
     w.ownerGoto = p;
-    if (r.t > 45) { w.rejoin = null; w.rejoinRetry = 2; } // got blocked somehow: look again
+    // no headway for 3 s: whatever is in the way, mark the spot ahead as blocked, count it and plan again (the next
+    // search goes round it; after a few it stops and just points). Never the same stuck path over and over.
+    if (!r.chk) r.chk = { x: w.opos.x, z: w.opos.z, t: r.t };
+    if (flat(w.opos, r.chk) > 0.35) r.chk = { x: w.opos.x, z: w.opos.z, t: r.t };
+    else if (r.t - r.chk.t > 3) {
+      const dx = p.x - w.opos.x, dz = p.z - w.opos.z, d = Math.hypot(dx, dz) || 1, k = Math.min(d, 1.1);
+      navBlock(w.opos.x + dx / d * k, w.opos.z + dz / d * k, 0.6);
+      w.rejoin = null; w.rejoinFails = (w.rejoinFails || 0) + 1;
+      if (w.rejoinFails < 4) startRejoin(w); else w.rejoinRetry = 25;
+      return;
+    }
+    if (r.t > 45) { w.rejoin = null; w.rejoinFails = (w.rejoinFails || 0) + 1; w.rejoinRetry = 2; } // got blocked somehow: look again
     return;
   }
   if (w.active) { w.strayT = 0; w.stray = null; return; } // a moment is steering; its own ending brings you back
@@ -1506,9 +1518,10 @@ function drawHints(ctx, w) {
     // a ghost finger dragging from you toward the glowing crossing (or back to the loop), with an edge arrow if it's off screen
     const c = w.strayTo, s = scr(V(c.x, w.world.groundY(c.x, c.z) + 0.1, c.z));
     let dx = s.x - ow.x, dy = s.y - ow.y; if (s.behind) { dx = -dx; dy = -dy; } const l = Math.hypot(dx, dy) || 1;
-    ghostFinger(ctx, clamp(ow.x, 70, W - 70), clamp(ow.y, 280, H - 330), t, 'drag', w.stray === 'across' ? 'Lead over the zebra crossing' : 'Lead back to your loop', { x: dx / l, y: dy / l });
     const off = s.behind || s.x < 30 || s.x > W - 30 || s.y < 230 || s.y > H - 300;
-    if (off) edgeArrow(ctx, ow.x + dx / l * 2000, ow.y + dy / l * 2000, t);
+    if (off) edgeArrow(ctx, ow.x + dx / l * 2000, ow.y + dy / l * 2000, t); // under the finger and its label
+    // the finger (and its label, ~260 px wide, centred under it) kept well in from the edges so nothing is cut off
+    ghostFinger(ctx, clamp(ow.x, 150, W - 150), clamp(ow.y, 280, H - 330), t, 'drag', w.stray === 'across' ? 'Lead over the zebra crossing' : 'Lead back to your loop', { x: dx / l, y: dy / l });
   }
   if (w.offRoute > 3 && !e && !(w.stray && w.strayT > 1.2) && !w.rejoin) { const f = frameAt(w, w.path.project(w.dpos.x, w.dpos.z).s + 3), ah = scr(V(f.x, w.dpos.y, f.z)); label(ctx, 'Your loop is this way', clamp(ah.x, 100, W - 100), clamp(ah.y - 30, 240, H - 260), PAL.terracotta); }
   if (!e) { if (w.strain > 0.45 && !w.brace && w.t - (w.lastBraceHint || -9) > 0) { ghostFinger(ctx, ow.x, ow.y, t, 'hold', 'Press and hold to brace'); } return; }

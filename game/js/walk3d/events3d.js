@@ -10,7 +10,7 @@ import { ITEMS } from '../data/items.js';
 import { audio } from '../audio.js';
 import { NEIGHBOURS, neighbourDog } from '../walk/people.js';
 import { Npc } from './npc.js';
-import { navPath } from './nav.js';
+import { navPath, lineClear as footClear } from './nav.js';
 import { laneGoal, laneHint, followPath, walkTo, reachable } from './core.js';
 import { BAKER3D, BRAMBLE3D } from './people3d.js';
 import { wp, frameAt, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, countFriend, popItem, collectItem, loseItem, curNeeds, nameOf, dogNose, dogHead, flat, scr, V, onPave } from './core.js';
@@ -590,10 +590,16 @@ export const EV = {
         if (!e.thirsty) { w.expr = 'curious'; if (w.prog > e.s + 4) { floater(w, 'Not thirsty, thanks!', null, PAL.cocoa); return true; } return; }
         w.expr = 'excited'; w.wag = 1;
         // across the road: over the zebra crossing first (kerb, crossing, far kerb), then to the bowl
+        if (e.across && !e.way) e.wayT = e.t;
         if (e.across && !e.way) e.way = { pts: (navPath(w.dpos, (x, z) => Math.hypot(x - e.pos.x, z - e.pos.z) < 0.8, { hint: e.pos }) || []).map(p => V(p.x, w.world.groundY(p.x, p.z), p.z)), i: 0 };
         if (e.way && e.way.i < e.way.pts.length - 1) { // the way there, over a crossing: the dog leads, you walk with it
           const tgt = e.way.pts[e.way.i]; attract(w, tgt, 0.8, 0.05);
-          if (flat(w.dpos, tgt) < 1.3 || flat(dogNose(w, _v), tgt) < 0.9 || flat(w.opos, tgt) < 0.6) e.way.i++;
+          // on to the next point only once this one is reached, or the next one (the bowl, at the end) is in clear,
+          // legal sight from both of you: never a short cut over a strip of road you can't walk on
+          const nxt = e.way.i + 1 < e.way.pts.length - 1 ? e.way.pts[e.way.i + 1] : e.pos;
+          const sight = footClear(w.dpos, nxt) && footClear(w.opos, nxt);
+          if (flat(w.dpos, tgt) < 0.45 || flat(dogNose(w, _v), tgt) < 0.35 || ((flat(w.dpos, tgt) < 1.6 || flat(w.opos, tgt) < 0.6) && sight)) { e.way.i++; e.wayT = e.t; }
+          else if (e.t - (e.wayT ?? 0) > 4 && w.dspeed < 0.15) { e.wayT = e.t; e.way = null; } // no headway: plan again from here
           // you follow the same way, point by point, a step behind (never cutting a corner over the road)
           e.oi = e.oi || 0; while (e.oi < e.way.i && flat(w.opos, e.way.pts[e.oi]) < 0.6) e.oi++;
           w.ownerGoto = e.way.pts[Math.min(e.oi, e.way.pts.length - 1)];

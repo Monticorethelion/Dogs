@@ -87,6 +87,30 @@ const st = args.static === '0' ? null : await page.evaluate(async () => {
       r.maxDetour = Math.max(r.maxDetour || 0, len);
     }
   }
+  // 3b) one rule set: from every open path-search cell within 16 m of a junction, the walking code (clampWalk, in
+  //     small steps) really reaches each open neighbour. A mismatch is a spot the search plans through but you get
+  //     pinned at (the old blocked sliver between a junction and a zebra set a few metres out)
+  {
+    const ST = 0.5, X0 = -125, Z0 = -145; let pairs = 0; r.mismatch = []; r.mismatchN = 0;
+    for (const [id, n] of Object.entries(town.NODES)) {
+      const c = W.toWorld(n.x, n.y), op = (i, j) => N.navOpenAt(X0 + i * ST, Z0 + j * ST);
+      const i0 = Math.round((c.x - 16 - X0) / ST), i1 = Math.round((c.x + 16 - X0) / ST), j0 = Math.round((c.z - 16 - Z0) / ST), j1 = Math.round((c.z + 16 - Z0) / ST);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        if (!op(i, j)) continue;
+        for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+          if (!op(i + di, j + dj) || (di && dj && (!op(i + di, j) || !op(i, j + dj)))) continue;
+          pairs++;
+          const a = { x: X0 + i * ST, z: Z0 + j * ST }, b = { x: X0 + (i + di) * ST, z: Z0 + (j + dj) * ST };
+          for (const [p, q] of [[a, b], [b, a]]) {
+            const v = { x: p.x, z: p.z };
+            for (let k = 0; k < 12; k++) { const dx = q.x - v.x, dz = q.z - v.z, d = Math.hypot(dx, dz); if (d < 0.02) break; const sp = Math.min(d, 0.1); v.x += dx / d * sp; v.z += dz / d * sp; W.clampWalk(v); }
+            if (Math.hypot(v.x - q.x, v.z - q.z) > 0.15) { r.mismatchN++; if (r.mismatch.length < 6) r.mismatch.push(`${id}(${p.x},${p.z})`); }
+          }
+        }
+      }
+    }
+    r.pairs = pairs;
+  }
   // 4) islands: flood fill the whole town
   const step = 0.8, X0 = -110, Z0 = -130, NX = Math.ceil(220 / step), NZ = Math.ceil(260 / step);
   const open = new Uint8Array(NX * NZ), comp = new Int32Array(NX * NZ).fill(-1);
@@ -109,6 +133,7 @@ const st = args.static === '0' ? null : await page.evaluate(async () => {
 if (st) {
 report('every street at every junction has its own zebra crossing', st.armsCovered === st.arms, `${st.armsCovered}/${st.arms} arms (old rule painted ${st.armsOldPainted}/${st.arms}); ${st.crossings} crossings`);
 report('no crossings painted over each other, both ends on clear pavement', !st.overlaps.length && !st.badEnds.length, `${st.overlaps.length ? 'overlaps ' + st.overlaps.join(' ') : ''} ${st.badEnds.length ? 'bad ends ' + st.badEnds.join(' ') : ''}`);
+report('one rule set: every step the path search plans near a junction, the walking code allows', !st.mismatchN, `${st.pairs} cell pairs near junctions${st.mismatchN ? '; ' + st.mismatchN + ' blocked, e.g. ' + st.mismatch.join(' ') : ''}`);
 report('every crossing can be walked kerb to kerb', !st.crossFail.length, st.crossFail.length ? JSON.stringify(st.crossFail) : '');
 report('across any street from anywhere: linked, and no silly detours', !st.edgeFail.length && !st.detours.length, `${st.samples} spots; ${st.edgeFail.length ? 'cut off: ' + st.edgeFail.join(' ') + '; ' : ''}${st.detours.length ? 'detours: ' + st.detours.slice(0, 6).join('; ') : 'worst ' + (st.worst * 100 | 0) + '% of the allowance'}`);
 // an island is only a trap if something can put you on it: every event spot sits on your own pavement or in the park
@@ -342,6 +367,56 @@ if (args.live !== '0') {
       rows.push(`${ty}: ${ok ? 'ok' : 'FAIL'} (ends ${r.endT ?? '-'}s, on lane by ${r.t}s${r.a.jay || r.a.off ? ', ' + tally(r.a) : ''})`);
     }
     report('moments that start while you are across the road play out and you get back', !bad, rows.join('; '));
+  }
+  // J) every loop through the café's junction whose bowl ends up across the road, hands off the whole time: the dog
+  //    gets over the crossing, drinks, and you're both walked back (the old waypoint rule cut a corner over a strip of
+  //    road and left the dog straining at the kerb on most of these)
+  {
+    const loops = await page.evaluate(() => {
+      const H = town.PLACES.cafe.node, out = new Set(['AEHLHEA', 'ACFIHLHEA', 'AEHLHIFCA', 'AEHLHGEA', 'AEHLMIFCA']);
+      for (const a of town.ADJ[H]) for (const b of town.ADJ[H]) { if (a === b) continue; const p1 = town.shortestPath(town.HOME, a), p2 = town.shortestPath(b, town.HOME); if (p1 && p2) { const r = p1.concat([H]).concat(p2); if (r.length <= 12) out.add(r.join('')); } }
+      return [...out];
+    });
+    const rows = []; let bad = 0, tested = 0;
+    for (const R of loops) {
+      const q = await page.evaluate((R) => {
+        const D = window.__game.scene.debug; D.start(R.split('')); const w = D.w; w.dog.needs.thirst = 25; w.flopCD = 1e9; w.whiffT = 1e9;
+        const pre = w.events.find(ev => ev.type === 'water' && ev.cafe); if (!pre) return { R, skip: 'no café bowl' };
+        D.jump('water'); const e = w.active; if (!e || e.type !== 'water') return { R, skip: 'no water moment' };
+        if (!e.across) { e.finish = true; return { R, skip: 'bowl on our side' }; }
+        const th0 = w.res.thirst; let a = { jay: 0, off: 0, snaps: 0, n: 0 }, endT = null, back = null;
+        for (let t = 0; t < 80; t++) { const r = window.__lc.sim(1, false); for (const k in a) a[k] += r[k]; if (endT == null && w.active !== e) endT = t + 1; if (endT != null && !w.rejoin && core.laneDist(w, w.opos.x, w.opos.z) < 1.7) { back = t + 1; break; } }
+        return { R, drank: Math.round(w.res.thirst - th0), endT, back, a };
+      }, R);
+      if (q.skip) { rows.push(`${R}: skip (${q.skip})`); continue; }
+      tested++;
+      const ok = q.drank > 0 && q.back != null && clean(q.a); if (!ok) bad++;
+      rows.push(`${R}: ${ok ? 'ok' : 'FAIL'} drank +${q.drank}, over in ${q.endT}s, back by ${q.back}s, ${tally(q.a)}`);
+    }
+    report('café across the road on every loop through its junction, hands off: drinks and gets back', !bad && tested >= 4, `${tested} loops with the bowl across; ` + rows.join('; '));
+  }
+  // K) the critic's pin at the café junction: hold a finger from the corner toward the far side of the junction, then
+  //    hands off. You must get there (no blocked sliver between the junction and its zebras), and get back after
+  {
+    const rows = []; let bad = 0;
+    for (const R of ['AEHEA', 'ACFIHEA', 'AEGKGEA']) {
+      const q = await page.evaluate((R) => {
+        const D = window.__game.scene.debug; D.start(R.split('')); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9; w.forks = 99;
+        for (const ev of w.events) ev.started = ev.done = ev.skipped = true; w.evI = w.events.length;
+        const A = { x: 11.9, z: 8.0 }, B = { x: -1.8, z: 10.5 };
+        w.opos.set(A.x, 0, A.z); w.dpos.set(A.x + 0.5, 0, A.z); w.prog = w.lastProg = Math.max(0, w.path.project(A.x, A.z).s - 2);
+        w.owner.hand(w.hand); w.leash.snapTo(w.hand, core.collarPt(w.d3, new THREE.Vector3())); __run.camSnap(w);
+        const to = new THREE.Vector3(B.x, 0, B.z); let a = { jay: 0, off: 0, snaps: 0, n: 0 };
+        for (let t = 0; t < 15; t += 1 / 15) { w.fingerLead = true; w.leadTo = w.clampW(to.clone()); w.touchT = w.t; const r = window.__lc.sim(1 / 15, false); for (const k in a) a[k] += r[k]; }
+        const reach = Math.hypot(w.opos.x - B.x, w.opos.z - B.z);
+        w.fingerLead = false; w.leadTo = null; w.touchT = w.t; let back = null;
+        for (let t = 0; t < 110; t++) { const r = window.__lc.sim(1, false); for (const k in a) a[k] += r[k]; if (!w.rejoin && !w.stray && core.laneDist(w, w.opos.x, w.opos.z) < 1.7) { back = t + 1; break; } }
+        return { R, reach: +reach.toFixed(1), back, a };
+      }, R);
+      const ok = q.reach < 1.5 && q.back != null && clean(q.a); if (!ok) bad++;
+      rows.push(`${R}: ${ok ? 'ok' : 'FAIL'} finger got within ${q.reach} m, back on the loop by ${q.back}s, ${tally(q.a)}`);
+    }
+    report('café corner: a held finger across the junction gets there, and hands off you get back (no pinned spot)', !bad, rows.join('; '));
   }
   // B) dropped on the far pavement / in the park, standing still
   for (const kind of ['across', 'park']) {

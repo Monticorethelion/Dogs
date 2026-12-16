@@ -18,6 +18,14 @@ function roomy(x, z) {
   return nearestStreet(x, z, _ns).d >= KERB_U + 0.2 || canCross(x, z);
 }
 
+export const navOpenAt = (x, z) => roomy(x, z);
+// spots a walk-back got stuck at (this walk only): searches route round them. navBlock(x, z, r) / navUnblockAll()
+const blocked = new Set();
+export function navBlock(x, z, r = 0.8) {
+  const i0 = Math.round((x - r - X0) / STEP), i1 = Math.round((x + r - X0) / STEP), j0 = Math.round((z - r - Z0) / STEP), j1 = Math.round((z + r - Z0) / STEP);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (Math.hypot(X0 + i * STEP - x, Z0 + j * STEP - z) <= r) blocked.add(j * NX + i);
+}
+export function navUnblockAll() { blocked.clear(); }
 const STEP = 0.5, X0 = -125, Z0 = -145, NX = Math.ceil(250 / STEP) + 1, NZ = Math.ceil(290 / STEP) + 1;
 let OPEN = null, ver = -1; // 0 unknown, 1 open, 2 blocked
 export const navStats = { calls: 0, ms: 0, maxMs: 0, last: 0, cells: 0 };
@@ -42,9 +50,11 @@ export function navPath(from, isGoal, { hint = null, maxCells = 30000 } = {}) {
   const t0 = performance.now(); grid(); let n = 0;
   const ci = (x) => Math.round((x - X0) / STEP), cj = (z) => Math.round((z - Z0) / STEP);
   let si = ci(from.x), sj = cj(from.z);
-  if (!open(si, sj)) { // you may be standing a hair over a kerb: start from the nearest open cell
+  if (!open(si, sj) || blocked.has(sj * NX + si)) { // you may be standing a hair over a kerb: start from the nearest open
+    // cell you can actually step to from where you are (a straight line on ground you may stand on), never one over a kerb
     let best = null;
-    for (let r = 1; r <= 8 && !best; r++) for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) if ((Math.abs(di) === r || Math.abs(dj) === r) && open(si + di, sj + dj) && (!best || di * di + dj * dj < best[2])) best = [si + di, sj + dj, di * di + dj * dj];
+    const stepTo = (i, j) => { const n = Math.max(1, Math.ceil(Math.hypot(X0 + i * STEP - from.x, Z0 + j * STEP - from.z) / 0.15)); for (let t = 1; t <= n; t++) if (!passable(from.x + (X0 + i * STEP - from.x) * t / n, from.z + (Z0 + j * STEP - from.z) * t / n)) return false; return true; };
+    for (let r = 1; r <= 8 && !best; r++) for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) if ((Math.abs(di) === r || Math.abs(dj) === r) && open(si + di, sj + dj) && (!best || di * di + dj * dj < best[2]) && stepTo(si + di, sj + dj)) best = [si + di, sj + dj, di * di + dj * dj];
     if (!best) return done(null);
     si = best[0]; sj = best[1];
   }
@@ -62,7 +72,7 @@ export function navPath(from, isGoal, { hint = null, maxCells = 30000 } = {}) {
     const gk = g.get(k);
     for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
       if (!di && !dj) continue;
-      const a = i + di, b = j + dj; if (!open(a, b)) continue;
+      const a = i + di, b = j + dj; if (!open(a, b) || blocked.has(b * NX + a)) continue;
       if (di && dj && (!open(i + di, j) || !open(i, j + dj))) continue; // no cutting a blocked corner
       const kk = b * NX + a; if (closed.has(kk)) continue;
       const ng = gk + (di && dj ? 1.4142 : 1) * STEP;
