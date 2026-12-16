@@ -915,7 +915,7 @@ export const shop = {
     const left = Math.max(0, nx.getTime() - now), hh = Math.floor(left / 3600000), mm = Math.floor(left / 60000) % 60;
     const tomorrow = swapOffers(nx.getTime() + 3600000)[0];
     ctx.fillStyle = 'rgba(255,250,240,0.7)'; roundRect(ctx, 14, y + 4, W - 28, foot - 14, 18); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.4)'; ctx.stroke();
-    ctx.save(); ctx.filter = 'brightness(0)'; ctx.globalAlpha = 0.35; drawItemArt(ctx, tomorrow, 58, y + 44, 56, { bob: false }); ctx.restore();
+    ctx.save(); ctx.globalAlpha = 0.35; drawItemArt(ctx, tomorrow, 58, y + 44, 56, { bob: false, silhouette: true }); ctx.restore();
     text(ctx, '?', 58, y + 44, { size: 26, color: '#fff', weight: 900 });
     text(ctx, `New treasures in ${hh}h ${String(mm).padStart(2, '0')}m`, 100, y + 32, { size: 18, align: 'left', color: INK });
     text(ctx, 'Walk your pups to sniff out more finds!', 100, y + 58, { size: 14.5, align: 'left', weight: 700, color: 'rgba(59,42,34,0.75)' });
