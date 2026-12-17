@@ -149,6 +149,19 @@ export class Props {
     });
     return this.add(g);
   }
+  // an arrow painted flat on the ground at a junction, pointing down one of the streets on offer, with its name
+  // (the way the walk will take is the bright one)
+  groundArrow(label, yaw, bright) {
+    const tex = canvasTex(256, 384, (ctx, w, h) => {
+      ctx.fillStyle = bright ? PAL.primary : '#fff6ea'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 10; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(w / 2, 10); ctx.lineTo(w - 14, 150); ctx.lineTo(w * 0.68, 150); ctx.lineTo(w * 0.68, h - 12); ctx.lineTo(w * 0.32, h - 12); ctx.lineTo(w * 0.32, 150); ctx.lineTo(14, 150); ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
+    this.tex['garrow' + Math.random()] = tex;
+    const pg = new THREE.PlaneGeometry(0.9, 1.35); pg.rotateX(-Math.PI / 2); pg.rotateY(Math.PI);
+    const m = new THREE.Mesh(this.geo(pg), this.keep(new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 })));
+    m.rotation.y = yaw; m.renderOrder = 2; m.userData.label = label;
+    return this.add(m);
+  }
   dispose() {
     for (const o of this.list.slice()) o.removeFromParent();
     this.list.length = 0; this.fx.dispose();

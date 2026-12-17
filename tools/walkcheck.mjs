@@ -325,7 +325,7 @@ if (args.live !== '0') {
   //    either pavement: the street you point down is the one you get
   {
     const rows = []; let bad = 0;
-    for (const trial of [0, 1, 2, 3]) for (const k of [0, 1]) for (const side of [1, -1]) {
+    for (const trial of [0, 1, 2, 3, 0, 1]) for (const k of [0, 1]) for (const side of [1, -1]) { /* (two loops tried twice: a fork is asked only before the kerb, so fewer runs reach one) */
       const r = await page.evaluate(({ trial, k, side }) => {
         const ROUTES = [['A', 'C', 'F', 'I', 'H', 'E', 'A'], ['A', 'B', 'D', 'G', 'H', 'E', 'A'], ['A', 'E', 'G', 'K', 'L', 'H', 'E', 'A'], ['A', 'C', 'E', 'H', 'I', 'F', 'C', 'A']];
         const D = window.__game.scene.debug; D.start(ROUTES[trial]);
@@ -482,10 +482,10 @@ if (args.live !== '0') {
         if (q.home || q.t - 0 > 2.5 * q.total + 200) break;
       }
       const okRj = !q.rj && !q.hint; // out-and-back turns, the park: plain route; the only walk-back is back from the café's bowl over the road
-      const ok = okRj && q.home && !q.jay && !q.djay && !q.off && q.idle < 4 && q.longest < 20 && q.stall < 15 && !q.open && !q.unstarted && !q.splash && !q.lost && !q.missed && q.t < 2 * q.total + 120; if (!ok) bad++;
+      const ok = okRj && q.home && !q.jay && !q.djay && !q.off && q.idle < 4 && q.longest < 23 && q.stall < 22 /* (loop 4: a tap or a choice waits a generous 8-10 s, the same touched or not) */ && !q.open && !q.unstarted && !q.splash && !q.lost && !q.missed && q.t < 2 * q.total + 120; if (!ok) bad++;
       rows.push(`${q.R}: ${ok ? 'ok' : 'FAIL'} ${q.home ? 'home' : 'NOT home (' + q.prog + '/' + q.total + ' m)'} in ${q.t}s for ${q.total} m, no headway for ${q.stall}s at most (at ${q.stallAt}), standing about with no moment on ${q.idle}s at most, you/dog on the road off a crossing ${q.jay}/${q.djay}, off ${q.off}, splashes ${q.splash}, finds lost ${q.lost}, poops missed ${q.missed}, unresolved ${q.open + q.unstarted}, walk-backs ${q.rj} (+${q.cafeRj} from the café over the road)${q.rjAt ? ' (' + q.rjAt + ')' : ''}, lost-way hint frames ${q.hint} [${q.ev}]` + (ok ? '' : '\n        trace before the longest stall: ' + q.stallTr));
     }
-    report('auto-walk, hands off from the door: follows the route, every moment over in < 20 s, no stall over 15 s, no splashes, lost finds or missed poops, home with nothing left hanging', !bad, '\n      ' + rows.join('\n      '));
+    report('auto-walk, hands off from the door: follows the route, every moment over in < 23 s, no stall over 22 s, no splashes, lost finds or missed poops, home with nothing left hanging', !bad, '\n      ' + rows.join('\n      '));
   }
   // M) free roam with real touches: put a finger down behind you and drag about; you go where it points (auto-walk is
   //    off). Let go: you stay put a moment, then auto-walk takes you back to the route and on along it. A quick tap
@@ -572,11 +572,79 @@ if (args.live !== '0') {
           road, bondLoss: +Math.max(0, bond0 - w.res.bond).toFixed(2), dragged: (w.res.dragged || 0) - drag0, gobbled: type === 'gift' ? (w.res.eaten || 0) - eat0 : 0 };
       }, { type, kind });
       if (q.skip) { rows.push(`${type}: no moment (${q.skip})`); bad++; continue; }
-      const waits = q.open != null, ok = q.total < 59 && q.moved && clean(q.a) && (!waits || (q.choice <= 10 && q.timedOut)) && q.total <= 20 && !q.splash && !q.lost && !q.missed && !q.road && !q.bondLoss && !q.dragged && !q.gobbled;
+      const waits = q.open != null, ok = q.total < 59 && q.moved && clean(q.a) && (!waits || (q.choice <= 10 && q.timedOut)) && q.total <= 23 /* (loop 4: taps wait a generous 8 s too) */ && !q.splash && !q.lost && !q.missed && !q.road && !q.bondLoss && !q.dragged && !q.gobbled;
       if (!ok) bad++;
       rows.push(`${type}: ${ok ? 'ok' : 'FAIL'} ${waits ? `asks, gives up after ${q.choice}s,` : 'no question,'} moment over in ${q.total}s, walking on ${q.moved}${q.splash ? ', SPLASH' : ''}${q.lost ? ', find LOST' : ''}${q.missed ? ', poop MISSED' : ''}${q.road ? ', waited ON THE ROAD ' + q.road : ''}${q.bondLoss ? ', bond -' + q.bondLoss : ''}${q.dragged ? ', DRAGGED' : ''}${q.gobbled ? ', treat GOBBLED' : ''}`);
     }
-    report('every moment moves on by itself hands off within 20 s (choices give up after 9 s at most, sooner hands off), nothing punished, and the walk carries on', !bad, rows.join('; '));
+    report('every moment moves on by itself hands off within 23 s (choices give up after 8-10 s, the same with or without a touch), nothing punished, and the walk carries on', !bad, rows.join('; '));
+  }
+  // O) a real kid: touches the screen once (a tap on the pavement just ahead) as the moment starts, then leaves it.
+  //    Nothing is ever taken off them for what the auto-walk did (no missed poop, lost find, splash, bond or pawprint
+  //    loss), and a choice waits the same generous time as hands off (8-10 s); while it waits the bright button is the
+  //    one the countdown names and picks. At a fork the signpost and both streets are on screen.
+  if (!args.only || args.only.includes('O')) {
+    const rows = []; let bad = 0;
+    for (const [type, kind] of [['friend'], ['park'], ['bench'], ['gift'], ['fork'], ['poop'], ['find'], ['puddle'], ['gross'], ['sniff'], ['ambient', 'wave']]) {
+      const q = await page.evaluate(async ({ type, kind }) => {
+        const { ui } = await import('/js/ui.js'), cfg = await import('/js/config.js');
+        const D = window.__game.scene.debug; let w, e = null;
+        for (const R of type === 'fork' ? ['ACFIHEA', 'ABDGHEA', 'ACEHIFCA', 'ACFIHEA'] : ['AEHLHEA']) { D.start(R.split('')); D.jump(type, kind); w = D.w; e = w.active && w.active.type === type ? w.active : null; if (e) break; }
+        if (!e) return { type, skip: (w.active && w.active.type) || 'none' };
+        const a = { jay: 0, off: 0, snaps: 0, n: 0 }; let t = 0, open = null, shut = null, gone = null, tapped = false, btnBad = 0, btnSeen = 0, signOff = 0, signN = 0;
+        const bond0 = w.res.bond, pp0 = w.res.pp, cv = document.createElement('canvas'); cv.width = cfg.W; cv.height = cfg.H; const ctx = cv.getContext('2d');
+        const onScr = (p) => { const s = core.scr(p); return !s.behind && s.x > 10 && s.x < cfg.W - 10 && s.y > 120 && s.y < cfg.H - 60; };
+        for (; t < 60 && gone == null; t += 1 / 15) {
+          if (!tapped && t > 0.6) { tapped = true; const p = core.scr(core.wp(w, w.prog + (type === 'fork' ? -1.5 : 2.5), W.WALK_U)); /* (at a fork, a step back: a tap down a street picks it) */ __run.walkDown(w, { x: p.x, y: p.y, id: 1 }); __run.walkUp(w, { x: p.x, y: p.y, id: 1 }); }
+          const r = window.__lc.sim(1 / 15, false); for (const k in a) a[k] += r[k];
+          const c = __run.choiceOpen(e); if (c && open == null) open = t; if (!c && open != null && shut == null) shut = t;
+          if (c && w.active === e && Math.floor(t * 3) !== Math.floor((t - 1 / 15) * 3)) { // the bright button = what the countdown names
+            const seen = []; const orig = ui.button; ui.button = function (cx, o) { seen.push(o); return orig.call(this, cx, o); };
+            const ft = ui.fillText; try { __run.walkDraw(ctx, w); } catch (err) { } ui.button = orig;
+            const bright = seen.filter(o => (o.id || '').startsWith('walk_') && o.id !== 'walk_end' && o.id !== 'walk_cam' && o.id !== 'walk_parkdone' && (o.style || 'primary') === 'primary');
+            const want = e.type === 'fork' ? e.opts[e.planned].label : e.type === 'friend' ? 'Wave bye' : e.type === 'gift' ? 'Not today' : 'Keep walking';
+            btnSeen++; if (bright.length !== 1 || bright[0].label !== want) btnBad++;
+          }
+          if (type === 'fork' && w.active === e && e.sign && open != null && t - open > 2.5) { // signpost and both street mouths on screen
+            signN++; const ok = onScr(e.sign.position.clone().setY(e.sign.position.y + 1.2)) && (e.arrows || []).length === 2 && e.arrows.every(m => onScr(m.position));
+            if (!ok) signOff++;
+          }
+          if (w.active !== e) gone = t;
+        }
+        return { type, open, choice: open == null ? null : +((shut ?? t) - open).toFixed(1), total: +(gone ?? t).toFixed(1), timedOut: !!e.timedOut, a, splash: w.res.splashes, lost: w.res.lost, missed: w.res.missed,
+          bondLoss: +Math.max(0, bond0 - w.res.bond).toFixed(2), ppLoss: Math.max(0, pp0 - w.res.pp), btnBad, btnSeen, signOff, signN };
+      }, { type, kind });
+      if (q.skip) { rows.push(`${type}: no moment (${q.skip})`); bad++; continue; }
+      const waits = q.open != null, ok = clean(q.a) && (!waits || !q.timedOut || (q.choice >= 8 && q.choice <= 10.5)) && q.total < 40 && !q.splash && !q.lost && !q.missed && !q.bondLoss && !q.ppLoss && !q.btnBad && (q.type !== 'fork' || (q.signN > 0 && q.signOff <= q.signN * 0.1));
+      if (!ok) bad++;
+      rows.push(`${type}: ${ok ? 'ok' : 'FAIL'} ${waits ? `asked, ${q.timedOut ? 'gave up after' : 'answered after'} ${q.choice}s,` : 'no question,'} over in ${q.total}s${q.btnSeen ? `, bright button wrong ${q.btnBad}/${q.btnSeen}` : ''}${q.signN ? `, signpost/streets off screen ${q.signOff}/${q.signN}` : ''}${q.splash ? ', SPLASH' : ''}${q.lost ? ', find LOST' : ''}${q.missed ? ', poop MISSED' : ''}${q.bondLoss ? ', bond -' + q.bondLoss : ''}${q.ppLoss ? ', pawprints -' + q.ppLoss : ''} ${tally(q.a)}`);
+    }
+    report('touched once, then left alone: nothing punished, choices wait 8-10 s, the bright button is the one the countdown picks, a fork shows its signpost and the arrow down each street', !bad, '\n      ' + rows.join('\n      '));
+  }
+  // P) walked back to the route (dropped across the road / far off): your dog's whole body stays inside the safe area
+  if (!args.only || args.only.includes('P')) {
+    const rows = []; let bad = 0;
+    for (const [kind, R] of [['across', null], ['across', 'AEHLHEA'], ['across', 'ACFIHEA'], ['across', 'ABDGHEA'], ['park', null], ['park', null], ['park', null]]) {
+      await page.evaluate((R) => window.__game.scene.debug.start(R ? R.split('') : undefined), R);
+      if (kind === 'park') await page.evaluate(() => window.__game.scene.debug.jump('park'));
+      await page.evaluate((k) => window.__lc.dropAt(k), kind);
+      const q = await page.evaluate(async () => {
+        const cfg = await import('/js/config.js'), w = window.__game.scene.debug.w; window.__pd = null;
+        const sf = { x0: cfg.W * 0.14, x1: cfg.W * 0.86, y0: 300, y1: cfg.H - 222 }, tol = 24;
+        let n = 0, out = 0, worst = 0, rjT = 0, back = false;
+        for (let i = 0; i < 15 * 50 && !back; i++) {
+          window.__lc.sim(1 / 15, false);
+          if (!w.rejoin) { if (rjT > 0) back = true; continue; }
+          rjT += 1 / 15; if (rjT < 1.5) continue; n++;
+          const H0 = w.d3.height || 0.4, pts = [w.d3.anchor('head', new THREE.Vector3()), w.d3.anchor('nose', new THREE.Vector3()), w.d3.anchor('tail', new THREE.Vector3()), w.dpos.clone()];
+          let o = 0; for (const p of pts) { const s = core.scr(p); if (s.behind) { o = 999; break; } o = Math.max(o, sf.x0 - s.x, s.x - sf.x1, sf.y0 - s.y, s.y - sf.y1); }
+          worst = Math.max(worst, o); if (o > tol) out++;
+        }
+        return { n, out, worst: Math.round(worst), back, rjT: +rjT.toFixed(1) };
+      });
+      const ok = q.n > 15 && q.out <= q.n * 0.03; if (!ok) bad++;
+      rows.push(`${kind}${R ? ' ' + R : ''}: ${ok ? 'ok' : 'FAIL'} walked back for ${q.rjT}s, dog past the safe area by > 24 px in ${q.out}/${q.n} frames (worst ${q.worst} px)`);
+    }
+    report('walked back: your dog stays whole inside the safe area', !bad, rows.join('; '));
   }
   // B) dropped on the far pavement / in the park, standing still
   for (const kind of ['across', 'park']) {

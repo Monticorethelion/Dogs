@@ -30,8 +30,9 @@ function itemMeter(w, e) {
   const L = itemLife(w, o), left = Math.max(0, L - (w.t - o.landAt));
   return { label: `Tap it! ${Math.ceil(left)}`, v: left / L, col: '#e2b04a' };
 }
-// hands off the screen since it popped (the route walking you): the dog fetches it sooner, so the walk isn't held up
-const itemLife = (w, o) => ((w.touchT ?? -99) < o.born ? Math.min(o.life, 2.6) : o.life);
+// one generous window to tap it, whether or not you've touched the screen (TAP_T); then the dog brings it to you
+export const TAP_T = 8;
+const itemLife = (w, o) => Math.max(o.life, TAP_T);
 function itemTick(w, e) { // shared "item waiting to be tapped" step: true when finished
   const o = e.obj; if (!o) return false;
   setAct(w, 'sit'); w.expr = 'excited'; w.look = o.m.position;
@@ -40,8 +41,8 @@ function itemTick(w, e) { // shared "item waiting to be tapped" step: true when 
   if (o.landed && w.t - o.landAt > o.effLife) {
     // nobody tapped it: if you'd had your hands off the screen since it popped (the route walking you), the dog picks
     // it up and brings it to you (no tap bonus); only a missed tap while you were playing lets it roll away
-    if ((w.touchT ?? -99) < o.born) { collectItem(w, o); w.res.pp -= 1; floater(w, `${nameOf(w)} picked it up for you!`, null, '#3c7a46'); }
-    else loseItem(w, o);
+    // nobody tapped it in time: the dog picks it up and brings it to you (no tap bonus, never lost)
+    collectItem(w, o); w.res.pp -= 1; floater(w, `${nameOf(w)} picked it up for you!`, null, '#3c7a46');
     return true;
   }
   return false;
@@ -75,7 +76,7 @@ function clearOfTrees(w, p, extra = 0.7) {
 }
 const pickNeighbour = () => NEIGHBOURS[Math.floor(Math.random() * NEIGHBOURS.length)];
 
-const POOP_T = 4; // s to tap the poop before you scoop it anyway (hands off)
+const POOP_T = 8; // s to tap the poop before you scoop it anyway (touched or not)
 export const EV = {
   // ---------------------------------------------------------------- a great smell: stop and let them sniff
   sniff: {
@@ -185,16 +186,17 @@ export const EV = {
   puddle: {
     // walked on through (round it only if you steer)
     pre: 9, autoStop: () => false, hint: (w, e) => (e.hit || e.dodged ? null : 'lead'),
-    prep(w, e) { const f = frameAt(w, e.s); e.u = 3.9 + (e.lane || 0) * 1.3; e.pos = wp(w, e.s, e.u); e.m = w.props.puddle(1.25, 0.8); e.m.position.copy(e.pos); e.m.rotation.y = Math.atan2(f.tx, f.tz) + Math.PI / 2; e.dry = wp(w, e.s, e.u + (e.u > 3.9 ? -2.1 : 2.0));
+    prep(w, e) { const f = frameAt(w, e.s); e.u = e.lane === 1 ? 4.75 : e.lane === -1 ? 2.6 : 4.5; /* (loop 4: never so near the hedge that the dry side is in it) */ e.pos = wp(w, e.s, e.u); e.m = w.props.puddle(1.25, 0.8); e.m.position.copy(e.pos); e.m.rotation.y = Math.atan2(f.tx, f.tz) + Math.PI / 2; 
       // the line the route walks you round it on (the dog's middle must clear its edge: ~1.05 m from its centre)
-      e.dryU = e.u >= 4.5 ? Math.max(KERB_U + 0.15, e.u - 1.6) : Math.min(PAVE_HW - 0.12, e.u + 1.2); },
+      // (loop 4: the dry side is the open side: never past ~4.6 m out, where the hedges and garden walls start)
+      e.dryU = e.u + 1.2 <= 4.6 ? e.u + 1.2 : Math.max(KERB_U + 0.15, e.u - 1.6); e.dry = wp(w, e.s, e.dryU); },
     start(w, e) { w.prompt = w.freeRoam ? `Puddle! Lead ${nameOf(w)} around it` : `Puddle! Round it we go, nice and dry`; },
     meter: (w, e) => ({ label: e.hit ? 'Splash!' : e.dodged ? 'Dodged!' : 'Puddle ahead', v: clamp(1 - (e.s - w.prog) / 9, 0, 1), col: '#7ab8e0' }),
     update(w, e, dt) {
       if (!e.hit && !e.dodged) {
         const d = flat(w.dpos, e.pos);
         if (d < 1.05) {
-          e.hit = true; w.res.clean -= 14; w.res.fun += 4; w.res.splashes++; w.dirt = Math.min(1, w.dirt + 0.35);
+          e.hit = true; w.res.fun += 4; if (!w.autoWalk || w.freeRoam) { w.res.clean -= 14; w.res.splashes++; } /* (loop 4: the auto-walk's own splash is never held against you) */ w.dirt = Math.min(1, w.dirt + 0.35);
           audio.play('splash'); w.prompt = null; oneShot(w, 'jump'); e.shakeAt = e.t + 1.4;
           w.props.fx.burst(w.dpos.clone().setY(w.dpos.y + 0.1), 26, { color: '#8fc8ec', speed: 2.2, up: 3.2, size: 0.07, life: 0.9 });
           floater(w, 'Splish splash! Muddy paws...', null, '#3d7fae');
@@ -228,7 +230,7 @@ export const EV = {
         holdOwner(w); w.expr = 'excited'; w.wag = 1; w.look = e.pos;
         setAct(w, e.digT > 0 ? 'dig' : 'sniff'); if (e.digT > 0) e.digT -= dt;
         if (e.digT > 0 && Math.random() < dt * 16) digDirt(w, 2);
-        { const ho = (w.touchT ?? -99) < w.t - e.t; if (e.t - e.at > (ho ? 1.2 : 4) && e.digs < 3) { e.digs += dt * (ho ? 2.2 : 1.4); e.digT = 0.3; } } // nobody taps: the dog digs it up on its own
+        if (e.t - e.at > 4 && e.digs < 3) { e.digs += dt * 1.6; e.digT = 0.3; } // nobody taps: the dog digs it up on its own
         if (e.digs >= 3) {
           e.phase = 'wait'; w.props.remove(e.spot); e.spot = null;
           popItem(w, e, e.item, e.pos.clone().setY(e.pos.y + 0.05), inFront(w, 0.8).lerp(w.opos, 0.25));
@@ -250,7 +252,7 @@ export const EV = {
   },
   // ---------------------------------------------------------------- the baker / Bramble at their door: catch the treat
   gift: {
-    choiceT: 6, // the market's follow-up offer comes after the gift itself, so it waits less
+    choiceT: 8, // the market's follow-up offer
     pre: 0, hint: (w, e) => (e.obj && !e.obj.got && e.obj.landed && !e.obj.eaten ? 'tap' : null),
     prep(w, e) {
       const pl = w.world.places[e.place3]; let door = pl.door.clone(), yaw = pl.ry;
@@ -262,7 +264,7 @@ export const EV = {
       e.npc.faceTo = w.dpos;
     },
     start(w, e) { e.phase = 'wave'; audio.play('bark'); w.prompt = null; const d = flat(e.npc.pos, w.dpos) || 1; e.npc.goto(onPave(w, w.dpos.clone().lerp(e.npc.pos, Math.min(1, 1.6 / d))), 1.9); },
-    meter: (w, e) => (e.obj && !e.obj.got && !e.obj.eaten && e.obj.landed ? { label: 'Catch!', v: 1 - (w.t - e.obj.landAt) / e.obj.life, col: PAL.butter } : null),
+    meter: (w, e) => (e.obj && !e.obj.got && !e.obj.eaten && e.obj.landed ? { label: `Catch! ${Math.max(0, Math.ceil((e.obj.effLife || e.obj.life) - (w.t - e.obj.landAt)))}`, v: 1 - (w.t - e.obj.landAt) / (e.obj.effLife || e.obj.life), col: PAL.butter } : null),
     bubble: (w, e) => (e.phase === 'ask' ? null : e.phase === 'wave' || e.t < 2.4 ? { at: e.npc.p.head(_w), msg: e.t < 1.0 ? `${nameOf(w)}! Here you go!` : e.text } : null),
     update(w, e, dt) {
       holdOwner(w); setAct(w, 'sit'); w.expr = 'excited'; w.wag = 1;
@@ -281,12 +283,8 @@ export const EV = {
         if (o.got) { e.gotAt = e.gotAt ?? e.t; if (e.t - e.gotAt > 0.7) { if (e.market) { e.phase = 'ask'; w.prompt = null; return; } return true; } return; }
         o.effLife = itemLife(w, o);
         if (o.landed && w.t - o.landAt > o.effLife && !o.eaten) {
-          if ((w.touchT ?? -99) < o.born) { // hands off: you catch it yourself (a treat for later), no tap bonus
-            collectItem(w, o); w.res.pp -= 1; floater(w, 'You caught it! Tap it yourself next time for a bonus', null, PAL.cocoa); w.prompt = null; e.gotAt = e.t;
-          } else {
-            o.eaten = true; o.got = true; w.props.remove(o.m); w.res.fun += 2; w.res.eaten++; audio.play('eat'); setAct(w, 'eat');
-            floater(w, `${nameOf(w)} snapped it up first! Yum`, null, PAL.cocoa); w.prompt = null; e.gotAt = e.t;
-          }
+          // nobody tapped it in time: you catch it yourself (a treat for later), just no tap bonus
+          collectItem(w, o); w.res.pp -= 1; floater(w, 'You caught it!', null, '#3c7a46'); w.prompt = null; e.gotAt = e.t;
         }
         return;
       }
@@ -324,13 +322,15 @@ export const EV = {
       w.expr = 'happy'; w.wag = 1; if (e.t - e.at < 2) w.look = e.poop.position;
       if (e.step && !e.got) { w.dogPin = e.step; w.dogPinSpeed = 0.9; if (flat(w.dpos, e.step) < 0.12) { w.dogPin = null; e.step = null; } } // a proud step away from it
       // nobody tapped it: with your hands off, you scoop it yourself (good citizen, just no tap bonus)
-      if (!e.got && e.t - e.at > POOP_T && (w.touchT ?? -99) < e.afterAt) {
+      // nobody tapped it in time, or the walk carried you on: you scoop it yourself (good citizen, just no tap bonus)
+      const carried = ownerDist(w, e.poop.position) > 6 && !w.freeRoam;
+      if (!e.got && (e.t - e.at > POOP_T || carried)) {
         e.got = true; w.res.scooped++; w.res.pp += 1; w.prompt = null; audio.play('rustle');
-        floater(w, 'Scooped! Tap it yourself next time for +3', e.poop.position, '#3c7a46');
+        floater(w, 'Scooped!', e.poop.position, '#3c7a46');
         e.phase = 'bag'; e.at = e.t; e.from = e.poop.position.clone(); w.props.remove(e.poop); e.bag = w.props.bag(); e.bag.position.copy(e.from);
         return;
       }
-      if (ownerDist(w, e.poop.position) > 9) {
+      if (ownerDist(w, e.poop.position) > 9 && w.freeRoam) { // only if you yourself walked off and left it
         e.miss = true; w.res.missed++; w.res.pp -= 2; w.prompt = null;
         floater(w, 'Oh no, you left the poop behind!', e.poop.position, PAL.terracotta); audio.play('fail'); return true;
       }
@@ -354,7 +354,7 @@ export const EV = {
       e.known = (game.state.walk.friends[e.npc.id] || 0) > 0;
     },
     start(w, e) { e.phase = 'approach'; e.t0 = w.t; },
-    choiceT: (w, e) => ((w.touchT ?? -99) < e.t0 ? 3.5 : 9), // hands off the whole time: a short hello, then on you go
+    choiceT: 9,
     hint: (w, e) => (e.phase === 'chat' && !e.petted ? null : null),
     bubble: (w, e) => (e.phase === 'chat' ? { at: e.k.p.head(_w), msg: `${e.npc.name}: "${e.known ? e.npc.lines[1] : e.npc.lines[0]}"` } : e.phase === 'sniff' && e.t - e.at > 0.6 ? { at: e.k.p.head(_w), msg: `Aww, ${e.k.d3 ? e.npc.dog.name : ''} says hello!`, small: true } : null),
     update(w, e, dt) {
@@ -582,7 +582,7 @@ export const EV = {
     pre: 0, hint: () => null,
     // (one countdown only: the "Staying on your route: <planned> in N..." bar under the buttons; the planned way is highlighted)
     bubble: (w, e) => (e.t < 6 ? { at: dogHead(w, _w), msg: e.nose === e.planned ? `${nameOf(w)}'s nose agrees: ${e.opts[e.nose].label}!` : `${nameOf(w)}'s nose says ${e.opts[e.nose].label}! Tap it to follow`, small: true } : null),
-    choiceT: (w, e) => ((w.touchT ?? -99) < e.t0 ? 6 : 9), // nobody touching: a shorter wait, then on along your route
+    choiceT: 9,
     update(w, e, dt) {
       w.expr = 'curious'; w.wag = 0.8; if (e.t0 == null) e.t0 = w.t - e.t;
       if (!e.said) { e.said = true; w.prompt = 'Which way? Tap a sign, or walk down a street'; }
@@ -591,7 +591,9 @@ export const EV = {
       // caught you on the road (e.stageAt is where; the camera frames both streets from there)
       if (!e.stageAt) {
         const sa = wp(w, e.s - (JUNCTION_R + 2.4), WALK_U); w.clampW(sa); sa.y = w.world.groundY(sa.x, sa.z); e.stageAt = sa;
-        e.needStage = Math.hypot(w.opos.x - e.node.x, w.opos.z - e.node.z) < JUNCTION_R + 1.2 || w.world.nearestStreet(w.opos.x, w.opos.z, {}).d < KERB_U;
+        // asked before the kerb: walk on up to it (forwards only, never back), then wait there
+        const os = w.path.project(w.opos.x, w.opos.z, e.s - 20, e.s + 2).s;
+        e.needStage = os < e.s - (JUNCTION_R + 2.4) - 0.4;
         e.dogAt = wp(w, e.s - JUNCTION_R - 1.3, WALK_U - 0.35); w.clampW(e.dogAt);
       }
       const yoursNow = w.fingerLead || (w.leadTo && !w.autoLead);
@@ -619,7 +621,7 @@ export const EV = {
       if (k >= 0) return w.takeFork(e, k, true);
       if (e.t > 30) return w.takeFork(e, e.planned, false, true);
     },
-    cleanup(w, e) { w.props.remove(e.sign); },
+    cleanup(w, e) { w.props.remove(e.sign); if (e.arrows) for (const m of e.arrows) w.props.remove(m); },
   },
   // ---------------------------------------------------------------- the Waggle Café's water bowl
   water: {

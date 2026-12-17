@@ -15,7 +15,7 @@ import { drawSpotIcon } from '../walk/town.js';
 import { buildTrack } from '../walk/events.js';
 import { drawItemArt, NEIGHBOURS, neighbourDog } from '../walk/people.js';
 import { timeOfDay } from '../walk/street.js';
-import { buildWorld, routePath, PXM, toWorld, toMap, WALK_U, ROAD_HW, PAVE_HW, CROSS_D, KERB_U } from './world.js';
+import { buildWorld, routePath, PXM, toWorld, toMap, WALK_U, ROAD_HW, PAVE_HW, CROSS_D, KERB_U, JUNCTION_R } from './world.js';
 import { makePerson, YOU, PASSERS } from './people3d.js';
 import { makeLeash } from './leash3d.js';
 import { Props } from './props3d.js';
@@ -33,7 +33,7 @@ function keyAt(w, s) { const a = w.path.at(s, {}); return w.world.nearestStreet(
 const angTo = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 // yaw: how far the lens swings off "right behind" toward the road side (rad); pitch; k: distance factor
 const CAMS = [{ name: 'Follow', yaw: 1.7, pitch: 0.5, k: 1, auto: true }, { name: 'Side', yaw: 1.45, pitch: 0.32, k: 0.95 }, { name: 'High', yaw: 0.75, pitch: 0.92, k: 1.25 }, { name: 'Face', yaw: 2.45, pitch: 0.2, k: 0.8 }];
-const _T = new THREE.Vector3(), _CH = new THREE.Vector3(); const _CHm = new THREE.Vector3();
+const _T = new THREE.Vector3(), _CH = new THREE.Vector3(); const _CHm = new THREE.Vector3(), _T2 = new THREE.Vector3();
 const DOG_FRAC = 0.32; // the dog's share of the screen height in Follow
 const _hip = new THREE.Vector3(), _feet = new THREE.Vector3();
 
@@ -308,17 +308,17 @@ function autoWalk(w, dt) {
   if (s0 >= w.total - 2) to = null;
   w.leadTo = to; w.autoLead = !!to; w.autoWalk = !!to;
 }
-// a choice on screen (buttons) that nobody answers carries on by itself after CHOICE_T (the clock stops while you touch)
+// a choice on screen (buttons) that nobody answers carries on by itself after CHOICE_T (one steady clock, touched or not)
 export function choiceOpen(e) {
   return !!e && !e.finish && ((e.type === 'friend' && e.phase === 'chat') || (e.type === 'park' && e.phase === 'ask') || (e.type === 'bench' && e.phase === 'ask') || e.type === 'fork' || (e.type === 'gift' && e.phase === 'ask'));
 }
 function choiceTimeout(w, e, dt) {
   if (!choiceOpen(e)) { e.chT = 0; return; }
-  if (!w.fingerLead || e.type === 'fork') e.chT = (e.chT || 0) + dt; // (a fork's clock runs on while a held finger hasn't picked a street)
+  e.chT = (e.chT || 0) + dt; // one steady clock: a finger on the screen doesn't freeze it
   if (e.chT < choiceT(e, w)) return;
   e.timedOut = true;
   if (e.type === 'friend') { e.phase = 'bye'; e.at = e.t; }
-  else if (e.type === 'fork') { if (takeFork(w, e, e.planned, false, e.planned !== e.nose)) e.finish = true; } // the nose's way: still a nose bonus
+  else if (e.type === 'fork') { if (takeFork(w, e, e.planned, false, true)) e.finish = true; } // left to itself: no nose bonus
   else e.finish = true; // park, bench, market: keep going
 }
 
@@ -659,7 +659,17 @@ function camSubjects(w, e) {
       const sd = Math.sin(ry + 0.6) * fx + Math.cos(ry + 0.6) * fz >= Math.sin(ry - 0.6) * fx + Math.cos(ry - 0.6) * fz ? 1 : -1;
       return { pts: out, kind: 'thing', yaw: ry + 1.0 * sd, fixed: true, far: 3.4 };
     } break;
-    case 'fork': if (e.sign) { add(e.sign.position, 1.95); add(e.sign.position, 0.8); kind = 'person'; } break; // the arms of the signpost, low lens (kept clear of the top bar)
+    case 'fork': if (e.sign) {
+      add(e.sign.position, 1.95); add(e.sign.position, 0.8); kind = 'person';
+      // (loop 4: a set view from behind you both, looking into the junction: the signpost and the arrow painted down each
+      // street all in frame, stepped back as far as that takes)
+      if (e.arrows) {
+        let mx = e.sign.position.x, mz = e.sign.position.z; for (const m of e.arrows) { add(m.position, 0); mx += m.position.x; mz += m.position.z; }
+        mx /= e.arrows.length + 1; mz /= e.arrows.length + 1;
+        if (e.camYaw == null) e.camYaw = Math.atan2(w.dpos.x - mx, w.dpos.z - mz);
+        return { pts: out, kind, yaw: e.camYaw, fixed: true, far: 8 };
+      }
+    } break; // the arms of the signpost, low lens (kept clear of the top bar)
     case 'ambient':
       if (e.kind === 'wave' && e.who) { add(e.who.p.head(V()), 0.2); add(e.who.p.head(V()), -0.6); kind = 'person'; } // (their feet are behind the wall)
       else if (e.kind === 'cat' && e.c) { add(e.c.position, 0.35); add(e.c.position, -0.1); kind = 'person'; }
@@ -702,6 +712,14 @@ function camSubjects(w, e) {
 // still-low tilt, aimed between your dog and the crossing / the way back)
 const STEADY = { off: 0.45, pitch: 0.42, k: 1.75, minD: 2.9, yawRate: 0.75, pitchRate: 0.35, zoomK: 0.8, zoomMax: 6, zoomP: 0.06, lead: 1.1, drop: 0.9, ff: 0.25, aimK: 2.5, minK: 0.8, maxP: 0.87, peek: 0.26 };
 const MOMENT_YAW = 0.45; // how far (rad, ~26 degrees) a moment may turn the view from the steady walking view
+// (loop 4: a thing you must tap or choose may take the view further round, so it is actually on screen: the poop once it
+// is down, a waving neighbour, a puddle you are leading round, the signpost and both streets at a fork)
+function momentBand(w, e) {
+  if (!e) return MOMENT_YAW;
+  if (e.type === 'fork' || e.type === 'puddle' || (e.type === 'ambient' && e.kind === 'wave')) return 1.1;
+  if (e.type === 'poop' && e.poop && !e.got && !e.camLeft) return 1.1;
+  return MOMENT_YAW;
+}
 // does this moment want the player (and so the lens)?
 function interactive(w, e) {
   if (w.items.some(o => !o.got && !o.lost && o.landed)) return true; // something to tap up
@@ -950,11 +968,12 @@ function camera(w, dt) {
   // second when the moment ends (Monti 12/16: big swings in and out of every moment read as "pulled around").
   // (set pieces keep their own composition: the park field, the bench, the front door at home)
   const clampM = mode.auto && !w.offLeash && !(sub && (sub.fixed || sub.kind === 'wide')) && !w.ending && !recent;
+  const MB = momentBand(w, e);
   if (clampM) {
     if (w.steadySide == null) w.steadySide = roadSide;
     const ref = w.camHead + Math.PI + w.steadySide * STEADY.off + w.yawOff, dd = angTo(ref, yaw);
-    if (Math.abs(dd) > MOMENT_YAW) {
-      yaw = ref + Math.sign(dd) * MOMENT_YAW;
+    if (Math.abs(dd) > MB) {
+      yaw = ref + Math.sign(dd) * MB;
       const fp = dogPts.concat(w.camTgt || []);
       const dMx = Math.max(dist * 1.7, base * 3.2);
       dist = Math.max(dist, cc.fit(fp, T, yaw, pitch, dist, dMx, safe, rig.camera.fov));
@@ -972,15 +991,15 @@ function camera(w, dt) {
   w.camPick = pk.off; yaw = pk.yaw; dist = pk.dist;
   if (w.momentRef != null) {
     const dd = angTo(w.momentRef, yaw);
-    if (Math.abs(dd) > MOMENT_YAW) {
+    if (Math.abs(dd) > MB) {
       // the pick wanted further round (a blocker): the clear yaw inside the band nearest to it, a person or hedge never
       // between the lens and your dog; else the band's edge
       const ch = _CHm.set(w.dpos.x, w.dpos.y + H0 * 0.7, w.dpos.z); let best = null;
       for (const f of [1, 0.66, 0.33, 0, -0.33, -0.66, -1]) {
-        const y2 = w.momentRef + Math.sign(dd) * MOMENT_YAW * f; camPos(T, y2, pitch, dist, _ec);
+        const y2 = w.momentRef + Math.sign(dd) * MB * f; camPos(T, y2, pitch, dist, _ec);
         if (_ec.y > w.world.groundY(_ec.x, _ec.z) + 0.3 && lineClear(w, ch, _ec) && !personAt(w, _ec) && !personBetween(w, ch, _ec)) { best = y2; break; }
       }
-      yaw = best ?? w.momentRef + Math.sign(dd) * MOMENT_YAW;
+      yaw = best ?? w.momentRef + Math.sign(dd) * MB;
     }
   }
   // (a moment whose framing broke swings round briskly, so the subject is not off screen for a whole second)
@@ -1073,7 +1092,7 @@ function steadyCam(w, dt) {
   // a wave from a window, a cat on a wall: the walking view only peeks toward them (~15 degrees at most), never a new shot
   const ev = w.active; let peekW = 0;
   const pv = ev && ev.type === 'ambient' ? (ev.kind === 'wave' && ev.who ? ev.who.pos : ev.kind === 'cat' && ev.c ? ev.c.position : null) : null;
-  if (pv && flat(pv, w.dpos) < 14) peekW = clamp(angTo(w.camHead, Math.atan2(pv.x - w.dpos.x, pv.z - w.dpos.z)) * 0.35, -ST.peek, ST.peek);
+  if (pv && flat(pv, w.dpos) < 14) { const pk = ev.kind === 'wave' ? 0.6 : ST.peek; peekW = clamp(angTo(w.camHead, Math.atan2(pv.x - w.dpos.x, pv.z - w.dpos.z)) * (ev.kind === 'wave' ? 0.6 : 0.35), -pk, pk); } // (loop 4: a wave you can wave back to turns the view enough to show them)
   w.steadyPeek = (w.steadyPeek || 0) + clamp(peekW - (w.steadyPeek || 0), -dt * 0.25, dt * 0.25);
   const yaw = w.camHead + Math.PI + w.steadySide * (ST.flip ? -1 : 1) * ST.off + w.yawOff + w.steadyPeek;
   const pitch = clamp(w.pitch - CAMS[0].pitch + ST.pitch + (w.steadyLift || 0) + ST.zoomP * zk, 0.12, 1.3);
@@ -1098,6 +1117,20 @@ function steadyCam(w, dt) {
   if (zk > 0.01) {
     const r = w.rejoin, P = r && r.pts && r.pts.length ? r.pts[Math.min((r.i || 0) + 1, r.pts.length - 1)] : null;
     if (P) { const dx = P.x - A.x, dz = P.z - A.z, L = Math.hypot(dx, dz), m = Math.min(L, 3.5) * 0.3 * zk / (L || 1); T.x += dx * m; T.z += dz * m; }
+  }
+  // (loop 4: your dog's whole body stays inside the safe area, walking or being walked back: if the led / slid aim would
+  // put any of it past an edge, the aim eases back toward the dog just enough; quick to rescue, slow to let go)
+  {
+    const dp = w.steadyPts || (w.steadyPts = [V(), V(), V(), V()]);
+    w.d3.anchor('head', dp[0]).y += H0 * 0.35; w.d3.anchor('nose', dp[1]); w.d3.anchor('tail', dp[2]); dp[3].copy(w.dpos);
+    const sf = SAFE(), dd2 = dist * (w.steadyDolly ?? 1);
+    let need = 0; const T0 = _T2.copy(T);
+    // (checked from where the view is going and from where it is now: the lens is still turning toward it)
+    const gy = rig.goal.yaw, gp = rig.goal.pitch, gd = rig.goal.dist;
+    for (const f of [0, 0.2, 0.4, 0.6, 0.8, 1]) { T0.copy(T).lerp(chest, f); need = f; if (cc.outside(dp, T0, yaw, pitch, dd2, sf) <= 0 && cc.outside(dp, T0, gy, gp, gd, sf) <= 0) break; }
+    const cur = w.steadyRescue || 0;
+    w.steadyRescue = recent ? need : cur + clamp(need - cur, -dt * 0.4, dt * 6);
+    if (w.steadyRescue > 0.001) T.lerp(chest, w.steadyRescue);
   }
   // a hedge, wall, trunk or person between the lens and the dog: rise over it at once (checked ahead, 5 times a second,
   // from where the view is heading), and settle back slowly once clear. Never a swing round it.
@@ -1382,7 +1415,7 @@ function steadyClamp(w) {
 function easeTo(w, yaw, pitch) {
   if (w.dbgG) w.dbgG.push('ease');
   const rig = w.rig, st = rig.state, key = w.active || w;
-  if (w.momentRef != null && !w.steadyOn) { const dd = angTo(w.momentRef, yaw); if (Math.abs(dd) > MOMENT_YAW) yaw = w.momentRef + Math.sign(dd) * MOMENT_YAW; } // (a guard dodging a blocker stays inside the moment's band too)
+  if (w.momentRef != null && !w.steadyOn) { const MB = momentBand(w, w.active), dd = angTo(w.momentRef, yaw); if (Math.abs(dd) > MB) yaw = w.momentRef + Math.sign(dd) * MB; } // (a guard dodging a blocker stays inside the moment's band too)
   (key.badYaws || (key.badYaws = [])).push({ yaw: st.yaw, t: w.t }); if (key.badYaws.length > 8) key.badYaws.shift();
   // (the goal moves only as far as the lens does: the rig must not then rush the rest of the way in a few frames)
   const dy = clamp(angTo(st.yaw, yaw), -0.1, 0.1), dp = clamp(pitch - st.pitch, -0.06, 0.06);
@@ -1647,16 +1680,26 @@ function maybeFork(w, force = false) {
   for (let i = 1; i < w.route.length - 1; i++) {
     const s = nx[i] * PXM;
     if (s <= w.forkS) continue;
-    if (s - w.prog > 8) return false;
-    if (!force && nextE && nextE.s - (EV[nextE.type].pre || 0) < s + 8) return false;
+    if (s - w.prog > 13) return false;
+    if (!force && nextE && nextE.s - (EV[nextE.type].pre || 0) < s - JUNCTION_R) /* (a moment that starts before the kerb goes first; one just past the junction waits for the question) */ return false;
+    // ask before the kerb, never once you're out on the crossing or in the junction (too late: just carry on as planned)
+    const os = w.path.project(w.opos.x, w.opos.z, w.prog - 10, w.prog + 20).s;
+    const tooLate = s - Math.max(w.prog, os) < JUNCTION_R + 0.5 || s > w.total - 50;
+    const onRoad = w.world.nearestStreet(w.opos.x, w.opos.z, {}).d < KERB_U || w.world.nearestStreet(w.dpos.x, w.dpos.z, {}).d < KERB_U;
+    if (!tooLate && onRoad) return false; // (still crossing the street before it: ask once you are both up on the pavement)
     w.forkS = s;
-    if (s - w.prog < 1 || s > w.total - 50) continue;
+    if (tooLate) continue;
     const f = forkAt(w, i); if (!f) continue;
     const n = town.NODES[w.route[i]], c = toWorld(n.x, n.y);
     f.node = V(c.x, w.world.groundY(c.x, c.z), c.z); f.s = s;
     f.dirs = f.opts.map(o => { const q = town.edgePoint(o.path[0], o.path[1], 0.2), p = toWorld(q.x, q.y), dx = p.x - c.x, dz = p.z - c.z, l = Math.hypot(dx, dz) || 1; return { x: dx / l, z: dz / l }; });
-    const fr = frameAt(w, s - 3), sp = V(c.x + fr.nx * 4.7, 0, c.z + fr.nz * 4.7); sp.y = w.world.groundY(sp.x, sp.z);
+    const sp = wp(w, s - JUNCTION_R - 0.4, PAVE_HW - 0.55); sp.y = w.world.groundY(sp.x, sp.z); // (loop 4: on your corner of the pavement, just ahead of where you wait)
     f.sign = w.props.signpost(f.opts.map(o => o.label), f.dirs.map(d => Math.atan2(d.x, d.z))); f.sign.position.copy(sp);
+    // (loop 4: and an arrow painted on the ground down each street, just ahead of where you wait, so both ways show on
+    // a narrow screen even where the streets go off to the sides)
+    // (side by side at the mouth of the junction, a couple of steps in front of your dog: the left-hand way on the left)
+    { const fa = frameAt(w, s), side = f.dirs.map(d => d.x * fa.nx + d.z * fa.nz), ord = side[0] <= side[1] ? [0, 1] : [1, 0];
+      f.arrows = []; ord.forEach((i, k) => { const d = f.dirs[i], m = w.props.groundArrow(f.opts[i].label, Math.atan2(d.x, d.z), i === f.planned), p = wp(w, s - JUNCTION_R + 0.5, WALK_U - 0.9 + k * 1.3); m.position.set(p.x, w.world.groundY(p.x, p.z) + 0.03, p.z); f.arrows[i] = m; }); }
     Object.assign(f, { type: 'fork', t: 0, t0: w.t, started: true });
     w.active = f; w.forks++; audio.play('whistle');
     return true;
@@ -1848,16 +1891,18 @@ export function walkDraw(ctx, w) {
     // how long until it carries on by itself
     const left = Math.max(0, choiceT(e, w) - (e.chT || 0)), cy = pad.chY + pad.chH + 12, cw = pad.x1 - pad.x0;
     {
-      const what = e.type === 'fork' ? `Staying on your route: ${e.opts[e.planned].label}` : 'Carrying on';
+      // name the very button the countdown will pick (it's the bright one)
+      const what = e.type === 'fork' ? e.opts[e.planned].label : e.type === 'friend' ? 'Wave bye' : e.type === 'gift' ? 'Not today' : 'Keep walking';
       text(ctx, left > 0.5 ? `${what} in ${Math.ceil(left)}...` : `${what}...`, pad.x0 + cw / 2, cy + 10, { size: 15, color: PAL.cocoa });
       ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, pad.x0 + 20, cy + 26, cw - 40, 8, 4); ctx.fill();
       ctx.fillStyle = PAL.sky; roundRect(ctx, pad.x0 + 20, cy + 26, Math.max(8, (cw - 40) * left / choiceT(e, w)), 8, 4); ctx.fill();
     }
     const bw = (pad.x1 - pad.x0 - 10) / 2, bhh = pad.chH, y1 = pad.chY, xA = pad.x0, xB = pad.x0 + bw + 10;
-    const two = (a, b) => { ui.button(ctx, { x: xA, y: y1, w: bw, h: bhh, size: 18, ...a }); ui.button(ctx, { x: xB, y: y1, w: bw, h: bhh, size: 18, style: 'secondary', ...b }); };
+    // a: the thing to do; b: what happens if nobody chooses (bright, as the countdown names it)
+    const two = (a, b) => { ui.button(ctx, { x: xA, y: y1, w: bw, h: bhh, size: 18, style: 'secondary', ...a }); ui.button(ctx, { x: xB, y: y1, w: bw, h: bhh, size: 18, ...b }); };
     if (e.type === 'friend') two({ id: 'walk_play', label: 'Play!', icon: 'heart', onTap: () => { e.phase = 'play'; e.at = e.t; audio.play('bark'); countFriend2(w, e); } }, { id: 'walk_bye', label: 'Wave bye', onTap: () => { e.phase = 'bye'; w.owner.wave = 1; w.ownerWaveT = 1.2; } });
-    else if (e.type === 'park') two({ id: 'walk_offleash', label: 'Off-leash!', icon: 'bolt', onTap: () => { e.phase = 'enter'; e.at = e.t; w.prompt = `Into the park with ${nameOf(w)}...`; audio.play('bark'); } }, { id: 'walk_skip', label: 'Keep going', onTap: () => { e.finish = true; } });
-    else if (e.type === 'bench') two({ id: 'walk_rest', label: 'Rest', icon: 'star', onTap: () => { e.phase = 'rest'; e.at = e.t; w.prompt = `Tap ${nameOf(w)} for a cuddle`; audio.play('pant'); } }, { id: 'walk_skip', label: 'Keep going', onTap: () => { e.finish = true; } });
+    else if (e.type === 'park') two({ id: 'walk_offleash', label: 'Off-leash!', icon: 'bolt', onTap: () => { e.phase = 'enter'; e.at = e.t; w.prompt = `Into the park with ${nameOf(w)}...`; audio.play('bark'); } }, { id: 'walk_skip', label: 'Keep walking', onTap: () => { e.finish = true; } });
+    else if (e.type === 'bench') two({ id: 'walk_rest', label: 'Rest', icon: 'star', onTap: () => { e.phase = 'rest'; e.at = e.t; w.prompt = `Tap ${nameOf(w)} for a cuddle`; audio.play('pant'); } }, { id: 'walk_skip', label: 'Keep walking', onTap: () => { e.finish = true; } });
     else if (e.type === 'fork') e.opts.forEach((o, i) => ui.button(ctx, { id: 'walk_fork' + i, x: i ? xB : xA, y: y1, w: bw, h: bhh, size: 18, label: o.label, icon: e.nose === i ? 'paw' : 'map', style: e.planned === i ? undefined : 'secondary' /* the way it'll take is the bright one */, onTap: () => { if (takeFork(w, e, i)) endEvent(w, e); } }));
     else if (e.type === 'gift') two({ id: 'walk_market', label: 'After the walk!', icon: 'bag', onTap: () => { w.shopAfter = true; e.finish = true; floater(w, 'See you soon!', e.npc.p.head(_v), '#3c7a46'); audio.play('coin'); } }, { id: 'walk_nomarket', label: 'Not today', onTap: () => { e.finish = true; } });
   }
