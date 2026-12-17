@@ -8,6 +8,9 @@
 //             walk back over it on your own; then the walk carries on to home
 //           - dropped on the far pavement mid-street, or in the middle of the park, standing still: you're walked back
 //             to your loop over a crossing
+//           - auto-walk: hands off from the door on several loops (out-and-back, café, park), you're walked home with
+//             every moment over by itself, never on the road off a crossing; free roam by real touches (drag, tap) then
+//             back to the route after a short pause; every choice gives up and carries on after ~9 s
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import http from 'node:http';
@@ -256,7 +259,7 @@ if (args.live !== '0') {
       const c = W.CROSSINGS.find(k => k.mid), nx = -c.az, nz = c.ax, U = W.ROAD_HW + 1.5;
       w.opos.set(c.x + nx * U - c.ax * 3, 0, c.z + nz * U - c.az * 3); w.dpos.set(w.opos.x + c.ax * 0.8, 0, w.opos.z + c.az * 0.8);
       const to = new THREE.Vector3(c.x - nx * U + c.ax * 3, 0, c.z - nz * U + c.az * 3);
-      w.leadTo = to.clone(); w.fingerLead = held; w.finger = null; w.touchT = w.t;
+      w.leadTo = to.clone(); w.fingerLead = held; w.finger = null; w.touchT = w.t; w.leadByPlayer = true; // (as a tap does)
       w.owner.hand(w.hand); w.leash.snapTo(w.hand, core.collarPt(w.d3, new THREE.Vector3()));
       window.__to = to; return { to: [to.x, to.z] };
     }, held);
@@ -322,18 +325,34 @@ if (args.live !== '0') {
   //    either pavement: the street you point down is the one you get
   {
     const rows = []; let bad = 0;
-    for (const trial of [0, 1, 2, 3]) for (const k of [0, 1]) for (const side of [1, -1]) {
+    for (const trial of [0, 1, 2, 3, 0, 1]) for (const k of [0, 1]) for (const side of [1, -1]) { /* (two loops tried twice: a fork is asked only before the kerb, so fewer runs reach one) */
       const r = await page.evaluate(({ trial, k, side }) => {
         const ROUTES = [['A', 'C', 'F', 'I', 'H', 'E', 'A'], ['A', 'B', 'D', 'G', 'H', 'E', 'A'], ['A', 'E', 'G', 'K', 'L', 'H', 'E', 'A'], ['A', 'C', 'E', 'H', 'I', 'F', 'C', 'A']];
-        const D = window.__game.scene.debug; D.start(ROUTES[trial]); const w0 = D.w; w0.flopCD = 1e9; w0.whiffT = 1e9;
-        D.jump('fork'); const w = D.w; w.flopCD = 1e9; w.whiffT = 1e9; const e = w.active;
+        const D = window.__game.scene.debug; D.start(ROUTES[trial]);
+        D.jump('fork'); const w = D.w; const e = w.active;
         if (!e || e.type !== 'fork') return { skip: true };
         __run.camSnap(w);
         const opt = e.opts[k], E = town.edgePoint, L = town.edgeLen(opt.path[0], opt.path[1]) * W.S;
         const at = (m) => { const t = Math.min(0.8, m / L), p = E(opt.path[0], opt.path[1], t), q = E(opt.path[0], opt.path[1], Math.min(0.85, t + 0.02)), a = W.toWorld(p.x, p.y), b = W.toWorld(q.x, q.y), tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz) || 1; return new THREE.Vector3(a.x - tz / l * W.WALK_U * side, 0, a.z + tx / l * W.WALK_U * side); };
         // the finger goes on that street's pavement where it shows on screen (7-16 m down it); if none of it is on
         // screen from here, the finger is put on the ground there directly (as a drag that ended there would)
-        const onScreen = () => { for (const m of [16, 13, 10, 8, 7]) { const v = at(m), p = core.scr(new THREE.Vector3(v.x, w.world.groundY(v.x, v.z), v.z)); if (!p.behind && p.x > 10 && p.x < 530 && p.y > 240 && p.y < 1100) return p; } return null; };
+        // a grid search of the screen: ground on that street's pavements (either side), 7.5-24 m out from the corner,
+        // not on the other street, not over you or your dog; nearest to 12 m out
+        const key = town.edgeKey(opt.path[0], opt.path[1]), others = e.opts.filter((o, i) => i !== k).map(o => town.edgeKey(o.path[0], o.path[1]));
+        const onScreen = () => {
+          let best = null, bs = 1e9;
+          for (let y = 250; y <= 1080; y += 26) for (let x = 20; x <= 520; x += 26) {
+            const p = { x, y }; if (onYou(p)) continue;
+            const g = w.groundAt(p); if (!g) continue;
+            const dn = Math.hypot(g.x - e.node.x, g.z - e.node.z); if (dn < 7.5 || dn > 24) continue;
+            if (W.streetDist(g.x, g.z, key) > W.PAVE_HW - 0.4 || others.some(o => W.streetDist(g.x, g.z, o) < W.PAVE_HW + 0.8)) continue;
+            const sc = Math.abs(dn - 12); if (sc < bs) { bs = sc; best = p; }
+          }
+          return best;
+        };
+        // (never a point over you or your dog: a finger there pats the dog instead of pointing down a street)
+        // (the same reach as the game's pat: run.js tapThings, plus a finger's width)
+        function onYou(p) { const h = core.scr(core.dogHead(w)), b = core.scr(w.dpos.clone().setY(w.dpos.y + (w.d3.height || 0.4) * 0.6)), r = Math.max(55, Math.abs(b.y - h.y) * 1.4 + 30) + 20; return Math.hypot(p.x - h.x, p.y - h.y) < r * 0.8 || Math.hypot(p.x - b.x, p.y - b.y) < r; }
         let p = onScreen(), touch = !!p, picked = null;
         if (touch) __run.walkDown(w, { x: p.x, y: p.y, id: 1 });
         for (let i = 0; i < 40 && picked == null; i++) {
@@ -348,7 +367,7 @@ if (args.live !== '0') {
       if (r.picked !== r.want) bad++;
       rows.push(`${r.labels[r.want]}(${r.side > 0 ? 'near' : 'far'}${r.touch ? ', touch' : ''})→${r.picked == null ? 'none' : r.labels[r.picked]}`);
     }
-    report('which way? the street you point down (either pavement, real touches) is the one you get', !bad && rows.some(x => x !== 'skip'), rows.join(', '));
+    report('which way? the street you point down (either pavement, real touches) is the one you get', !bad && rows.filter(x => x !== 'skip').length >= 8, rows.join(', '));
   }
   // I) a moment comes up while you're on the far pavement (hands off): it plays out and you end up back on your lane
   {
@@ -361,7 +380,7 @@ if (args.live !== '0') {
         w.owner.hand(w.hand); w.leash.snapTo(w.hand, core.collarPt(w.d3, new THREE.Vector3()));
         const e = w.active, a = { jay: 0, n: 0, off: 0, snaps: 0 }; let t = 0, endT = null;
         for (; t < 120; t += 1) { const q = window.__lc.sim(1, false); for (const kk in a) a[kk] += q[kk]; if (endT == null && w.active !== e) endT = t; if (endT != null && !w.rejoin && core.laneDist(w, w.opos.x, w.opos.z) < 1.7) break; }
-        return { a, endT, t, laneNow: +core.laneDist(w, w.opos.x, w.opos.z).toFixed(1) };
+        return { a, endT, t, laneNow: core.laneDist(w, w.opos.x, w.opos.z) }; // (unrounded: 1.69 m is on the lane)
       }, ty);
       const ok = r.endT != null && r.laneNow < 1.7 && !r.a.jay && !r.a.off; if (!ok) bad++;
       rows.push(`${ty}: ${ok ? 'ok' : 'FAIL'} (ends ${r.endT ?? '-'}s, on lane by ${r.t}s${r.a.jay || r.a.off ? ', ' + tally(r.a) : ''})`);
@@ -417,6 +436,215 @@ if (args.live !== '0') {
       rows.push(`${R}: ${ok ? 'ok' : 'FAIL'} finger got within ${q.reach} m, back on the loop by ${q.back}s, ${tally(q.a)}`);
     }
     report('café corner: a held finger across the junction gets there, and hands off you get back (no pinned spot)', !bad, rows.join('; '));
+  }
+  // L) auto-walk: hands off from the front door, the walk follows the route on its own, every moment that waits
+  //    for you times out and the walk carries on, and you get home: never on the road away from a crossing, never
+  //    on ground you can't stand on, never stalled for long
+  if (!args.only || args.only.includes('L')) {
+    const cafe = await page.evaluate(() => window.__lc.cafeAcross());
+    const rows = []; let bad = 0;
+    for (const R of (args.routes ? args.routes.split(',') : ['AEHLHEA', 'AEHEA', cafe, 'AEGKGEA', 'ACFIHLHEA', null])) {
+      await page.evaluate((R) => {
+        const D = window.__game.scene.debug; const r = D.start(R ? R.split('') : undefined); const w = D.w;
+        window.__hw = { R: r, t: 0, jay: 0, off: 0, n: 0, lastProg: 0, lastT: 0, stall: 0, maxEv: {}, log: [], last: null };
+      }, R);
+      let q;
+      for (let k = 0; k < 40; k++) { // 40 x 20 s
+        q = await page.evaluate(() => {
+          const w = window.__game.scene.debug.w, h = window.__hw;
+          for (let i = 0; i < 300 && !w.disposed && !w.done && !w.ending; i++) {
+            const r = window.__lc.sim(1 / 15, false); h.jay += r.jay; h.off += r.off; h.n += r.n; h.t += 1 / 15;
+            // the dog too: never out on the road away from a crossing (or your lane's own hop over a side street)
+            if (W.nearestStreet(w.dpos.x, w.dpos.z, {}).d < W.ROAD_HW - 0.2 && !W.canCross(w.dpos.x, w.dpos.z) && !w.laneOK(w.dpos.x, w.dpos.z)) h.djay = (h.djay || 0) + 1;
+            const a = w.active, key = a ? a.type + (a.kind ? '/' + a.kind : '') : null;
+            if (a) h.maxEv[key] = Math.max(h.maxEv[key] || 0, a.t);
+            // walk-backs (and the "cross back" hint) on a hands-off walk: only ever after the café's bowl over the road
+            if (w.active && w.active.across) h.acrossT = h.t; // the café's bowl over the road: the walk back from it is the plan
+            if (w.rejoin && !h.inRj && h.t - (h.acrossT ?? -99) < 3) h.cafeRj = (h.cafeRj || 0) + 1;
+            else if (w.rejoin && !h.inRj) { h.rj = (h.rj || 0) + 1; h.rjAt = (h.rjAt || []).concat(Math.round(w.prog) + ' m'); } h.inRj = !!w.rejoin;
+            if (w.stray && w.strayT > 1.2 && !w.rejoin) h.hint = (h.hint || 0) + 1;
+            if (key !== h.last) { if (key) h.log.push(key + '@' + h.t.toFixed(0)); h.last = key; }
+            // headway: further along the route, or (when the route's mark jumped ahead to a moment's spot) walking on with no moment on
+            const walked = !a && Math.hypot(w.opos.x - (h.hx ?? 1e9), w.opos.z - (h.hz ?? 1e9)) > 0.5;
+            if (w.prog > h.lastProg + 0.5 || walked) { h.lastProg = Math.max(h.lastProg, w.prog); h.lastT = h.t; h.cur = []; h.hx = w.opos.x; h.hz = w.opos.z; }
+            if (key && !(h.cur || (h.cur = [])).includes(key)) h.cur.push(key);
+            // standing still with no moment on (stepping less than 1.5 cm a frame)
+            const st = Math.hypot(w.opos.x - (h.ox ?? 1e9), w.opos.z - (h.oz ?? 1e9)) < 0.015; h.ox = w.opos.x; h.oz = w.opos.z;
+            h.idleT = a || !st ? 0 : (h.idleT || 0) + 1 / 15; h.idle = Math.max(h.idle || 0, h.idleT);
+            if (Math.floor(h.t) !== Math.floor(h.t - 1 / 15)) { (h.tr || (h.tr = [])).push(Math.floor(h.t) + ':' + w.prog.toFixed(1) + ':' + (key || '-') + (a && a.phase ? '.' + a.phase : '') + ':' + Math.hypot(w.opos.x - w.dpos.x, w.opos.z - w.dpos.z).toFixed(1)); if (h.tr.length > 30) h.tr.shift(); }
+            if (h.t - h.lastT > h.stall) { h.stall = h.t - h.lastT; h.stallAt = Math.round(w.prog) + ' m' + (h.cur.length ? ' (' + h.cur.join(', ') + ')' : ''); h.stallTr = (h.tr || []).slice(-24).join(' '); }
+          }
+          const open = w.events.filter(ev => ev.started && !ev.done && ev !== w.active).length;
+          const unstarted = w.events.filter(ev => !ev.started && ev.s < w.total - 3).length;
+          const rs = w.res;
+          return { cafeRj: h.cafeRj || 0, rj: h.rj || 0, rjAt: (h.rjAt || []).join(' '), hint: h.hint || 0, djay: h.djay || 0, splash: rs.splashes, lost: rs.lost, missed: rs.missed, R: h.R, t: Math.round(h.t), home: !!(w.ending || w.done), prog: Math.round(w.prog), total: Math.round(w.total), jay: h.jay, off: h.off, stall: +h.stall.toFixed(1), stallAt: h.stallAt, stallTr: h.stallTr, idle: +(h.idle || 0).toFixed(1), longest: Math.max(0, ...Object.values(h.maxEv)), open, unstarted, ev: Object.entries(h.maxEv).map(([k, v]) => k + ' ' + v.toFixed(0) + 's').join(', ') };
+        });
+        if (q.home || q.t - 0 > 2.5 * q.total + 200) break;
+      }
+      const okRj = !q.rj && !q.hint; // out-and-back turns, the park: plain route; the only walk-back is back from the café's bowl over the road
+      const ok = okRj && q.home && !q.jay && !q.djay && !q.off && q.idle < 4 && q.longest < 23 && q.stall < 22 /* (loop 4: a tap or a choice waits a generous 8-10 s, the same touched or not) */ && !q.open && !q.unstarted && !q.splash && !q.lost && !q.missed && q.t < 2 * q.total + 120; if (!ok) bad++;
+      rows.push(`${q.R}: ${ok ? 'ok' : 'FAIL'} ${q.home ? 'home' : 'NOT home (' + q.prog + '/' + q.total + ' m)'} in ${q.t}s for ${q.total} m, no headway for ${q.stall}s at most (at ${q.stallAt}), standing about with no moment on ${q.idle}s at most, you/dog on the road off a crossing ${q.jay}/${q.djay}, off ${q.off}, splashes ${q.splash}, finds lost ${q.lost}, poops missed ${q.missed}, unresolved ${q.open + q.unstarted}, walk-backs ${q.rj} (+${q.cafeRj} from the café over the road)${q.rjAt ? ' (' + q.rjAt + ')' : ''}, lost-way hint frames ${q.hint} [${q.ev}]` + (ok ? '' : '\n        trace before the longest stall: ' + q.stallTr));
+    }
+    report('auto-walk, hands off from the door: follows the route, every moment over in < 23 s, no stall over 22 s, no splashes, lost finds or missed poops, home with nothing left hanging', !bad, '\n      ' + rows.join('\n      '));
+  }
+  // M) free roam with real touches: put a finger down behind you and drag about; you go where it points (auto-walk is
+  //    off). Let go: you stay put a moment, then auto-walk takes you back to the route and on along it. A quick tap
+  //    walks you to the spot, then the same.
+  for (const how of ['drag', 'tap']) {
+    const q = await page.evaluate((how) => {
+      const D = window.__game.scene.debug; D.start(['A', 'E', 'H', 'E', 'A']); const w = D.w; w.forks = 99;
+      for (const ev of w.events) ev.started = ev.done = ev.skipped = true; w.evI = w.events.length;
+      const a = { jay: 0, off: 0, snaps: 0, n: 0 }, sim = (s) => { const r = window.__lc.sim(s, false); for (const k in a) a[k] += r[k]; };
+      sim(12); const p0 = w.prog, auto0 = w.autoWalk;
+      // a spot 7 m back along the lane (behind you): walking there is plainly the player's doing
+      const tgt = () => { const v = core.wp(w, Math.max(0, p0 - 7), W.WALK_U - 0.6); return new THREE.Vector3(v.x, w.world.groundY(v.x, v.z), v.z); };
+      let p = core.scr(tgt());
+      if (p.behind || p.x < 60 || p.x > 480 || p.y < 260 || p.y > 900) { // off screen: open ground on screen, clear of you two and anything tappable
+        const dv = core.scr(w.dpos.clone()), ov = core.scr(w.opos.clone());
+        const cands = []; for (let y = 300; y <= 880; y += 40) for (let x = 60; x <= 480; x += 40) cands.push({ x, y });
+        // ...and about as far off as the spot 7 m back would be (a tap walks you all the way there)
+        const gd = (c) => { const g = w.groundAt(c); return g ? Math.hypot(g.x - w.opos.x, g.z - w.opos.z) : 1e9; };
+        const ok = (c) => Math.hypot(c.x - dv.x, c.y - dv.y) > 170 && Math.hypot(c.x - ov.x, c.y - ov.y) > 170 && gd(c) > 4 && gd(c) < 9;
+        p = cands.filter(ok).sort((a, b) => Math.abs(gd(a) - 7) - Math.abs(gd(b) - 7))[0] || { x: 270, y: 500 };
+      }
+      __run.walkDown(w, { x: p.x, y: p.y, id: 1 });
+      let roamDuring = true, autoDuring = false;
+      if (how === 'drag') {
+        for (let i = 0; i < 45; i++) { __run.walkMove(w, { x: p.x + (i % 2), y: p.y, id: 1 }); sim(1 / 15); if (!w.freeRoam) roamDuring = false; if (w.autoWalk) autoDuring = true; }
+      } else sim(1 / 15);
+      const pHeld = w.prog, oHeld = w.opos.clone();
+      __run.walkUp(w, { x: p.x, y: p.y, id: 1 });
+      // straight after letting go: a drag hands straight back to the route; a tap walks you there, then a short breather
+      let roamAfter = 0, movingAt = null;
+      for (let i = 0; i < 120; i++) { sim(1 / 15); if (w.freeRoam && movingAt == null) roamAfter += 1 / 15; const sp = Math.hypot(w.ovel.x, w.ovel.z); if (movingAt == null && !w.freeRoam && sp > 0.5) movingAt = (i + 1) / 15; if (movingAt != null && !w.freeRoam) break; }
+      const moved = Math.hypot(w.opos.x - oHeld.x, w.opos.z - oHeld.z);
+      let back = null; for (let t = 0; t < 40; t += 0.5) { sim(0.5); if (w.autoWalk && !w.rejoin && core.laneDist(w, w.opos.x, w.opos.z) < 1.7 && w.prog > Math.max(p0, pHeld) + 3) { back = +(t + 0.5).toFixed(1); break; } }
+      return { auto0, roamDuring, autoDuring, wentBack: +(p0 - pHeld).toFixed(1), roamAfter: +roamAfter.toFixed(1), movingAt: movingAt == null ? null : +movingAt.toFixed(1), moved: +moved.toFixed(1), back, a, prompt: w.prompt };
+    }, how);
+    const ok = q.auto0 && q.roamDuring && !q.autoDuring && (how === 'drag' ? q.roamAfter <= 0.2 : q.roamAfter <= 8) && q.movingAt != null && q.movingAt - q.roamAfter <= (how === 'drag' ? 0.8 : 1.4) && q.back != null && clean(q.a);
+    report(`free roam by ${how === 'drag' ? 'a held, dragged finger' : 'a quick tap'}: you go where you point; let go and auto-walk picks up at once (a tap: after a breath)`, ok,
+      `auto-walking before ${q.auto0}, roaming while held ${q.roamDuring} (auto-walk on while held: ${q.autoDuring}), still yours ${q.roamAfter}s after letting go, walking again (> 0.5 m/s) at ${q.movingAt}s, back on the route and walking on ${q.back}s after that, ${tally(q.a)}`);
+  }
+  // M2) a finger held still on the screen walks a straight line (the view turning with you must not curl it round);
+  //     a tap on the dog (a pet) or a pinch never pauses the auto-walk
+  {
+    const q = await page.evaluate(() => {
+      const D = window.__game.scene.debug; D.start(['A', 'C', 'F', 'I', 'H', 'E', 'A']); const w = D.w; w.forks = 99;
+      for (const ev of w.events) ev.started = ev.done = ev.skipped = true; w.evI = w.events.length;
+      window.__lc.sim(6, false);
+      const p = { x: 330, y: 560 };
+      __run.walkDown(w, { x: p.x, y: p.y, id: 1 });
+      let turn = 0, len = 0, y0 = w.oyaw; const o0 = w.opos.clone(); let prev = w.opos.clone(), py = w.oyaw;
+      for (let i = 0; i < 90; i++) { __run.walkMove(w, { x: p.x, y: p.y, id: 1 }); window.__lc.sim(1 / 15, false); turn += Math.abs(Math.atan2(Math.sin(w.oyaw - py), Math.cos(w.oyaw - py))); py = w.oyaw; len += Math.hypot(w.opos.x - prev.x, w.opos.z - prev.z); prev = w.opos.clone(); }
+      const disp = Math.hypot(w.opos.x - o0.x, w.opos.z - o0.z);
+      __run.walkUp(w, { x: p.x, y: p.y, id: 1 });
+      window.__lc.sim(3, false);
+      // a pet: tap the dog while walking
+      const dv = core.scr(w.d3.anchor('head', new THREE.Vector3())); let minSp = 9, roamed = false;
+      __run.walkDown(w, { x: dv.x, y: dv.y, id: 1 }); __run.walkUp(w, { x: dv.x, y: dv.y, id: 1 });
+      for (let i = 0; i < 20; i++) { window.__lc.sim(1 / 15, false); if (i > 3) minSp = Math.min(minSp, Math.hypot(w.ovel.x, w.ovel.z)); if (w.freeRoam) roamed = true; }
+      return { turn: +turn.toFixed(2), len: +len.toFixed(1), straight: +(disp / Math.max(0.01, len)).toFixed(2), petMinSpeed: +minSp.toFixed(2), petRoamed: roamed };
+    });
+    report('a held finger walks a straight line, and petting the dog never pauses the walk', q.len > 2 && q.straight > 0.85 && q.turn < 1.2 && q.petMinSpeed > 0.6 && !q.petRoamed,
+      `held 6 s: walked ${q.len} m, straightness ${q.straight}, total turning ${q.turn} rad; after a pet: slowest ${q.petMinSpeed} m/s, roaming ${q.petRoamed}`);
+  }
+  // N) every moment that waits for a choice or a tap moves on by itself after about 9 s (no input at all), and the
+  //    auto-walk carries on along the route afterwards
+  {
+    const rows = []; let bad = 0;
+    for (const [type, kind] of [['park'], ['bench'], ['gift'], ['friend'], ['fork'], ['poop'], ['puddle'], ['find'], ['gross'], ['sniff'], ['pull'], ['ambient', 'cat']]) {
+      const q = await page.evaluate(({ type, kind }) => {
+        // (a junction with a choice comes up at random: try a few loops for one)
+        const D = window.__game.scene.debug; let w, e = null;
+        for (const R of type === 'fork' ? ['ACFIHEA', 'ABDGHEA', 'ACEHIFCA', 'ACFIHEA'] : ['AEHLHEA']) { D.start(R.split('')); D.jump(type, kind); w = D.w; e = w.active && w.active.type === type ? w.active : null; if (e) break; }
+        if (!e) return { type, skip: (w.active && w.active.type) || 'none' };
+        const a = { jay: 0, off: 0, snaps: 0, n: 0 }; let t = 0, open = null, shut = null, gone = null, road = 0;
+        const bond0 = w.res.bond, drag0 = w.res.dragged || 0, eat0 = w.res.eaten || 0;
+        for (; t < 60 && gone == null; t += 1 / 15) {
+          const r = window.__lc.sim(1 / 15, false); for (const k in a) a[k] += r[k];
+          // waiting at a junction ("which way?"): you and your dog stand on the pavement, not out in the junction
+          if (type === 'fork' && t > 4 && w.active === e) for (const p of [w.opos, w.dpos]) if (W.nearestStreet(p.x, p.z, {}).d < W.ROAD_HW) road++;
+          const c = __run.choiceOpen(e); if (c && open == null) open = t; if (!c && open != null && shut == null) shut = t;
+          if (w.active !== e) gone = t;
+        }
+        const p1 = w.prog; let moved = false; for (let i = 0; i < 20 && !moved; i++) { window.__lc.sim(1, false); if (w.prog > p1 + 4) moved = true; }
+        return { type, open, choice: open == null ? null : +((shut ?? t) - open).toFixed(1), total: +(gone ?? t).toFixed(1), timedOut: !!e.timedOut, moved, a, splash: w.res.splashes, lost: w.res.lost, missed: w.res.missed,
+          road, bondLoss: +Math.max(0, bond0 - w.res.bond).toFixed(2), dragged: (w.res.dragged || 0) - drag0, gobbled: type === 'gift' ? (w.res.eaten || 0) - eat0 : 0 };
+      }, { type, kind });
+      if (q.skip) { rows.push(`${type}: no moment (${q.skip})`); bad++; continue; }
+      const waits = q.open != null, ok = q.total < 59 && q.moved && clean(q.a) && (!waits || (q.choice <= 10 && q.timedOut)) && q.total <= 23 /* (loop 4: taps wait a generous 8 s too) */ && !q.splash && !q.lost && !q.missed && !q.road && !q.bondLoss && !q.dragged && !q.gobbled;
+      if (!ok) bad++;
+      rows.push(`${type}: ${ok ? 'ok' : 'FAIL'} ${waits ? `asks, gives up after ${q.choice}s,` : 'no question,'} moment over in ${q.total}s, walking on ${q.moved}${q.splash ? ', SPLASH' : ''}${q.lost ? ', find LOST' : ''}${q.missed ? ', poop MISSED' : ''}${q.road ? ', waited ON THE ROAD ' + q.road : ''}${q.bondLoss ? ', bond -' + q.bondLoss : ''}${q.dragged ? ', DRAGGED' : ''}${q.gobbled ? ', treat GOBBLED' : ''}`);
+    }
+    report('every moment moves on by itself hands off within 23 s (choices give up after 8-10 s, the same with or without a touch), nothing punished, and the walk carries on', !bad, rows.join('; '));
+  }
+  // O) a real kid: touches the screen once (a tap on the pavement just ahead) as the moment starts, then leaves it.
+  //    Nothing is ever taken off them for what the auto-walk did (no missed poop, lost find, splash, bond or pawprint
+  //    loss), and a choice waits the same generous time as hands off (8-10 s); while it waits the bright button is the
+  //    one the countdown names and picks. At a fork the signpost and both streets are on screen.
+  if (!args.only || args.only.includes('O')) {
+    const rows = []; let bad = 0;
+    for (const [type, kind] of [['friend'], ['park'], ['bench'], ['gift'], ['fork'], ['poop'], ['find'], ['puddle'], ['gross'], ['sniff'], ['ambient', 'wave']]) {
+      const q = await page.evaluate(async ({ type, kind }) => {
+        const { ui } = await import('/js/ui.js'), cfg = await import('/js/config.js');
+        const D = window.__game.scene.debug; let w, e = null;
+        for (const R of type === 'fork' ? ['ACFIHEA', 'ABDGHEA', 'ACEHIFCA', 'ACFIHEA'] : ['AEHLHEA']) { D.start(R.split('')); D.jump(type, kind); w = D.w; e = w.active && w.active.type === type ? w.active : null; if (e) break; }
+        if (!e) return { type, skip: (w.active && w.active.type) || 'none' };
+        const a = { jay: 0, off: 0, snaps: 0, n: 0 }; let t = 0, open = null, shut = null, gone = null, tapped = false, btnBad = 0, btnSeen = 0, signOff = 0, signN = 0;
+        const bond0 = w.res.bond, pp0 = w.res.pp, cv = document.createElement('canvas'); cv.width = cfg.W; cv.height = cfg.H; const ctx = cv.getContext('2d');
+        const onScr = (p) => { const s = core.scr(p); return !s.behind && s.x > 10 && s.x < cfg.W - 10 && s.y > 120 && s.y < cfg.H - 60; };
+        for (; t < 60 && gone == null; t += 1 / 15) {
+          if (!tapped && t > 0.6) { tapped = true; const p = core.scr(core.wp(w, w.prog + (type === 'fork' ? -1.5 : 2.5), W.WALK_U)); /* (at a fork, a step back: a tap down a street picks it) */ __run.walkDown(w, { x: p.x, y: p.y, id: 1 }); __run.walkUp(w, { x: p.x, y: p.y, id: 1 }); }
+          const r = window.__lc.sim(1 / 15, false); for (const k in a) a[k] += r[k];
+          const c = __run.choiceOpen(e); if (c && open == null) open = t; if (!c && open != null && shut == null) shut = t;
+          if (c && w.active === e && Math.floor(t * 3) !== Math.floor((t - 1 / 15) * 3)) { // the bright button = what the countdown names
+            const seen = []; const orig = ui.button; ui.button = function (cx, o) { seen.push(o); return orig.call(this, cx, o); };
+            const ft = ui.fillText; try { __run.walkDraw(ctx, w); } catch (err) { } ui.button = orig;
+            const bright = seen.filter(o => (o.id || '').startsWith('walk_') && o.id !== 'walk_end' && o.id !== 'walk_cam' && o.id !== 'walk_parkdone' && (o.style || 'primary') === 'primary');
+            const want = e.type === 'fork' ? e.opts[e.planned].label : e.type === 'friend' ? 'Wave bye' : e.type === 'gift' ? 'Not today' : 'Keep walking';
+            btnSeen++; if (bright.length !== 1 || bright[0].label !== want) btnBad++;
+          }
+          if (type === 'fork' && w.active === e && e.sign && open != null && t - open > 2.5) { // signpost and both street mouths on screen
+            signN++; const ok = onScr(e.sign.position.clone().setY(e.sign.position.y + 1.2)) && (e.arrows || []).length === 2 && e.arrows.every(m => onScr(m.position));
+            if (!ok) signOff++;
+          }
+          if (w.active !== e) gone = t;
+        }
+        return { type, open, choice: open == null ? null : +((shut ?? t) - open).toFixed(1), total: +(gone ?? t).toFixed(1), timedOut: !!e.timedOut, a, splash: w.res.splashes, lost: w.res.lost, missed: w.res.missed,
+          bondLoss: +Math.max(0, bond0 - w.res.bond).toFixed(2), ppLoss: Math.max(0, pp0 - w.res.pp), btnBad, btnSeen, signOff, signN };
+      }, { type, kind });
+      if (q.skip) { rows.push(`${type}: no moment (${q.skip})`); bad++; continue; }
+      const waits = q.open != null, ok = clean(q.a) && (!waits || !q.timedOut || (q.choice >= 8 && q.choice <= 10.5)) && q.total < 40 && !q.splash && !q.lost && !q.missed && !q.bondLoss && !q.ppLoss && !q.btnBad && (q.type !== 'fork' || (q.signN > 0 && q.signOff <= q.signN * 0.1));
+      if (!ok) bad++;
+      rows.push(`${type}: ${ok ? 'ok' : 'FAIL'} ${waits ? `asked, ${q.timedOut ? 'gave up after' : 'answered after'} ${q.choice}s,` : 'no question,'} over in ${q.total}s${q.btnSeen ? `, bright button wrong ${q.btnBad}/${q.btnSeen}` : ''}${q.signN ? `, signpost/streets off screen ${q.signOff}/${q.signN}` : ''}${q.splash ? ', SPLASH' : ''}${q.lost ? ', find LOST' : ''}${q.missed ? ', poop MISSED' : ''}${q.bondLoss ? ', bond -' + q.bondLoss : ''}${q.ppLoss ? ', pawprints -' + q.ppLoss : ''} ${tally(q.a)}`);
+    }
+    report('touched once, then left alone: nothing punished, choices wait 8-10 s, the bright button is the one the countdown picks, a fork shows its signpost and the arrow down each street', !bad, '\n      ' + rows.join('\n      '));
+  }
+  // P) walked back to the route (dropped across the road / far off): your dog's whole body stays inside the safe area
+  if (!args.only || args.only.includes('P')) {
+    const rows = []; let bad = 0;
+    for (const [kind, R] of [['across', null], ['across', 'AEHLHEA'], ['across', 'ACFIHEA'], ['across', 'ABDGHEA'], ['park', null], ['park', null], ['park', null]]) {
+      await page.evaluate((R) => window.__game.scene.debug.start(R ? R.split('') : undefined), R);
+      if (kind === 'park') await page.evaluate(() => window.__game.scene.debug.jump('park'));
+      await page.evaluate((k) => window.__lc.dropAt(k), kind);
+      const q = await page.evaluate(async () => {
+        const cfg = await import('/js/config.js'), w = window.__game.scene.debug.w; window.__pd = null;
+        const sf = { x0: cfg.W * 0.14, x1: cfg.W * 0.86, y0: 300, y1: cfg.H - 222 }, tol = 24;
+        let n = 0, out = 0, worst = 0, rjT = 0, back = false;
+        for (let i = 0; i < 15 * 50 && !back; i++) {
+          window.__lc.sim(1 / 15, false);
+          if (!w.rejoin) { if (rjT > 0) back = true; continue; }
+          rjT += 1 / 15; if (rjT < 1.5) continue; n++;
+          const H0 = w.d3.height || 0.4, pts = [w.d3.anchor('head', new THREE.Vector3()), w.d3.anchor('nose', new THREE.Vector3()), w.d3.anchor('tail', new THREE.Vector3()), w.dpos.clone()];
+          let o = 0; for (const p of pts) { const s = core.scr(p); if (s.behind) { o = 999; break; } o = Math.max(o, sf.x0 - s.x, s.x - sf.x1, sf.y0 - s.y, s.y - sf.y1); }
+          worst = Math.max(worst, o); if (o > tol) out++;
+        }
+        return { n, out, worst: Math.round(worst), back, rjT: +rjT.toFixed(1) };
+      });
+      const ok = q.n > 15 && q.out <= q.n * 0.03; if (!ok) bad++;
+      rows.push(`${kind}${R ? ' ' + R : ''}: ${ok ? 'ok' : 'FAIL'} walked back for ${q.rjT}s, dog past the safe area by > 24 px in ${q.out}/${q.n} frames (worst ${q.worst} px)`);
+    }
+    report('walked back: your dog stays whole inside the safe area', !bad, rows.join('; '));
   }
   // B) dropped on the far pavement / in the park, standing still
   for (const kind of ['across', 'park']) {
