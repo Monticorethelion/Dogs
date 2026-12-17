@@ -179,7 +179,10 @@ export function walkUpdate(w, dt) {
       if (e && w.prog >= e.s - (EV[e.type].pre || 0) && (w.prog >= (w.evGapS ?? -1) || w.t - (w.evGapT ?? -99) > 8)) {
         w.evI++;
         if (w.prog > e.s + 18 && !e.spotId && !e.fixed && e.type !== 'poop') { e.done = true; e.skipped = true; }
-        else { w.active = e; e.t = 0; e.started = true; if (!e.prepped) prep(w, e); EV[e.type].start && EV[e.type].start(w, e); }
+        // one chance meeting with a friend at a time: a random one soon after another is passed by (the sparkle spots you
+        // drew your route through and the regulars at places always happen)
+        else if (e.type === 'friend' && !e.spotId && !e.fixed && !e.cafe && w.t - (w.lastFriendT ?? -999) < 120) { e.done = true; e.skipped = true; }
+        else { w.active = e; e.t = 0; e.started = true; if (e.type === 'friend') w.lastFriendT = w.t; if (!e.prepped) prep(w, e); EV[e.type].start && EV[e.type].start(w, e); }
       }
     }
   }
@@ -218,7 +221,10 @@ export function walkUpdate(w, dt) {
   // ---- progress along the loop, distance costs ----
   const pr = w.path.project(w.dpos.x, w.dpos.z, w.prog - 10, w.prog + 22);
   w.offRoute = pr.d > 11 ? (w.offRoute || 0) + dt : 0; w.prD = pr.d;
-  if (pr.d < 9) w.prog = Math.max(w.prog, Math.min(w.total, pr.s));
+  // progress goes by your lane (the pavement line you walk), not the street's centre line: on an out-and-back loop both
+  // legs share a centre line, so the centre line alone can leap you onto the way back (then you'd seem off your lane)
+  { const o = { s: w.prog }, ld = laneDist(w, w.dpos.x, w.dpos.z, w.prog - 10, w.prog + 22, o);
+    if (ld < 3.2) w.prog = Math.max(w.prog, Math.min(w.total, o.s)); }
   const dm = Math.max(0, w.prog - w.lastProg) * DISP; w.lastProg = w.prog;
   const over = w.prog * DISP > w.P.range ? 2 : 1;
   w.res.energy -= w.P.cost * over * (w.hurry > 0 ? 1.5 : 1) * dm / 100; w.res.thirst -= 1.25 * dm / 100; w.res.fun += 1.4 * dm / 100;
@@ -260,9 +266,9 @@ function endEvent(w, e) {
 // steady pace. Moments still happen as you reach them; the ones you need to stop for (a great smell, a dig spot, a
 // friend, a choice) pause the walk where they hold you, and the rest you walk on through. Your finger always wins:
 // drag, hold or tap to explore (free roam); let go and, after a short breather, you're walked back to the route and on.
-const ROAM_GRACE = 0.8;  // s after reaching where you tapped (or dragged you on to) before the route takes over again
+const ROAM_GRACE = 2.5;  // s after reaching where you tapped (or dragged you on to) before the route takes over again
 export const CHOICE_T = 9; // s a choice waits (park, bench, market, friend chat, which way) before it carries on for you
-const choiceT = (e) => (EV[e.type] && EV[e.type].choiceT) || CHOICE_T; // a moment can ask for less (a follow-up offer)
+const choiceT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return (typeof c === 'function' ? c(w, e) : c) || CHOICE_T; }; // a moment can ask for less (a follow-up offer)
 function autoWalk(w, dt) {
   const e = w.active;
   if (w.leadByPlayer && !w.leadTo) { w.leadByPlayer = false; w.roamEnd = w.t; } // got where you tapped
@@ -308,8 +314,8 @@ export function choiceOpen(e) {
 }
 function choiceTimeout(w, e, dt) {
   if (!choiceOpen(e)) { e.chT = 0; return; }
-  if (!w.fingerLead) e.chT = (e.chT || 0) + dt;
-  if (e.chT < choiceT(e)) return;
+  if (!w.fingerLead || e.type === 'fork') e.chT = (e.chT || 0) + dt; // (a fork's clock runs on while a held finger hasn't picked a street)
+  if (e.chT < choiceT(e, w)) return;
   e.timedOut = true;
   if (e.type === 'friend') { e.phase = 'bye'; e.at = e.t; }
   else if (e.type === 'fork') { if (takeFork(w, e, e.planned, false, e.planned !== e.nose)) e.finish = true; } // the nose's way: still a nose bonus
@@ -1517,7 +1523,7 @@ function maybeFork(w, force = false) {
     f.dirs = f.opts.map(o => { const q = town.edgePoint(o.path[0], o.path[1], 0.2), p = toWorld(q.x, q.y), dx = p.x - c.x, dz = p.z - c.z, l = Math.hypot(dx, dz) || 1; return { x: dx / l, z: dz / l }; });
     const fr = frameAt(w, s - 3), sp = V(c.x + fr.nx * 4.7, 0, c.z + fr.nz * 4.7); sp.y = w.world.groundY(sp.x, sp.z);
     f.sign = w.props.signpost(f.opts.map(o => o.label), f.dirs.map(d => Math.atan2(d.x, d.z))); f.sign.position.copy(sp);
-    Object.assign(f, { type: 'fork', t: 0, started: true });
+    Object.assign(f, { type: 'fork', t: 0, t0: w.t, started: true });
     w.active = f; w.forks++; audio.play('whistle');
     return true;
   }
@@ -1706,12 +1712,12 @@ export function walkDraw(ctx, w) {
   const pad = drawPad(ctx, w, choice);
   if (choice) {
     // how long until it carries on by itself
-    const left = Math.max(0, choiceT(e) - (e.chT || 0)), cy = pad.chY + pad.chH + 12, cw = pad.x1 - pad.x0;
+    const left = Math.max(0, choiceT(e, w) - (e.chT || 0)), cy = pad.chY + pad.chH + 12, cw = pad.x1 - pad.x0;
     {
-      const what = e.type === 'fork' ? `Taking ${e.opts[e.planned].label}` : 'Carrying on';
+      const what = e.type === 'fork' ? `Staying on your route: ${e.opts[e.planned].label}` : 'Carrying on';
       text(ctx, left > 0.5 ? `${what} in ${Math.ceil(left)}...` : `${what}...`, pad.x0 + cw / 2, cy + 10, { size: 15, color: PAL.cocoa });
       ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, pad.x0 + 20, cy + 26, cw - 40, 8, 4); ctx.fill();
-      ctx.fillStyle = PAL.sky; roundRect(ctx, pad.x0 + 20, cy + 26, Math.max(8, (cw - 40) * left / choiceT(e)), 8, 4); ctx.fill();
+      ctx.fillStyle = PAL.sky; roundRect(ctx, pad.x0 + 20, cy + 26, Math.max(8, (cw - 40) * left / choiceT(e, w)), 8, 4); ctx.fill();
     }
     const bw = (pad.x1 - pad.x0 - 10) / 2, bhh = pad.chH, y1 = pad.chY, xA = pad.x0, xB = pad.x0 + bw + 10;
     const two = (a, b) => { ui.button(ctx, { x: xA, y: y1, w: bw, h: bhh, size: 18, ...a }); ui.button(ctx, { x: xB, y: y1, w: bw, h: bhh, size: 18, style: 'secondary', ...b }); };

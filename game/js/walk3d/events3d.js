@@ -14,7 +14,7 @@ import { navPath, lineClear as footClear } from './nav.js';
 import { laneGoal, laneHint, followPath, walkTo, reachable } from './core.js';
 import { BAKER3D, BRAMBLE3D } from './people3d.js';
 import { wp, frameAt, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, countFriend, popItem, collectItem, loseItem, curNeeds, nameOf, dogNose, dogHead, flat, scr, V, onPave } from './core.js';
-import { WALK_U, PAVE_HW, ROAD_HW, KERB_U, inParkW, streetDist } from './world.js';
+import { WALK_U, PAVE_HW, ROAD_HW, KERB_U, JUNCTION_R, inParkW, streetDist } from './world.js';
 import { edgeKey } from '../walk/town.js';
 
 const SNIFF_FINDS = ['bottle_cap', 'button', 'pretty_rock', 'marble', 'acorn', 'feather'];
@@ -93,7 +93,7 @@ export const EV = {
         if (d > 1.6) { w.res.fun -= 1; floater(w, `${nameOf(w)} didn't get a proper sniff...`, null, PAL.terracotta); audio.play('whine'); return true; }
         setAct(w, 'sniff'); w.expr = 'curious'; w.look = e.pos;
         const letting = !(w.fingerLead && w.tens > 0.35);
-        if (letting) { e.meter = Math.min(1, e.meter + dt / 2.4); w.wag = 1; if (Math.floor(e.t * 1.3) !== Math.floor((e.t - dt) * 1.3)) floater(w, 'sniff sniff', e.pos, PAL.cocoa); }
+        if (letting) { e.meter = Math.min(1, e.meter + dt / ((w.touchT ?? -99) < w.t - e.t ? 1.7 : 2.4)); w.wag = 1; if (Math.floor(e.t * 1.3) !== Math.floor((e.t - dt) * 1.3)) floater(w, 'sniff sniff', e.pos, PAL.cocoa); }
         if (e.meter >= 1) {
           w.res.fun += 5; w.res.bond += 0.5; w.res.sniffs++; audio.play('success');
           floater(w, 'Best smell ever! +Fun', null, '#3c7a46'); hearts(w, 2);
@@ -123,7 +123,7 @@ export const EV = {
       e.tree = tree;
       const tx = e.cpos.x - tree.x, tz = e.cpos.z - tree.z, tl = Math.hypot(tx, tz) || 1, r = 0.2 * tree.s + 0.14;
       e.base = V(tree.x + tx / tl * r, tree.y ?? 0, tree.z + tz / tl * r); e.ang0 = Math.atan2(tx, tz);
-      w.prompt = `${sq ? 'A squirrel' : 'A cat'}! Press and drag back to hold the leash`; audio.play('bark'); e.braced = 0; e.tension = 0;
+      w.prompt = `${sq ? 'A squirrel' : 'A cat'}! Press and drag back to hold the leash`; audio.play('bark'); e.braced = 0; e.tension = 0; e.t0 = w.t;
       w.d3.bark && w.d3.bark(); floater(w, sq ? 'A squirrel!' : 'A cat!', e.cpos, PAL.terracotta);
     },
     meter: (w, e) => ({ label: e.braced > e.tension ? 'Holding steady...' : 'Leash strain!', v: Math.max(e.tension, e.braced / 0.9), col: e.braced > e.tension ? '#8cc77a' : PAL.coral }),
@@ -143,8 +143,11 @@ export const EV = {
       if (e.res) { if (e.t - e.resAt > 1.6) return true; w.look = c.position; return; }
       const goal = e.atTree ? e.base : c.position;
       attract(w, goal, 1, 0.3); w.expr = 'excited'; w.wag = 1; w.look = c.position; w.pullBoost = 1;
+      // hands off since it popped out: you hold the leash steady yourself after a moment (no "Good heel!" bonus, no drag)
+      const handsOff = (w.touchT ?? -99) < e.t0 && !w.fingerLead;
+      if (handsOff && ct > 1.4) { holdOwner(w); e.tension = Math.max(0, e.tension - dt); e.calm = (e.calm || 0) + dt; if (e.calm > 1.6) { e.res = 'held'; e.resAt = e.t; floater(w, 'Steady... you held the leash', null, PAL.cocoa); w.prompt = null; } return; }
       if (w.brace && w.tens > 0.2) { e.braced += dt; e.tension = Math.max(0, e.tension - dt); }
-      else if (w.tens > 0.4) e.tension += dt / 2.2;
+      else if (w.tens > 0.4) e.tension += dt / (handsOff ? 1e9 : 2.2);
       if (e.braced > 0.9) { e.res = 'heel'; e.resAt = e.t; w.res.bond += 1; w.res.heel++; w.res.pp += 1; audio.play('success'); floater(w, 'Good heel!', null, '#3c7a46'); hearts(w, 2); w.prompt = null; }
       else if (e.tension >= 1) { e.res = 'dragged'; e.resAt = e.t; w.res.bond -= 1; w.res.dragged++; w.shake = 0.6; audio.play('yip'); w.yank = 1.2; floater(w, `Whoa! ${nameOf(w)} is walking YOU!`, null, PAL.terracotta); w.prompt = null; }
       else if (ct > 5.5) { e.res = 'gone'; e.resAt = e.t; floater(w, 'Up the tree it went...', null, PAL.cocoa); w.prompt = null; }
@@ -225,7 +228,7 @@ export const EV = {
         holdOwner(w); w.expr = 'excited'; w.wag = 1; w.look = e.pos;
         setAct(w, e.digT > 0 ? 'dig' : 'sniff'); if (e.digT > 0) e.digT -= dt;
         if (e.digT > 0 && Math.random() < dt * 16) digDirt(w, 2);
-        if (e.t - e.at > ((w.touchT ?? -99) < w.t - e.t ? 2.5 : 4) && e.digs < 3) { e.digs += dt * 1.4; e.digT = 0.3; } // nobody taps: the dog digs it up on its own
+        { const ho = (w.touchT ?? -99) < w.t - e.t; if (e.t - e.at > (ho ? 1.2 : 4) && e.digs < 3) { e.digs += dt * (ho ? 2.2 : 1.4); e.digT = 0.3; } } // nobody taps: the dog digs it up on its own
         if (e.digs >= 3) {
           e.phase = 'wait'; w.props.remove(e.spot); e.spot = null;
           popItem(w, e, e.item, e.pos.clone().setY(e.pos.y + 0.05), inFront(w, 0.8).lerp(w.opos, 0.25));
@@ -278,8 +281,12 @@ export const EV = {
         if (o.got) { e.gotAt = e.gotAt ?? e.t; if (e.t - e.gotAt > 0.7) { if (e.market) { e.phase = 'ask'; w.prompt = null; return; } return true; } return; }
         o.effLife = itemLife(w, o);
         if (o.landed && w.t - o.landAt > o.effLife && !o.eaten) {
-          o.eaten = true; o.got = true; w.props.remove(o.m); w.res.fun += 2; w.res.eaten++; audio.play('eat'); setAct(w, 'eat');
-          floater(w, `${nameOf(w)} gobbled it first!`, null, PAL.terracotta); w.prompt = null; e.gotAt = e.t;
+          if ((w.touchT ?? -99) < o.born) { // hands off: you catch it yourself (a treat for later), no tap bonus
+            collectItem(w, o); w.res.pp -= 1; floater(w, 'You caught it! Tap it yourself next time for a bonus', null, PAL.cocoa); w.prompt = null; e.gotAt = e.t;
+          } else {
+            o.eaten = true; o.got = true; w.props.remove(o.m); w.res.fun += 2; w.res.eaten++; audio.play('eat'); setAct(w, 'eat');
+            floater(w, `${nameOf(w)} snapped it up first! Yum`, null, PAL.cocoa); w.prompt = null; e.gotAt = e.t;
+          }
         }
         return;
       }
@@ -346,14 +353,15 @@ export const EV = {
       e.k = new Npc(w, e.npc, { dog: neighbourDog(e.npc, game.now()), at, yaw: Math.atan2(-f.tx, -f.tz) }); w.npcs.push(e.k);
       e.known = (game.state.walk.friends[e.npc.id] || 0) > 0;
     },
-    start(w, e) { e.phase = 'approach'; },
+    start(w, e) { e.phase = 'approach'; e.t0 = w.t; },
+    choiceT: (w, e) => ((w.touchT ?? -99) < e.t0 ? 3.5 : 9), // hands off the whole time: a short hello, then on you go
     hint: (w, e) => (e.phase === 'chat' && !e.petted ? null : null),
     bubble: (w, e) => (e.phase === 'chat' ? { at: e.k.p.head(_w), msg: `${e.npc.name}: "${e.known ? e.npc.lines[1] : e.npc.lines[0]}"` } : e.phase === 'sniff' && e.t - e.at > 0.6 ? { at: e.k.p.head(_w), msg: `Aww, ${e.k.d3 ? e.npc.dog.name : ''} says hello!`, small: true } : null),
     update(w, e, dt) {
       const k = e.k, nd = k.dpos;
       if (e.phase === 'approach') {
         const gap = flat(w.dpos, nd), meet = (w.d3.length || 0.5) * 0.55 + (k.d3.length || 0.5) * 0.55 + 0.1;
-        if (gap > meet + 0.2) { k.goto(w.dpos.clone().lerp(k.pos, 0.55), 1.5); k.dogGoto(w.dpos, 2.2); } else { k.goto(null); }
+        if (gap > meet + 0.2) { const ho = (w.touchT ?? -99) < e.t0; k.goto(w.dpos.clone().lerp(k.pos, 0.55), ho ? 1.9 : 1.5); k.dogGoto(w.dpos, ho ? 2.6 : 2.2); } else { k.goto(null); }
         if (gap < 7) { attract(w, nd, 0.5, 0.1); w.look = nd; w.expr = 'excited'; w.wag = 1; k.d3.setWag(1); }
         if (gap < meet + 0.25) { e.phase = 'sniff'; e.at = e.t; audio.play('yip'); k.goto(null); e.mid = w.dpos.clone().lerp(nd, 0.5); e.r = Math.max(0.3, flat(w.dpos, nd) / 2); onPave(w, e.mid, 0.6 + e.r); e.a0 = Math.atan2(w.dpos.x - e.mid.x, w.dpos.z - e.mid.z); e.r = Math.max(0.3, flat(w.dpos, nd) / 2); }
         else if (e.t > 30) return true;
@@ -368,7 +376,7 @@ export const EV = {
         k.dogGoto(V(e.mid.x - Math.sin(a) * e.r, 0, e.mid.z - Math.cos(a) * e.r), 1.2);
         w.look = k.d3.anchor(st > 1 ? 'tail' : 'nose', _w); setAct(w, st > 1 ? 'stand' : 'sniff'); k.setAct(st > 1 ? 'stand' : 'sniff'); k.dFace = w.dpos;
         w.expr = 'curious'; w.wag = 1;
-        if (st > 2.6) { e.phase = 'chat'; e.at = e.t; hearts(w, 3); audio.play('bark'); k.dogGoto(null); k.dFace = null; w.dogPin = null; k.setAct('sit'); }
+        if (st > ((w.touchT ?? -99) < e.t0 ? 2.0 : 2.6)) { e.phase = 'chat'; e.at = e.t; hearts(w, 3); audio.play('bark'); k.dogGoto(null); k.dFace = null; w.dogPin = null; k.setAct('sit'); }
         return;
       }
       if (e.phase === 'chat') {
@@ -572,12 +580,23 @@ export const EV = {
   // ---------------------------------------------------------------- a junction: choose the way (buttons, or just walk it)
   fork: {
     pre: 0, hint: () => null,
-    meter: (w, e) => ({ label: 'Which way? Tap a sign, or walk down a street', v: 1 - (e.chT || 0) / 9, col: PAL.sky }),
-    bubble: (w, e) => (e.t < 6 ? { at: dogHead(w, _w), msg: `Which way? ${nameOf(w)}'s nose says ${e.opts[e.nose].label}!`, small: true } : null),
+    // (one countdown only: the "Staying on your route: <planned> in N..." bar under the buttons; the planned way is highlighted)
+    bubble: (w, e) => (e.t < 6 ? { at: dogHead(w, _w), msg: e.nose === e.planned ? `${nameOf(w)}'s nose agrees: ${e.opts[e.nose].label}!` : `${nameOf(w)}'s nose says ${e.opts[e.nose].label}! Tap it to follow`, small: true } : null),
+    choiceT: (w, e) => ((w.touchT ?? -99) < e.t0 ? 6 : 9), // nobody touching: a shorter wait, then on along your route
     update(w, e, dt) {
-      w.expr = 'curious'; w.wag = 0.8;
+      w.expr = 'curious'; w.wag = 0.8; if (e.t0 == null) e.t0 = w.t - e.t;
+      if (!e.said) { e.said = true; w.prompt = 'Which way? Tap a sign, or walk down a street'; }
       const nosePt = e.dirs[e.nose]; w.look = V(e.node.x + nosePt.x * 6, e.node.y, e.node.z + nosePt.z * 6);
-      if (!w.fingerLead && !w.leadTo) attract(w, V(e.node.x + nosePt.x * 3, 0, e.node.z + nosePt.z * 3), 0.35, 0.2);
+      // wait on the kerb of the street you came along, never out in the junction: step back to it if the question
+      // caught you on the road (e.stageAt is where; the camera frames both streets from there)
+      if (!e.stageAt) {
+        const sa = wp(w, e.s - (JUNCTION_R + 2.4), WALK_U); w.clampW(sa); sa.y = w.world.groundY(sa.x, sa.z); e.stageAt = sa;
+        e.needStage = Math.hypot(w.opos.x - e.node.x, w.opos.z - e.node.z) < JUNCTION_R + 1.2 || w.world.nearestStreet(w.opos.x, w.opos.z, {}).d < KERB_U;
+        e.dogAt = wp(w, e.s - JUNCTION_R - 1.3, WALK_U - 0.35); w.clampW(e.dogAt);
+      }
+      const yoursNow = w.fingerLead || (w.leadTo && !w.autoLead);
+      if (!yoursNow) { if (e.needStage) { if (walkTo(w, e, 'stageWay', e.stageAt, { r: 0.35 }) !== 'going') e.needStage = false; } else holdOwner(w); } // hands off: wait right here on the kerb
+      if (!yoursNow) attract(w, e.dogAt, 0.35, 0.2);
       // pointing down one of the streets (a finger on it, either pavement), or you walking off down it, picks it: the
       // street goes by where you point and where you are, never by where the dog's nose happens to be
       if (!e.keys) e.keys = e.opts.map(o => edgeKey(o.path[0], o.path[1]));
@@ -747,7 +766,7 @@ export const EV = {
         if (!e.judged && d < 3.4) {
           e.judged = true;
           if (e.calm) { w.res.bond += 1; w.res.pp += 1; hearts(w, 1); floater(w, 'So calm! Good dog', null, '#3c7a46'); audio.play('success'); }
-          else { w.yank = 0.7; oneShot(w, 'jump'); audio.play('yip'); w.d3.bark && w.d3.bark(); floater(w, `${name} yips at the cat!`, null, PAL.terracotta); e.hiss = e.t; }
+          else { w.yank = 0.7; oneShot(w, 'jump'); audio.play('yip'); w.d3.bark && w.d3.bark(); floater(w, `${name} yips at the cat!`, null, PAL.cocoa); e.hiss = e.t; }
           w.prompt = null;
         }
         if (e.hiss != null && e.t - e.hiss < 1.2) { e.c.scale.set(1.15, 1.25, 1.0); } else e.c.scale.setScalar(1);
