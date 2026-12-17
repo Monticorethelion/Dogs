@@ -117,8 +117,9 @@ export function makeCamBrain(world) {
       return Math.min(2, p);
     },
     // F: what must stay visible (the dog). Pull the lens in front of anything between it and F.
-    guard(camera, T, groundY, F = brain.focus || T) {
-      const C = camera.position, f = brain.clear(F, C);
+    // opts.noPull: never pull the lens in toward the dog (the steady walking view: blockers are cut away instead)
+    guard(camera, T, groundY, F = brain.focus || T, opts = null) {
+      const C = camera.position, noPull = !!(opts && opts.noPull), f = noPull ? 1 : brain.clear(F, C);
       let moved = false, k = 1;
       if (f < 1) {
         // never further than just in front of the obstacle (even if that means a close-up)
@@ -128,7 +129,7 @@ export function makeCamBrain(world) {
       const gy = groundY(C.x, C.z) + 0.35;
       if (C.y < gy) { C.y = gy; moved = true; }
       // never inside a tree crown: slide out of it (sideways, and down below it if that is closer)
-      for (const tr of near.trees) {
+      if (!noPull) for (const tr of near.trees) { // (the steady view: a crown at the lens is cut away, never a jump out of it)
         const s = tr.s, cy = (tr.y ?? 0) + (tr.kind === 1 ? 2.4 : 2.75) * s, R = (tr.kind === 1 ? 1.35 : 1.75) * s + 0.45;
         const dx = C.x - tr.x, dy = C.y - cy, dz = C.z - tr.z, d = Math.hypot(dx, dy, dz);
         if (d < R) { const q = R / Math.max(1e-3, d); C.x = tr.x + dx * q; C.z = tr.z + dz * q; C.y = cy + dy * q; moved = true; k = Math.min(k, 0.6); }
@@ -145,7 +146,8 @@ export function makeCamBrain(world) {
         if (ns.d > world.PAVE_HW - 0.1) { const top = groundY(C.x, C.z) + 1.55 + Math.min(1.2, (ns.d - world.PAVE_HW) * 0.5); if (C.y < top) { C.y = top; moved = true; k = Math.min(k, 0.75); } }
       }
       // pulled in close: aim at the dog itself so it stays in the middle of the shot
-      if (moved) { _a.copy(T).lerp(F, Math.min(1, (1 - k) * 1.6)); camera.lookAt(_a); camera.updateMatrixWorld(); }
+      if (moved && noPull) { camera.lookAt(T); camera.updateMatrixWorld(); }
+      else if (moved) { _a.copy(T).lerp(F, Math.min(1, (1 - k) * 1.6)); camera.lookAt(_a); camera.updateMatrixWorld(); }
       return f;
     },
   };
