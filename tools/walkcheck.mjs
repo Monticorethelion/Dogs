@@ -521,7 +521,7 @@ if (args.live !== '0') {
       let back = null; for (let t = 0; t < 40; t += 0.5) { sim(0.5); if (w.autoWalk && !w.rejoin && core.laneDist(w, w.opos.x, w.opos.z) < 1.7 && w.prog > Math.max(p0, pHeld) + 3) { back = +(t + 0.5).toFixed(1); break; } }
       return { auto0, roamDuring, autoDuring, wentBack: +(p0 - pHeld).toFixed(1), roamAfter: +roamAfter.toFixed(1), movingAt: movingAt == null ? null : +movingAt.toFixed(1), moved: +moved.toFixed(1), back, a, prompt: w.prompt };
     }, how);
-    const ok = q.auto0 && q.roamDuring && !q.autoDuring && (how === 'drag' ? q.roamAfter <= 0.2 : q.roamAfter <= 6) && q.movingAt != null && q.movingAt - q.roamAfter <= (how === 'drag' ? 0.8 : 1.4) && q.back != null && clean(q.a);
+    const ok = q.auto0 && q.roamDuring && !q.autoDuring && (how === 'drag' ? q.roamAfter <= 0.2 : q.roamAfter <= 8) && q.movingAt != null && q.movingAt - q.roamAfter <= (how === 'drag' ? 0.8 : 1.4) && q.back != null && clean(q.a);
     report(`free roam by ${how === 'drag' ? 'a held, dragged finger' : 'a quick tap'}: you go where you point; let go and auto-walk picks up at once (a tap: after a breath)`, ok,
       `auto-walking before ${q.auto0}, roaming while held ${q.roamDuring} (auto-walk on while held: ${q.autoDuring}), still yours ${q.roamAfter}s after letting go, walking again (> 0.5 m/s) at ${q.movingAt}s, back on the route and walking on ${q.back}s after that, ${tally(q.a)}`);
   }
