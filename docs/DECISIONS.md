@@ -1,0 +1,35 @@
+# Decisions
+
+These are only things Monti clearly decided. Proposals Monti didn't clearly approve are in [BACKLOG.md](BACKLOG.md).
+Dates are in UTC. Quotes are Monti's own words.
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-04 | Build DogGame as an original Android dog game with Nintendogs as the gameplay benchmark, plus growing up and fostering: "You are fostering the dogs you get. You get to choose when they move on to their forever homes or keep them for yourself." | Monti's founding brief. |
+| 2026-12-04 | Process: "Break the work into small pieces and fan out sub-agents", with "a separate critic sub-agent" per piece that compares blind against Nintendogs. "The critic must be harsh and never grade its own build." "Max loops at first is 3. Critic scores will be reviewed and additional loops offered if well below score benchmarks." | Monti's founding brief. |
+| 2026-12-04 | "Make sure we can update the game without having to uninstall/reinstall every time as well as keep running saves." | Monti's request. It's implemented as a fixed app id, one signing key, rising versionCode and save migrations. |
+| 2026-12-04 | Engine: plain JavaScript and canvas in an Android WebView shell, no third-party engine. | The cloud build machine can't install Unity or the Android SDK. GitHub Actions builds the APK. Monti asked to be told the engine, and was. |
+| 2026-12-04 | Stop the 2D fix loops and play the APK first (picked "Stop here" on the loop card). | The 2D scores were 6 to 8, and a 3D move was already planned. |
+| 2026-12-04 | Go 3D in steps: "Start with Three.js and work into unity if it calls for it later." Then on 12-04: "Let's move into 3D". | Monti wanted to try a 3D engine. Three.js keeps the existing game logic and saves. |
+| 2026-12-05 | For 3D: "fix loop 3 then rescore and pause again." This became the pattern: one loop, fresh critics, then pause for Monti. | Monti wants to check each step. |
+| 2026-12-05 | Logged the 3D fix list (jitter, tail clipping, room-item collisions, bigger room, smoothing pass, alongside grimace and walk camera). "No actions right now except to log these as future fixes." | Phone testing. "Slowing down the animations might have a good effect on the spazzy-ness." |
+| 2026-12-05 | "Let's do only step one for now. I'll check it before we move on to others." (jitter fix) | One fix at a time, each checked by Monti. |
+| 2026-12-06 | Grimace fix next ("Please do"). | Next on the list. |
+| 2026-12-06 | "Start on tail. We'll leave the mouth as a smaller fix for later while we get through the bigger ones" | Bigger fixes first. |
+| 2026-12-07 | Move the 2D screens to 3D next, with a plan first: "Let's do tricks first. Then stop so I can verify" | Monti chose the screens ahead of the rest of the fix list. |
+| 2026-12-08 | "Move on to contests" | Tricks checked. |
+| 2026-12-09 | "Merge it with the 3d on top like recommended" (PR 1, then PR 2 into main). | Make main the official copy. |
+| 2026-12-10 | Reduce Actions storage: delete old APK artifacts (keep the latest) and make artifacts expire sooner ("Yes please"). PR 3 (7-day expiry) was merged 2026-12-19 ("merge PR3"). | The account's artifact storage quota was full, so builds failed at upload. |
+| 2026-12-11 | APK delivery: "After a change is merged and its Android build passes on GitHub, run this on my PC (ZDesktop) through Remote Control: schtasks /run /tn \"Game APK sync\" ... Don't copy APKs by hand." Add a game by adding a line to `games.json`. Monti wanted "no timers, just triggered after changes are made." | APKs land in OneDrive Game Files automatically. |
+| 2026-12-16 | Walks: "Please fix both and ensure crosswalks are available in intersection points." (the street you could get stuck on, and the walk camera) | It was frustrating to be stranded across a road with no crossing. |
+| 2026-12-16 | Shop slowness fix: "Please go ahead" (cache greyed item art instead of filtering every frame, PR 5). | Phones ran hot in the shop. |
+| 2026-12-16 | Walks: "the path you select is followed be default ... camera generally in a fixed location except for when interactive things appear. Zooming out slightly during intersections ... Still want free roam ability ... Interactions should time out after some time if nothing is chosen and then move on along the path." | The camera was still rough and pulled you off line. |
+| 2026-12-17 | Merge the auto-walk and steady camera and sync the APK (picked "Merge and sync APK"). | Done in PR 7. |
+| 2026-12-19 | "Don't start making game changes at this moment, just document cleanup." | This docs cleanup. |
+
+## Engineering rules learnt along the way
+
+These are not Monti's decisions. They're kept because breaking them caused real bugs.
+
+- Never use `ctx.filter` in per-frame draws. It made the shop run 50 times slower. Cache the filtered art once.
+- In the headless harness, step `update(dt)` at 1/15 s, never with `timeScale = 0`.
