@@ -1,0 +1,62 @@
+# DogGame design: how it works now
+
+No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). For what's planned, see
+[BACKLOG.md](BACKLOG.md).
+
+## The game
+
+- **Portrait, touch only.** There's no microphone. Tricks are bound to drawn gestures, not voice.
+- **Fostering is the long-term goal.** New dogs arrive as fosters from Hazelbrook Rescue. The intro has Mari, the
+  foster coordinator, explain fostering and offer three candidates. When a dog is ready (bond, days in care, age,
+  care score and trick mastery), families apply with a match score. You choose a farewell to a forever home,
+  which later sends letters and photos, or adopt the dog yourself. Rules: `game/js/foster/logic.js`. Real-time
+  hooks: `game/js/foster-sim.js`.
+- **Growth.** One real day of care is one dog month. Stages are puppy (0), young dog (6 months), adult (12) and
+  senior (96). Source: `game/js/config.js`.
+- **Needs** (hunger, thirst, coat, energy, fun) decay on the real clock, even while the game is closed.
+- **Up to 3 dogs at home.** There are 10 breeds (mixed breed, retriever, corgi, shiba, dachshund, poodle, husky,
+  beagle, pug and sheepdog), each with several coats.
+
+## Screens
+
+| Screen | Look | What you do |
+|---|---|---|
+| Title and intro | 2D | Title hillside with your own dogs on Continue. The intro at Hazelbrook Rescue picks your first foster. |
+| Home | 3D | A cosy room. Pet (by body region), feed, water, treats, brush, bathe, play with toys (fetch, tug, squeaky), naps, poop clean-up. Neglected dogs hide and must be coaxed. Drag on the floor or walls to orbit the camera, pinch to zoom. |
+| Walks | 3D | Draw a loop on the map of Bramblewick. You and the dog then walk it automatically on a physical leash, with a steady camera. A drag or tap starts free roam. Moments happen along the way (poop, puddles, finds, friends, the café, the park, forks), and a choice left alone moves on after about 9 seconds. Every junction has a zebra crossing, and the game walks you back if you end up off the route. The camera zooms out at junctions when you're off the path. |
+| Trick School | 3D yard | 13 tricks. Teach in three steps (coax the pose with a treat, draw the sign, reward), then practise. Learnt signs also work outside the school. |
+| Contests | 3D | Disc Dash, Manners Showcase (obedience) and Clover Dash (agility), each with 5 classes, then a results podium. |
+| Shop | 2D | Market Lane: Bramble's Pantry, Velvet Ribbon, Burrow & Bloom, Mags' Swap & Sell cart for walk finds, a daily deal, and a bag. Dogs have two outfit slots, headwear and accessory. |
+| Foster centre | 2D | Your dogs and their readiness, offers, mailbox, alumni wall, family applications, farewells and adoption. |
+
+## How it's built
+
+- **Engine:** plain JavaScript ES modules on HTML5 canvas in `game/`, with no build step. The 3D parts use
+  Three.js, vendored in `game/vendor/three/`, drawn on a WebGL canvas under the 2D canvas. The 2D canvas stays
+  on top for the HUD, buttons and text.
+- **Android:** a thin WebView shell in `android/` packages `game/` as app assets.
+- **Art:** everything is procedural (code-built geometry and canvas-drawn textures). The only recordings are CC0
+  dog barks; see `game/sounds/LICENSES.md`. All other sound and music is synthesized.
+- **Phone budget per 3D scene:** under 120k triangles, under 150 draw calls, one shadow light (1024 map), and no
+  post-processing.
+
+## Updates, saves and APK delivery
+
+- **Updates install over the old app.** The app id `com.monti.doggame` never changes, every build is signed with
+  the same committed key, and versionCode rises with each CI run.
+- **Saves** live in the WebView's local storage. Save migrations in `game/js/state.js` upgrade old saves, and
+  old entries are never deleted.
+- **Builds:** GitHub Actions (`.github/workflows/android.yml`) builds the APK as the `DogGame-debug-apk`
+  artifact, which expires after 7 days.
+- **Delivery:** after a change is merged and main's Android build passes, `schtasks /run /tn "Game APK sync"`
+  is run on Monti's PC (ZDesktop). It copies the newest APK into `OneDrive\Documents\Game Files` and moves the
+  previous one to `Game Files\old`. Script and game list: `Game Files\apk-sync` (`Sync-Apks.ps1`, `games.json`).
+  Renaming the build artifact means updating `games.json` too.
+
+## Dev and test tools (`tools/`)
+
+- `shot.mjs`: Playwright screenshot harness. Example: `index.html?demo=basic&scene=home`. `?fresh` starts a new
+  game.
+- `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
+- `walkcam.mjs`, `camprobe.mjs`, `steadycam.mjs` (and their `_sum.py` helpers): walk camera probes.
+- Dev scenes: `scene=dog3d` (3D dog turntable) and `scene=gallery` (2D dog gallery).
