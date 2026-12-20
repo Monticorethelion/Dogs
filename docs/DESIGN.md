@@ -17,7 +17,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   thirst and coat are paced for a check-in about every 4 days: a typical dog cared for to full gets hungry,
   thirsty or dirty after 4 to 5 days (energetic puppies a little under 4). A dog left hungry or thirsty loses
   trust (bond) slowly, and after 10 hours of that it hides until coaxed. Rates: `DECAY_PER_HOUR` and
-  `BOND_LOSS_PER_HOUR` in `game/js/config.js`. Fun still drains in about a day.
+  `BOND_LOSS_PER_HOUR` in `game/js/config.js`. Fun still drains in about a day (Monti: "Fun is fine").
 - **Up to 3 dogs at home.** There are 10 breeds (mixed breed, retriever, corgi, shiba, dachshund, poodle, husky,
   beagle, pug and sheepdog), each with several coats.
 
