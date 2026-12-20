@@ -13,7 +13,11 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   hooks: `game/js/foster-sim.js`.
 - **Growth.** One real day of care is one dog month. Stages are puppy (0), young dog (6 months), adult (12) and
   senior (96). Source: `game/js/config.js`.
-- **Needs** (hunger, thirst, coat, energy, fun) decay on the real clock, even while the game is closed.
+- **Needs** (hunger, thirst, coat, energy, fun) decay on the real clock, even while the game is closed. Hunger,
+  thirst and coat are paced for a check-in about every 4 days: a typical dog cared for to full gets hungry,
+  thirsty or dirty after 4 to 5 days (energetic puppies a little under 4). A dog left hungry or thirsty loses
+  trust (bond) slowly, and after 10 hours of that it hides until coaxed. Rates: `DECAY_PER_HOUR` and
+  `BOND_LOSS_PER_HOUR` in `game/js/config.js`. Fun still drains in about a day.
 - **Up to 3 dogs at home.** There are 10 breeds (mixed breed, retriever, corgi, shiba, dachshund, poodle, husky,
   beagle, pug and sheepdog), each with several coats.
 
@@ -22,7 +26,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 | Screen | Look | What you do |
 |---|---|---|
 | Title and intro | 2D | Title hillside with your own dogs on Continue. The intro at Hazelbrook Rescue picks your first foster. |
-| Home | 3D | A cosy room. Pet (by body region), feed, water, treats, brush, bathe, play with toys (fetch, tug, squeaky), naps, poop clean-up. Neglected dogs hide and must be coaxed. Drag on the floor or walls to orbit the camera, pinch to zoom. |
+| Home | 3D | A cosy room. Pet (by body region), feed, water, treats, brush, bathe, play with toys (fetch, tug, squeaky), naps, poop clean-up. Neglected dogs hide and must be coaxed. Baths go scrub, rinse (the water lands where your finger touches the dog), shake, towel. Drag on the floor or walls to orbit the camera, pinch to zoom. |
 | Walks | 3D | Draw a loop on the map of Bramblewick. You and the dog then walk it automatically on a physical leash, with a steady camera. A drag or tap starts free roam. Moments happen along the way (poop, puddles, finds, friends, the café, the park, forks), and a choice left alone moves on after about 9 seconds. Every junction has a zebra crossing, and the game walks you back if you end up off the route. The camera zooms out at junctions when you're off the path. |
 | Trick School | 3D yard | 13 tricks. Teach in three steps (coax the pose with a treat, draw the sign, reward), then practise. Learnt signs also work outside the school. |
 | Contests | 3D | Disc Dash, Manners Showcase (obedience) and Clover Dash (agility), each with 5 classes, then a results podium. |

@@ -13,7 +13,9 @@ These are ideas, open questions and unbuilt plans. Nothing here is decided until
    draggable camera? Claude recommends yes, since that ask was about walks. The builder brief still says players
    can move the camera in rooms and walks.
 3. **Phone check of the Dec 17 auto-walk APK.** Monti's verdict is pending.
-4. **GitHub default branch.** It's still the old 2D branch `claude/project-thread-jrjd50`, not `main`, so the
+4. **Fun drain.** Hunger, thirst and dirt now last about 4 days (Dec 20), but fun still empties in about a day.
+   Fun doesn't cost trust, so it was left alone. Slow it too?
+5. **GitHub default branch.** It's still the old 2D branch `claude/project-thread-jrjd50`, not `main`, so the
    repo's front page shows the Dec 4 code. Switch it to main?
 
 ## Fix list still open (from Monti's Dec 5 list)

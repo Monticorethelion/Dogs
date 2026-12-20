@@ -390,6 +390,9 @@ export function createBath(env) {
   const lather = coatInstances(a, foamGeometry(), latherMat, FOAM_MAX);
   const streamMat = new THREE.MeshBasicMaterial({ color: '#bfe6fa', transparent: true, opacity: 0.45, depthWrite: false });
   const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 1, 12, 1, true), streamMat); stream.visible = false; scene.add(stream);
+  // where the water lands: a soft ring on the coat right under your finger, so you can see what you're rinsing
+  const splashMat = new THREE.MeshBasicMaterial({ color: '#7fc8f0', transparent: true, opacity: 0.55, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+  const splash = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 28), splashMat); splash.rotation.x = -Math.PI / 2; splash.renderOrder = 5; splash.visible = false; scene.add(splash);
   const from = { x: a.x, z: a.z };
   const bath = {
     kind: 'bath', spot: { x: T.x, z: T.z }, phase: 'enter', t: 0, progress: 0, rinseP: 0, blobs: [], cells: null, done: false, startClean: a.dog.needs.clean,
@@ -428,11 +431,28 @@ export function createBath(env) {
     localOf(h) { return h.point.clone().applyMatrix4(_m.copy(a.holder.matrixWorld).invert()); },
     pdown(p) {
       this.down = true; this.idleT = 0; this.last = null;
+      if (this.phase === 'rinseReady') this.rinse(); // all soapy: touching the dog starts the rinse (the Rinse button still works too)
       if (this.phase === 'rinse') { this.aimShower(p); return true; }
       const h = a.pick(p); this.hit = h; if (h) this.last = this.localOf(h);
       return true;
     },
-    aimShower(p) { const y = a.base + a.h * 1.7 + 0.12; const g = env.planePoint(p, y); if (g) { const w = ROOM.walk; this.nozzle = v3(clamp(g.x, T.x - 0.6, T.x + 0.6), y, clamp(g.z, T.z - 0.5, T.z + 0.5)); } },
+    // The water lands exactly where your finger touches the dog (the shower head hangs straight above that spot).
+    // Off the dog, it lands at the height of the dog's back under your finger, never far off on a plane overhead.
+    aimShower(p) {
+      const h = a.pick(p), g = h ? h.point : env.planePoint(p, a.base + a.h * 0.75); if (!g) return;
+      const x = clamp(g.x, T.x - 0.6, T.x + 0.6), z = clamp(g.z, T.z - 0.5, T.z + 0.5);
+      this.nozzle = v3(x, this.nozzleY(), z); this.land = h ? h.point.clone() : v3(x, a.base + a.h * 0.75, z);
+    },
+    nozzleY() { return a.base + a.h * 1.7 + 0.12; },
+    // with no finger down, the shower glides to the nearest foam left, slowly (the player still does most of it)
+    autoAim(dt) {
+      if (!this.nozzle || !this.blobs.length) return;
+      let best = null, bd = 1e9;
+      for (const l of this.blobs) { _v.copy(l.p).applyMatrix4(a.holder.matrixWorld); const d = Math.hypot(_v.x - this.nozzle.x, _v.z - this.nozzle.z) - l.r * 3; if (d < bd) { bd = d; best = _v.clone(); } }
+      const dx = best.x - this.nozzle.x, dz = best.z - this.nozzle.z, d = Math.hypot(dx, dz), step = Math.min(d, dt * 0.15);
+      if (d > 1e-4) { this.nozzle.x += dx / d * step; this.nozzle.z += dz / d * step; }
+      this.nozzle.y = this.nozzleY(); this.land = v3(this.nozzle.x, Math.max(best.y, a.base + a.h * 0.4), this.nozzle.z);
+    },
     pmove(p) {
       if (!this.down) return;
       if (this.phase === 'rinse') { this.aimShower(p); this.idleT = 0; return; }
@@ -497,11 +517,11 @@ export function createBath(env) {
       if (this.phase !== 'rinseReady') return;
       this.phase = 'rinse'; this.rinseT = 0; this.sprayT = 0; this.idleT = 0; env.sfx('splash');
       this.total = this.blobs.reduce((s, l) => s + l.r * l.r, 0) || 1;
-      a.chest(_v); this.nozzle = v3(_v.x, a.base + a.h * 1.7 + 0.12, _v.z);
+      a.chest(_v); this.nozzle = v3(_v.x, this.nozzleY(), _v.z); this.land = _v.clone();
     },
     shakeAmp() { const k = this.shakeT / 1.8; return k >= 1 ? 0 : Math.sin(Math.min(1, k * 1.25) * Math.PI) * (k < 0.15 ? k / 0.15 : 1); },
     shakeOff() {
-      this.phase = 'shake'; this.shakeT = 0; this.blobs = []; this.nozzle = null; a.squashImpulse(0.3);
+      this.phase = 'shake'; this.shakeT = 0; this.blobs = []; this.nozzle = null; this.land = null; a.squashImpulse(0.3);
       this.task.pose = 'shakeoff'; this.task.expression = 'excited';
       const n = a.dog;
       n.needs.clean = 100; n.stats.baths = (n.stats.baths || 0) + 1; n.bond = clamp(n.bond + 3 * (1 - n.bond / 130)); n.needs.fun = clamp(n.needs.fun + (shy ? 0 : 4));
@@ -544,31 +564,32 @@ export function createBath(env) {
         this.rinseT += dt; this.idleT += dt;
         a.chest(_v);
         if (this.down) this.sprayT = (this.sprayT || 0) + dt;
-        // let go for a while: the shower drifts slowly over the coat by itself (the player still does most of it)
-        if (!this.down && this.idleT > 3) { const k = (this.idleT - 3) * 0.45; this.nozzle = v3(_v.x + Math.sin(k * 1.7) * a.len * 0.45, a.base + a.h * 1.7 + 0.12, _v.z + Math.cos(k * 1.1) * a.rad * 0.6); }
+        // let go for a while: the shower glides to the nearest foam by itself
+        if (!this.down && this.idleT > 2.5) this.autoAim(dt);
         const n = this.nozzle;
         if (n) {
-          shower.position.copy(n); shower.rotation.set(0, 0, 0);
-          const sw = 0.11 * clamp(a.h / 0.35, 0.7, 1.5), late = this.rinseP > 0.85 ? 2 : 1, drift = !this.down && this.idleT > 3 ? 0.5 : 1;
+          n.y = this.nozzleY(); shower.position.copy(n); shower.rotation.set(0, 0, 0);
+          const sw = 0.09 * clamp(a.h / 0.35, 0.7, 1.5), late = this.rinseP > 0.8 ? 2 : 1, drift = !this.down ? 0.2 : 1;
           for (const l of this.blobs) {
             _v.copy(l.p).applyMatrix4(a.holder.matrixWorld);
             const dd = Math.hypot(_v.x - n.x, _v.z - n.z);
-            // foam only washes off where the stream actually lands (a few seconds of aiming over the whole coat);
-            // the run-off just beside the stream thins it a little
-            const k = dd < sw + l.r ? 0.012 : dd < sw * 2 ? 0.003 : 0;
+            // foam washes off quickly where the stream lands (about a second per patch); the run-off beside it
+            // thins it a little
+            const k = dd < sw + l.r ? 0.016 : dd < sw * 2 ? 0.003 : 0;
             l.r -= dt * k * late * drift * clamp(a.h / 0.35, 0.7, 1.5); if (k) l.p.y -= dt * 0.03;
             if (k > 0.01 && Math.random() < dt * 4) env.fx.spawn3('bubble', _v, { v: [R(-0.1, 0.1), R(-0.2, 0.1), R(-0.1, 0.1)], life: 0.8, size: R(12, 20) });
           }
           this.blobs = this.blobs.filter(l => l.r > 0.003);
           const left = this.blobs.reduce((s, l) => s + l.r * l.r, 0);
           this.rinseP = Math.max(this.rinseP, clamp(1 - left / this.total, 0, 1)); this.progress = this.rinseP;
-          const top = n.y - 0.03, bot = floorY + 0.1, len = Math.max(0.05, top - bot);
-          stream.visible = true; stream.scale.set(1, len, 1); stream.position.set(n.x, bot + len / 2, n.z);
-          for (let k = 0; k < 3; k++) env.fx.spawn3('drop', v3(n.x + R(-sw, sw), bot + 0.05, n.z + R(-sw, sw)), { v: [R(-0.8, 0.8), R(0.3, 0.9), R(-0.8, 0.8)], g: 7, floor: floorY + 0.12, life: 0.7, size: R(10, 16), color: '#bfe6fa' });
+          const top = n.y - 0.03, bot = this.land ? Math.min(top - 0.05, this.land.y) : floorY + 0.1, len = Math.max(0.05, top - bot);
+          stream.visible = true; stream.scale.set(sw * 0.7 / 0.06, len, sw * 0.7 / 0.06); stream.position.set(n.x, bot + len / 2, n.z);
+          splash.visible = true; splash.position.set(n.x, bot + 0.01, n.z); splash.scale.setScalar(sw * (1 + 0.08 * Math.sin(this.t * 14)));
+          for (let k = 0; k < 3; k++) env.fx.spawn3('drop', v3(n.x + R(-sw, sw) * 0.6, bot + 0.02, n.z + R(-sw, sw) * 0.6), { v: [R(-0.8, 0.8), R(0.3, 0.9), R(-0.8, 0.8)], g: 7, floor: floorY + 0.12, life: 0.7, size: R(10, 16), color: '#bfe6fa' });
           if (Math.random() < dt * 4) env.sfx('splash');
         }
-        if (this.rinseP >= 0.97 || !this.blobs.length || (this.sprayT || 0) > 14 || this.rinseT > 40) { this.rinseP = this.progress = 1; stream.visible = false; this.shakeOff(); }
-      } else stream.visible = false;
+        if (this.rinseP >= 0.95 || !this.blobs.length || (this.sprayT || 0) > 10 || this.rinseT > 30) { this.rinseP = this.progress = 1; stream.visible = splash.visible = false; this.shakeOff(); }
+      } else stream.visible = splash.visible = false;
       if (this.phase === 'shake') {
         this.shakeT += dt;
         const A = this.shakeAmp();
@@ -601,10 +622,10 @@ export function createBath(env) {
       const water = tub.userData.water; water.position.y = 0.28 + Math.sin(this.t * 3) * 0.003;
     },
     debugCells() {
-      if (this.phase === 'rinse') { // where to hold the shower: above each patch of foam, at the nozzle's height
-        const y = a.base + a.h * 1.7 + 0.12, pts = this.blobs.map(l => { _v.copy(l.p).applyMatrix4(a.holder.matrixWorld); const q = gfx.toLogical(v3(_v.x, y, _v.z)); return { x: q.x, y: q.y }; });
+      if (this.phase === 'rinse') { // where to hold your finger: on each patch of foam
+        const pts = this.blobs.map(l => { _v.copy(l.p).applyMatrix4(a.holder.matrixWorld); const q = gfx.toLogical(_v); return { x: q.x, y: q.y }; });
         if (pts.length) return pts;
-        a.chest(_v); return [-1, 1].map(s => { const q = gfx.toLogical(v3(_v.x + s * a.len * 0.4, y, _v.z)); return { x: q.x, y: q.y }; });
+        a.chest(_v); const q = gfx.toLogical(_v); return [{ x: q.x, y: q.y }];
       }
       return this.grid().map(c => { _v.copy(c.local).applyMatrix4(a.holder.matrixWorld); const q = gfx.toLogical(_v); return { x: q.x, y: q.y }; });
     },
@@ -623,7 +644,7 @@ export function createBath(env) {
       const p = pushOut(T.x + 0.1, T.z + 0.45 * ts, a.rad); a.x = p.x; a.z = p.z; a.hop(100);
     },
     dispose() {
-      for (const m of [tub, sponge, towel, shower, stream]) { scene.remove(m); disposeTree(m); }
+      for (const m of [tub, sponge, towel, shower, stream, splash]) { scene.remove(m); disposeTree(m); }
       a.holder.remove(lather); lather.geometry.dispose(); latherMat.dispose(); lather.dispose && lather.dispose();
     },
   };

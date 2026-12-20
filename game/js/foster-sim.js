@@ -80,7 +80,7 @@ function maybeShowMissed(state) {
   const tips = [
     'Fill the food and water bowls first, before anything else.',
     'Then sit with them: slow, gentle strokes rebuild trust.',
-    'Popping in once a day keeps bowls full and hearts happy.',
+    'Popping in every few days keeps bowls full and hearts happy.',
   ];
   ui.dialog({
     w: 500, h: 92 + 170 + 14 + rows.length * 46 + 6 + 168 + 118, title: '',

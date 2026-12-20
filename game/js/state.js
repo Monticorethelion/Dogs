@@ -1,5 +1,5 @@
 // Save data, real-time simulation, and dog helpers. This file is the shared data contract.
-import { STAGES, MS_PER_DOG_MONTH, DECAY_PER_HOUR } from './config.js';
+import { STAGES, MS_PER_DOG_MONTH, DECAY_PER_HOUR, BOND_LOSS_PER_HOUR } from './config.js';
 
 const KEY = 'doggame.save.v1';      // never rename: the save must survive app updates
 export const SAVE_VERSION = 2;
@@ -117,7 +117,7 @@ export function simulateTime(state, now) {
     // Neglect erodes bond slowly; trust never fully resets. Adopted dogs keep a higher floor.
     if (d.needs.hunger < 15 || d.needs.thirst < 15) {
       const floor = d.status === 'adopted' ? 40 : 15;
-      if (d.bond > floor) d.bond = Math.max(floor, d.bond - 0.5 * dtH);
+      if (d.bond > floor) d.bond = Math.max(floor, d.bond - BOND_LOSS_PER_HOUR * dtH);
     }
   }
   state.lastSim = now;
