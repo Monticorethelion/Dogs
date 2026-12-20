@@ -9,7 +9,9 @@ art, music or look.
 
 - **3D on main:** the dog, home, walks, tricks and contests.
 - **Still 2D:** the shop, fostering, and the title and intro screens.
-- **Latest change:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A
+- **Latest change (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
+  thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
+- **Before that:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A
   drag starts free roam, and choices nobody answers time out. The APK is in Game Files, and Monti's phone check
   is still pending.
 - **Last critic scores** (1 to 10, where 7 is on par with the reference): auto-walk 6, walk camera 7 (interactive

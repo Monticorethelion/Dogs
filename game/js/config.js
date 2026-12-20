@@ -17,4 +17,8 @@ export const STAGES = [
 ];
 
 // Needs decay per real hour (needs are 0..100, 100 = perfect).
-export const DECAY_PER_HOUR = { hunger: 6, thirst: 8, clean: 2.5, energy: -10 /* recovers */, fun: 5 };
+// Paced for a check-in about every 4 days (Monti, Dec 20): a typical dog fed, watered and bathed to full gets
+// thirsty (below 15) or dirty (below 25) after 4 to 5 days; the thirstiest energetic puppies just under 4.
+export const DECAY_PER_HOUR = { hunger: 0.75, thirst: 0.8, clean: 0.7, energy: -10 /* recovers */, fun: 5 };
+// Trust (bond) lost per hour while a dog is hungry or thirsty (below 15).
+export const BOND_LOSS_PER_HOUR = 0.25;
