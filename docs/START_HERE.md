@@ -5,25 +5,26 @@ from puppy to senior, teach tricks, go on walks and enter contests, and you choo
 forever home or stays with you. Nintendo's *Nintendogs* is the gameplay benchmark only. We don't copy its name,
 art, music or look.
 
-## Where it stands (Dec 19, 2026)
+## Where it stands (Dec 21, 2026)
 
 - **3D on main:** the dog, home, walks, tricks and contests.
 - **Still 2D:** the shop, fostering, and the title and intro screens.
 - **Latest change (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Before that:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A
-  drag starts free roam, and choices nobody answers time out. The APK is in Game Files, and Monti's phone check
-  is still pending.
+  drag starts free roam, and choices nobody answers time out. Monti checked it on a phone on Dec 21, and it
+  feels good.
 - **Last critic scores** (1 to 10, where 7 is on par with the reference): auto-walk 6, walk camera 7 (interactive
   moments 5.5), tricks 7, contests 6 to 6.5, dog motion 7, mouths 6, tails 5.5. See [archive/scores-3d.md](archive/scores-3d.md)
   for the history. The Dec 16 and 17 walk scores live only in this file and in [DECISIONS](DECISIONS.md).
 
-## Next 3 steps (suggested, waiting on Monti's pick)
+## Next 3 steps (nothing starts until Monti says go)
 
-1. Monti checks the Dec 17 auto-walk APK on a phone.
-2. Monti settles the open fix order (room size or collisions first, see [BACKLOG](BACKLOG.md)), then that fix
-   starts.
-3. Move the next 2D screen (fostering, shop, or title and intro) to 3D.
+1. Bigger home room (Monti's Dec 21 order: room size first).
+2. Dog vs room item collisions, fixed once in the bigger room.
+3. Switch GitHub's default branch to main, once Monti confirms (decided Dec 21, not done yet).
+
+After that: move the next 2D screen (fostering, shop, or title and intro) to 3D. See [BACKLOG](BACKLOG.md).
 
 ## Links
 
