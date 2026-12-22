@@ -48,7 +48,7 @@ export class Actor3D {
     this.lookOverride = null; this.lookOverrideT = 0;
     this.carry = null; this.carryMesh = null; this.carryLoose = false;
     this._act = null; this._expr = null; this._wag = -1; this._dirty = -1; this.lastLook = null;
-    this.noFloorClamp = false; this.swerve = 0; this.swerveT = 0; this.stuck = 0; this._px = x; this._pz = z;
+    this.noFloorClamp = false; this.swerve = 0; this.swerveT = 0; this.turnV = 0; this.stuck = 0; this.yielding = false; this._px = x; this._pz = z;
     this.sync(0);
   }
   get h() { return this.d3.height || 0.3; }
@@ -118,7 +118,11 @@ export class Actor3D {
         if (!t.free) { const w = ROOM.walk; tx = clamp(tx, w.x0 - 0.15, w.x1 + 0.15); tz = clamp(tz, w.z0 - 0.15, w.z1 + 0.15); }
         const opts = { skip: solidSkip(this), extra: world.extra };
         if (t.type === 'goto' && !t.free && !t.noAvoid) { // a spot this body fits in (picked once; asked again if the walk is retargeted)
-          if (!t.fit || t.fit.fx !== t.x || t.fit.fz !== t.z) t.fit = { fx: t.x, fz: t.z, ...standSpot(tx, tz, this.len, opts) };
+          if (!t.fit || t.fit.fx !== t.x || t.fit.fz !== t.z) {
+            // and not where another dog stands or is heading
+            const taken = (world.actors || []).filter(o => o !== this).map(o => ({ k: 'dog', x: o.cur && o.cur.fit ? o.cur.fit.x : o.x, z: o.cur && o.cur.fit ? o.cur.fit.z : o.z, r: o.rad }));
+            t.fit = { fx: t.x, fz: t.z, ...standSpot(tx, tz, this.len, { skip: opts.skip, extra: taken.concat(world.extra || []) }) };
+          }
           tx = t.fit.x; tz = t.fit.z;
         }
         const d = Math.hypot(tx - this.x, tz - this.z);
@@ -128,22 +132,24 @@ export class Actor3D {
         const sp = this.walkSpeed * (run ? 2.6 : 1) * (t.speedMul || 1) * (n.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
         const stop = typeof t.stop === 'function' ? t.stop(this) : (t.stop ?? 0.06);
         if (d > stop) {
-          this.swerve += ((d > 0.25 ? this.swerveT : 0) - this.swerve) * Math.min(1, dt * 8); // bending round another dog (home.js steer)
+          this.swerve += ((d > 0.25 ? this.swerveT : 0) - this.swerve) * Math.min(1, dt * 6); // bending round another dog (home.js steer)
           const want = Math.atan2(dx, dz) + this.swerve, diff = wrap(want - this.heading);
-          this.heading += clamp(diff, -7 * dt, 7 * dt);
+          this.turnV += (clamp(diff * 9, -7, 7) - this.turnV) * Math.min(1, dt * 14); // eases into and out of a turn
+          this.heading += this.turnV * dt;
           // it goes where it is facing: turning round first, then curving in, instead of sliding sideways
           const left = wrap(want - this.heading), align = d < 0.12 ? Math.max(0.3, Math.cos(left)) : Math.max(0, Math.cos(left)) ** 2;
           const dir = d < 0.12 ? want : this.heading + clamp(left, -0.2, 0.2);
           this.speed = Math.min(sp, this.speed + sp * 3 * dt, Math.max(0.15, d * 3));
+          if (this.yielding) this.speed = Math.max(this.speed - sp * 6 * dt, sp * 0.1);
           const step = Math.min(dw, this.speed * align * dt);
           this.x += Math.sin(dir) * step; this.z += Math.cos(dir) * step;
           this.moving = true;
           // blocked (usually by another dog): it squeezes past (home.js steer), and a dog that was only strolling thinks of something else
-          this.stuck = Math.max(0, this.stuck + (Math.hypot(this.x - this._px, this.z - this._pz) < sp * dt * 0.25 && Math.abs(left) < 1 ? dt : -dt * 2)); this._px = this.x; this._pz = this.z;
-          if (this.stuck > 1.5 && t.type === 'goto' && !t.tag && !t.noAvoid) t.done = true;
+          this.stuck = Math.max(0, this.stuck + (!this.yielding && Math.hypot(this.x - this._px, this.z - this._pz) < sp * dt * 0.25 && Math.abs(left) < 1 ? dt : -dt * 2)); this._px = this.x; this._pz = this.z;
+          if (this.stuck > 1 && !t.noAvoid && (!t.tag || t.tag === 'play' || t.tag === 'park')) t.done = true;
           if (t.type === 'goto' && t.age > (t.giveUp ??= Math.max(12, d / sp * 1.8 + 4))) t.done = true; // stuck: long enough for a slow puppy to cross the whole room
         } else {
-          this.speed = 0; this.stuck = 0;
+          this.speed = 0; this.stuck = 0; this.turnV = 0;
           if (t.type === 'goto') t.done = true;
           else pose = t.waitPose || 'stand';
           if (t.face != null) faceT = this.faceAngle(t.face, world);
@@ -204,7 +210,7 @@ export class Actor3D {
     if (!dt && dt !== 0) return;
     const act = this.moving ? 'stand' : this.pose;
     if (act !== this._act) { this._act = act; d3.setAction(act, { loop: !ONESHOT.has(act) }); }
-    d3.setSpeed(this.moving ? this.speed : 0);
+    d3.setSpeed(this.moving && this.stuck < 0.3 ? this.speed : 0); // no running on the spot
     { // no idle fidgets (sitting / lying down by itself) while it is being groomed, bathed, held or played with
       const tg = this.cur && this.cur.tag, idle = !(tg && SCRIPTED.has(tg));
       if (idle !== this._idleOn) { this._idleOn = idle; if (d3.setIdle) d3.setIdle(idle); }

@@ -1101,31 +1101,41 @@ export const home = {
     const pinned = a => a.pose === 'sleep' || a.isDoing('held') || a.isDoing('near') || a.isDoing('eat') || a.isDoing('drink') || a.isDoing('tug') || a.isDoing('groom') || a.isDoing('bath') || a.noFloorClamp || (a.cur && a.cur.noAvoid);
     let worst = 0;
     // 1) look ahead: a walking dog curves around anyone in its path (sleepers get a wider berth)
+    const passing = this._passing ??= new Map(); // which way two dogs agreed to pass, kept until they are past each other
+    for (const [k, v] of passing) if ((v.t -= dt) <= 0) passing.delete(k);
     for (const p of list) {
-      p.swerveT = 0;
+      p.swerveT = 0; p.yielding = false;
       if (!p.moving || p.noFloorClamp) continue;
       const hx = Math.sin(p.heading), hz = Math.cos(p.heading);
       for (const q of this.list) {
         if (q === p) continue;
         const dx = q.x - p.x, dz = q.z - p.z, ahead = dx * hx + dz * hz;
-        const look = p.rad + q.rad + 0.35 + p.speed * 0.4;
+        const headOn = q.moving && hx * Math.sin(q.heading) + hz * Math.cos(q.heading) < -0.3;
+        const look = p.rad + q.rad + 0.35 + p.speed * 0.4 + (headOn ? 0.4 : 0);
         if (ahead <= 0 || ahead > look) continue;
         const side = dx * hz - dz * hx, clear = p.rad + q.rad + (q.pose === 'sleep' ? 0.12 : 0.04);
         if (Math.abs(side) >= clear) continue;
         const goal = p.cur && p.cur.type === 'goto' ? p.cur : null;
         if (goal && Math.hypot(goal.x - q.x, goal.z - q.z) < q.rad * 0.5) continue; // walking up to that dog on purpose
-        let dir = side > 0 ? -1 : 1; // the free side, unless furniture or a wall is there
-        const shut = sd => { const h = p.heading + sd * 0.8, o = bodyPush(p.x + Math.sin(h) * 0.35, p.z + Math.cos(h) * 0.35, h, p.len, { skip: solidSkip(p) }); return Math.hypot(o.x, o.z) > 0.03; };
-        if (shut(dir) && !shut(-dir)) dir = -dir;
+        // the free side, unless furniture or a wall is there for either of them; both keep to the side once chosen
+        const key = headOn ? [p.dog.id, q.dog.id].sort().join() : p.dog.id + '>' + q.dog.id; let pass = passing.get(key);
+        if (!pass) {
+          const shut = (a, sd) => { const h = a.heading + sd * 0.8, o = bodyPush(a.x + Math.sin(h) * 0.35, a.z + Math.cos(h) * 0.35, h, a.len, { skip: solidSkip(a) }); return Math.hypot(o.x, o.z) > 0.03; };
+          const blocked = sd => shut(p, sd) + (headOn ? shut(q, sd) : 0), free = side > 0 ? -1 : 1, l = blocked(free), r = blocked(-free);
+          passing.set(key, pass = { dir: r < l ? -free : free, tight: headOn && l + r > 0, t: 0.5, wait: 0 });
+        }
+        pass.t = 0.5; const dir = pass.dir;
+        // in a tight place one of them waits for the other to come through
+        if (pass.tight && pass.wait < 1.5 && !pinned(p) && (pinned(q) || this.list.indexOf(p) > this.list.indexOf(q))) { p.yielding = true; pass.wait += dt; }
         const near = 1 - ahead / look, over = clear - Math.abs(side);
-        p.swerveT = clamp(p.swerveT + dir * Math.atan2(over, Math.max(0.15, ahead - q.rad)) * Math.min(1, near * 2), -1.2, 1.2); // it turns to go round, it does not slide
+        p.swerveT = clamp(p.swerveT + dir * Math.atan2(over, Math.max(0.15, ahead - q.rad)) * Math.min(1, near * 3), -1.2, 1.2); // it turns to go round, it does not slide
         const k = Math.min(over, near * 0.3 * dt); p.x += hz * dir * k; p.z -= hx * dir * k;
       }
     }
     // 2) hard separation
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
       const p = list[i], q = list[j], fp = !pinned(p), fq = !pinned(q);
-      const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001, need = (p.rad + q.rad) * (Math.max(p.stuck, q.stuck) > 0.5 ? 0.6 : 1);
+      const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001, need = (p.rad + q.rad) * (Math.max(p.stuck, q.stuck) > 1 ? 0.75 : 1);
       if (d >= need) continue;
       worst = Math.max(worst, 1 - d / need);
       let wp = fp && fq ? 0.5 : fp ? 1 : fq ? 0 : 0.5; if (fp && fq && p.moving !== q.moving) wp = p.moving ? 0.8 : 0.2;

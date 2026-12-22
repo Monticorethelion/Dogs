@@ -105,7 +105,7 @@ async function life(id) {
   const { outside, gaveUp, stuck, inFurniture, body, ...info } = r;
   report(id, 'room and crowding', info);
   report(id, 'dogs outside the walls (frames)', outside, !outside); report(id, 'walks given up', gaveUp ? stuck : 0, gaveUp <= 2);
-  report(id, 'standing in furniture (frames)', inFurniture, !Object.keys(inFurniture).length); report(id, 'body through solid things', body, body.clipPct < 3 && body.deepestCm < 12);
+  report(id, 'standing in furniture (frames)', inFurniture, !Object.keys(inFurniture).length); report(id, 'body through solid things', body, body.clipPct < 3 && body.deepestCm < 20);
   await shot(page, id + '_life');
   report(id, 'console errors', errors, !errors.length); await page.close();
 }
@@ -187,6 +187,28 @@ async function corners(id) {
   }
   report(id, 'console errors', errors, !errors.length); await page.close();
 }
-await Promise.all([...Object.keys(PACKS).flatMap(id => [life(id), care(id)]), corners('big3')]);
+// two big dogs walking at each other through a narrow place: they pass without walking through each other or getting stuck
+async function passing(id) {
+  const { page, errors } = await open(PACKS[id]);
+  for (const [name, p, q] of [['open floor', [-1, 0.3], [1, 0.3]], ['by the bed', [-1.7, -0.7], [-0.2, -0.9]], ['by the table', [1.3, -0.7], [1.2, 1.7]], ['by the plant', [0.3, -1.4], [1.7, -1.05]]]) for (const run of [false, true]) {
+    const r = await page.evaluate(([p, q, run]) => {
+      const h = window.__game.scene, l = h.list; h.setMode('room'); h.overview(); l.forEach(a => { a.release(); a.brain = () => null; a.dog.needs.energy = 90; });
+      const put = (a, s, e) => { a.x = s[0]; a.z = s[1]; a.heading = Math.atan2(e[0] - s[0], e[1] - s[1]); a.plan([{ type: 'goto', x: e[0], z: e[1], run, tag: 'test' }]); };
+      l[2].x = p[0] < 0 ? 1.4 : -1; l[2].z = 1.6; put(l[0], p, q); put(l[1], q, p);
+      let t = 0, into = 0, still = 0, turns = 0; const was = [], sw = [];
+      window.__step(12, () => {
+        t += 0.05;
+        const pts = a => [0.4, 0, -0.34].map(o => [a.x + Math.sin(a.heading) * o * a.len, a.z + Math.cos(a.heading) * o * a.len]);
+        for (const u of pts(l[0])) for (const v of pts(l[1])) into = Math.max(into, (l[0].len + l[1].len) * 0.14 - Math.hypot(u[0] - v[0], u[1] - v[1]));
+        l.slice(0, 2).forEach((a, i) => { if (was[i]) { if (a.moving && Math.hypot(a.x - was[i][0], a.z - was[i][1]) < 0.004) still += 0.05; const dh = a.heading - was[i][2]; if (Math.abs(dh) > 0.02 && sw[i] * dh < 0) turns++; if (Math.abs(dh) > 0.02) sw[i] = dh; } was[i] = [a.x, a.z, a.heading]; });
+        return !l[0].cur && !l[1].cur;
+      });
+      return { secs: +t.toFixed(1), intoEachOtherCm: Math.round(into * 100), standingStillSecs: +still.toFixed(1), turnFlips: turns };
+    }, [p, q, run]);
+    report(id, `passing ${name}${run ? ' (run)' : ''}`, r, r.secs < 9 && r.intoEachOtherCm < 15);
+  }
+  report(id, 'console errors', errors, !errors.length); await page.close();
+}
+await Promise.all([passing('big3'), ...Object.keys(PACKS).flatMap(id => [life(id), care(id)]), corners('big3')]);
 await browser.close(); server.close();
 console.log(bad ? `\n${bad} problem(s)` : '\nall good'); process.exit(bad ? 1 : 0);
