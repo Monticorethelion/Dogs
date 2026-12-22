@@ -124,7 +124,7 @@ export class Rig {
     this.fk();
     // (sculpted dogs: a folded hind leg carries its thigh out beside the flank, the round haunch of a sitting dog)
     if (this.L.sculpt) for (const i of [2, 3]) {
-      const l = P.legs[i], b = this.legs[i].idx[0], f = clamp01(((l.hk || 0) - 0.5) / 0.8), k = f * f * (3 - 2 * f), h = this.L.withers;
+      const l = P.legs[i], b = this.legs[i].idx[0], f = clamp01(((l.hk || 0) - 0.5) / 0.8), k = f * f * (3 - 2 * f) * clamp01(Math.cos(P.roll) * 2 - 1), h = this.L.withers;
       bs[b].position.copy(rp[b]).add(_t.set((i === 2 ? 1 : -1) * 0.055 * h * k, 0.02 * h * k, 0.05 * h * k)); bs[b].scale.set(1 + 0.12 * k, 1, 1 + 0.18 * k);
       this.mm[b].multiplyMatrices(this.mm[this.parent[b]], _m.compose(bs[b].position, bs[b].quaternion, bs[b].scale));
     }

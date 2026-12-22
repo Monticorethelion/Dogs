@@ -57,7 +57,7 @@ def age_of(P, age):
                     tuck=P['tuck'] + .035, rumpW=m('rumpW', .88), neck0=m('neck0', .86), neck1=m('neck1', .9), legF=m('legF', .96), legH=m('legH', .95), paw=m('paw', 1.16), stance=m('stance', .9), thigh=.9,
                     earL=m('earL', 1.10), eyeR=m('eyeR', 1.05), ruff=P['ruff'] * .45, britch=P['britch'] * .5, cheekFur=P['cheekFur'] * .6, bodyFur=P['bodyFur'] * .6)
     if age == 'senior':
-        return dict(H=m('H', .985), headY=P['headY'] - .035, chestW=m('chestW', 1.03), belly=.45, tuck=P['tuck'] - .04, thigh=.88, legH=m('legH', .93), loinD=m('loinD', 1.02), brow=m('brow', 1.1), eyeOpen=P['eyeOpen'] * .84, lip=P['lip'] * 1.15)
+        return dict(H=m('H', .985), headY=P['headY'] - .035, chestW=m('chestW', 1.03), belly=.45, tuck=P['tuck'] - .04, thigh=.88, legH=m('legH', .93), loinD=m('loinD', 1.02), brow=m('brow', 1.1), eyeOpen=P['eyeOpen'] * .95, eyeSlant=P['eyeSlant'] - .10, lip=P['lip'] * 1.15)
     raise KeyError(age)
 
 

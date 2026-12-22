@@ -85,7 +85,7 @@ export class Face {
     }
     // compose
     const pant = this.pant;
-    const lidU = clamp(s.lidU + ovLid + 0.16 * (this.D.sen || 0), -0.1, 1); // old dogs: heavier, droopier lids
+    const lidU = clamp(s.lidU + ovLid + (this.D.sculpt ? 0.05 : 0.16) * (this.D.sen || 0), -0.1, 1); // old dogs: heavier, droopier lids
     const blink = this.blink;
     const lidBase = (v) => clamp(Math.max(v, blink), -0.2, 1);
     const asym = s.asym || 0;
@@ -93,7 +93,7 @@ export class Face {
     P.lidUR = lidBase(P.lidUR + lidU + asym * 0.05);
     const ld = clamp(s.lidD + (blink * 0.3), 0, 1);
     P.lidDL = Math.max(P.lidDL, ld); P.lidDR = Math.max(P.lidDR, ld);
-    P.browL += s.brow + asym * 0.35; P.browR += s.brow - asym * 0.2; P.browIn += s.browIn;
+    P.browL += s.brow + asym * 0.35; P.browR += s.brow - asym * 0.2; P.browIn += s.browIn; if (this.D.sculpt) P.browIn += 0.28 * (this.D.sen || 0);   // (kind old eyes)
     const pantJaw = pant * (0.48 + 0.1 * Math.sin(T * TAU * 3.2));
     P.jaw = Math.max(P.jaw, (s.jaw + happyJaw) * (1 - 0.4 * shy), pantJaw, ovJaw) + (o.chew || 0);
     P.tongue = Math.max(P.tongue, Math.min(s.tongue, s.jaw * (this.D.sculpt ? 2.6 : 1.6)), pant, ovTongue);
