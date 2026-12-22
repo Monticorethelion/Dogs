@@ -13,7 +13,7 @@ BASE = dict(
     neck0=.165, neck1=.128, neckF=.92, chestW=.165, brisket=.485, BL=1.0, loinW=.128, loinD=.142, tuck=.655, rumpW=.142, rumpD=.150, croup=.035,
     belly=0., legF=1., legH=1., paw=1., stance=.122, stanceH=.118, elbow=.50, thigh=1., hockY=.265, toes=1.,
     ruff=0., ruffLow=0., britch=0., cheekFur=0., bodyFur=0., legFur=0., throat=0.,
-    smile=.072, browY=.105, jawW=1., jawL=1.,
+    flew=1., smile=.072, browY=.105, jawW=1., jawL=1.,
     ear='prick', earL=.40, earW=.27, earX=.165, earY=.165, earZ=-.075, earOut=.30, earBack=.10, earThick=.050,
     tail='sickle', tailL=.62, tailR0=.055, tailR1=.045, tailFluff=1.0, tailY=.0,
 )
@@ -47,7 +47,7 @@ def age_of(P, age):
     m = lambda k, f: P[k] * f
     if age == 'puppy':
         return dict(H=m('H', .505), HL=.95, headY=1.13, headZ=.52, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .52, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .90),
-                    mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.07), eyeOpen=1.06, eyeSlant=P['eyeSlant'] - .05, noseS=.95, browY=.112, jawW=.96, jawL=.86,
+                    mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.07), eyeOpen=1.06, eyeSlant=P['eyeSlant'] - .05, noseS=.95, browY=.112, jawW=.96, jawL=.86, flew=.88,
                     neck0=.215, neck1=.200, chestW=.245, brisket=.335, BL=.84, loinW=.215, loinD=.195, tuck=.42, rumpW=.205, rumpD=.190, belly=1., elbow=.375, stance=.150, stanceH=.140,
                     legF=m('legF', 1.42), legH=m('legH', 1.32), paw=m('paw', 1.48), thigh=1.12, hockY=.215, cheek=1.0,
                     earL=m('earL', .94 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.2), tailR1=m('tailR1', 1.15),
@@ -210,8 +210,8 @@ def _head(S, P, L):
     S.cap(hp(0, yb0 - .012 + .012 * (1 - P['stop']), z(-.16)), hp(0, yb1 - .028, z(.90)), .064 * HL, .050 * HL, k=.035 * K, tag='muzzle', bones=hb, sq=(1, 0, 0), f=1.15)
     lip, sml = P['lip'], P['smile']                       # the mouth line climbs toward the corners
     # flews: hang from the cheek to just behind the nose, lowest two thirds of the way forward
-    S.cap(hp(w0 * .64, yb0 + sml - d * 1.18, z(.06)), hp(w1 * .52, yb1 - d * (1.12 + .10 * lip), z(.78)), .056 * HL, .060 * HL * (.75 + .25 * lip), k=.030 * K, tag='lip', bones=('lip*', 'head'), t=(-.1, .55), sym=True)
-    S.ell(hp(w1 * .47, yb1 - d * 1.27, z(.88)), h(.050, .050, .050), k=.020 * K, tag='lip', bones=hb, sym=True)               # whisker pads
+    S.cap(hp(w0 * .64, yb0 + sml - d * 1.18, z(.06)), hp(w1 * .52, yb1 - d * (1.12 * P['flew'] + .10 * lip), z(.78)), .056 * HL, .060 * HL * (.75 + .25 * lip), k=.030 * K, tag='lip', bones=('lip*', 'head'), t=(-.1, .55), sym=True)
+    S.ell(hp(w1 * .47, yb1 - d * 1.27 * P['flew'], z(.88)), h(.050, .050, .050), k=.020 * K, tag='lip', bones=hb, sym=True)               # whisker pads
     # inside of the upper jaw: an arched palate the lower jaw closes into
     S.cap(hp(0, yb0 + sml * 1.15 - d * 2.05, z(-.02)), hp(0, yb1 - d * 1.90, z(.70)), w0 * HL * .60, w1 * HL * .56, k=.010 * K, tag='gum', bones=hb, sub=True, sq=(0, 1, 0), f=.86)
     # eye sockets: a soft hollow; the eyeball and lids fill it
@@ -232,7 +232,7 @@ def _head(S, P, L):
     def op(p):
         q = np.asarray(p, float) - J
         return J + A([q[0], q[1] * c - q[2] * s, q[1] * s + q[2] * c])
-    jw0, jw1, jd = w0 * .68, w1 * .76 * P['jawW'], .031 * P['jawD']
+    jw0, jw1, jd = w0 * .78, w1 * .76 * P['jawW'], .031 * P['jawD']
     jl = P['jawL']
     yj0, yj1 = yb0 + sml * 1.1 - d * 1.86, yb1 - d * 1.62
     L['op'], L['chin'] = op, hp(0, yj1 - jd * .6, z(.66))

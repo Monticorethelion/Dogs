@@ -26,7 +26,7 @@ float n3(vec3 p) { return texture(uStrand, p / 48.0).r; }
 float faceMask(vec3 q, float lid) {
   if (lid > 0.5) q.z = min(q.z, 0.17);   // (a shut lid stands forward like the muzzle, but belongs to the cap)
   float x = abs(q.x), ex = uEyeP.x, ey = uEyeP.y;
-  float edge = ey - 0.012 + 0.055 * smoothstep(-0.01, 0.05, x - ex) - 0.50 * max(0.0, x - ex - 0.045 - 0.25 * max(0.0, 0.10 - q.z)) - 0.55 * clamp(0.02 - q.z, 0.0, 0.3);
+  float edge = ey - 0.012 + 0.055 * smoothstep(-0.01, 0.05, x - ex) - 0.40 * max(0.0, x - ex - 0.06 - 0.25 * max(0.0, 0.10 - q.z)) - 0.55 * clamp(0.02 - q.z, 0.0, 0.3);
   float white = edge - q.y - (lid > 0.5 ? 0.05 : 0.0);
   float f = smoothstep(0.06, 0.14, q.z), stripe = (0.012 + 0.70 * clamp(q.y - ey + 0.085, 0.0, 0.2)) * clamp((0.46 - q.z) / 0.20, 0.0, 1.2) - x;
   white = mix(white, max(white, mix(-0.2, 0.05, smoothstep(0.20, 0.26, q.z))), f);
@@ -95,7 +95,7 @@ export function coatMaterial(u, shell) {
     diffuseColor.rgb *= 1.0 - 0.55 * ph * (1.0 - vAux); }
   // the mouth line: along the lower edge of the upper lip, ending in a small upward curl on the cheek
   { float t = (rp.z - uSmile.x) / uSmile.z, y = t > 0.0 ? uSmile.y + uSmile.w * t + uSmileB * t * t : uSmile.y + uPhil.x * 60.0 * t * t;
-    float w = uPhil.x * mix(0.5, 1.15, smoothstep(-0.32, 0.1, t)), sl = (1.0 - smoothstep(w * 0.5, w, abs(rp.y - y - w * 0.6))) * smoothstep(mix(-0.17, -0.34, uGrin), mix(-0.05, -0.24, uGrin), t) * (1.0 - smoothstep(0.75, 1.0, t)) * step(uPhil.x * 4.0, abs(rp.x)) * (1.0 - smoothstep(0.35, 0.6, vJaw) * smoothstep(-0.05, 0.08, t));
+    float w = uPhil.x * mix(0.5, 1.15, smoothstep(-0.32, 0.1, t))${shell ? ' * 2.0' : ''}, sl = (1.0 - smoothstep(w * 0.5, w, abs(rp.y - y - w * 0.6))) * smoothstep(mix(-0.17, -0.34, uGrin), mix(-0.05, -0.24, uGrin), t) * (1.0 - smoothstep(0.75, 1.0, t)) * step(uPhil.x * 4.0, abs(rp.x)) * (1.0 - smoothstep(0.35, 0.6, vJaw) * smoothstep(-0.05, 0.08, t));
     ${shell ? 'if (sl > 0.06) discard;' : ''}                                                               // (no hair over the line, or it frays)
     diffuseColor.rgb = mix(diffuseColor.rgb, uNoseC * 1.6, 0.85 * sl * (1.0 - smoothstep(0.22, 0.4, vAux))); }
   diffuseColor.rgb *= 1.0 + (uHead.w > 0.5 ? 0.0 : 0.10) * smoothstep(0.1, 0.6, vLid) * (1.0 - vAux);
@@ -119,7 +119,7 @@ export function coatMaterial(u, shell) {
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-17';
+  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-18';
   return m;
 }
 
