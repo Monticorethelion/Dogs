@@ -42,7 +42,7 @@ async function open(dogs) {
     g.state.activeDogId = g.state.dogs[0].id; g.state.home.poops = []; g.go('home'); window.__step(1);
     // follows one dog: feed it once per frame, read the worst sudden changes back
     window.Track = class {
-      constructor(d3) { this.d3 = d3; this.p = {}; this.v = {}; this.reset(); }
+      constructor(d3) { this.d3 = d3; this.rest = {}; this.p = {}; this.v = {}; this.reset(); }
       reset() { this.pop = 0; this.where = null; this.skate = 0; this.planted = 0; this.pops = 0; this.jolts = 0; this.flips = 0; this.sunk = 0; this.n = 0; }
       frame(dt = 1 / 60) {
         const { d3 } = this, h = d3.height; d3.root.updateWorldMatrix(true, true); this.n++;
@@ -55,7 +55,7 @@ async function open(dogs) {
           const p = d3.anchor(k, new THREE_.Vector3()), q = this.p[k]; this.p[k] = p; if (!q) continue;
           const v = p.clone().sub(q).divideScalar(dt * h), u = this.v[k]; this.v[k] = v;
           if (k.startsWith('paw')) { // on the floor in this frame and the last: it should stay put
-            if (Math.max(p.y, q.y) < h * 0.09) { this.planted++; if (Math.hypot(v.x, v.z) > 0.35) this.skate++; }
+            const lo = this.rest[k] = Math.min(this.rest[k] ?? 1e9, Math.max(p.y, 0)); if (Math.max(p.y, q.y) < lo + h * 0.006) { this.planted++; if (Math.hypot(v.x, v.z) > 0.35) this.skate++; }
           } else if (u && k !== 'tail') { const j = v.distanceTo(u); if (j > 0.45) this.pops++; if (j > 1.5) this.jolts++; if (j > this.pop) { this.pop = j; this.where = k; } }
         }
       }

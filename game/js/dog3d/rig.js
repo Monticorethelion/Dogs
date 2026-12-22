@@ -183,7 +183,10 @@ export class Rig {
   }
 
   // once per frame, before the first apply(): how far a knee or an elbow may swing round in this frame
-  frame(dt) { this.bendStep = dt > 0 ? 9 * dt : 0; for (const R of this.legs) if (R.bendNow) (R.bend || (R.bend = V())).copy(R.bendNow); }
+  frame(dt) { this.bendStep = dt > 0 ? 9 * dt : 0; for (const R of this.legs) if (R.bendNow) {
+    (R.bend || (R.bend = V())).copy(R.bendNow);
+    const t = R.turn || (R.turn = R.idx.map(Q)); for (let k = 0; k < t.length; k++) t[k].copy(R.turnNow[k]);
+  } }
 
   // Analytic IK. target = wrist / ankle position in dog space. Front: arm->fore (elbow points back);
   // hind: thigh->shin to the hock (knee points forward), metatarsal set by leg.hk.
@@ -254,6 +257,16 @@ export class Rig {
     _q2.setFromAxisAngle(X, leg.pt || 0);
     _q.multiply(_q2);
     pawB.quaternion.copy(qlast).invert().multiply(_q);
+    // on its side or its back the legs are carried, not stood on: no joint may snap round faster than a limb can move
+    const n = R.idx.length, now = R.turnNow || (R.turnNow = R.idx.map(Q));
+    for (let k = 0; k < n; k++) {
+      const q = bs[R.idx[k]].quaternion, last = k === n - 1;
+      if (this.bendStep && R.turn && (last || Math.cos(P.roll) < 0.9)) {
+        const lim = this.bendStep * (last ? 2.2 : 1.8), an = R.turn[k].angleTo(q);
+        if (an > lim) { _q2.copy(q); q.copy(R.turn[k]).slerp(_q2, lim / an); }
+      }
+      now[k].copy(q);
+    }
   }
 }
 
