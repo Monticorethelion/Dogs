@@ -1124,7 +1124,12 @@ export const home = {
           const blocked = sd => shut(p, sd) + (headOn ? shut(q, sd) : 0), free = side > 0 ? -1 : 1, l = blocked(free), r = blocked(-free);
           passing.set(key, pass = { dir: r < l ? -free : free, tight: headOn && l + r > 0, t: 0.5, wait: 0 });
         }
+        if (p.stuck > 0.5 && (pass.tried = (pass.tried || 0) + dt) > 0.9) { pass.tried = 0; pass.dir = -pass.dir; } // no way through on this side: try the other
         pass.t = 0.5; const dir = pass.dir;
+        // boxed in by a dog that is just standing there: that one gets up and makes room
+        if (p.stuck > 0.6 && !q.moving && !pinned(q) && !q.isDoing('aside')) {
+          const c = ROOM.center; q.plan([{ type: 'goto', ...standSpot(q.x + (c.x - q.x) * 0.7, q.z + (c.z - q.z) * 0.7, q.len), tag: 'aside' }]);
+        }
         // in a tight place one of them waits for the other to come through
         if (pass.tight && pass.wait < 1.5 && !pinned(p) && (pinned(q) || this.list.indexOf(p) > this.list.indexOf(q))) { p.yielding = true; pass.wait += dt; }
         const near = 1 - ahead / look, over = clear - Math.abs(side);
