@@ -46,7 +46,7 @@ def ear(P, L):
         up = unit(A([P['earOut'], 1, -P['earBack']]))
         c = base + np.outer(v, up) * l + np.outer(np.sin(v * np.pi) * .035 * l, [1, 0, -.4])
         c = c - np.outer((1 - v) ** 3, up) * .25 * l
-        face = np.tile(unit(A([.42, -.05, 1.])), (nv, 1))                      # the cup opens forward and a little outward
+        face = np.tile(unit(A([P['earFace'], -.05, 1.])), (nv, 1))                      # the cup opens forward and a little outward
         vv_ = np.clip((v - .12) / .88, 0, 1); prof = (1 - vv_) * (1 + .55 * vv_) * .93 + .115 * np.sin(vv_ * np.pi) ** .8; prof = np.where(v > .86, (.115 * np.sin((.86 - .12) / .88 * np.pi) ** .8 + (1 - (.86 - .12) / .88) * (1 + .55 * (.86 - .12) / .88) * .93) * np.sqrt(np.clip(1.0 - ((v - .86) / .143) ** 2, 0, 1)), prof)
         cup = .62 * (1 - .55 * v)
     else:

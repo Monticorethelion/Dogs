@@ -165,6 +165,7 @@ const POSES = {
     P.px += 0.012 * lg * Math.sin(T * 0.45);
     P.roll += 0.012 * Math.sin(T * 0.45);
     P.neckP += 0.04 * Math.sin(T * 0.3);
+    if (c.L.sculpt) { const s = (1 - (c.st.gw || 0)) * c.h; P.legs[0].z += 0.030 * s; P.legs[1].z -= 0.030 * s; P.legs[2].z -= 0.025 * s; P.legs[3].z += 0.065 * s; } // (nobody stands with all feet in line)
   },
   sit(c, P) {
     const L = c.L, pr = c.rest.pelvis;
@@ -181,7 +182,7 @@ const POSES = {
     for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + (sc ? -0.02 : 0.06) * c.h; }
     for (const i of [2, 3]) {
       const l = P.legs[i]; const r = restLeg(c, i);
-      l.z = r[2] + (sc ? 0.69 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.45 : 1.25); l.hk = sc ? 1.47 - th : 1.3; if (sc) l.y = r[1] * 0.8; l.pt = sc ? 0 : 0.1;
+      l.z = r[2] + (sc ? 0.60 - 0.22 * c.D.pp : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.45 + 0.15 * c.D.pp : 1.25); l.hk = sc ? 1.50 + 0.05 * c.D.pp - th : 1.3; if (sc) l.y = r[1] * 0.8; l.pt = sc ? 0 : 0.1;
     }
   },
   lie(c, P) {
@@ -205,15 +206,15 @@ const POSES = {
     POSES.lie(c, P);
     P.roll += 0.22; P.px -= 0.02 * c.h;
     P.neckP -= 0.75; P.headP -= 0.25; P.neckY = 0.35; P.headR = 0.25;
-    if (c.L.sculpt) { P.py -= 0.05 * c.h; P.pitch -= 0.28; P.arch = 0.24; // the chest sinks into the bed, the neck is laid down until the chin rests between the paws, the head level on it
+    if (c.L.sculpt) { P.py -= 0.05 * c.h; P.pitch -= 0.20; P.arch = 0.30; // the chest sinks into the bed, the neck is laid down until the chin rests between the paws, the head level on it
       const L = c.L, a = bodyPt(c, P, L.N0), vy = L.N1[1] - L.N0[1], vz = L.N1[2] - L.N0[2], r = Math.hypot(vy, vz);
-      P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + 0.015 * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
+      P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + 0.045 * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
       P.neckY = 0.15; P.headR = 0.12;
     }
     for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.03 : 0.12) * c.h; if (c.L.sculpt) { l.hk += 0.10; l.z -= 0.03 * c.h; } }
     P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
     P.tailSide = 1.3; P.tailUp -= 0.25;
-    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : 1.0; P.roll = 0.10; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.13; for (const i of [0, 1]) { P.legs[i].z -= 0.55 * c.lgF; P.legs[i].x += 0.16 * c.h; } }
+    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : 1.0; P.roll = 0.10; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.11; for (const i of [0, 1]) { P.legs[i].z -= 0.55 * c.lgF; P.legs[i].x += 0.16 * c.h; } }
     P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt && c.L.earType === 'prick' ? -0.55 : -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;
