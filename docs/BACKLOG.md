@@ -10,8 +10,9 @@ the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
 
 ## Waiting to be done
 
-- **GitHub default branch.** Monti decided on Dec 21 to switch it to `main`. It's still the old 2D branch
-  `claude/project-thread-jrjd50` until Monti confirms the switch.
+- **GitHub default branch.** Monti decided on Dec 21 to switch it to `main` and confirmed on Dec 22. Claude can't
+  change repo settings, so Monti switches it in GitHub's settings. Until then it's the old 2D branch
+  `claude/project-thread-jrjd50`.
 
 ## Fix list still open (from Monti's Dec 5 list)
 

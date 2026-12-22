@@ -22,7 +22,7 @@ art, music or look.
 
 1. Bigger home room (Monti's Dec 21 order: room size first).
 2. Dog vs room item collisions, fixed once in the bigger room.
-3. Switch GitHub's default branch to main, once Monti confirms (decided Dec 21, not done yet).
+3. Switch GitHub's default branch to main in GitHub's settings (Monti confirmed Dec 22; Claude can't change it).
 
 After that: move the next 2D screen (fostering, shop, or title and intro) to 3D. See [BACKLOG](BACKLOG.md).
 
