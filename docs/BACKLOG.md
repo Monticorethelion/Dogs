@@ -16,23 +16,18 @@ the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
 
 ## Fix list still open (from Monti's Dec 5 list)
 
-In Monti's order (Dec 21: room size before collisions). Nothing starts until Monti says go.
-
-1. Bigger room: "scaling up the floor and walls and some minor tweaks to details to make them fit is all that is
-   needed there."
-2. Dog vs room item collisions.
-
-Not yet ordered:
-
-- General animation smoothing pass ("try to smooth out animations in general").
 - Boxy open mouths (yawn, bark): parked by Monti on Dec 6 "as a smaller fix for later".
+
+Done on Dec 22: bigger room (PR 11), dog vs furniture collisions (PR 12) and smoother animation (PR 14). Monti's
+phone checks of all three are pending.
 
 Done: jitter (Dec 5), grimace (Dec 6), tail clipping (Dec 6), walk camera and crossings (Dec 16), and auto-walk
 with a steady camera (Dec 17, Monti checked it on a phone on Dec 21 and it feels good).
 
-## Remaining 2D screens to move to 3D (proposed, not approved)
+## 2D screens moved to 3D (done Dec 22)
 
-Fostering, shop, and title and intro. Claude suggested fostering next on Dec 8. Monti hasn't picked one.
+Fostering (PR 16), shop (PR 17), and title and intro (PR 18) are all 3D now. Monti's phone checks of the Dec 22
+builds are pending. The "Grew up!" popup is still 2D.
 
 ## Later, maybe
 
@@ -45,6 +40,20 @@ Fostering, shop, and title and intro. Claude suggested fostering next on Dec 8. 
 
 **Dog motion (jitter fix):** the rump barely sways with a happy wag, the shake-off is too muted, there are small
 pops at the end of a spin and on the belly roll, and the landing squash is soft.
+
+**Bigger room (Dec 22):** the middle of the floor can look bare with no rug set; a starter rug was offered.
+
+**Collisions (Dec 22):** three big dogs still crowd each other at play, a forced chase can jam beside the table,
+and corner fetches are about 2 s slower.
+
+**Smoother animation (Dec 22):** hind legs crumple for about 0.2 s going belly-up, running paws slide a little
+more, and the shake-off and jump landing are still abrupt.
+
+**Fostering, shop, and title and intro in 3D (Dec 22):** special-needs gear doesn't show at home or on walks.
+The last cuddle and the foster cards scored below their 2D versions. Knit patterns stretch on the chest, hats
+perch, and the dog in the rug preview is small. The mouth on dark muzzles looks like a thin red line. The title
+is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
+fixed afterwards but not rescored.
 
 **Mouths:** open mouths look boxy (thin lip frame, flat interior, roof seam), the lower jaw is a slab side-on, the
 panting tongue is too long on the pug and poodle puppy, and long muzzles show a flat red interior.
