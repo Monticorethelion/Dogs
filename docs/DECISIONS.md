@@ -29,6 +29,11 @@ Dates are in UTC. Quotes are Monti's own words.
 | 2026-12-20 | Bath: "The controls for rinsing is hard to understand and control. The others work fine. Let's fix that first." | Rinsing was hard to aim. |
 | 2026-12-20 | "Slow down how quickly the dogs get dirty and lose trust. I feel like checking once a day is super punishing. You lose all trust so fast. I think like 4 days makes more sense. Slow down how quickly the get dirty too." | A daily check-in still left dogs hiding and losing trust. |
 | 2026-12-20 | Keep fun draining in about a day: "Fun is fine". Merge PR 9: "Merge". | Fun doesn't cost trust. |
+| 2026-12-21 | Fix order: room size comes before collisions. | So collisions are fixed only once, in the final room. No fix starts until Monti says go. |
+| 2026-12-21 | Home room camera: keep the drag camera in rooms, with the fixed camera on walks only. | The Dec 16 fixed-camera ask was about walks. |
+| 2026-12-21 | Dec 17 auto-walk phone check: it feels good. Taken off the open list. | Monti checked it on their phone. |
+| 2026-12-21 | Switch GitHub's default branch to main. Confirmed on 2026-12-22: "Go for both". Monti makes the switch in GitHub's settings, since Claude can't change repo settings. | The front page still shows the old 2D branch. |
+| 2026-12-21 | Make all four suggested doc edits: README update for the 3D game, builder brief camera line (rooms only), critic brief free-roam note, reference brief senior stage. | Bring the README and briefs in line with the game as it is now. |
 | 2026-12-22 | Bath: "The dogs stay in the tub when you dry them off which seems weird. Can we update that to take them out after rinse is completed?" | Drying in the tub looked odd. |
 
 ## Engineering rules learnt along the way

@@ -63,7 +63,8 @@ comments at the top of these files first:
   touch points and the world. The 2D canvas stays on top for HUD/buttons/text: while 3D is active, do NOT paint an
   opaque full-screen background in `draw(ctx)`.
 - `game/js/gfx/camera.js` `createCameraRig()` movable camera: 1-finger orbit, 2-finger pinch/pan, `focus()` tweens,
-  `follow()`. Players must be able to move the camera in rooms and walks (within sensible limits).
+  `follow()`. Players must be able to move the camera in rooms (within sensible limits). Walks use a fixed, steady
+  camera instead (Monti, Dec 16 and Dec 21); a drag on a walk starts free roam.
 - `game/js/dog3d/dog3d.js` the 3D dog contract (`createDog3D`). Code against the contract, not the placeholder.
 - Units: metres, Y up, dogs face local +Z. Keep the game logic (state.js, data/, economy, fostering rules,
   brains/timers) separate from rendering so a later engine change only swaps rendering.

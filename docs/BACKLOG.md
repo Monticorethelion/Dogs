@@ -5,27 +5,30 @@ These are ideas, open questions and unbuilt plans. Nothing here is decided until
 
 ## Open questions for Monti
 
-1. **Order of the remaining fixes.** On Dec 5, Monti listed collisions before a bigger room. Claude proposed the
-   order jitter, grimace, tail, room size, collisions, walk camera, smoothing, then the 2D screens. Monti replied
-   "Let's do only step one for now", which is not a clear yes to the whole order. Claude recommends room size
-   first, so collisions are fixed only once, in the final room.
-2. **Room camera.** Walks now use a fixed camera, per Monti's Dec 16 message. Should the home room keep the free,
-   draggable camera? Claude recommends yes, since that ask was about walks. The builder brief still says players
-   can move the camera in rooms and walks.
-3. **Phone check of the Dec 17 auto-walk APK.** Monti's verdict is pending.
-4. **GitHub default branch.** It's still the old 2D branch `claude/project-thread-jrjd50`, not `main`, so the
-   repo's front page shows the Dec 4 code. Switch it to main?
+None right now. The four questions from the Dec 19 cleanup (fix order, room camera, the auto-walk phone check and
+the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
+
+## Waiting to be done
+
+- **GitHub default branch.** Monti decided on Dec 21 to switch it to `main` and confirmed on Dec 22. Claude can't
+  change repo settings, so Monti switches it in GitHub's settings. Until then it's the old 2D branch
+  `claude/project-thread-jrjd50`.
 
 ## Fix list still open (from Monti's Dec 5 list)
 
-- Bigger room: "scaling up the floor and walls and some minor tweaks to details to make them fit is all that is
-  needed there."
-- Dog vs room item collisions.
+In Monti's order (Dec 21: room size before collisions). Nothing starts until Monti says go.
+
+1. Bigger room: "scaling up the floor and walls and some minor tweaks to details to make them fit is all that is
+   needed there."
+2. Dog vs room item collisions.
+
+Not yet ordered:
+
 - General animation smoothing pass ("try to smooth out animations in general").
 - Boxy open mouths (yawn, bark): parked by Monti on Dec 6 "as a smaller fix for later".
 
 Done: jitter (Dec 5), grimace (Dec 6), tail clipping (Dec 6), walk camera and crossings (Dec 16), and auto-walk
-with a steady camera (Dec 17).
+with a steady camera (Dec 17, Monti checked it on a phone on Dec 21 and it feels good).
 
 ## Remaining 2D screens to move to 3D (proposed, not approved)
 
