@@ -10,7 +10,8 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   foster coordinator, explain fostering and offer three candidates. When a dog is ready (bond, days in care, age,
   care score and trick mastery), families apply with a match score. You choose a farewell to a forever home,
   which later sends letters and photos, or adopt the dog yourself. Rules: `game/js/foster/logic.js`. Real-time
-  hooks: `game/js/foster-sim.js`.
+  hooks: `game/js/foster-sim.js`. The 3D lives in `game/js/foster3d/`: small pictures on the cards
+  (`studio3d.js`) and the full-screen arrival, cuddle, going home and adoption (`stages3d.js`).
 - **Growth.** One real day of care is one dog month. Stages are puppy (0), young dog (6 months), adult (12) and
   senior (96). Source: `game/js/config.js`.
 - **Needs** (hunger, thirst, coat, energy, fun) decay on the real clock, even while the game is closed. Hunger,
@@ -31,7 +32,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 | Trick School | 3D yard | 13 tricks. Teach in three steps (coax the pose with a treat, draw the sign, reward), then practise. Learnt signs also work outside the school. |
 | Contests | 3D | Disc Dash, Manners Showcase (obedience) and Clover Dash (agility), each with 5 classes, then a results podium. |
 | Shop | 2D | Market Lane: Bramble's Pantry, Velvet Ribbon, Burrow & Bloom, Mags' Swap & Sell cart for walk finds, a daily deal, and a bag. Dogs have two outfit slots, headwear and accessory. |
-| Foster centre | 2D | Your dogs and their readiness, offers, mailbox, alumni wall, family applications, farewells and adoption. |
+| Foster centre | 3D | Your dogs and their readiness, offers, mailbox, alumni wall, family applications, farewells and adoption. |
 
 ## How it's built
 
@@ -65,6 +66,8 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   places. `--root` measures another checkout for comparison.
 - `smoothcheck.mjs`: looks for pops, skating feet and jerky starts, stops and turns in the dog animations. `--root`
   measures another checkout for comparison.
+- `fostercheck.mjs`: plays the arrival, every family's farewell and the adoption by their real buttons, and opens every
+  Foster centre card and letter. `--part`, `--of` and `--demo` split it so parts can run side by side.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
 - `walkcam.mjs`, `camprobe.mjs`, `steadycam.mjs` (and their `_sum.py` helpers): walk camera probes.
 - Dev scenes: `scene=dog3d` (3D dog turntable) and `scene=gallery` (2D dog gallery).

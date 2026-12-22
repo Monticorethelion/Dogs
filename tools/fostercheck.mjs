@@ -1,0 +1,115 @@
+// Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
+// adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt] [--of 1/2] [--demo ready|alumni]
+//   (--of splits the farewell's families, --demo the views, so parts can run side by side)
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
+const root = path.resolve(new URL('..', import.meta.url).pathname, 'game'), MAX_CALLS = 150, MAX_TRIS = 120000;
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
+const server = http.createServer((req, res) => {
+  const f = path.join(root, decodeURIComponent(req.url.split('?')[0]));
+  if (!f.startsWith(root) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
+}).listen(0);
+const browser = await chromium.launch();
+let fails = 0; const ok = (good, what) => { if (!good) fails++; console.log((good ? 'ok    ' : 'FAIL  ') + what); };
+const clock = () => {
+  let t = 0, cb = null; const t0 = Date.now();
+  performance.now = () => t; Date.now = () => t0 + t; window.requestAnimationFrame = f => { cb = f; return 1; };
+  window.__f = () => { t += 50; const f = cb; cb = null; if (f) f(t); };
+  window.__max = { calls: 0, tris: 0 };
+  // step: only the last frame is really drawn (drawing is what is slow here)
+  window.__go = (s, draw = 1) => {
+    const g = window.__game, r = g.gfx.renderer, d = r.render, n = Math.max(draw, Math.round(s / 0.05)); r.render = () => {};
+    for (let i = 0; i < n; i++) { if (i === n - draw) { r.render = d; r.info.autoReset = false; } r.info.reset(); __f(); }
+    r.info.autoReset = true; __max.calls = Math.max(__max.calls, r.info.render.calls); __max.tris = Math.max(__max.tris, r.info.render.triangles);
+  };
+  window.__until = (f, max = 20) => { for (let s = 0; s < max; s += 0.1) { if (f()) return true; __go(0.1, 0); } return !!f(); };
+  window.__press = id => window.__game.debug.pressButton(id);
+};
+async function open(demo) {
+  const page = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1 }), errors = [];
+  page.on('console', m => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text()); }); page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(clock); await page.goto(`http://localhost:${server.address().port}/index.html?demo=${demo}&scene=foster`);
+  await page.waitForFunction(() => window.__game && window.__game.scene, null, { polling: 50 });
+  await page.evaluate(() => { __go(0.3); });
+  const ev = (f, a) => page.evaluate(f, a);
+  return { page, ev, errors, async done(what) {
+    const m = await ev(() => window.__max); ok(!errors.length, `${what}: no console errors ${errors.slice(0, 2).join(' | ')}`);
+    ok(m.calls <= MAX_CALLS && m.tris <= MAX_TRIS, `${what}: heaviest frame ${m.calls} calls, ${m.tris} triangles`); await page.close();
+  } };
+}
+const parts = {
+  async views() {
+    for (const demo of args.demo ? [args.demo] : ['ready', 'alumni']) {
+      const p = await open(demo);
+      await p.ev(() => { // give the dogs every kind of special-needs gear, and a senior
+        const d = __game.state.dogs, n = ['cone', 'patch', 'cart']; d.forEach((x, i) => { x.need = n[i % 3]; });
+        for (const tab of ['dogs', 'offers', 'mail', 'alumni']) { __game.go('foster', { tab }); __go(0.5, 6); if (tab === 'alumni') { __game.scene._S.scroll.alumni = 600; __go(0.5, 6); } }
+        for (const x of d) for (const view of ['dog', 'apply']) { __game.go('foster', { view, dogId: x.id }); __go(0.4, 5); }
+        for (const m of __game.state.mail.slice(0, 8)) { __game.go('foster', { view: 'letter', mailId: m.id }); __go(0.3, 5); }
+        const s = __game.state; s.alumni = []; s.foster.offers = []; s.mail = []; s.dogs = s.dogs.slice(0, 1); // empty states
+        for (const tab of ['dogs', 'offers', 'mail', 'alumni']) { __game.go('foster', { tab }); __go(0.3, 4); }
+      });
+      const mem = await p.ev(() => { const r = __game.gfx.renderer.info.memory, one = () => { __game.go('foster', { tab: 'dogs' }); __go(0.3, 4); __game.go('foster', { tab: 'alumni' }); __go(0.3, 4); __game.go('title'); __go(0.2); return r.geometries + r.textures; }; one(); const a = one(); for (let i = 0; i < 4; i++) one(); return [a, one()]; });
+      ok(mem[1] <= mem[0] + 2, `views (${demo}): 3D memory after leaving 5 more times ${mem.join(' -> ')}`);
+      await p.done(`views (${demo})`);
+    }
+  },
+  async arrive() {
+    const breeds = [['corgi', 2, null, 0.2], ['lab', 40, 'cart', 0.2], ['chihuahua', 30, 'cone', 0.9], ['husky', 60, 'patch', 0.7]];
+    const p = await open('alumni');
+    for (const [breed, age, need, shy] of breeds) {
+      const r = await p.ev(([breed, age, need, shy]) => {
+        const g = __game, s = g.state; s.dogs.length = 1; const o = s.foster.offers[0] || window.__offer; window.__offer = JSON.parse(JSON.stringify(o)); if (!s.foster.offers.length) s.foster.offers.push(JSON.parse(JSON.stringify(window.__offer)));
+        g.scene.doAccept(s.foster.offers[0]); const d = s.dogs.at(-1); Object.assign(d, { breed, need }); d.personality.shy = shy; d.birthAt = g.now() - age * 86400000; d.lastStageSeen = 'senior'; __go(1.6);
+        const S = g.scene._S, m = S.stage.v.mouth(); g.scene.onDown({ x: m.x, y: m.y });
+        const out = __until(() => { g.scene.onMove({ x: m.x + (g.time * 20 % 2 | 0) * 14, y: m.y }); return S.arr.outT != null; }, 30); g.scene.onUp({ x: m.x, y: m.y });
+        __go(1); __go(2.6, 2); const home = __press('arrive_list'); __go(0.2); return { out, home, view: S.view, stage: !!S.stage };
+      }, [breed, age, need, shy]);
+      ok(r.out && r.home && r.view === 'dog' && !r.stage, `arrival: ${breed}${need ? ' with ' + need : ''}, shy ${shy} ${JSON.stringify(r)}`);
+    }
+    await p.done('arrival');
+  },
+  async farewell() {
+    const p = await open('ready'), [k, n] = (args.of || '1/1').split('/').map(Number);
+    const ids = (await p.ev(async () => (await import('/js/data/families.js')).FAMILIES.map(f => f.id))).filter((_, i) => i % n === k - 1);
+    await p.ev(() => { window.__keep = JSON.stringify(__game.state); });
+    let first = 0, mem = 0;
+    for (let i = 0; i < ids.length; i++) {
+      const r = await p.ev(([id, i]) => {
+        const g = __game, F = g.scene, keep = JSON.parse(window.__keep); g.state.dogs = keep.dogs; g.state.alumni = keep.alumni;
+        const dog = g.state.dogs[i % 3]; F.doSend(dog, { id }); __go(0.5); const S = F._S, fw = S.fw, log = [];
+        const h = S.stage.v.at('head'); F.onDown(h); log.push(fw.petting);
+        __until(() => { F.onMove({ x: h.x + Math.sin(g.time * 9) * 50, y: h.y }); return fw.full; }, 12); F.onUp({ x: 0, y: 0 }); log.push(fw.full); __go(0.1);
+        const step = (b, w) => { log.push(__until(() => __press(b), 25)); __go(w); };
+        step('farewell_wave', 2.4); __go(1);
+        log.push(__until(() => fw.tl > S.stage.v.T.dogAt + 0.8, 25)); __go(0.1); step('farewell_wave2', 0.5);
+        step('farewell_window', 1.2); step('farewell_next', 1); __go(0.5, 4); step('farewell_ok', 0.3);
+        const m = g.gfx.renderer.info.memory; return { log, end: S.view, mem: m.geometries + m.textures };
+      }, [ids[i], i]);
+      ok(r.log.every(Boolean) && r.end === 'hub', `farewell: ${ids[i]} ${r.log.every(Boolean) ? '' : JSON.stringify(r)}`); if (i === 1) first = r.mem; mem = r.mem;
+    }
+    ok(mem <= first + 60, `farewell: 3D memory ${first} -> ${mem}`); await p.done('farewell');
+  },
+  async adopt() {
+    const p = await open('ready');
+    for (let i = 0; i < 2; i++) {
+      const r = await p.ev(i => {
+        const g = __game, F = g.scene, d = g.state.dogs[i]; d.accessory = null; F.doAdopt(d); __go(0.6); const S = F._S, ad = S.ad;
+        F.onDown({ x: 270, y: 500 }); F.onUp({ x: 270, y: 500 }); __go(2); const arms = ad.phase, b = ad.collarBox; F.onDown({ x: b.x + 90, y: b.y + 50 }); F.onUp({ x: b.x + 90, y: b.y + 50 }); __go(2.2);
+        const r = { arms, phase: ad.phase, worn: d.accessory }; if (i === 0) { F.onBack(); __go(0.2); r.end = S.view; } else { r.end = __press('adopt_ok') ? 'hub' : 'stuck'; __go(0.5); } return r;
+      }, i);
+      ok(r.arms === 'arms' && r.phase === 'cert' && r.worn === 'collar_red' && r.end === 'hub', `adoption ${i + 1} ${JSON.stringify(r)}`);
+    }
+    await p.done('adoption');
+  },
+};
+for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
+await browser.close(); server.close();
+console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0);

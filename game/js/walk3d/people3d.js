@@ -2,7 +2,8 @@
 // dogs: bean-shaped bodies, round heads with a simple friendly face (two eyes, rosy cheeks, a little smile), mitten hands,
 // rounded shoes, knees and a natural walk with counter-swinging arms. 7 draw calls each (body, two thighs, two shins,
 // two arms), all vertex-coloured with one shared soft material.
-//   const p = makePerson(spec)   spec like walk/people.js NEIGHBOURS: { skin, hair, style, coat, pants, apron?, glasses?, hat? }
+//   const p = makePerson(spec)   spec like walk/people.js NEIGHBOURS: { skin, hair, style, coat, pants, apron?, glasses?, hat?,
+//      beard?, bow? (colour), band? (headscarf colour) }   style: short bun long curly cap bald afro pony bob spiky
 //   p.root (feet at y=0, faces +Z); p.update(dt, speed m/s); p.pose = 'stand'|'sit'|'crouch'|'brace'
 //   p.wave = 0..1 (right arm waves); p.leashArm = 0..1 (left arm reaches toward p.leashTarget world point)
 //   p.hand(out) world position of the leash hand; p.pet = 0..1 (reaches down toward p.petTarget); p.dispose()
@@ -45,8 +46,18 @@ export function makePerson(spec = {}, { scale = 1 } = {}) {
   g.add(R.smile, { p: [0, HY - 0.05, 0.172], s: [0.045, 0.04, 0.03], r: [0, 0, Math.PI] }, '#9a4a3c'); // a small smile
   if (spec.glasses) for (const sx of [-0.068, 0.068]) g.add(P.cyl12, { p: [sx, HY + 0.005, 0.172], s: [0.085, 0.01, 0.085], r: [Math.PI / 2, 0, 0] }, '#2b2421');
   const st = spec.style || 'short';
-  g.add(R.sph, { p: [0, HY + 0.07, -0.025], s: [0.39, 0.3, 0.38] }, hair);        // hair cap
-  g.add(R.sph, { p: [0.03, HY + 0.12, 0.1], s: [0.26, 0.12, 0.16], r: [0.3, 0, -0.2] }, hair); // soft fringe
+  if (st === 'bald') for (const sx of [-1, 1]) g.add(R.lo, { p: [sx * 0.165, HY + 0.01, -0.06], s: [0.07, 0.13, 0.17] }, hair); // tufts over the ears
+  else {
+    g.add(R.sph, { p: [0, HY + 0.07, -0.025], s: [0.39, 0.3, 0.38] }, hair);        // hair cap
+    g.add(R.sph, { p: [0.03, HY + 0.12, 0.1], s: [0.26, 0.12, 0.16], r: [0.3, 0, -0.2] }, hair); // soft fringe
+  }
+  if (st === 'afro') g.add(R.sph, { p: [0, HY + 0.13, -0.06], s: [0.58, 0.5, 0.48] }, hair);
+  if (st === 'pony') { g.add(R.sph, { p: [0, HY + 0.13, -0.2], s: 0.13 }, spec.bow || '#ef8a6a'); g.add(R.cap, { p: [0, HY - 0.02, -0.25], s: [0.13, 0.15, 0.12], r: [-0.25, 0, 0] }, hair); }
+  if (st === 'bob') for (const sx of [-1, 1]) g.add(R.cap, { p: [sx * 0.165, HY - 0.05, -0.04], s: [0.1, 0.11, 0.2] }, hair);
+  if (st === 'spiky') for (let i = 0; i < 7; i++) { const a = -0.9 + i * 0.3; g.add(R.lo, { p: [Math.sin(a) * 0.17, HY + 0.13 + Math.cos(a) * 0.09, 0.02 - (i % 2) * 0.08], s: [0.08, 0.17, 0.08], r: [0, 0, -a] }, hair); }
+  if (spec.beard) { g.add(R.sph, { p: [0, HY - 0.115, 0.075], s: [0.28, 0.17, 0.22] }, hair); g.add(R.smile, { p: [0, HY - 0.075, 0.185], s: [0.06, 0.05, 0.03], r: [0, 0, Math.PI] }, '#9a4a3c'); }
+  if (spec.bow && st !== 'pony') for (const sx of [-1, 1]) g.add(R.lo, { p: [0.13 + sx * 0.045, HY + 0.2, 0.05], s: [0.09, 0.07, 0.04], r: [0, 0, sx * 0.4] }, spec.bow);
+  if (spec.band) g.add(R.sph, { p: [0, HY + 0.115, -0.01], s: [0.405, 0.1, 0.4], r: [-0.25, 0, 0] }, spec.band); // a headscarf
   if (st === 'bun') g.add(R.sph, { p: [0, HY + 0.22, -0.1], s: 0.16 }, hair);
   if (st === 'long') g.add(R.cap, { p: [0, HY - 0.1, -0.12], s: [0.36, 0.2, 0.14] }, hair);
   if (st === 'curly') for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; g.add(R.lo, { p: [Math.cos(a) * 0.16, HY + 0.14, Math.sin(a) * 0.15 - 0.03], s: 0.13 }, hair); }
@@ -73,6 +84,9 @@ export function makePerson(spec = {}, { scale = 1 } = {}) {
   // hand position in arm space (end of the bent forearm)
   const HAND = new THREE.Vector3(0, -0.29, 0).applyMatrix4(fm);
   root.scale.setScalar(scale);
+  // spec.legs < 1: shorter, chunkier legs (a rounder toy figure for close-ups); the whole upper body sits lower
+  const lk = spec.legs || 1, drop = 0.84 * (1 - lk);
+  if (lk !== 1) for (const l of [legL, legR]) { l.scale.set(1.3, lk, 1.25); }
   let ph = 0, t = 0, fadeMat = null;
   const meshes = [torso, legL.children[0], legR.children[0], kneeL.children[0], kneeR.children[0], armL.children[0], armR.children[0]];
   const p = {
@@ -82,19 +96,19 @@ export function makePerson(spec = {}, { scale = 1 } = {}) {
       ph += dt * (moving ? 2.4 + speed * 2.4 : 0);
       const A = moving ? Math.min(0.62, 0.22 + speed * 0.3) : 0, sw = Math.sin(ph) * A;
       // walk: hips swing, the knee lifts the foot on the way forward, arms counter-swing, a gentle bob and twist
-      body.position.set(0, moving ? Math.abs(Math.cos(ph)) * 0.03 - 0.01 : Math.sin(t * 1.6) * 0.005, 0);
+      body.position.set(0, (moving ? Math.abs(Math.cos(ph)) * 0.03 - 0.01 : Math.sin(t * 1.6) * 0.005) - drop, 0);
       body.rotation.set(this.lean + (moving ? 0.04 : 0), moving ? sw * 0.12 : 0, moving ? Math.cos(ph) * 0.025 : Math.sin(t * 0.9) * 0.01);
       legL.rotation.set(-sw, 0, 0.02); legR.rotation.set(sw, 0, -0.02);
       kneeL.rotation.set(moving ? Math.max(0, Math.cos(ph)) * A * 1.5 + 0.05 : 0.02, 0, 0);
       kneeR.rotation.set(moving ? Math.max(0, -Math.cos(ph)) * A * 1.5 + 0.05 : 0.02, 0, 0);
       armL.rotation.set(sw * 0.9, 0, 0.1); armR.rotation.set(-sw * 0.9, 0, -0.1);
       if (this.pose === 'sit') {
-        body.position.y = -0.4; body.rotation.x = -0.05;
+        body.position.y = -0.4 - drop * 0.4; body.rotation.x = -0.05;
         legL.rotation.set(-1.5, 0, 0.06); legR.rotation.set(-1.5, 0, -0.06); kneeL.rotation.set(1.5, 0, 0); kneeR.rotation.set(1.5, 0, 0);
         armL.rotation.set(-0.45, 0, 0.12); armR.rotation.set(-0.45, 0, -0.12);
       } else if (this.pose === 'crouch') {
         // kneeling on one knee, leaning in to greet the dog: both feet stay on the pavement
-        body.position.y = -0.4; body.rotation.x = 0.28;
+        body.position.y = -0.4 - drop * 0.55; body.rotation.x = 0.28 + (this.bow || 0); // bow: further down to a small dog
         legL.rotation.set(-1.25, 0, 0.04); kneeL.rotation.set(1.45, 0, 0);
         legR.rotation.set(0.05, 0, -0.04); kneeR.rotation.set(1.55, 0, 0);
       } else if (this.pose === 'brace') {
