@@ -17,13 +17,17 @@ import { createDog3D } from '../dog3d/dog3d.js';
 import { moodOf, stageOf } from '../state.js';
 import { PAL } from '../ui.js';
 import { drawBubbleIcon } from '../dog/actor.js';
-import { ROOM } from './layout.js';
+import { ROOM, standSpot, wayRound } from './layout.js';
 import { toyMesh } from './props.js';
 import { ITEMS } from '../data/items.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrap = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const ONESHOT = new Set(['roll', 'spin', 'jump', 'shakeoff', 'scratch']);
+// What a walk may touch on purpose: the bed for a nap, its hidey place for a dog that hides.
+// Between two tasks it still lies where the last one put it, so that one's answer holds.
+export function solidSkip(a) { const t = a.cur; if (t) a.memo.solidSkip = t.tag === 'nap' ? NAP_SKIP : t.tag === 'hide' ? HIDE_SKIP[t.under] : null; return a.memo.solidSkip || null; }
+const NAP_SKIP = ['bed'], HIDE_SKIP = { table: ['table'], plant: ['plant'], basket: ['basket'] };
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
 const GRIP = { ball: 'ball', galaxyball: 'ball', disc: 'disc', rope: 'stick', driftwood: 'stick', ring: 'ring' };
@@ -112,7 +116,14 @@ export class Actor3D {
         let tx = t.x, tz = t.z;
         if (t.type === 'follow') { const p = t.target && t.target(this); if (p) { tx = p.x; tz = p.z; } else t.done = true; }
         if (!t.free) { const w = ROOM.walk; tx = clamp(tx, w.x0 - 0.15, w.x1 + 0.15); tz = clamp(tz, w.z0 - 0.15, w.z1 + 0.15); }
-        const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
+        const opts = { skip: solidSkip(this), extra: world.extra };
+        if (t.type === 'goto' && !t.free && !t.noAvoid) { // a spot this body fits in (picked once; asked again if the walk is retargeted)
+          if (!t.fit || t.fit.fx !== t.x || t.fit.fz !== t.z) t.fit = { fx: t.x, fz: t.z, ...standSpot(tx, tz, this.len, opts) };
+          tx = t.fit.x; tz = t.fit.z;
+        }
+        const d = Math.hypot(tx - this.x, tz - this.z);
+        const way = t.free ? { x: tx, z: tz } : wayRound(this.x, this.z, tx, tz, this.len, t.way ??= {}, opts);
+        const dx = way.x - this.x, dz = way.z - this.z, dw = Math.hypot(dx, dz) || 1e-4;
         const run = typeof t.run === 'function' ? t.run(this) : t.run;
         const sp = this.walkSpeed * (run ? 2.6 : 1) * (t.speedMul || 1) * (n.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
         const stop = typeof t.stop === 'function' ? t.stop(this) : (t.stop ?? 0.06);
@@ -121,8 +132,8 @@ export class Actor3D {
           this.heading += clamp(diff, -7 * dt, 7 * dt);
           const align = Math.max(0.15, Math.cos(diff));
           this.speed = Math.min(sp, this.speed + sp * 3 * dt, Math.max(0.15, d * 3));
-          const step = Math.min(d, this.speed * align * dt);
-          this.x += dx / d * step; this.z += dz / d * step;
+          const step = Math.min(dw, this.speed * align * dt);
+          this.x += dx / dw * step; this.z += dz / dw * step;
           this.moving = true;
           if (t.type === 'goto' && t.age > (t.giveUp ??= Math.max(12, d / sp * 1.8 + 4))) t.done = true; // stuck: long enough for a slow puppy to cross the whole room
         } else {

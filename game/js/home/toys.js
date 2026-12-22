@@ -6,7 +6,7 @@ import { THREE, gfx } from '../gfx/gfx.js';
 import { W } from '../config.js';
 import { clamp } from '../state.js';
 import { PAL, font } from '../ui.js';
-import { ROOM, HX, HZ } from '../room3d/layout.js';
+import { ROOM, HX, HZ, solids } from '../room3d/layout.js';
 import { toyMesh, ropeMaterial } from '../room3d/props.js';
 import { disposeTree } from '../room3d/kit.js';
 import { drawGrip } from './closeup.js';
@@ -128,7 +128,7 @@ export function createThrow(env, id) {
       if (a !== act && act && act.isDoing('fetch') && this.groundT < 2.5) return false;
       a.mouth(_v);
       const dh = Math.hypot(_v.x - this.pos.x, _v.z - this.pos.z);
-      const reach = 0.1 + a.len * 0.22, high = this.pos.y - _v.y;
+      const reach = 0.1 + a.len * 0.22 + (this.groundT > 2.5 ? 0.2 : 0), /* a toy tucked in a corner: it stretches for it */ high = this.pos.y - _v.y;
       if (dh < reach && high < (ph.float ? 0.45 : 0.25) + a.h * 0.3) {
         const aerial = this.pos.y > r + 0.12;
         this.state = 'carried'; this.carrier = a;
@@ -184,6 +184,13 @@ export function createThrow(env, id) {
         this.pos.addScaledVector(this.vel, dt);
         const lim = (v, lo, hi, axis) => { if (this.pos[axis] < lo) { this.pos[axis] = lo; this.vel[axis] = Math.abs(this.vel[axis]) * 0.55; this.bounced(); } else if (this.pos[axis] > hi) { this.pos[axis] = hi; this.vel[axis] = -Math.abs(this.vel[axis]) * 0.55; this.bounced(); } };
         lim(0, -HX + 0.08, HX - 0.08, 'x'); lim(0, -HZ + 0.1, HZ - 0.06, 'z');
+        for (const f of solids()) { // toys bounce off the furniture too
+          const dx = this.pos.x - f.x, dz = this.pos.z - f.z, d = Math.hypot(dx, dz) || 1e-4, need = f.r + r;
+          if (d >= need || this.pos.y > f.h) continue;
+          const nx = dx / d, nz = dz / d, vn = this.vel.x * nx + this.vel.z * nz;
+          this.pos.x = f.x + nx * need; this.pos.z = f.z + nz * need;
+          if (vn < 0) { this.vel.x -= 1.5 * vn * nx; this.vel.z -= 1.5 * vn * nz; if (vn < -0.3) this.bounced(); }
+        }
         if (this.pos.y <= r) {
           this.pos.y = r;
           if (this.vel.y < -0.8) { this.vel.y = -this.vel.y * ph.bounce; this.bounced(true); }

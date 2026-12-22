@@ -28,8 +28,8 @@ import { gfx, THREE } from '../gfx/gfx.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { ACTIONS } from '../dog3d/dog3d.js';
 import { buildRoom } from '../room3d/room.js';
-import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, nearestFree, furniture, onStage } from '../room3d/layout.js';
-import { Actor3D } from '../room3d/actor3d.js';
+import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, nearestFree, standSpot, bodyPush, furniture, onStage } from '../room3d/layout.js';
+import { Actor3D, solidSkip } from '../room3d/actor3d.js';
 import { poopMesh, animatePoop, glowSprite, ringMesh, gloomMesh } from '../room3d/props.js';
 import { disposeTree, canvasTex } from '../room3d/kit.js';
 import { createFx } from '../home/fx.js';
@@ -175,6 +175,7 @@ export const home = {
         const others = [...this.actors.values()].map(o => ({ x: o.x, z: o.z })).concat((game.state.home.poops || []).map(q => ({ x: q.x, z: q.z })));
         const sp = initial ? randomSpot(24, { others, front: i === 0 }) : { x: ROOM.HX - 0.3, z: ROOM.walk.z1 };
         a = new Actor3D(d, { x: sp.x, z: sp.z, heading: R(-0.6, 0.6) + 0.4, brain: homeBrain, now: game.now(), parent: this.world3 });
+        Object.assign(a, standSpot(a.x, a.z, a.len));
         this.world3.add(a.holder);
         a.memo.poopIn = poopDelay(a, { now: game.now() }) * (initial ? R(0.5, 1) : 1);
         a.memo.emoteIn = R(2, 6); a.memo.pause = R(0.2, 2.5);
@@ -1146,18 +1147,12 @@ export const home = {
           a.x += ox / l * k; a.z += oz / l * k;
         }
       }
-      if (pinned(a)) continue;
-      const tag = a.cur && a.cur.tag;
-      const p = pushOut(a.x, a.z, a.rad * 0.7, tag === 'nap' ? ['bed'] : tag === 'hide' ? ['table', 'plant', 'basket'] : null);
-      a.x += (p.x - a.x) * Math.min(1, dt * 10); a.z += (p.z - a.z) * Math.min(1, dt * 10);
-      { // the head and chest stick out in front of the paws: keep them out of the table, plant, lamp, basket and bed too
-        const fx = Math.sin(a.heading), fz = Math.cos(a.heading), reach = a.len * 0.46;
-        for (const f of furniture()) {
-          if (f.h < 0.12 || (tag === 'hide' && (f.k === 'table' || f.k === 'plant' || f.k === 'basket')) || (tag === 'nap' && f.k === 'bed')) continue;
-          const hx = a.x + fx * reach, hz = a.z + fz * reach, dx = hx - f.x, dz = hz - f.z, d = Math.hypot(dx, dz), need = f.r + Math.max(0.04, a.h * 0.12);
-          if (d < need) { const k = Math.min(need - d, (need - d) * dt * 10 + 0.3 * dt); a.x += dx / (d || 1) * k; a.z += dz / (d || 1) * k; }
-        }
+      // the whole body, nose to hips, stays out of the furniture and the walls (also on the way to a bowl or to you)
+      if (!a.noFloorClamp && !a.isDoing('held') && (!pinned(a) || (a.moving && a.cur && a.cur.noAvoid))) {
+        const p = bodyPush(a.x, a.z, a.heading, a.len, { skip: solidSkip(a) }), d = Math.hypot(p.x, p.z);
+        if (d > 1e-4) { const k = Math.min(1, (Math.min(d * 14, 2.6) + 0.3) * dt / d); a.x += p.x * k; a.z += p.z * k; }
       }
+      if (pinned(a)) continue;
       if (this.mode === 'bath') { const T = ROOM.tub, dx = a.x - T.x, dz = a.z - T.z, d = Math.hypot(dx, dz), need = 0.55 + a.rad; if (d < need) { a.x = T.x + dx / (d || 1) * need; a.z = T.z + dz / (d || 1) * need; } }
       for (const pp of game.state.home.poops) {
         const dx = a.x - pp.x, dz = a.z - pp.z, d = Math.hypot(dx, dz), need = a.rad * 0.8 + 0.06;
