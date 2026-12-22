@@ -44,6 +44,7 @@ const blend = (parts) => { // same-shaped numbers / arrays / objects, weighted
 const scaled = (v, s) => (typeof v === 'number' ? v * s : Array.isArray(v) ? v.map(x => scaled(x, s)) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scaled(x, s)])));
 
 // tail carriage of the sculpted breeds (radians: lift at the root, curl along the tail, lean to one side)
+const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 const TAIL = { husky: { tailUp: 0.95, tailCurl: 2.5, tailSide: 0.35 }, lab: { tailUp: -0.15, tailCurl: 0.45 } };
 
 export function buildSculpt(D0) {
@@ -51,7 +52,7 @@ export function buildSculpt(D0) {
   const U = blend(mix.map(([k, w]) => [H.layout[k], w])), h = U.H, n = H.verts;       // U: layout in withers heights
   const D = { ...D0, sc: h, legR: U.legR, paw: U.paw, look: { ...D0.look, ...TAIL[D0.breed], fluffBum: false } };
   const L = scaled(U, h);
-  Object.assign(L, { H: h, earType: D.earType, NT: 8, tailDir: [0, 0.45 / Math.hypot(0.45, 1), -1 / Math.hypot(0.45, 1)], nDir: U.nDir, jawK: 0.95, tailCurly: false, sculpt: true });
+  Object.assign(L, { H: h, earType: D.earType, NT: 8, tailDir: [0, 0.45 / Math.hypot(0.45, 1), -1 / Math.hypot(0.45, 1)], nDir: U.nDir, jawK: 0.74, tailCurly: false, sculpt: true });
   L.collar.axis = U.collar.axis; L.collar.front = U.collar.front;
   L.tailR = { r: U.tailRad, rMax: U.tailRad }; delete L.tailRad;
   L.tongue.ty = 0; L.tongue.tz0 = 0; L.tongue.slide = L.tongue.tl * 0.42; L.tongue.lift = L.tongue.tt * 2.6;
@@ -60,7 +61,8 @@ export function buildSculpt(D0) {
   const m = U.eye.M, col = (j) => [m[0][j], m[1][j], m[2][j]], ex = col(0), ey = col(1), ef = col(2);
   L.re = L.eye.r; L.lidOpen = U.eye.open;
   L.eyes = [{ c: L.eye.c, x: ex, y: ey, f: ef, s: 1 }, { c: mirror(L.eye.c), x: [ex[0], -ex[1], -ex[2]], y: mirror(ey), f: mirror(ef), s: -1 }];
-  const pal = D.pal;
+  const pal = { ...D.pal }, choc = D0.breed === 'lab' && pal.base[0] > pal.base[2] * 1.5 && lum(pal.base) < 0.5;     // (a brown retriever: cooler brown, brown nose)
+  if (choc) pal.base = mixc(pal.base, [0.24, 0.15, 0.115], 0.5); else if (pal.dark) pal.base = mixc(pal.base, [0.34, 0.33, 0.36], 0.12);
   L.lidCol = [[pal.base, pal.base], [pal.base, pal.base]].map(p => p.map(c => c.map(lin)));
 
   // skeleton
@@ -82,7 +84,7 @@ export function buildSculpt(D0) {
   const M = {}; for (const k in a) if (k[1] === '_' && k[0] === 'm') M[k.slice(2)] = a[k];
   const plain = D.pattern === 'solid', dark = pal.dark, tags = H.tags, MZ = tags.indexOf('muzzle'), CH = tags.indexOf('chin'), HD = tags.indexOf('head'), CK = tags.indexOf('cheek');
   const light = plain ? mixc(pal.base, dark ? [0.36, 0.29, 0.25] : [1, 0.965, 0.9], dark ? 0.35 : 0.42) : mixc(pal.base, [1, 1, 1], 0.12), deep = mixc(pal.base, dark ? [0.05, 0.035, 0.03] : [0.35, 0.2, 0.1], plain ? 0.3 : 0.28);
-  const nose = D0.breed === 'lab' && dark && pal.base[0] > pal.base[2] * 1.6 ? [0.23, 0.13, 0.10] : [0.075, 0.062, 0.064];
+  const nose = choc ? [0.25, 0.145, 0.115] : [0.075, 0.062, 0.064];
   const PARTS = [['inner', mixc([0.90, 0.74, 0.68], plain ? pal.base : pal.acc, dark ? 0.55 : 0.45), 0], ['pad', dark ? [0.16, 0.12, 0.115] : D0.g < 0.4 ? [0.55, 0.36, 0.35] : [0.27, 0.20, 0.195], 0.15], ['lip', dark ? [0.1, 0.075, 0.07] : [0.27, 0.18, 0.165], 0.2], ['rim', dark ? [0.085, 0.06, 0.055] : [0.16, 0.115, 0.10], 0.3], ['nose', nose, 0.62], ['gum', [0.62, 0.27, 0.29], 0.7],
     ['tongue', [0.88, 0.45, 0.48], 0.72], ['tooth', [0.96, 0.94, 0.87], 0.7], ['claw', [0.16, 0.13, 0.12], 0.4]];
   for (let i = 0; i < n; i++) {
@@ -108,7 +110,7 @@ export function buildSculpt(D0) {
   const NS = 16, lay = new Float32Array(NS); for (let i = 0; i < NS; i++) lay[i] = i; shell.setAttribute('aShell', new THREE.InstancedBufferAttribute(lay, 1));
 
   const eyeGeo = eyeballs(L, B), hlGeo = null;
-  L.phil = U.phil; L.noseP = U.nose; L.smile = U.smile; L.noseC = nose.map(lin); L.sheen = dark ? 1.25 : 0.5; L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
+  L.phil = U.phil; L.noseP = U.nose; L.smile = U.smile; L.noseC = nose.map(lin); L.sheen = dark ? 2.2 : choc ? 0.9 : 0.5; L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
   L.body = { vcount: H.bodyVerts, icount: H.groups.body[1] * 3, vtag: a.tag, TAGS: tags };
   L.tailV = { v0: H.bodyVerts, tf: 0.12, t: Array.from({ length: 21 * 14 + 1 }, (_, i) => Math.min(1, -0.1 + 1.1 * Math.floor(i / 14) / 20)) };
   L.tris = a.index.length / 3 + eyeGeo.index.count / 3; L.furTris = fi[0].count / 3; L.bodyTris = L.body.icount / 3; L.buildMs = performance.now() - t0;

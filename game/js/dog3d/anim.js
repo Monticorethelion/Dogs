@@ -185,7 +185,7 @@ const POSES = {
     const L = c.L, pr = c.rest.pelvis;
     const yp = L.rRy * 0.82;
     const C = [0, L.yc, L.zC];
-    const th = L.sculpt ? 0.24 : clamp(pitchFor(c, C, yp, L.cRy * 1.02), -0.2, 0.5);
+    const th = L.sculpt ? 0.24 + 0.1 * c.D.pp : clamp(pitchFor(c, C, yp, L.cRy * 1.02), -0.2, 0.5);
     P.py = yp - pr[1]; P.pitch = th;
     if (L.sculpt) { P.py += L.cRy * 1.02 - bodyPt(c, P, C)[1]; P.arch = 0.12; } // the chest on the floor, the back level, the hips up on the folded thighs
     const S = L.front[0].S;
@@ -253,7 +253,7 @@ const POSES = {
       setLegBody(c, P, i, [s * (0.2 * h + 0.03 * h * tw), lgF * (0.32 + 0.15 * tw), lgF * (0.38 + 0.2 * tw)], { flat: 0, pt: -0.7 - 0.5 * tw, hk: 0.95 - 0.3 * tw });
     }
     // head rolls toward the side the belly faces, so face and belly are seen together (upside-down grin)
-    P.neckP = -0.2; P.headP = -0.25; P.neckY = -0.35; P.headY = -0.3; P.headR = 0.6;
+    P.neckP = L.sculpt ? 0.12 + 0.2 * c.D.pp : -0.2; P.headP = L.sculpt ? -0.1 : -0.25; P.neckY = -0.35; P.headY = -0.3; P.headR = 0.6;
     P.tailUp = -0.35; P.tailCurl *= 0.25; P.tailSide = 0.7;
     P.earUp = -0.35;
     P.jaw = 0.3; P.tongue = 0.45; P.droop = -0.35;

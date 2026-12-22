@@ -115,7 +115,7 @@ def lids(P, L):
         w = np.repeat(wt, nu)
         if up > 0: W = {'lidU*': np.clip(2 * w - 1, 0, 1), 'lidM*': 1 - np.abs(2 * w - 1), 'head': np.clip(1 - 2 * w, 0, 1)}
         else: W = {'lidD*': w, 'head': 1 - w}
-        out.append(dict(v=v, q=q, w=W, tag='lidU' if up > 0 else 'lidD', rim=np.repeat([1, 1, .8, .1, 0, 0, 0], nu)))
+        out.append(dict(v=v, q=q, w=W, tag='lidU' if up > 0 else 'lidD', rim=np.repeat([1, 1, .9, .15, 0, 0, 0], nu)))
     return out
 
 

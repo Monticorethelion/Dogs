@@ -22,12 +22,12 @@ BREEDS = {
     'neutral': {'adult': {}},
     'husky': {
         'adult': dict(H=.55, HL=.555, headY=1.135, headZ=.655, skW=.268, skH=.222, mL=.360, mW0=.150, mW1=.092, mD=.098, eyeSlant=.08, eyeR=.063, eyeOpen=.92,
-                      BL=1.04, neck0=.185, neck1=.150, chestW=.202, brisket=.420, elbow=.455, loinW=.140, tuck=.61, rumpW=.152, ruff=1., ruffLow=.6, britch=1., cheekFur=1., bodyFur=.016, legFur=.4,
-                      legF=1.34, legH=1.30, paw=1.26, ear='prick', earL=.31, earW=.26, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70),
+                      BL=.98, neck0=.185, neck1=.150, chestW=.202, brisket=.450, elbow=.49, loinW=.140, tuck=.61, rumpW=.152, ruff=1., ruffLow=.6, britch=1., cheekFur=1., bodyFur=.016, legFur=.4,
+                      legF=1.34, legH=1.30, paw=1.26, ear='prick', brow=.050, earL=.27, earW=.26, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70),
     },
     'lab': {
-        'adult': dict(H=.575, HL=.60, headY=1.145, headZ=.635, skW=.284, skH=.218, mL=.395, mW0=.168, mW1=.126, mD=.116, stop=1.05, brow=.066, lip=1.2, eyeSlant=-.06, eyeR=.064, eyeOpen=.98,
-                      BL=1.05, neck0=.200, neck1=.152, stance=.134, chestW=.228, brisket=.415, elbow=.45, loinW=.158, loinD=.155, tuck=.575, rumpW=.166, legF=1.42, legH=1.36, paw=1.28,
+        'adult': dict(H=.575, HL=.635, headY=1.145, headZ=.635, skW=.284, skH=.218, mL=.395, mW0=.168, mW1=.126, mD=.116, stop=1.05, brow=.066, lip=1.2, eyeSlant=-.06, eyeR=.064, eyeOpen=.98,
+                      BL=1.0, neck0=.200, neck1=.152, stance=.134, chestW=.228, brisket=.445, elbow=.485, loinW=.158, loinD=.155, tuck=.575, rumpW=.166, legF=1.42, legH=1.36, paw=1.28,
                       ear='flop', earL=.50, earW=.35, earX=.185, earY=.140, earZ=-.040, noseS=1.18, tail='otter', tailL=.62, tailR0=.088, tailR1=.034, tailFluff=.22, cheek=1.05),
     },
 }
@@ -230,7 +230,7 @@ def _head(S, P, L):
     def op(p):
         q = np.asarray(p, float) - J
         return J + A([q[0], q[1] * c - q[2] * s, q[1] * s + q[2] * c])
-    jw0, jw1, jd = w0 * .58, w1 * .66, .033 * P['jawD']
+    jw0, jw1, jd = w0 * .58, w1 * .76, .033 * P['jawD']
     yj0, yj1 = yb0 + sml * 1.1 - d * 1.86, yb1 - d * 1.62
     L['op'], L['chin'] = op, hp(0, yj1 - jd * .6, z(.66))
     jb = ('jaw',)

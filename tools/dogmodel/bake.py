@@ -48,7 +48,7 @@ def one(breed, age, V, T, A, src):
         elif tg == 'ear':
             pt = coat.patterns(S, P, L, v, n, None, z, 'ear'); mm['inner'] = q['inner']; lf, cd = coat.fur(P, L, v, n, None, z, {}, 'ear', q['along'], q['dir']); lf = lf * (1 - .8 * q['inner'])
             o = np.clip(.66 + .34 * coat.sm(0, .3, q['along']) - .25 * q['inner'] * coat.sm(.7, .0, q['along']), 0, 1)
-        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .0042) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, 1.); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k)); pt['mask'] = pt['mask'] * (tg == 'lidD'); pt['light'] = np.maximum(pt['light'], .35 * (tg == 'lidU')); pt['dark'] = pt['dark'] * 0
+        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .0055) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, 1.); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k)); pt['mask'] = pt['mask'] * (tg == 'lidD'); pt['light'] = np.maximum(pt['light'], .35 * (tg == 'lidU')); pt['dark'] = pt['dark'] * 0
         elif tg in mm: mm[tg][:] = 1
         if tg == 'tongue': o = .55 + .45 * coat.sm(.1, .6, q['along'])
         if tg == 'tooth': o = np.full(k, .85)

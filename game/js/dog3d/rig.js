@@ -142,8 +142,11 @@ export class Rig {
       _q3.setFromAxisAngle(_y.fromArray(E.e.f), (k ? 1 : -1) * 0.62 * P.browIn); this.bones[E.up].quaternion.premultiply(_q3); this.bones[E.mid].quaternion.setFromAxisAngle(_x, -u * 0.5);
       _e.set(-P.eyeP, P.eyeY, 0, 'YXZ'); this.bones[E.eye].quaternion.setFromEuler(_e);
       // a shut eye lies a little flatter in the face
-      const s = clamp01(((k ? P.lidUR : P.lidUL) - 0.25) / 0.5), in_ = this.L.re * 0.12 * s * s * (3 - 2 * s);
-      for (const i of [E.up, E.mid, E.dn, E.eye]) this.bones[i].position.copy(this.restPos[i]).addScaledVector(_y.fromArray(E.e.f), i === E.eye ? -in_ - this.L.re * 0.17 * clamp01((k ? P.lidUR : P.lidUL) / 0.3) : -in_);
+      const s = clamp01(((k ? P.lidUR : P.lidUL) - 0.25) / 0.5), shut = s * s * (3 - 2 * s), flat = -0.08 - 0.34 * shut;
+      for (const i of [E.up, E.mid, E.dn, E.eye]) this.bones[i].position.copy(this.restPos[i]).addScaledVector(_y.fromArray(E.e.f), i === E.eye ? -this.L.re * 0.17 * clamp01((k ? P.lidUR : P.lidUL) / 0.3) : 0);
+      // ball and lids are pressed flat toward the face (a stretch along the way the eye looks, on top of each bone's turn)
+      const f = E.e.f; _m2.set(1 + flat * f[0] * f[0], flat * f[0] * f[1], flat * f[0] * f[2], 0, flat * f[1] * f[0], 1 + flat * f[1] * f[1], flat * f[1] * f[2], 0, flat * f[2] * f[0], flat * f[2] * f[1], 1 + flat * f[2] * f[2], 0, 0, 0, 0, 1);
+      for (const i of [E.up, E.mid, E.dn, E.eye]) { const b = this.bones[i]; b.matrixAutoUpdate = false; b.matrix.makeRotationFromQuaternion(b.quaternion).premultiply(_m2).setPosition(b.position); b.matrixWorldNeedsUpdate = true; }
     }
   }
 

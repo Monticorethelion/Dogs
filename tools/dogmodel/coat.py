@@ -57,7 +57,7 @@ def face_mask(P, q):
     white = np.where(z > .10, np.maximum(white, np.where(z > .24, .05, -.2)), white)
     white = np.minimum(white, np.where(z > .08, -stripe, .2))
     white = white - 1.2 * np.clip(-.06 - z, 0, .3) * (y > -.12)
-    spot = (.046 if P['age'] != 'puppy' else .037) - np.sqrt(((x - ex * .74) / 1.0) ** 2 + ((y - ey - .100 + .22 * (x - ex * .74)) / .66) ** 2)
+    spot = (.039 if P['age'] != 'puppy' else .034) - np.sqrt(((x - ex * .74) / 1.0) ** 2 + ((y - ey - .100 + .22 * (x - ex * .74)) / .66) ** 2)
     gog = .080 - np.sqrt((x - ex) ** 2 + (y - ey + .015) ** 2)                                      # pale round the eye
     white = np.maximum(white, (-.16 - y) * 1.0)                                                     # throat and under the jaw
     return np.maximum(np.maximum(white, np.where(z > .05, spot * .8, -.2)), np.where(y < ey + .02, gog, -.2) * (z > .08) - .2 * (z <= .08))
