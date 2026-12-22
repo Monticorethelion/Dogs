@@ -5,7 +5,7 @@
 //          save(), selected, spot, bedSeat, camPos }
 import { THREE } from '../gfx/gfx.js';
 import { clamp } from '../state.js';
-import { ROOM, randomSpot, freeSpot, HIDES } from '../room3d/layout.js';
+import { ROOM, randomSpot, freeSpot, restHeading, HIDES } from '../room3d/layout.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const pickW = (opts) => { const tot = opts.reduce((s, o) => s + Math.max(0, o[0]), 0); let r = Math.random() * tot; for (const o of opts) { r -= Math.max(0, o[0]); if (r <= 0) return o[1]; } return opts[opts.length - 1][1]; };
@@ -185,11 +185,12 @@ export function goNap(a, world) {
   return true;
 }
 function napTasks(a, world, spot, seat, inBed, key) {
+  const face = inBed ? restHeading(spot.x, spot.z, a.len, 0.5, { skip: ['bed'] }) : null;
   const { locks } = world;
   return [
     { type: 'do', tag: 'nap', fn: x => { if (inBed) { x.hop(70); x.x = spot.x; x.z = spot.z; x.baseT = seat; x.noFloorClamp = true; } } },
-    { type: 'pose', pose: 'lie', dur: 1.2, tag: 'nap', expression: 'sleepy', tailWag: 0.2, face: inBed ? 0.5 : null },
-    { type: 'pose', pose: 'sleep', dur: 90, tag: 'nap', face: inBed ? 0.5 : null,
+    { type: 'pose', pose: 'lie', dur: 1.2, tag: 'nap', expression: 'sleepy', tailWag: 0.2, face },
+    { type: 'pose', pose: 'sleep', dur: 90, tag: 'nap', face,
       onTick: (a, dt, t) => {
         a.dog.needs.energy = clamp(a.dog.needs.energy + 1.6 * dt);
         t.zt = (t.zt || 0) - dt;
@@ -313,7 +314,7 @@ export function homeBrain(a, world) {
     }
     case 'toy': {
       const toy = world.toys[Math.floor(Math.random() * world.toys.length)];
-      const B = ROOM.basket, bx = B.x - B.r - a.rad * 0.7, bz = B.z + 0.15;
+      const B = ROOM.basket, bx = B.x - 0.1, bz = B.z + B.r + 0.05 + a.len * 0.54; // from the front: beside it there is only a gap to the plant
       return [{ type: 'goto', x: bx, z: bz, stop: 0.05, noAvoid: true, face: { x: B.x, z: B.z } }, { type: 'pose', pose: 'dig', dur: 0.9, face: { x: B.x, z: B.z }, onStart: () => world.sfx('pop') },
         { type: 'do', fn: a => { a.setCarry(toy); a.hop(60); world.sfx(toy === 'squeaky' ? 'squeak' : 'pop'); } },
         { type: 'goto', ...spotFor(a, world), run: true, expression: 'excited', tailWag: 1 },
@@ -333,11 +334,11 @@ export function hideTasks(a, world, { first = false } = {}) {
   const there = Math.hypot(a.x - sp.x, a.z - sp.z) < 0.12;
   const ready = n.hunger >= 50 && n.thirst >= 50;
   const out = [];
-  if (!there) out.push({ type: 'goto', x: sp.x, z: sp.z, speedMul: 0.85, stop: 0.05, tag: 'hide', noAvoid: true, expression: 'sad', tailWag: 0.05, ignoreFinger: true, face: sp.face });
+  if (!there) out.push({ type: 'goto', x: sp.x, z: sp.z, speedMul: 0.85, stop: 0.05, tag: 'hide', under: sp.under, noAvoid: true, expression: 'sad', tailWag: 0.05, ignoreFinger: true, face: sp.face });
   // crouched low, ears back, facing out at the room (a fed dog peeks up at you, waiting to be coaxed)
-  if (ready) out.push({ type: 'pose', pose: 'lie', dur: R(3, 5), tag: 'hide', expression: 'sad', tailWag: 0.15, lookAt: 'camera', face: sp.face, noTurn: true, ignoreFinger: true,
+  if (ready) out.push({ type: 'pose', pose: 'lie', dur: R(3, 5), tag: 'hide', under: sp.under, expression: 'sad', tailWag: 0.15, lookAt: 'camera', face: sp.face, noTurn: true, ignoreFinger: true,
     onStart: x => { if (Math.random() < 0.4) x.emote('heart', 1.4); } });
-  else out.push({ type: 'pose', pose: 'lie', dur: R(5, 8), tag: 'hide', face: sp.face, noTurn: true, expression: 'sad', tailWag: 0, ignoreFinger: true,
+  else out.push({ type: 'pose', pose: 'lie', dur: R(5, 8), tag: 'hide', under: sp.under, face: sp.face, noTurn: true, expression: 'sad', tailWag: 0, ignoreFinger: true,
     lookAt: x => ({ x: x.x + Math.sin(sp.face) * 0.6, y: 0.02, z: x.z + Math.cos(sp.face) * 0.6 }),
     onStart: x => { if (first || Math.random() < 0.5) { world.sfx('whine'); if (sp.under !== 'table') x.emote(n.hunger < n.thirst ? 'food' : 'water', 2.4); } },
     onTick: (x) => { x.wiggle = Math.max(x.wiggle, 0.03); } });

@@ -28,8 +28,8 @@ import { gfx, THREE } from '../gfx/gfx.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { ACTIONS } from '../dog3d/dog3d.js';
 import { buildRoom } from '../room3d/room.js';
-import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, nearestFree, furniture, onStage } from '../room3d/layout.js';
-import { Actor3D } from '../room3d/actor3d.js';
+import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, nearestFree, standSpot, bodyPush, furniture, onStage } from '../room3d/layout.js';
+import { Actor3D, solidSkip } from '../room3d/actor3d.js';
 import { poopMesh, animatePoop, glowSprite, ringMesh, gloomMesh } from '../room3d/props.js';
 import { disposeTree, canvasTex } from '../room3d/kit.js';
 import { createFx } from '../home/fx.js';
@@ -175,6 +175,7 @@ export const home = {
         const others = [...this.actors.values()].map(o => ({ x: o.x, z: o.z })).concat((game.state.home.poops || []).map(q => ({ x: q.x, z: q.z })));
         const sp = initial ? randomSpot(24, { others, front: i === 0 }) : { x: ROOM.HX - 0.3, z: ROOM.walk.z1 };
         a = new Actor3D(d, { x: sp.x, z: sp.z, heading: R(-0.6, 0.6) + 0.4, brain: homeBrain, now: game.now(), parent: this.world3 });
+        Object.assign(a, standSpot(a.x, a.z, a.len));
         this.world3.add(a.holder);
         a.memo.poopIn = poopDelay(a, { now: game.now() }) * (initial ? R(0.5, 1) : 1);
         a.memo.emoteIn = R(2, 6); a.memo.pause = R(0.2, 2.5);
@@ -1100,26 +1101,47 @@ export const home = {
     const pinned = a => a.pose === 'sleep' || a.isDoing('held') || a.isDoing('near') || a.isDoing('eat') || a.isDoing('drink') || a.isDoing('tug') || a.isDoing('groom') || a.isDoing('bath') || a.noFloorClamp || (a.cur && a.cur.noAvoid);
     let worst = 0;
     // 1) look ahead: a walking dog curves around anyone in its path (sleepers get a wider berth)
+    const passing = this._passing ??= new Map(); // which way two dogs agreed to pass, kept until they are past each other
+    for (const [k, v] of passing) if ((v.t -= dt) <= 0) passing.delete(k);
     for (const p of list) {
+      p.swerveT = 0; p.yielding = false;
       if (!p.moving || p.noFloorClamp) continue;
       const hx = Math.sin(p.heading), hz = Math.cos(p.heading);
       for (const q of this.list) {
         if (q === p) continue;
         const dx = q.x - p.x, dz = q.z - p.z, ahead = dx * hx + dz * hz;
-        const look = p.rad + q.rad + 0.35 + p.speed * 0.4;
+        const headOn = q.moving && hx * Math.sin(q.heading) + hz * Math.cos(q.heading) < -0.3;
+        const look = p.rad + q.rad + 0.35 + p.speed * 0.4 + (headOn ? 0.4 : 0);
         if (ahead <= 0 || ahead > look) continue;
         const side = dx * hz - dz * hx, clear = p.rad + q.rad + (q.pose === 'sleep' ? 0.12 : 0.04);
         if (Math.abs(side) >= clear) continue;
         const goal = p.cur && p.cur.type === 'goto' ? p.cur : null;
         if (goal && Math.hypot(goal.x - q.x, goal.z - q.z) < q.rad * 0.5) continue; // walking up to that dog on purpose
-        const dir = side > 0 ? -1 : 1, k = (clear - Math.abs(side)) * (1 - ahead / look) * Math.max(0.6, p.speed * 3) * dt * 3;
-        p.x += hz * dir * k; p.z -= hx * dir * k;
+        // the free side, unless furniture or a wall is there for either of them; both keep to the side once chosen
+        const key = headOn ? [p.dog.id, q.dog.id].sort().join() : p.dog.id + '>' + q.dog.id; let pass = passing.get(key);
+        if (!pass) {
+          const shut = (a, sd) => { const h = a.heading + sd * 0.8, o = bodyPush(a.x + Math.sin(h) * 0.35, a.z + Math.cos(h) * 0.35, h, a.len, { skip: solidSkip(a) }); return Math.hypot(o.x, o.z) > 0.03; };
+          const blocked = sd => shut(p, sd) + (headOn ? shut(q, sd) : 0), free = side > 0 ? -1 : 1, l = blocked(free), r = blocked(-free);
+          passing.set(key, pass = { dir: r < l ? -free : free, tight: headOn && l + r > 0, t: 0.5, wait: 0 });
+        }
+        if (p.stuck > 0.5 && (pass.tried = (pass.tried || 0) + dt) > 0.9) { pass.tried = 0; pass.dir = -pass.dir; } // no way through on this side: try the other
+        pass.t = 0.5; const dir = pass.dir;
+        // boxed in by a dog that is just standing there: that one gets up and makes room
+        if (p.stuck > 0.6 && !q.moving && !pinned(q) && !q.isDoing('aside')) {
+          const c = ROOM.center; q.plan([{ type: 'goto', ...standSpot(q.x + (c.x - q.x) * 0.7, q.z + (c.z - q.z) * 0.7, q.len), tag: 'aside' }]);
+        }
+        // in a tight place one of them waits for the other to come through
+        if (pass.tight && pass.wait < 1.5 && !pinned(p) && (pinned(q) || this.list.indexOf(p) > this.list.indexOf(q))) { p.yielding = true; pass.wait += dt; }
+        const near = 1 - ahead / look, over = clear - Math.abs(side);
+        p.swerveT = clamp(p.swerveT + dir * Math.atan2(over, Math.max(0.15, ahead - q.rad)) * Math.min(1, near * 3), -1.2, 1.2); // it turns to go round, it does not slide
+        if (ahead < p.rad + q.rad && over > clear * 0.4) p.speed *= Math.exp(-9 * dt); // about to bump: slow down
+        const k = Math.min(over, near * 0.3 * dt); p.x += hz * dir * k; p.z -= hx * dir * k;
       }
     }
     // 2) hard separation
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
       const p = list[i], q = list[j], fp = !pinned(p), fq = !pinned(q);
-      const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001, need = p.rad + q.rad;
+      const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001, need = (p.rad + q.rad) * (Math.max(p.stuck, q.stuck) > 1 ? 0.75 : 1);
       if (d >= need) continue;
       worst = Math.max(worst, 1 - d / need);
       let wp = fp && fq ? 0.5 : fp ? 1 : fq ? 0 : 0.5; if (fp && fq && p.moving !== q.moving) wp = p.moving ? 0.8 : 0.2;
@@ -1127,7 +1149,7 @@ export const home = {
         const pk = p.pose === 'sleep' || p.isDoing('held') || p.isDoing('near') ? 3 : p.noFloorClamp ? 2 : 1, qk = q.pose === 'sleep' || q.isDoing('held') || q.isDoing('near') ? 3 : q.noFloorClamp ? 2 : 1;
         wp = pk > qk ? 0 : pk < qk ? 1 : 0.5; if (p.noFloorClamp && q.noFloorClamp) continue;
       }
-      const amt = Math.min(need - d, 1.6 * dt + (need - d) * 0.3);
+      const amt = Math.min(need - d, Math.min(0.25 + (need - d) * 7, 1.3) * dt); // eased apart at a walking pace, never in one jerk
       p.x -= dx / d * amt * wp; p.z -= dz / d * amt * wp; q.x += dx / d * amt * (1 - wp); q.z += dz / d * amt * (1 - wp);
     }
     this.overlapNow = worst; if (this.mode === 'room') this.maxOverlap = Math.max(this.maxOverlap, worst);
@@ -1146,18 +1168,15 @@ export const home = {
           a.x += ox / l * k; a.z += oz / l * k;
         }
       }
-      if (pinned(a)) continue;
-      const tag = a.cur && a.cur.tag;
-      const p = pushOut(a.x, a.z, a.rad * 0.7, tag === 'nap' ? ['bed'] : tag === 'hide' ? ['table', 'plant', 'basket'] : null);
-      a.x += (p.x - a.x) * Math.min(1, dt * 10); a.z += (p.z - a.z) * Math.min(1, dt * 10);
-      { // the head and chest stick out in front of the paws: keep them out of the table, plant, lamp, basket and bed too
-        const fx = Math.sin(a.heading), fz = Math.cos(a.heading), reach = a.len * 0.46;
-        for (const f of furniture()) {
-          if (f.h < 0.12 || (tag === 'hide' && (f.k === 'table' || f.k === 'plant' || f.k === 'basket')) || (tag === 'nap' && f.k === 'bed')) continue;
-          const hx = a.x + fx * reach, hz = a.z + fz * reach, dx = hx - f.x, dz = hz - f.z, d = Math.hypot(dx, dz), need = f.r + Math.max(0.04, a.h * 0.12);
-          if (d < need) { const k = Math.min(need - d, (need - d) * dt * 10 + 0.3 * dt); a.x += dx / (d || 1) * k; a.z += dz / (d || 1) * k; }
+      // the whole body, nose to hips, stays out of the furniture and the walls (also on the way to a bowl or to you)
+      if (!a.noFloorClamp && !a.isDoing('held') && (!pinned(a) || (a.moving && a.cur && a.cur.noAvoid))) {
+        const p = bodyPush(a.x, a.z, a.heading, a.len, { skip: solidSkip(a) }), d = Math.hypot(p.x, p.z);
+        if (d > 1e-4) { const k = Math.min(1, (Math.min(d * 14, 2.6) + 0.3) * dt / d); a.x += p.x * k; a.z += p.z * k;
+          const against = -(p.x * Math.sin(a.heading) + p.z * Math.cos(a.heading)) / d; // running into something slows it down
+          if (a.moving && against > 0.2) a.speed *= 1 - Math.min(0.8, against * d * 14);
         }
       }
+      if (pinned(a)) continue;
       if (this.mode === 'bath') { const T = ROOM.tub, dx = a.x - T.x, dz = a.z - T.z, d = Math.hypot(dx, dz), need = 0.55 + a.rad; if (d < need) { a.x = T.x + dx / (d || 1) * need; a.z = T.z + dz / (d || 1) * need; } }
       for (const pp of game.state.home.poops) {
         const dx = a.x - pp.x, dz = a.z - pp.z, d = Math.hypot(dx, dz), need = a.rad * 0.8 + 0.06;

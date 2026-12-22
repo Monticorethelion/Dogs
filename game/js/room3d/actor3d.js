@@ -17,13 +17,17 @@ import { createDog3D } from '../dog3d/dog3d.js';
 import { moodOf, stageOf } from '../state.js';
 import { PAL } from '../ui.js';
 import { drawBubbleIcon } from '../dog/actor.js';
-import { ROOM } from './layout.js';
+import { ROOM, standSpot, wayRound } from './layout.js';
 import { toyMesh } from './props.js';
 import { ITEMS } from '../data/items.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrap = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const ONESHOT = new Set(['roll', 'spin', 'jump', 'shakeoff', 'scratch']);
+// What a walk may touch on purpose: the bed for a nap, its hidey place for a dog that hides.
+// Between two tasks it still lies where the last one put it, so that one's answer holds.
+export function solidSkip(a) { const t = a.cur; if (t) a.memo.solidSkip = t.tag === 'nap' ? NAP_SKIP : t.tag === 'hide' ? HIDE_SKIP[t.under] : null; return a.memo.solidSkip || null; }
+const NAP_SKIP = ['bed'], HIDE_SKIP = { table: ['table'], plant: ['plant'], basket: ['basket'] };
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
 const GRIP = { ball: 'ball', galaxyball: 'ball', disc: 'disc', rope: 'stick', driftwood: 'stick', ring: 'ring' };
@@ -44,7 +48,7 @@ export class Actor3D {
     this.lookOverride = null; this.lookOverrideT = 0;
     this.carry = null; this.carryMesh = null; this.carryLoose = false;
     this._act = null; this._expr = null; this._wag = -1; this._dirty = -1; this.lastLook = null;
-    this.noFloorClamp = false;
+    this.noFloorClamp = false; this.swerve = 0; this.swerveT = 0; this.turnV = 0; this.stuck = 0; this.yielding = false; this._px = x; this._pz = z;
     this.sync(0);
   }
   get h() { return this.d3.height || 0.3; }
@@ -112,21 +116,40 @@ export class Actor3D {
         let tx = t.x, tz = t.z;
         if (t.type === 'follow') { const p = t.target && t.target(this); if (p) { tx = p.x; tz = p.z; } else t.done = true; }
         if (!t.free) { const w = ROOM.walk; tx = clamp(tx, w.x0 - 0.15, w.x1 + 0.15); tz = clamp(tz, w.z0 - 0.15, w.z1 + 0.15); }
-        const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
+        const opts = { skip: solidSkip(this), extra: world.extra };
+        if (t.type === 'goto' && !t.free && !t.noAvoid) { // a spot this body fits in (picked once; asked again if the walk is retargeted)
+          if (!t.fit || t.fit.fx !== t.x || t.fit.fz !== t.z) {
+            // and not where another dog stands or is heading
+            const taken = (world.actors || []).filter(o => o !== this).map(o => ({ k: 'dog', x: o.cur && o.cur.fit ? o.cur.fit.x : o.x, z: o.cur && o.cur.fit ? o.cur.fit.z : o.z, r: o.rad }));
+            t.fit = { fx: t.x, fz: t.z, ...standSpot(tx, tz, this.len, { skip: opts.skip, extra: taken.concat(world.extra || []) }) };
+          }
+          tx = t.fit.x; tz = t.fit.z;
+        }
+        const d = Math.hypot(tx - this.x, tz - this.z);
+        const way = t.free ? { x: tx, z: tz } : wayRound(this.x, this.z, tx, tz, this.len, t.way ??= {}, opts);
+        const dx = way.x - this.x, dz = way.z - this.z, dw = Math.hypot(dx, dz) || 1e-4;
         const run = typeof t.run === 'function' ? t.run(this) : t.run;
         const sp = this.walkSpeed * (run ? 2.6 : 1) * (t.speedMul || 1) * (n.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
         const stop = typeof t.stop === 'function' ? t.stop(this) : (t.stop ?? 0.06);
         if (d > stop) {
-          const want = Math.atan2(dx, dz), diff = wrap(want - this.heading);
-          this.heading += clamp(diff, -7 * dt, 7 * dt);
-          const align = Math.max(0.15, Math.cos(diff));
+          this.swerve += ((d > 0.25 ? this.swerveT : 0) - this.swerve) * Math.min(1, dt * 6); // bending round another dog (home.js steer)
+          const want = Math.atan2(dx, dz) + this.swerve, diff = wrap(want - this.heading);
+          this.turnV += (clamp(diff * 9, -7, 7) - this.turnV) * Math.min(1, dt * 14); // eases into and out of a turn
+          this.heading += this.turnV * dt;
+          // it goes where it is facing: turning round first, then curving in, instead of sliding sideways
+          const left = wrap(want - this.heading), align = d < 0.12 ? Math.max(0.3, Math.cos(left)) : Math.max(0, Math.cos(left)) ** 2;
+          const dir = d < 0.12 ? want : this.heading + clamp(left, -0.2, 0.2);
           this.speed = Math.min(sp, this.speed + sp * 3 * dt, Math.max(0.15, d * 3));
-          const step = Math.min(d, this.speed * align * dt);
-          this.x += dx / d * step; this.z += dz / d * step;
+          if (this.yielding) this.speed = Math.max(this.speed - sp * 6 * dt, sp * 0.1);
+          const step = Math.min(dw, this.speed * align * dt);
+          this.x += Math.sin(dir) * step; this.z += Math.cos(dir) * step;
           this.moving = true;
+          // blocked (usually by another dog): it squeezes past (home.js steer), and a dog that was only strolling thinks of something else
+          this.stuck = Math.max(0, this.stuck + (!this.yielding && Math.hypot(this.x - this._px, this.z - this._pz) < sp * dt * 0.25 && Math.abs(left) < 1 ? dt : -dt * 2)); this._px = this.x; this._pz = this.z;
+          if (this.stuck > 1 && !t.noAvoid && (!t.tag || t.tag === 'play' || t.tag === 'park')) t.done = true;
           if (t.type === 'goto' && t.age > (t.giveUp ??= Math.max(12, d / sp * 1.8 + 4))) t.done = true; // stuck: long enough for a slow puppy to cross the whole room
         } else {
-          this.speed = 0;
+          this.speed = 0; this.stuck = 0; this.turnV = 0;
           if (t.type === 'goto') t.done = true;
           else pose = t.waitPose || 'stand';
           if (t.face != null) faceT = this.faceAngle(t.face, world);
@@ -187,7 +210,7 @@ export class Actor3D {
     if (!dt && dt !== 0) return;
     const act = this.moving ? 'stand' : this.pose;
     if (act !== this._act) { this._act = act; d3.setAction(act, { loop: !ONESHOT.has(act) }); }
-    d3.setSpeed(this.moving ? this.speed : 0);
+    d3.setSpeed(this.moving && this.stuck < 0.3 ? this.speed : 0); // no running on the spot
     { // no idle fidgets (sitting / lying down by itself) while it is being groomed, bathed, held or played with
       const tg = this.cur && this.cur.tag, idle = !(tg && SCRIPTED.has(tg));
       if (idle !== this._idleOn) { this._idleOn = idle; if (d3.setIdle) d3.setIdle(idle); }
