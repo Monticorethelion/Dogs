@@ -121,7 +121,7 @@ export const intro = {
     const st = this.cur; if (!st || !stage) return;
     const pickAll = st.type === 'pick' && S.stepT < PICK_INTRO, typing = st.type === 'dogname' && S.typing, talk = st.type === 'talk';
     const mode = talk ? (st.dog ? 'desk+dog' : 'desk') : st.type === 'name' ? 'name' : pickAll ? 'all' : st.type === 'pick' ? 'pick' : 'close';
-    const rows = talk ? [96, this.bubbleY(st) - 26] : st.type === 'name' ? [40, nameTop() + 6] : pickAll ? [190, H - 190] : st.type === 'pick' ? [206, cardTop() - 12] : typing ? [120, nameTop() - 6] : [120, this.nameCardY() - 8];
+    const rows = talk ? [96, this.bubbleY(st) - (st.dog ? 54 : 26)] : st.type === 'name' ? [40, nameTop() + 6] : pickAll ? [130, H - 150] : st.type === 'pick' ? [214, cardTop() - 22] : typing ? [120, nameTop() - 6] : [120, this.nameCardY() - 8];
     const key = [mode, S.sel, ...rows].join(); if (key !== S.viewKey) { const kennel = m => !m.startsWith('desk') && m !== 'name'; if (S.viewKey && kennel(mode) !== kennel(stage.mode)) S.cover = 1; S.viewKey = key; stage.view(mode, { top: rows[0], bottom: rows[1], sel: S.sel }); }
     const saying = talk && S.stepT * 42 < this.textOf(st).length; stage.mari.setTalk(saying);
     stage.mari.setMood((talk && st.wave && S.stepT < 2.4) || (st.type === 'name' && S.stepT < 1.6) ? 'wave' : 'idle');
@@ -142,7 +142,7 @@ export const intro = {
       stage.pup(i, o);
     });
   },
-  bubbleY(st) { return Math.round(H * 0.6) + (st.dog ? 62 : 40); },
+  bubbleY(st) { return Math.round(H * 0.6) + (st.dog ? 104 : 40); },
   nameCardY() { return H - (H >= 1060 ? 486 : 356); },
 
   onKey(e) {
@@ -230,6 +230,7 @@ export const intro = {
   },
   onBack() { finish(true); return true; },
   select(i) {
+    if (S.stepT < PICK_INTRO) S.stepT = PICK_INTRO; // (choosing ends the opening glide)
     if (i === S.sel) return;
     S.sel = i; S.cardT = 0; S.react = null;
     sfx(S.cands[i].dog.kind === 'puppy' ? 'yip' : 'bark');
@@ -257,7 +258,7 @@ export const intro = {
     if (st.dog && S.stepT > 0.5 && !S.burst) { S.burst = true; const h = stage.head(S.sel); S.fx.burst(h.x, h.y, 10, 'heart', { size: 22 }); }
     // speech bubble
     const bx = 24, by = this.bubbleY(st), bw = W - 48;
-    const bh = Math.min(260, H - by - 40);
+    const bh = Math.min(st.dog ? 204 : 230, H - by - 28);
     panel(ctx, bx, by, bw, bh, { fill: PAL.white, r: 26 });
     ctx.fillStyle = PAL.white; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(W / 2 - 20, by + 2); ctx.lineTo(W / 2, by - 26); ctx.lineTo(W / 2 + 20, by + 2); ctx.fill();
@@ -315,12 +316,12 @@ export const intro = {
     text(ctx, 'Who will you foster?', W / 2, 96, { size: 34, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
     // name tabs: one for each kennel
     const tw = 162, ty = 128;
-    S.cands.forEach((c, i) => {
+    if (u > 0) S.cands.forEach((c, i) => {
       const x = W / 2 + (i - 1) * (tw + 8) - tw / 2, sel = i === S.sel && u > 0;
-      panel(ctx, x, ty, tw, 48, { fill: sel ? PAL.butter : PAL.cream, r: 24 });
-      icon(ctx, c.dog.personality.shy > 0.6 && c.trust < 3 ? 'drop' : 'heart', x + 28, ty + 24, 20, c.dog.sex === 'girl' ? PAL.rose : PAL.sky);
-      text(ctx, c.dog.name, x + tw / 2 + 12, ty + 25, { size: 20, maxWidth: tw - 58 });
-      S.thumbs[i] = { x, y: ty, w: tw, h: 48 };
+      panel(ctx, x, ty, tw, 58, { fill: sel ? PAL.butter : PAL.cream, r: 29 });
+      stage.photo(ctx, i, x + 7, ty + 6, 46, 46, 23);
+      text(ctx, c.dog.name, x + 58 + (tw - 68) / 2, ty + 30, { size: 20, maxWidth: tw - 70 });
+      S.thumbs[i] = { x, y: ty, w: tw, h: 58 };
     });
     if (u <= 0) return;
     ctx.save(); ctx.translate(0, (1 - u) * 380);
@@ -370,7 +371,7 @@ export const intro = {
     if (S.typing) return this.drawNameEntry(ctx, 'A new name for your foster', 'dogName', S.nameSugg);
     text(ctx, 'A name for your foster', W / 2, 96, { size: 32, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
     const top = this.nameCardY(), showTip = H >= 1060, burst = () => { const h = stage.head(S.sel); return [h.x, h.y]; };
-    panel(ctx, 14, top, W - 28, 342, { fill: PAL.cream, r: 28 });
+    panel(ctx, 14, top, W - 28, 350, { fill: PAL.cream, r: 28 });
     // name tag
     const ny = top + 12;
     ctx.save(); ctx.translate(W / 2, ny + 42); ctx.rotate(Math.sin(t * 2) * 0.03);
@@ -390,13 +391,13 @@ export const intro = {
         onTap: () => { S.dogName = nm; sfx('pop'); } });
     });
     ui.button(ctx, { id: 'dname_type', x: 30 + 2 * (bw + 10), y: y + 60, w: bw, h: 50, label: 'Type...', size: 19, style: 'secondary', color: PAL.peach, onTap: () => { S.typing = true; S.dogName = ''; } });
-    ui.button(ctx, { id: 'dname_ok', x: W / 2 - 140, y: y + 130, w: 280, h: 72, icon: 'heart', label: `Hello, ${S.dogName}!`, disabled: !S.dogName.trim(),
+    ui.button(ctx, { id: 'dname_ok', x: W / 2 - 140, y: y + 126, w: 280, h: 72, icon: 'heart', label: `Hello, ${S.dogName}!`, disabled: !S.dogName.trim(),
       onTap: () => { S.fx.burst(...burst(), 16, 'heart'); S.fx.burst(...burst(), 30, 'confetti', { colors: CONFETTI, speed: 380 }); sfx('success'); this.confirmName(); } });
     // Mari's tip fills the space at the bottom on taller phones
     if (showTip) {
       const tipH = 114, ty = H - tipH - 8;
       panel(ctx, 22, ty, W - 44, tipH, { fill: '#eaf5ec', r: 22 });
-      stage.photo(ctx, 34, ty + 9, 100, tipH - 18);
+      stage.photo(ctx, 'mari', 34, ty + 9, 100, tipH - 18);
       text(ctx, 'Tip from Mari', 150, ty + 28, { size: 17, align: 'left', color: '#3f8f5f' });
       wrapText(ctx, `Say "${S.dogName || d.name}" softly with a treat. Dogs learn their new name in a day or two!`, 150, ty + 46, W - 196, { size: 15, lineH: 1.3 });
     }

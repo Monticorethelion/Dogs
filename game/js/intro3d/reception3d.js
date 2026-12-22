@@ -5,6 +5,7 @@
 //     s.mari.setTalk(bool), s.mari.setMood('idle' | 'wave' | 'happy')
 //     s.pup(i, { pose, expression, wag, near 0..1, away 0..1, look: {x,y} | null, ptr: {x,y} | null })   how dog i behaves
 //     s.sign(i, name)     the board over kennel i
+//   s.photo(ctx, 'mari' | i, x, y, w, h, radius)   a small still portrait, drawn on the 2D page
 //   s.act(i, 'jump' | 'bark' | 'beg')   s.hit(p, i) -> true on that dog   s.head(i), s.at(vec3) -> { x, y }   s.dispose()
 // The desk and the kennels are two sets on one spot; view() shows one of them (the scene covers the change with a fade).
 import { gfx, THREE } from '../gfx/gfx.js';
@@ -98,7 +99,7 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
       k.add(lathe([[0.001, 0], [0.115, 0], [0.092, 0.065], [0.08, 0.065], [0.076, 0.035], [0.001, 0.035]], 24), '#6fb3dd', { p: [x + 0.43, 0, -0.32] }); k.add(blob(0.075, 0.018, 0.075, 14, 7), '#a86a3c', { p: [x + 0.43, 0.045, -0.32] });
       if (i === 0) k.add(blob(0.058, 0.058, 0.058, 16, 12), '#d6e85a', { p: [x + 0.4, 0.058, 0.32] }); else if (i === 1) { k.add(new THREE.CapsuleGeometry(0.02, 0.1, 5, 10).rotateZ(PI / 2), '#fff1d8', { p: [x + 0.42, 0.028, 0.34], r: [0, 0.5, 0] }); for (const s of [-1, 1]) for (const u of [-1, 1]) k.add(blob(0.028, 0.026, 0.026, 9, 7), '#fff1d8', { p: [x + 0.42 + s * 0.06 + u * 0.012, 0.028, 0.34 - s * 0.033 + u * 0.02] }); } else k.add(new THREE.TorusGeometry(0.052, 0.022, 9, 20).rotateX(PI / 2), '#ef6f5f', { p: [x + 0.41, 0.022, 0.32] });
       const t = canvasTex(512, 128, c2 => plate(c2, 512, 128, ' ', c[2], '#ffffff', false)); owned.push(t); const f = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.155), new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 })); f.position.set(x, TOP + 0.1, KZ + 1.5 + 0.02); k.add(roundedBox(0.68, 0.205, 0.045, 0.02, 8, 6), new THREE.Color(c[2]).offsetHSL(0, 0, -0.12), { p: [x, TOP + 0.1, KZ + 1.495] }); for (const s of [-1, 1]) k.add(cyl(0.006, 0.006, 0.12, 6), '#8a6a58', { p: [x + s * 0.24, TOP + 0.25, KZ + 1.49] }); ken.add(f); signs.push({ t, bg: c[2], name: '' }); }
-    ken.add(k.mesh(vm)); }
+    ken.add(k.mesh(vm, { cast: false })); } // (only the dogs cast shadows here: posts and boards made the walls gloomy)
 
   // ---- the dogs
   const pools = makeContacts(4); scene.add(pools.mesh);
@@ -113,8 +114,8 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
     else if (mode === 'desk+dog') { // (the dog sits on a padded bench at the front)
       y0 = 0.4; y1 = 2.2; wide = 1.2; z = 0.1; x = 0.09; }
     else if (mode === 'all') { const u = clamp((t - since) / 2.3, 0, 1); x = lerp(BAY, -BAY, u * u * (3 - 2 * u)); y0 = -0.08; y1 = 1.74; wide = BAY * 0.9; z = 0.25; pitch = 0.12; } // a glide past all three, to the first
-    else { const p = pups[chosen]; x = p.x; const s = p.hh * 1.36 + 0.05; y0 = -0.06; y1 = mode === 'pick' ? Math.max(s, 0.42) : s; wide = Math.max(p.d3.height * 1.2, p.d3.length * 0.75); z = 0.2; pitch = mode === 'pick' ? 0.15 : 0.11; }
-    const d = F * Math.max((y1 - y0) / rows, wide / W) + (mode === 'pick' || mode === 'close' ? pups[chosen].d3.length * 0.35 : 0), cy = (y0 + y1) / 2; return { x, y: cy + Math.sin(pitch) * d, z: z + Math.cos(pitch) * d, lx: x, ly: cy, lz: z, shift: (top + bot) / 2 - H / 2 };
+    else { const p = pups[chosen], a = p.d3.anchor('nose', _v).x, b = p.x - Math.sin(p.face) * p.d3.length * 0.5, lo = Math.min(a, b), hi = Math.max(a, b); x = (lo + hi) / 2; const s = p.hh * 1.3 + 0.04; y0 = -0.05; y1 = mode === 'pick' ? Math.max(s, 0.27) : s; wide = Math.max(p.d3.height * 1.2, hi - lo + p.d3.height * 0.7); z = p.z; pitch = mode === 'pick' ? 0.15 : 0.11; } // the whole dog, nose to tail, whatever its pose
+    const d = F * Math.max((y1 - y0) / rows, wide / W) + (mode === 'pick' || mode === 'close' ? pups[chosen].d3.length * 0.3 : 0), cy = (y0 + y1) / 2; return { x, y: cy + Math.sin(pitch) * d, z: z + Math.cos(pitch) * d, lx: x, ly: cy, lz: z, shift: (top + bot) / 2 - H / 2 };
   }
   function lens(dt) {
     const g = goal(); if (!cur || !dt) cur = g; else { const k = 1 - Math.exp(-dt * (mode === 'all' ? 9 : 4.2)); for (const q in g) cur[q] = lerp(cur[q], g[q], k); }
@@ -125,22 +126,22 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
     const { d3, o } = p, r = d3.root, onBench = mode === 'desk+dog' && p.i === chosen; p.shot = Math.max(0, p.shot - dt);
     if (onBench) { r.position.copy(bench.position); r.rotation.y = -0.35; d3.setSpeed(0); if (d3.action !== 'sit') d3.setAction('sit'); d3.setExpression('happy'); d3.setWag(1); d3.pet(null); d3.lookAt(toEye(p)); d3.update(dt, now()); pools.set(p.i, 0, 0, 0, 0); return; }
     // it comes forward as it learns to trust you, and shrinks back when it is startled
-    const z = lerp(-0.3, 0.24, o.near), nz = lerp(p.z, z, 1 - Math.exp(-dt * 3.2)), v = dt ? (nz - p.z) / dt : 0; p.z = nz; const f = o.away * 0.85, w = wrap(f - p.face); p.face += clamp(w * Math.min(1, dt * 5), -4 * dt, 4 * dt);
+    const z = lerp(-0.3, 0.24, o.near), nz = lerp(p.z, z, 1 - Math.exp(-dt * 3.2)), v = dt ? (nz - p.z) / dt : 0; p.z = nz; const f = o.away * 0.6, w = wrap(f - p.face); p.face += clamp(w * Math.min(1, dt * 5), -4 * dt, 4 * dt);
     r.position.set(p.x, 0.012, p.z); r.rotation.y = p.face; const moving = Math.abs(v) > 0.06; d3.setSpeed(moving ? v : 0); if (!p.shot) { const a = moving && v > 0 ? 'stand' : o.pose; if (d3.action !== a) d3.setAction(a); }
     d3.setExpression(o.expression); d3.setWag(o.wag); d3.setPosture(o.low ? { crouch: 0.4 * o.low, up: -0.5 * o.low } : null); const h = o.ptr ? gfx.pick(o.ptr, d3.hitMeshes) : []; d3.pet(h.length ? { point: h[0].point, region: d3.regionAt(h[0]) } : null);
     if (o.look) { const q = ahead(o.look, camera.position.z - p.z - d3.length * 0.7), e = _v.copy(q); toEye(p); e.y = Math.min(e.y, _e.y + 0.12); d3.lookAt(e); } else if (o.away > 0.4) d3.lookAt(_v.set(p.x + 0.8, 0.05, p.z + 0.5)); else d3.lookAt(toEye(p)); d3.update(dt, now()); pools.set(p.i, p.x, p.z, d3.length * 0.95, d3.length * 0.8);
   }
 
-  // a little portrait of Mari, taken once in a corner of the canvas and copied off it at once
-  let shot = null, wantShot = false;
-  function portrait(r) {
-    wantShot = false; const c = new THREE.PerspectiveCamera(22, 100 / 96, 0.1, 20), was = [desk.visible, ken.visible], pr = r.getPixelRatio(), w = 100, h = 96, ch = r.domElement.height / pr; desk.visible = true; ken.visible = false; c.position.set(0.1, 1.5, 2.25); c.lookAt(0, 1.42, -0.1); c.updateMatrixWorld(); mari.update(0);
-    r.setScissorTest(true); r.setViewport(0, ch - h, w, h); r.setScissor(0, ch - h, w, h); r.render(scene, c); shot = document.createElement('canvas'); shot.width = Math.round(w * pr); shot.height = Math.round(h * pr); shot.getContext('2d').drawImage(r.domElement, 0, 0, shot.width, shot.height, 0, 0, shot.width, shot.height);
+  // little portraits (Mari, or dog 0 1 2), taken once in a corner of the canvas and copied off it at once
+  const shots = {}, want = new Set();
+  function portrait(r, key) {
+    want.delete(key); let shot; const p = pups[key], c = new THREE.PerspectiveCamera(22, 100 / 96, 0.1, 20), was = [desk.visible, ken.visible], pr = r.getPixelRatio(), w = 100, h = 96, ch = r.domElement.height / pr; desk.visible = !p; ken.visible = !!p; if (p) { const h = p.d3.anchor('head', new THREE.Vector3()), n = p.d3.anchor('nose', _v), q = p.d3.height, y = h.y - q * 0.2; h.lerp(n, 0.4); c.position.set(h.x + p.face * q * 1.2, y + q * 0.5, h.z + q * 3.3); c.lookAt(h.x, y, h.z); } else { c.position.set(0.1, 1.5, 2.6); c.lookAt(0, 1.4, -0.1); mari.update(0); } c.updateMatrixWorld();
+    r.setScissorTest(true); r.setViewport(0, ch - h, w, h); r.setScissor(0, ch - h, w, h); r.render(scene, c); shot = document.createElement('canvas'); shot.width = Math.round(w * pr); shot.height = Math.round(h * pr); shot.getContext('2d').drawImage(r.domElement, 0, 0, shot.width, shot.height, 0, 0, shot.width, shot.height); shots[key] = shot;
     const css = gfx._css; r.setScissorTest(false); r.setViewport(0, 0, css ? css.cssW : W, css ? css.cssH : H); [desk.visible, ken.visible] = was;
   }
 
   const s = {
-    photo(ctx, x, y, w, h) { ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, 16); if (shot) { ctx.clip(); ctx.drawImage(shot, x, y, w, h); } else { wantShot = true; ctx.fillStyle = '#fbe3c6'; ctx.fill(); } ctx.restore(); },
+    photo(ctx, key, x, y, w, h, rad = 16) { const shot = shots[key]; ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, rad); if (shot) { ctx.clip(); ctx.drawImage(shot, x, y, w, h); } else { want.add(key); ctx.fillStyle = '#fbe3c6'; ctx.fill(); } ctx.restore(); },
     scene, camera, mari, pups, get mode() { return mode; },
     view(m, o = {}) {
       const cut = !cur || (m.startsWith('desk') || m === 'name') !== (mode.startsWith('desk') || mode === 'name'); if (m !== mode) since = t; mode = m; V = o; if (o.sel != null) chosen = o.sel; const atDesk = m.startsWith('desk') || m === 'name'; desk.visible = atDesk; ken.visible = !atDesk;
@@ -157,7 +158,7 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
       t += dt; lens(dt); sg.position.set(0, 2.14, -0.5); sg.rotation.x = Math.sin(t * 1.1) * 0.02; if (desk.visible) { mari.update(dt); for (const f of sways) f(t); }
       for (const p of pups) if (p.d3.root.parent === ken ? ken.visible : desk.visible) pup(p, dt); else pools.set(p.i, 0, 0, 0, 0);
     },
-    render(r) { const a = r.toneMapping, b = r.toneMappingExposure; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1; try { if (wantShot) portrait(r); r.render(scene, camera); } finally { r.toneMapping = a; r.toneMappingExposure = b; } },
+    render(r) { const a = r.toneMapping, b = r.toneMappingExposure; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1; try { for (const k of want) { portrait(r, k); break; } r.render(scene, camera); } finally { r.toneMapping = a; r.toneMappingExposure = b; } },
     dispose() { if (gfx.view === s) gfx.use(null); mari.dispose(); for (const p of pups) { p.d3.root.removeFromParent(); p.d3.dispose(); } pups.length = 0; pools.dispose(); disposeTree(scene); for (const o of owned) o.dispose(); for (const l of [hemi, sun, rim]) l.dispose(); scene.clear(); },
   };
   return s;

@@ -266,7 +266,7 @@ export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
       const op = talk || tk > 0.1 ? Math.max(hp, say) : Math.max(hp, w * 0.92); vis(B.mOpen, op > 0.35 ? (op - 0.35) / 0.65 * (0.92 + Math.sin(ph * 11) * 0.06) : 0); vis(B.mSad, sd > 0.5 ? sd : 0); vis(B.mIdle, op > 0.35 || sd > 0.5 ? 0 : 1);
       if (B.jaw) B.jaw.rotation.x = 0.04 + op * (0.4 + Math.sin(ph * 12) * 0.12) - sd * 0.03;
       const up = Math.max(w, hp), wav = Math.sin(ph * 9.5);
-      B.armR.rotation.set(restX * (1 - up) + sd * 0.3, 0, restZ * (1 - up) + up * (2.45 + wav * 0.32) - sd * 0.12);
+      B.armR.rotation.set(restX * (1 - up) + sd * 0.3, 0, restZ * (1 - up) + up * ((who === 'mari' ? 1.98 : 2.45) + wav * (who === 'mari' ? 0.24 : 0.32)) - sd * 0.12);
       B.armL.rotation.set(restX * (1 - hp) + sd * 0.3 + Math.sin(ph * 1.3) * 0.03, 0, -restZ * (1 - hp) - hp * (2.3 - wav * 0.3) + sd * 0.12);
       const tw = Math.max(0, Math.sin(ph * 0.71) - 0.93) * 8 * Math.sin(ph * 30);
       if (B.earL) {

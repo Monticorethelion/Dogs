@@ -36,10 +36,14 @@ function lawnTex() {
   }, { repeat: true });
 }
 function tree(k, x, y, z, s, col, bloom, R, q = 1) { // q < 1: a plainer one for far away
-  const sg = q < 1 ? [9, 6] : [14, 10];
+  const sg = q < 1 ? [9, 6] : [14, 9], B = [[0, 1.0, 0, 0.42, 0], [-0.28, 0.8, 0.06, 0.3, -0.03], [0.29, 0.82, 0.03, 0.31, 0.03], [0.04, 0.74, 0.22, 0.28, 0.05], [0.02, 1.25, 0.02, 0.27, 0.05]]; if (q === 1) B.push([-0.3, 1.1, 0.12, 0.2, 0.03], [0.32, 1.12, 0.1, 0.19, 0.0], [-0.12, 0.92, 0.33, 0.17, 0.06], [0.2, 1.02, 0.31, 0.16, 0.04]);
   k.add(cyl(0.045 * s, 0.075 * s, 0.8 * s, 9), '#9a6d4f', { p: [x, y + 0.38 * s, z] });
-  for (const [a, b, c, r, d] of [[0, 1.0, 0, 0.42, 0], [-0.28, 0.8, 0.06, 0.3, -0.03], [0.29, 0.82, 0.03, 0.31, 0.03], [0.04, 0.74, 0.22, 0.28, 0.05], [0.02, 1.25, 0.02, 0.27, 0.05]]) k.add(blob(r * s, r * s * 0.92, r * s, ...sg), new THREE.Color(col).offsetHSL(0, 0, d), { p: [x + a * s, y + b * s, z + c * s] });
-  if (bloom) for (let i = 0; i < 44; i++) { const a = R() * TAU, e = R() * 1.7 - 0.5; k.add(blob(0.019 * s, 0.019 * s, 0.015 * s, 5, 4), i % 3 ? bloom : '#fff6f0', { p: [x + Math.cos(a) * Math.cos(e) * 0.5 * s, y + (0.95 + Math.sin(e) * 0.46) * s, z + Math.abs(Math.sin(a) * Math.cos(e)) * 0.46 * s + 0.06 * s] }); }
+  for (const [a, b, c, r, d] of B) k.add(blob(r * s, r * s * 0.92, r * s, ...sg), new THREE.Color(col).offsetHSL(0, 0, d), { p: [x + a * s, y + b * s, z + c * s] });
+  if (bloom) for (let i = 0; i < 62; i++) { // blossoms sit on the leaves: never inside another clump
+    const [bx, by, bz, r] = B[i % B.length], a = R() * TAU, e = R() * 1.9 - 0.6, p = [bx + Math.cos(a) * Math.cos(e) * r, by + Math.sin(e) * r * 0.92, bz + Math.abs(Math.sin(a) * Math.cos(e)) * r];
+    if (B.some((o, j) => j !== i % B.length && Math.hypot(p[0] - o[0], (p[1] - o[1]) / 0.92, p[2] - o[2]) < o[3] * 0.98)) continue;
+    for (let q2 = 0; q2 < 2; q2++) k.add(blob(0.017 * s, 0.017 * s, 0.012 * s, 5, 4), i % 3 ? bloom : '#fff6f0', { p: [x + (p[0] + Math.cos(q2 * 2.1) * 0.016) * s, y + (p[1] + Math.sin(q2 * 2.1) * 0.014) * s, z + p[2] * s] });
+  }
 }
 function cottage(k, glow, x, y, z, s, wall, roof, a = 0) {
   const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a), new THREE.Vector3(s, s, s)), at = (geo, c, p, r) => { _o.position.set(...p); _o.rotation.set(...(r || [0, 0, 0])); _o.scale.setScalar(1); _o.updateMatrix(); k.add(geo, c, { m: m.clone().multiply(_o.matrix) }); };
@@ -62,7 +66,7 @@ export function createHill({ now = Date.now, cast = [], tagline = '' } = {}) {
   // ---- hills in soft layers, homes and trees on them
   const far = kit(), strip = (z, y0, amp, f, p, col, col2) => { const g = grid(48, 5, (u, v) => { const x = (u - 0.5) * 46, top = y0 + hill(x, amp, f, p); return [x, lerp(top, top - 7, v * v), z + v * 5]; }, false, true); far.add(g, col); return x => y0 + hill(x, amp, f, p); };
   strip(-34, 5.2, 1.5, 0.2, 4.0, '#a99fe0'); const h1 = strip(-25, 2.7, 1.1, 0.3, 1.2, '#7fb7d8'), h2 = strip(-17, 0.75, 0.8, 0.4, 3.1, '#79c98c'), h3 = strip(-9.5, -0.75, 0.42, 0.6, 0.4, '#74c266');
-  const HOMES = [[-1.45, -16.4, h2, 0.5, '#fff3df', '#ee7f63', 0.35], [0.1, -16.4, h2, 0.44, '#ffe7ea', '#8d7fd0', -0.1], [1.65, -16.4, h2, 0.52, '#fff6e4', '#f0b03f', -0.35], [-0.72, -9.2, h3, 0.27, '#fff6ea', '#4f9fcb', 0.4], [0.92, -9.2, h3, 0.29, '#fff0dc', '#e8705a', -0.4], [-1.0, -24.3, h1, 0.5, '#fff3df', '#d9728a', 0.2], [1.6, -24.3, h1, 0.5, '#fff3df', '#ee9a5a', -0.2]];
+  const HOMES = [[-1.45, -16.4, h2, 0.5, '#fff3df', '#ee7f63', 0.35], [0.1, -16.4, h2, 0.44, '#ffe7ea', '#8d7fd0', -0.1], [1.65, -16.4, h2, 0.52, '#fff6e4', '#f0b03f', -0.35], [-0.72, -9.2, h3, 0.27, '#fff6ea', '#4f9fcb', 0.4], [0.92, -9.2, h3, 0.29, '#fff0dc', '#e8705a', -0.4]];
   for (const [x, z, f, s, a, b, r] of HOMES) cottage(far, null, x, f(x) - 0.05, z, s, a, b, r);
   for (const [x, z, f, s] of [[-0.75, -16.5, h2, 0.6], [0.7, -16.5, h2, 0.7], [1.0, -16.6, h2, 0.5], [2.4, -16.5, h2, 0.8], [-2.2, -16.5, h2, 0.8], [-0.35, -9.3, h3, 0.36], [-1.15, -9.3, h3, 0.44], [1.35, -9.3, h3, 0.4], [0.5, -9.2, h3, 0.3], [0.2, -24, h1, 0.8], [0.6, -24, h1, 0.65], [-2.0, -24, h1, 0.9]]) tree(far, x, f(x) - 0.03, z, s, f === h1 ? '#6fb3b0' : f === h2 ? '#56ac66' : '#4fa552', null, R, 0.6);
   add(far.mesh(vcMat({ roughness: 1 }), { cast: false, receive: false }));
@@ -103,7 +107,7 @@ export function createHill({ now = Date.now, cast = [], tagline = '' } = {}) {
   sits.sort((a, b) => a.d3.height - b.d3.height).forEach((p, j) => { p.sx = sits.length > 1 ? (j ? hx : -hx) : pups.length > 1 ? 0.3 : 0; p.sz = p === big ? -0.42 : -0.2; p.face = clamp(-p.sx * 0.75, -0.35, 0.35); });
   for (const p of pups) { if (p.runs) { p.sx = pups.length > 1 ? -0.3 : 0; p.sz = pups.length > 1 ? 0.62 : 0.2; p.face = 0.3; p.mode = 'run'; p.t = 5; } p.x = p.sx; p.z = p.sz; p.head = p.face; p.d3.root.position.set(p.x, lawnY(p.x, p.z), p.z); p.d3.root.rotation.y = p.head; p.d3.setExpression('happy'); p.d3.setWag(0.7); p.d3.setAction(p.runs ? 'stand' : 'sit'); }
   // where a pup looks to face you: below the lens, so its smile shows
-  const toEye = (p, drop = 0.24) => { const c = camera.position, q = p.d3.root.position; return eye.set(c.x, c.y - Math.hypot(c.x - q.x, c.z - q.z) * drop, c.z); };
+  const toEye = (p, drop = 0.36) => { const c = camera.position, q = p.d3.root.position; return eye.set(c.x, c.y - Math.hypot(c.x - q.x, c.z - q.z) * drop, c.z); };
   const MOODS = ['sit', 'sit', 'lie', 'paw', 'beg', 'sit', 'bow'];
   function pup(p, dt, ptr) {
     const { d3 } = p, r = d3.root; p.t -= dt; let look = toEye(p), exp = 'happy', wag = 0.65;
@@ -140,9 +144,10 @@ export function createHill({ now = Date.now, cast = [], tagline = '' } = {}) {
     spots.forEach(([x, z, s, ph], i) => { _o.position.set(x, lawnY(x, z) - 0.004, z); _o.rotation.set(0.12 + Math.sin(tt * 1.6 + ph) * 0.1, ph, Math.sin(tt * 1.3 + ph) * 0.12); _o.scale.setScalar(s); _o.updateMatrix(); for (const m of FM) m.setMatrixAt(i, _o.matrix); }); for (const m of FM) m.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < 6; i++) { const j = i >> 1, s = i % 2 ? -1 : 1, q = tt * 0.45 + j * 2.4; _o.position.set(Math.sin(q) * 0.75 + Math.sin(q * 2.7) * 0.12, 0.7 + Math.sin(q * 1.9) * 0.2 + j * 0.1, -0.5 + Math.cos(q * 0.8) * 0.6); _o.rotation.set(-0.7, Math.cos(q) * 0.8 + (s < 0 ? PI : 0) + s * Math.sin(tt * 15 + j), 0, 'YXZ'); _o.scale.setScalar(1); _o.updateMatrix(); flyM.setMatrixAt(i, _o.matrix); } _o.rotation.order = 'XYZ'; flyM.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < 6; i++) { const j = i >> 1, s = i % 2 ? -1 : 1, X = ((tt * 0.55 + j * 0.8) % 12) - 5; _o.position.set(X, 5.6 + Math.sin(tt * 0.6 + j) * 0.2 + j * 0.35, -20 - j); _o.rotation.set(0.5, s < 0 ? PI : 0, Math.sin(tt * 7 + j) * 0.5); _o.scale.setScalar(1); _o.updateMatrix(); birdM.setMatrixAt(i, _o.matrix); } birdM.instanceMatrix.needsUpdate = true;
-    // the kite, its string down to the fence, its tail of bows
-    const kx = -0.62 + Math.sin(tt * 0.6) * 0.14, ky = 1.6 + Math.sin(tt * 0.9) * 0.07, kz = -3.4; kite.position.set(kx, ky, kz); kite.scale.setScalar(0.62); kite.rotation.set(-0.15, Math.sin(tt * 0.7) * 0.4, 0.25 + Math.sin(tt * 0.9) * 0.16);
-    const L = line.geometry.attributes.position; for (let i = 0; i < 24; i++) { const u = i / 23; L.setXYZ(i, lerp(kx, -0.05, u) - Math.sin(u * PI) * 0.16, lerp(ky, 0.1, u) - Math.sin(u * PI) * 0.12, lerp(kz, -1.75, u)); } L.needsUpdate = true;
+    // the kite, its string down to a fence post, its tail of bows
+    const on = H > 1000, kz = -3.4; kite.visible = line.visible = tail.visible = on; for (const b of bows) b.visible = on; // (short phones have no open sky)
+    _w.set((74 + Math.sin(tt * 0.6) * 9) / W * 2 - 1, 1 - (62 + Math.sin(tt * 0.9) * 6) / H * 2, 0.5).unproject(camera).sub(camera.position); _w.multiplyScalar((kz - camera.position.z) / _w.z).add(camera.position); const kx = _w.x, ky = _w.y; kite.position.set(kx, ky, kz); kite.scale.setScalar(0.66); kite.rotation.set(-0.15, Math.sin(tt * 0.7) * 0.4, 0.25 + Math.sin(tt * 0.9) * 0.16);
+    const L = line.geometry.attributes.position; for (let i = 0; i < 24; i++) { const u = i / 23; L.setXYZ(i, lerp(kx, -0.48, u) - Math.sin(u * PI) * 0.1, lerp(ky, 0.36, u) - Math.sin(u * PI) * 0.12, lerp(kz, -1.75, u)); } L.needsUpdate = true;
     const Q = tail.geometry.attributes.position; for (let i = 0; i < 9; i++) { const x = kx - 0.07 - i * 0.035 + Math.sin(tt * 4 + i * 0.8) * 0.02 * i * 0.6, y = ky - 0.25 - i * 0.062; Q.setXYZ(i, x, y, kz); if (i % 2 && bows[i >> 1]) { bows[i >> 1].position.set(x, y, kz); bows[i >> 1].rotation.z = Math.sin(tt * 4 + i) * 0.4; bows[i >> 1].scale.setScalar(0.62); } } Q.needsUpdate = true;
   }
   const ptrV = new THREE.Vector3();
