@@ -140,7 +140,7 @@ export class Rig {
       _q3.setFromAxisAngle(_y.fromArray(E.e.f), (k ? 1 : -1) * 0.62 * P.browIn); this.bones[E.up].quaternion.premultiply(_q3); this.bones[E.mid].quaternion.setFromAxisAngle(_x, -u * 0.5);
       _e.set(-P.eyeP, P.eyeY, 0, 'YXZ'); this.bones[E.eye].quaternion.setFromEuler(_e);
       // a shut eye lies a little flatter in the face
-      const s = clamp01(((k ? P.lidUR : P.lidUL) - 0.25) / 0.5), in_ = this.L.re * 0.30 * s * s * (3 - 2 * s);
+      const s = clamp01(((k ? P.lidUR : P.lidUL) - 0.25) / 0.5), in_ = this.L.re * 0.12 * s * s * (3 - 2 * s);
       for (const i of [E.up, E.mid, E.dn, E.eye]) this.bones[i].position.copy(this.restPos[i]).addScaledVector(_y.fromArray(E.e.f), i === E.eye ? -in_ - this.L.re * 0.17 * clamp01((k ? P.lidUR : P.lidUL) / 0.3) : -in_);
     }
   }

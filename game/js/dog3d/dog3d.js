@@ -394,6 +394,7 @@ export function createDog3D(dog, opts = {}) {
     if (sculpt) detail(body, hl, M, coatU, D);
     root.add(body, eyes, hl);
     furMat.userData.u.uScale.value = D.sc;
+    if (sculpt) furMat.userData.u.uPhil.value.fromArray(M.L.phil);
     if (sculpt) furMat.userData.u.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0);
     else { const fu = furMat.userData.u; M.L.eyes.forEach((e, i) => { fu.uEyeC.value[i].fromArray(e.c); fu.uEyeX.value[i].fromArray(e.x); fu.uEyeY.value[i].fromArray(e.y); fu.uEyeF.value[i].fromArray(e.f); }); fu.uRe.value = M.L.re; fu.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0); }
     const rig = new Rig(M, bones);
@@ -674,7 +675,9 @@ export function createDog3D(dog, opts = {}) {
       const pr = inst.M.rest.pelvis;
       const piv = _v.set(pr[0] + P.px, pr[1] + P.py, pr[2] + P.pz);
       // tilt so the lowest points of the front and rear halves meet the floor together
-      const dp = ease('p', fw > 0.01 && m.zf - m.zr > 1e-3 ? clamp(Math.atan2(m.front - m.rear, m.zf - m.zr), -0.35, 0.35) * fw : 0, 14);
+      // (a sculpted dog lying on its chest keeps its hips up on the folded thighs, so its back stays level: the pose sets that tilt)
+      const level = rig.L.sculpt && (name === 'lie' || name === 'sleep' || name === 'crawl');
+      const dp = ease('p', fw > 0.01 && !level && m.zf - m.zr > 1e-3 ? clamp(Math.atan2(m.front - m.rear, m.zf - m.zr), -0.35, 0.35) * fw : 0, 14);
       if (Math.abs(dp) > 1e-3) {
         P.pitch -= dp;
         _q.setFromAxisAngle(_v2.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)), dp);

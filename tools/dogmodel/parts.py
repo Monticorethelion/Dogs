@@ -97,7 +97,7 @@ def lids(P, L):
     for up in (1, -1):
         margin = 57 if up > 0 else 46
         el = [4, 0, 3, 11, 24, 40, 62] if up > 0 else [4, 0, 3, 12, 26, 44, 58]
-        rad = [1.010, 1.035, 1.075, 1.14, 1.21, 1.23, None]
+        rad = [1.010, 1.03, 1.07, 1.14, 1.20, 1.22, None] if up > 0 else [1.010, 1.03, 1.055, 1.08, 1.10, 1.10, None]
         wt = [1, 1, 1, .92, .62, .28, 0]
         rows = []
         for k in range(7):
@@ -154,7 +154,7 @@ def tongue_line(P, L):
     y0 = P['mTop'] - d * 1.92 + .030
     p0, p3 = hp(0, y0 + .006, z(-.42)), hp(0, y0 - .012, z(.60))
     ln = p3 - p0
-    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * .60 * HL, t=.022 * HL)
+    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * .52 * HL, t=.022 * HL)
 
 
 def tongue(P, L):

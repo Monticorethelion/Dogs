@@ -53,11 +53,11 @@ export const newdogs = {
     if (s.trio) { add('husky', mo, s.coat, true, 'New'); add('lab', 2.5, s.coat, true, 'New'); add('lab', mo, s.coat + 1, true, 'New'); }
     else { add(br, mo, s.coat, false, 'Today'); add(br, mo, s.coat, true, 'New'); }
     const h = Math.max(...s.dogs.map(d => d.height));
-    s.dogs.forEach((d, i) => { const n = s.dogs.length, u = i - (n - 1) / 2; d.root.position.set(u * h * (n > 2 ? 0.86 : 1.05), 0, n > 2 && i === 1 ? h * 0.75 : 0); d.root.rotation.y = -u * 0.25 + 0.25; });
+    s.dogs.forEach((d, i) => { const n = s.dogs.length, u = i - (n - 1) / 2; d.root.position.set(u * h * (n > 2 ? 0.86 : 1.05) * (mo < 6 ? 1.2 : 1), 0, n > 2 && i === 1 ? h * 0.75 : 0); d.root.rotation.y = -u * 0.25 + 0.25; });
     this.applyPose();
     if (aim) this.aim();
   },
-  aim() { const s = this.s, h = Math.max(...s.dogs.map(d => d.height)); s.rig.focus({ target: [0, h * 0.60, h * 0.1], yaw: 0.25, pitch: 0.16, dist: h * (s.trio ? 8.2 : 5.6) }, 0); s.rig.snap(); s.face = false; },
+  aim() { const s = this.s, h = Math.max(...s.dogs.map(d => d.height)); s.rig.focus({ target: [0, h * 0.60, h * 0.1], yaw: 0.25, pitch: 0.16, dist: h * (s.trio ? 8.2 : 5.6) * (AGES[s.age][1] < 6 ? 1.25 : 1) }, 0); s.rig.snap(); s.face = false; },
   // close-up on the new dog's face and back again
   toggleFace() {
     const s = this.s; if (s.face) return this.aim();

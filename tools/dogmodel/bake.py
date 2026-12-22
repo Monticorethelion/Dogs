@@ -46,7 +46,7 @@ def one(breed, age, V, T, A, src):
         elif tg == 'ear':
             pt = coat.patterns(S, P, L, v, n, None, z, 'ear'); mm['inner'] = q['inner']; lf, cd = coat.fur(P, L, v, n, None, z, {}, 'ear', q['along'], q['dir']); lf = lf * (1 - .8 * q['inner'])
             o = np.clip(.66 + .34 * coat.sm(0, .3, q['along']) - .25 * q['inner'] * coat.sm(.7, .0, q['along']), 0, 1)
-        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .003) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, .82); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k)); pt['mask'] = pt['mask'] * (tg == 'lidD')
+        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .003) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, 1.); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k)); pt['mask'] = pt['mask'] * (tg == 'lidD'); pt['light'] = np.maximum(pt['light'], .35 * (tg == 'lidU')); pt['dark'] = pt['dark'] * 0
         elif tg in mm: mm[tg][:] = 1
         if tg == 'tongue': o = .55 + .45 * coat.sm(.1, .6, q['along'])
         if tg == 'tooth': o = np.full(k, .85)
@@ -75,7 +75,7 @@ def layout(P, L, S, R, names):
                 N0=E2(L['N0']), N1=E2(L['N1']), nDir=E2(nD), Hc=E2(hp(0, 0, -.03)), hR=E2(P['skW'] * HL), Mb=E2(hp(0, P['mTop'] - P['mD'], z(0))), Mt=E2(hp(0, P['mTop'] - .03 - P['mD'], z(.9))), sR=E2((P['mW0'] + P['mW1']) / 2 * HL),
                 J=E2(L['J']), chin=E2(L['chin']), chinR=E2([P['mW1'] * .6 * HL, .05 * HL, .05 * HL]), noseTip=E2(L['nose'] + [0, 0, .035 * HL]), headTop=E2(ray(hp(0, 0, -.03), [0, 1, 0], .6)), chestFront=E2(ray([0, L['cy'], L['zF']], [0, 0, 1], .6)),
                 collar=dict(c=E2(c), axis=E2(nD), front=E2(fr), r=E2(max(rs)), ravg=E2(np.mean(rs))), Tb=E2(L['Tb']), tLen=P['tailL'], tailRad=E2(L['tailRad']),
-                tongue=dict(tl=E2(T['len']), tw=E2(T['w']), tt=E2(T['t'])), ears=E2(L['earPts']), eye=dict(c=E2(e['c']), r=E2(e['r']), M=E2(e['M']), open=P['eyeOpen']), legR=E2(.048 * P['legF']), paw=E2(L['pw']), rest={b[0]: E2(b[2]) for b in R['sk']})
+                tongue=dict(tl=E2(T['len']), tw=E2(T['w']), tt=E2(T['t'])), ears=E2(L['earPts']), eye=dict(c=E2(e['c']), r=E2(e['r']), M=E2(e['M']), open=P['eyeOpen']), phil=E2([.0075 * HL, hp(0, P['mTop'] - .030 - P['mD'] * 1.72, 0)[1], L['nose'][1] - .012 * HL, hp(0, 0, z(.85) + .050)[2]]), legR=E2(.048 * P['legF']), paw=E2(L['pw']), rest={b[0]: E2(b[2]) for b in R['sk']})
 
 
 def _exit(S, o, d, far):

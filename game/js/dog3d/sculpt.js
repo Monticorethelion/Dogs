@@ -82,7 +82,7 @@ export function buildSculpt(D0) {
   const M = {}; for (const k in a) if (k[1] === '_' && k[0] === 'm') M[k.slice(2)] = a[k];
   const plain = D.pattern === 'solid', dark = pal.dark, tags = H.tags, MZ = tags.indexOf('muzzle'), CH = tags.indexOf('chin'), HD = tags.indexOf('head'), CK = tags.indexOf('cheek');
   const light = plain ? mixc(pal.base, dark ? [0.36, 0.29, 0.25] : [1, 0.965, 0.9], dark ? 0.35 : 0.42) : mixc(pal.base, [1, 1, 1], 0.12), deep = mixc(pal.base, dark ? [0.05, 0.035, 0.03] : [0.35, 0.2, 0.1], plain ? 0.3 : 0.28);
-  const PARTS = [['inner', mixc([0.90, 0.74, 0.68], plain ? pal.base : pal.acc, dark ? 0.55 : 0.45), 0], ['pad', dark ? [0.16, 0.12, 0.115] : D0.g < 0.4 ? [0.55, 0.36, 0.35] : [0.27, 0.20, 0.195], 0.15], ['lip', dark ? [0.1, 0.075, 0.07] : [0.27, 0.18, 0.165], 0.2], ['rim', dark ? [0.085, 0.06, 0.055] : [0.16, 0.115, 0.10], 0.3], ['nose', [0.075, 0.062, 0.064], 0.62], ['gum', [0.62, 0.27, 0.29], 0.7],
+  const PARTS = [['inner', mixc([0.90, 0.74, 0.68], plain ? pal.base : pal.acc, dark ? 0.55 : 0.45), 0], ['pad', dark ? [0.16, 0.12, 0.115] : D0.g < 0.4 ? [0.55, 0.36, 0.35] : [0.27, 0.20, 0.195], 0.15], ['lip', dark ? [0.1, 0.075, 0.07] : [0.27, 0.18, 0.165], 0.2], ['rim', dark ? [0.085, 0.06, 0.055] : [0.16, 0.115, 0.10], 0.3], ['nose', D0.breed === 'lab' && dark && pal.base[0] > pal.base[2] * 1.6 ? [0.23, 0.13, 0.10] : [0.075, 0.062, 0.064], 0.62], ['gum', [0.62, 0.27, 0.29], 0.7],
     ['tongue', [0.88, 0.45, 0.48], 0.72], ['tooth', [0.96, 0.94, 0.87], 0.7], ['claw', [0.16, 0.13, 0.12], 0.4]];
   for (let i = 0; i < n; i++) {
     let c = mixc(pal.base, light, M.light[i] / 255); c = mixc(c, deep, M.dark[i] / 255);
@@ -107,7 +107,7 @@ export function buildSculpt(D0) {
   const NS = 16, lay = new Float32Array(NS); for (let i = 0; i < NS; i++) lay[i] = i; shell.setAttribute('aShell', new THREE.InstancedBufferAttribute(lay, 1));
 
   const eyeGeo = eyeballs(L, B), hlGeo = null;
-  L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
+  L.phil = U.phil; L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
   L.body = { vcount: H.bodyVerts, icount: H.groups.body[1] * 3, vtag: a.tag, TAGS: tags };
   L.tailV = { v0: H.bodyVerts, tf: 0.12, t: Array.from({ length: 21 * 14 + 1 }, (_, i) => Math.min(1, -0.1 + 1.1 * Math.floor(i / 14) / 20)) };
   L.tris = a.index.length / 3 + eyeGeo.index.count / 3; L.furTris = fi[0].count / 3; L.bodyTris = L.body.icount / 3; L.buildMs = performance.now() - t0;
@@ -132,7 +132,7 @@ function furIndex(H, a) {                                                       
 function eyeballs(L, B) {
   const pos = [], nrm = [], el = [], si = [], sw = [], idx = [], nu = 22, nv = 9;     // only the front of the ball can ever be seen
   for (const [i, e] of L.eyes.entries()) {
-    const v0 = pos.length / 3, b = B[i ? 'eyeR' : 'eyeL'], cs = Math.cos(0.17), sn = Math.sin(0.17) * (i ? 1 : -1);  // the pupil looks a little more forward than the socket
+    const v0 = pos.length / 3, b = B[i ? 'eyeR' : 'eyeL'], cs = Math.cos(0.38), sn = Math.sin(0.38) * (i ? 1 : -1);  // the pupil looks a little more forward than the socket
     for (let j = 0; j <= nv; j++) for (let k = 0; k <= nu; k++) {
       const th = j / nv * 1.75, ph = k / nu * Math.PI * 2, x = Math.sin(th) * Math.cos(ph), y = Math.sin(th) * Math.sin(ph), z = Math.cos(th);
       const d = [0, 1, 2].map(q => e.x[q] * x + e.y[q] * y + e.f[q] * z), r = L.re * (1 + 0.03 * Math.max(0, 1 - (th / 0.75) ** 2));  // (a slightly domed cornea)
