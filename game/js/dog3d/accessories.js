@@ -3,6 +3,7 @@
 // follow the rig; sweaters are a skinned shell copied from the body surface. Charms swing on a spring.
 import { THREE } from '../gfx/gfx.js';
 import { ITEMS } from '../data/items.js';
+import { itemMesh, disposeItem } from '../shop3d/items3d.js';
 
 const texCache = new Map();
 function patternTex(pattern, c1, c2) {
@@ -17,6 +18,7 @@ function patternTex(pattern, c1, c2) {
   else if (pattern === 'stripes') { for (let i = 0; i < 4; i++) x.fillRect(0, i * 16, 64, 7); }
   else if (pattern === 'gingham') { x.globalAlpha = 0.55; for (let i = 0; i < 4; i++) { x.fillRect(i * 16, 0, 8, 64); x.fillRect(0, i * 16, 64, 8); } x.globalAlpha = 1; }
   else if (pattern === 'stars') { for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) star(x, 11 + i * 21 + (j % 2) * 10, 11 + j * 21, 4.5); }
+  else if (pattern === 'snow') { x.lineWidth = 2; x.lineCap = 'round'; for (const [a, b] of [[16, 16], [48, 48]]) for (let i = 0; i < 6; i++) { const t = i * Math.PI / 3, c = Math.cos(t), s = Math.sin(t); x.beginPath(); x.moveTo(a, b); x.lineTo(a + c * 11, b + s * 11); for (const q of [0.7, -0.7]) { x.moveTo(a + c * 6, b + s * 6); x.lineTo(a + Math.cos(t + q) * 10, b + Math.sin(t + q) * 10); } x.stroke(); } }
   else if (pattern === 'floral') { for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) flower(x, 11 + i * 21 + (j % 2) * 10, 11 + j * 21, c2); }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
   e = { t, refs: 1, key }; texCache.set(key, e);
@@ -25,11 +27,16 @@ function patternTex(pattern, c1, c2) {
 function star(x, cx, cy, r) { x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } x.fill(); }
 function flower(x, cx, cy, c) { x.fillStyle = '#ffffff'; for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5; x.beginPath(); x.arc(cx + Math.cos(a) * 3.2, cy + Math.sin(a) * 3.2, 2.6, 0, 7); x.fill(); } x.fillStyle = '#ffd34d'; x.beginPath(); x.arc(cx, cy, 2, 0, 7); x.fill(); x.fillStyle = c; }
 
+// Where each kind of headwear sits, in head radii from the top of the skull: size, place, tilt.
+const HEADWEAR = {
+  party: { s: 1.4, p: [0, -0.13, 0.16], r: [0.16, 0, -0.1] }, beanie: { s: 1.85, p: [0, -0.48, 0.05], r: [-0.12, 0, 0.06] }, straw: { s: 2.15, p: [0, -0.16, 0.12], r: [0.1, -0.2, -0.1] },
+  crown: { s: 1.15, p: [0, -0.25, 0.15], r: [0.1, 0, -0.1] }, bow: { s: 1.12, p: [0.05, -0.16, 0.6], r: [-0.1, 0, -0.12] },
+};
 const hexN = (h) => parseInt(String(h || '#888888').replace('#', ''), 16);
 
 export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts = {}) {
   const L = model.L, B = model.B;
-  const disposables = [], meshes = [], swings = [];
+  const disposables = [], meshes = [], swings = [], models = [];
   const ids = [opts.headwear !== undefined ? opts.headwear : dog.headwear, opts.accessory !== undefined ? opts.accessory : dog.accessory];
   const texs = [];
   const mat = (c, o = {}) => { const m = new THREE.MeshStandardMaterial({ color: hexN(c), roughness: o.rough ?? 0.75, metalness: o.metal ?? 0, map: o.map || null, side: o.side || THREE.FrontSide, vertexColors: !!o.vc }); disposables.push(m); return m; };
@@ -44,7 +51,7 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
   for (const id of ids) {
     const it = id && ITEMS[id];
     if (!it || it.kind !== 'accessory') continue;
-    if (it.slot === 'head') headItems.push(it); else neckItems.push(it);
+    if (it.slot === 'head') headItems.push({ ...it, id }); else neckItems.push(it);
   }
   // ---------- special-needs gear (opts.gear: the foster centre's portraits and ceremonies) ----------
   if (opts.gear && dog.need) needGear(dog.need, { L, at, mat, geo, rest: model.rest });
@@ -56,7 +63,7 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
   const ringR = C.r * 1.02;
   const charmAnchor = new THREE.Vector3(...C.c).addScaledVector(front, ringR * 1.08);
   for (const it of neckItems) {
-    const pat = it.pattern && it.pattern !== 'solid' ? patternTex(it.pattern, it.color, it.color2) : null;
+    const pat = it.pattern && it.pattern !== 'solid' ? patternTex(it.style === 'sweater' && it.pattern === 'stars' ? 'snow' : it.pattern, it.color, it.color2) : null;
     if (pat) texs.push(pat);
     if (it.style === 'collar' || it.style === 'charm' || it.style === 'bandana' || it.style === 'bow') {
       const thick = ringR * (it.style === 'collar' ? 0.16 : 0.1);
@@ -109,6 +116,14 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
     if (it.style === 'sweater') {
       const m = sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, pat && pat.t);
       if (m) { meshes.push(m); opts.parent && opts.parent.add(m); }
+      // a thick ribbed roll collar, snug round the neck over the knit's top edge
+      // (as wide as this breed's coat really is there: the collar line sits deep in some coats and loose on others)
+      const cp = new THREE.Vector3(...C.c).addScaledVector(axis, -ringR * 0.12), q0 = model.geo.attributes.position, v = new THREE.Vector3(); let far = 0, cnt = 0; const mid = new THREE.Vector3(), near = [];
+      for (let i = 0; i < L.body.vcount; i++) { v.fromBufferAttribute(q0, i).sub(cp); const d = v.dot(axis); if (Math.abs(d) > ringR * 0.16) continue; v.addScaledVector(axis, -d); if (v.length() < ringR * 1.9) { near.push(v.clone()); mid.add(v); cnt++; } }
+      if (cnt) mid.multiplyScalar(1 / cnt); for (const p of near) far += p.distanceTo(mid) / cnt;
+      const R = cnt ? far + L.withers * 0.022 : ringR, n = 44, tg = geo(new THREE.TorusGeometry(R, R * 0.13, 9, n * 2)), tp = tg.attributes.position;
+      for (let i = 0; i < tp.count; i++) { const a = Math.atan2(tp.getY(i), tp.getX(i)), q = 1 + 0.022 * Math.cos(a * n); tp.setXY(i, tp.getX(i) * q, tp.getY(i) * q); } tg.computeVertexNormals();
+      const roll = new THREE.Mesh(tg, mat('#' + new THREE.Color(hexN(it.color)).multiplyScalar(0.8).getHexString(), { rough: 0.95 })); roll.quaternion.copy(qAxis); roll.scale.z = 1.4; at('neck1', roll, cp.add(mid).toArray());
     }
     const ch = it.charm || (it.style === 'charm' ? (it.charmShape || 'shell') : null);
     if (ch) {
@@ -120,20 +135,10 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
   }
   // ---------- head ----------
   const top = new THREE.Vector3(...L.headTop);
-  for (const it of headItems) {
-    const pat = it.pattern && it.pattern !== 'solid' ? patternTex(it.pattern, it.color, it.color2) : null;
-    if (pat) texs.push(pat);
-    let g = null;
-    if (it.style === 'bow') { g = bowGroup(it, hR * 0.42, mat, geo, pat); g.position.y += hR * 0.04; g.rotation.x = -0.4; g.position.x = hR * 0.28; g.rotation.z = -0.3; }
-    else if (it.style === 'hat') g = hatGroup(it, hR, mat, geo, pat);
-    if (!g) continue;
+  for (const it of headItems) { // the very model the shop sells, sized to this head
+    const w = HEADWEAR[it.style === 'bow' ? 'bow' : it.hat]; if (!w) continue;
+    const g = new THREE.Group(), m = itemMesh(it.id); m.scale.setScalar(hR * w.s); m.position.set(...w.p.map(v => v * hR)); m.rotation.set(...w.r); g.add(m); models.push(m);
     at('head', g, top.toArray());
-    if (it.charm) {
-      const c = charmShape(it.charm, hR * 0.32, mat, geo, it);
-      if (it.charm === 'feather') { c.position.set(hR * 0.55, hR * 0.32, -hR * 0.1); c.rotation.z = -0.5; g.add(c); }
-      else if (it.charm === 'fossil') { c.position.set(0, hR * 0.28, hR * 0.38); g.add(c); }
-      else { const piv = new THREE.Object3D(); piv.position.set(hR * 0.35, hR * 0.05, hR * 0.1); c.position.set(0, -hR * 0.25, 0); piv.add(c); g.add(piv); swings.push({ o: piv, x: 0, z: 0, vx: 0, vz: 0 }); }
-    }
   }
   // Textured pieces cast no shadow: three's shared shadow-depth material keeps a reference to the last map it saw,
   // which would re-upload (leak) a pattern texture after the outfit is disposed. The body under them casts anyway.
@@ -152,6 +157,7 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
     },
     dispose() {
       for (const m of meshes) { if (m.parent) m.parent.remove(m); }
+      for (const m of models) disposeItem(m);
       for (const d of disposables) d.dispose();
       for (const t of texs) { if (--t.refs <= 0) { t.t.dispose(); texCache.delete(t.key); } }
     },
@@ -167,49 +173,6 @@ function bowGroup(it, s, mat, geo, pat) {
     const tail = new THREE.Mesh(lobe, m); tail.scale.set(0.35, 0.6, 0.2); tail.position.set(side * s * 0.2, -s * 0.38, 0); tail.rotation.z = side * 0.4; g.add(tail);
   }
   const k = new THREE.Mesh(geo(new THREE.SphereGeometry(s * 0.2, 10, 8)), mat(it.color2 || it.color, { rough: 0.5 })); k.scale.set(1, 1.1, 0.8); g.add(k);
-  return g;
-}
-
-function hatGroup(it, hR, mat, geo, pat) {
-  const g = new THREE.Group();
-  const c2 = it.color2 || '#ffffff';
-  if (it.hat === 'party') {
-    const cone = new THREE.Mesh(geo(new THREE.ConeGeometry(hR * 0.42, hR * 1.05, 20, 1, true)), mat(it.color, { map: pat ? pat.t : null, side: THREE.DoubleSide, rough: 0.6 }));
-    if (pat) pat.t.repeat.set(3, 2);
-    cone.position.y = hR * 0.5; g.add(cone);
-    const pom = new THREE.Mesh(geo(new THREE.SphereGeometry(hR * 0.13, 10, 8)), mat(c2, { rough: 0.95 })); pom.position.y = hR * 1.04; g.add(pom);
-    const rim = new THREE.Mesh(geo(new THREE.TorusGeometry(hR * 0.41, hR * 0.05, 6, 20)), mat(c2, { rough: 0.95 })); rim.rotation.x = Math.PI / 2; rim.position.y = hR * 0.0; g.add(rim);
-    g.rotation.z = -0.22; g.rotation.x = 0.1;
-  } else if (it.hat === 'beanie') {
-    const dome = new THREE.Mesh(geo(new THREE.SphereGeometry(hR * 0.78, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2)), mat(it.color, { map: pat ? pat.t : null, rough: 0.95 }));
-    if (pat) pat.t.repeat.set(1, 3);
-    dome.scale.set(1.05, 0.72, 1.0); dome.position.y = -hR * 0.22; g.add(dome);
-    const cuff = new THREE.Mesh(geo(new THREE.TorusGeometry(hR * 0.8, hR * 0.12, 8, 24)), mat(c2, { rough: 0.95 })); cuff.rotation.x = Math.PI / 2; cuff.scale.set(1.05, 1, 1); cuff.position.y = -hR * 0.2; g.add(cuff);
-    const pom = new THREE.Mesh(geo(new THREE.IcosahedronGeometry(hR * 0.24, 1)), mat(c2, { rough: 1 })); pom.position.y = hR * 0.42; g.add(pom);
-    g.rotation.x = -0.15;
-  } else if (it.hat === 'straw') {
-    const m = mat(it.color, { rough: 0.9 });
-    const brim = new THREE.Mesh(geo(new THREE.CylinderGeometry(hR * 1.25, hR * 1.3, hR * 0.05, 28)), m); brim.position.y = hR * 0.02; g.add(brim);
-    const crown = new THREE.Mesh(geo(new THREE.CylinderGeometry(hR * 0.48, hR * 0.6, hR * 0.45, 22)), m); crown.position.y = hR * 0.25; g.add(crown);
-    const band = new THREE.Mesh(geo(new THREE.CylinderGeometry(hR * 0.61, hR * 0.62, hR * 0.12, 22, 1, true)), mat(c2, { rough: 0.6 })); band.position.y = hR * 0.1; g.add(band);
-    g.rotation.x = -0.12; g.rotation.z = 0.1;
-  } else if (it.hat === 'crown') {
-    const m = mat(it.color, { metal: it.charm ? 0 : 0.75, rough: it.charm ? 0.6 : 0.3 });
-    const pts = 6, pos = [], idx = [];
-    const R = hR * 0.42, H = hR * 0.28;
-    const n = pts * 2;
-    for (let i = 0; i <= n; i++) {
-      const a = i / n * Math.PI * 2; const top = i % 2 ? H * 0.55 : H;
-      pos.push(Math.cos(a) * R, 0, Math.sin(a) * R, Math.cos(a) * R * 1.08, top, Math.sin(a) * R * 1.08);
-      if (i < n) { const b = i * 2; idx.push(b, b + 1, b + 3, b, b + 3, b + 2); }
-    }
-    const gg = geo(new THREE.BufferGeometry()); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setIndex(idx); gg.computeVertexNormals();
-    m.side = THREE.DoubleSide;
-    const c = new THREE.Mesh(gg, m); c.position.y = -hR * 0.05; g.add(c);
-    const gem = mat(it.color2 || '#e05d5d', { rough: 0.2, metal: 0.1 });
-    for (let i = 0; i < pts; i++) { const a = (i * 2) / n * Math.PI * 2; const s = new THREE.Mesh(geo(new THREE.SphereGeometry(hR * 0.05, 8, 6)), gem); s.position.set(Math.cos(a) * R * 1.05, H * 1.02 - hR * 0.05, Math.sin(a) * R * 1.05); g.add(s); }
-    g.rotation.z = 0.12;
-  }
   return g;
 }
 
@@ -260,7 +223,8 @@ function sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, tex) {
     // leg openings: the shell stops a little below the line of the torso's underside
     const t = Math.max(0, Math.min(1, (z - L.zR) / (L.zC - L.zR)));
     const under = (L.yR - L.rRy * 0.78) * (1 - t) + (L.yc - L.cRy * 0.8) * t;
-    const dLeg = y - under;
+    // in front it closes under the chest and reaches down the forelegs as short sleeves
+    const f = Math.max(0, Math.min(1, (z - (L.zC - sc * 0.22)) / (sc * 0.16))), dLeg = y - under + sc * 0.17 * f * f * (3 - 2 * f);
     return Math.min(dRear, dNeck, dLeg);
   };
   const F = new Float32Array(body.vcount);
@@ -278,7 +242,7 @@ function sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, tex) {
         const z = P[v * 3 + 2], y = P[v * 3 + 1], x = P[v * 3];
         // pattern comes from a texture (crisp edges); stripes run around the body, others are projected from the side
         if (it.pattern === 'stripes') uv.push(x / (sc * 0.3), z / (sc * 0.26));
-        else uv.push((z + Math.abs(x) * 0.5) / (sc * 0.22), y / (sc * 0.22));
+        else uv.push((z + Math.abs(x)) / (sc * 0.27), y / (sc * 0.27));
         const cc = tex ? { r: 1, g: 1, b: 1 } : c1;
         col.push(cc.r, cc.g, cc.b);
         cut.push(F[v] / sc);
@@ -295,19 +259,22 @@ function sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, tex) {
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   g.setIndex(idx); g.computeBoundingSphere();
   const m = mat('#ffffff', { vc: true, rough: 0.95, map: tex || null, side: THREE.DoubleSide });
+  // Patterned knits are laid on from the front, the side and above, whichever a spot faces, so the motifs never stretch.
+  const facing = !tex || it.pattern === 'stripes' ? '#include <map_fragment>' : `vec3 kn = pow(abs(normalize(vRestN)), vec3(5.0)); kn /= kn.x + kn.y + kn.z; vec3 kp = vRestS * 3.4;
+  diffuseColor *= texture2D(map, kp.zy) * kn.x + texture2D(map, kp.xz) * kn.y + texture2D(map, kp.xy + 0.25) * kn.z;`;
   m.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'attribute float cut;\nattribute vec3 rest;\nvarying float vCut;\nvarying vec3 vRestS;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCut = cut; vRestS = rest;');
-    sh.fragmentShader = 'varying float vCut;\nvarying vec3 vRestS;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.vertexShader = 'attribute float cut;\nattribute vec3 rest;\nvarying float vCut;\nvarying vec3 vRestS;\nvarying vec3 vRestN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCut = cut; vRestS = rest; vRestN = normal;');
+    sh.fragmentShader = 'varying float vCut;\nvarying vec3 vRestS;\nvarying vec3 vRestN;\n' + sh.fragmentShader.replace('#include <map_fragment>', facing).replace('#include <color_fragment>', `#include <color_fragment>
   {
     // clean cut edge + knitted rib cuff along it
-    float wob = sin(vRestS.x * 900.0) * 0.0012 + sin(vRestS.z * 700.0) * 0.001;
+    float wob = sin(vRestS.x * 260.0) * 0.0006 + sin(vRestS.z * 240.0) * 0.0006;
     if (vCut + wob < 0.0) discard;
     float cuff = 1.0 - smoothstep(0.03, 0.045, vCut);
     float rib = 0.82 + 0.18 * smoothstep(-0.3, 0.3, sin((vRestS.x + vRestS.z) * 520.0));
     diffuseColor.rgb *= mix(0.92 + 0.08 * sin(vRestS.x * 260.0), rib * 0.9, cuff);
   }`);
   };
-  m.customProgramCacheKey = () => 'dog3d-sweater-v2';
+  m.customProgramCacheKey = () => 'dog3d-sweater-v4' + facing.length;
   const mesh = new THREE.SkinnedMesh(g, m);
   mesh.bind(skeleton, bindMatrix); mesh.castShadow = true; mesh.frustumCulled = false;
   return mesh;

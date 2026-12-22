@@ -31,7 +31,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 | Walks | 3D | Draw a loop on the map of Bramblewick. You and the dog then walk it automatically on a physical leash, with a steady camera. A drag or tap starts free roam. Moments happen along the way (poop, puddles, finds, friends, the café, the park, forks), and a choice left alone moves on after about 9 seconds. Every junction has a zebra crossing, and the game walks you back if you end up off the route. The camera zooms out at junctions when you're off the path. |
 | Trick School | 3D yard | 13 tricks. Teach in three steps (coax the pose with a treat, draw the sign, reward), then practise. Learnt signs also work outside the school. |
 | Contests | 3D | Disc Dash, Manners Showcase (obedience) and Clover Dash (agility), each with 5 classes, then a results podium. |
-| Shop | 2D | Market Lane: Bramble's Pantry, Velvet Ribbon, Burrow & Bloom, Mags' Swap & Sell cart for walk finds, a daily deal, and a bag. Dogs have two outfit slots, headwear and accessory. |
+| Shop | 3D | Market Lane (code in `game/js/shop3d/`; checks in `tools/shopcheck.mjs`; hats, bows and knits a dog wears are the shop's own models): Bramble's Pantry, Velvet Ribbon, Burrow & Bloom, Mags' Swap & Sell cart for walk finds, a daily deal, and a bag. Dogs have two outfit slots, headwear and accessory. |
 | Foster centre | 3D | Your dogs and their readiness, offers, mailbox, alumni wall, family applications, farewells and adoption. |
 
 ## How it's built

@@ -637,15 +637,16 @@ export function buildModel(D) {
     if (score < 0) for (let i = i0; i < i1; i += 3) { const t = G.idx[i + 1]; G.idx[i + 1] = G.idx[i + 2]; G.idx[i + 2] = t; }
   }
   // per-triangle orientation against a local centre (thin folded parts such as ears, where one centroid is not enough)
+  // (the grid's own winding is the same all over, so the part is turned as a whole: one by one, triangles in a tight
+  // bend were turned the wrong way and left slits)
   function orientLocal(v0, i0, i1, cent) {
+    let score = 0;
     for (let i = i0; i < i1; i += 3) {
-      const a = G.idx[i], b = G.idx[i + 1], cc = G.idx[i + 2];
-      const pa = [G.pos[a * 3], G.pos[a * 3 + 1], G.pos[a * 3 + 2]], pb = [G.pos[b * 3], G.pos[b * 3 + 1], G.pos[b * 3 + 2]], pc = [G.pos[cc * 3], G.pos[cc * 3 + 1], G.pos[cc * 3 + 2]];
-      const f = cross(sub(pb, pa), sub(pc, pa));
-      const c = mul(add(add(cent[a - v0], cent[b - v0]), cent[cc - v0]), 1 / 3);
-      const m = sub(mul(add(add(pa, pb), pc), 1 / 3), c);
-      if (dot(f, m) < 0) { G.idx[i + 1] = cc; G.idx[i + 2] = b; }
+      const [pa, pb, pc] = [0, 1, 2].map(j => { const q = G.idx[i + j] * 3; return [G.pos[q], G.pos[q + 1], G.pos[q + 2]]; });
+      const c = mul(add(add(cent[G.idx[i] - v0], cent[G.idx[i + 1] - v0]), cent[G.idx[i + 2] - v0]), 1 / 3);
+      score += dot(cross(sub(pb, pa), sub(pc, pa)), sub(mul(add(add(pa, pb), pc), 1 / 3), c));
     }
+    if (score < 0) for (let i = i0; i < i1; i += 3) { const t = G.idx[i + 1]; G.idx[i + 1] = G.idx[i + 2]; G.idx[i + 2] = t; }
   }
   function faceNormals(v0, v1, i0, i1, flip) {
     const acc = new Float32Array((v1 - v0) * 3);
@@ -946,12 +947,13 @@ export function buildModel(D) {
     const outerCol = D.look.darkEars ? mixc(pal.acc, pal.base, 0.1) : (D.breed === 'husky' ? mixc(pal.base, [0.1, 0.1, 0.1], 0.25) : mixc(pal.base, pal.shade, hangEar ? 0.35 : 0));
     const outerColSen = sen ? mixc(outerCol, pal.grey, sen * 0.25) : outerCol;
     const innerFur = mixc(D.breed === 'husky' || D.breed === 'shiba' ? mixc(pal.acc, pal.inner, 0.45) : pal.inner, [1, 0.93, 0.9], 0.18);
+    // which side is the inner one, decided once for the whole ear (per ring it flipped near a hanging tip and tore a slit there)
+    const sgn = nAx.reduce((q, [, n2]) => q + dot(n2, innerDir), 0) >= 0 ? 1 : -1;
     const nu = seg(12), nv = NN - 1;
     const earPt = (u, v, mid) => {
       const kf = v * (NN - 1), k = Math.min(NN - 2, Math.floor(kf)), f = kf - k;
       const c = lerpv(pts[k], pts[k + 1], f);
-      const [w, nn] = nAx[Math.round(kf)];
-      const sgn = dot(nn, innerDir) >= 0 ? 1 : -1;
+      const w = norm(lerpv(nAx[k][0], nAx[k + 1][0], f)), nn = norm(lerpv(nAx[k][1], nAx[k + 1][1], f));
       const rootK = 0.3 + 0.7 * sm(v / 0.14); // the root is pinched and buried in the skull: no open tube end
       const a = u * Math.PI * 2, wv = eW * 0.5 * prof(v) * rootK, th = rootK * (eW * thick * 0.5 * (1 - 0.4 * v) + eW * 0.04) * Math.min(1, prof(v) * 1.8 + 0.3);
       const ca = Math.cos(a), sa = Math.sin(a);

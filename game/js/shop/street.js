@@ -221,19 +221,22 @@ export function speech(ctx, str, x, y, w, px, py, { size = 19, t = 1 } = {}) {
   const a = Math.min(1, t * 6); ctx.globalAlpha = a;
   ctx.font = font(size, 800);
   // wrap
-  const words = str.split(' '), lines = []; let line = '';
-  for (const wd of words) { const tt = line ? line + ' ' + wd : wd; if (ctx.measureText(tt).width > w - 28 && line) { lines.push(line); line = wd; } else line = tt; }
-  lines.push(line);
+  const words = str.split(' '), wrap = (max) => { const out = []; let line = ''; for (const wd of words) { const tt = line ? line + ' ' + wd : wd; if (ctx.measureText(tt).width > max && line) { out.push(line); line = wd; } else line = tt; } out.push(line); return out; };
+  let lines = wrap(w - 28); for (let m = w - 40; m > w * 0.5; m -= 12) { const l = wrap(m); if (l.length > lines.length) break; lines = l; } // even lines, no lonely last word
   const h = lines.length * size * 1.25 + 22;
   const sc = 0.85 + 0.15 * Math.min(1, t * 6);
   ctx.translate(x, y + h / 2); ctx.scale(sc, sc); ctx.translate(-x, -(y + h / 2));
-  ctx.fillStyle = PAL.shadow; roundRect(ctx, x - w / 2, y + 4, w, h, 18); ctx.fill();
-  ctx.fillStyle = PAL.white; roundRect(ctx, x - w / 2, y, w, h, 18); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-  // tail
-  const tx = Math.max(x - w / 2 + 20, Math.min(x + w / 2 - 20, px));
-  const ty = py < y ? y : y + h;
-  ctx.beginPath(); ctx.moveTo(tx - 10, ty); ctx.lineTo(px, py); ctx.lineTo(tx + 10, ty); ctx.closePath(); ctx.fillStyle = PAL.white; ctx.fill(); ctx.stroke();
-  ctx.fillRect(tx - 9, ty - (py < y ? -1 : 4), 18, 4);
+  // one outline with a short, plump tail out of the side nearest the speaker (px, py)
+  const x0 = x - w / 2, x1 = x + w / 2, y1 = y + h, r = 18, left = px < x, ym = Math.max(y + r + 9, Math.min(y1 - r - 9, py)), L = 24, tipY = ym + Math.max(-8, Math.min(12, (py - ym) * 0.5));
+  const path = () => {
+    ctx.beginPath(); ctx.moveTo(x0 + r, y); ctx.arcTo(x1, y, x1, y1, r);
+    if (!left) { ctx.lineTo(x1, ym - 10); ctx.quadraticCurveTo(x1 + L * 0.4, ym - 4, x1 + L, tipY); ctx.quadraticCurveTo(x1 + L * 0.3, ym + 10, x1, ym + 9); }
+    ctx.arcTo(x1, y1, x0, y1, r); ctx.arcTo(x0, y1, x0, y, r);
+    if (left) { ctx.lineTo(x0, ym + 9); ctx.quadraticCurveTo(x0 - L * 0.3, ym + 10, x0 - L, tipY); ctx.quadraticCurveTo(x0 - L * 0.4, ym - 4, x0, ym - 10); }
+    ctx.arcTo(x0, y, x1, y, r); ctx.closePath();
+  };
+  ctx.save(); ctx.translate(0, 4); path(); ctx.fillStyle = PAL.shadow; ctx.fill(); ctx.restore();
+  path(); ctx.fillStyle = PAL.white; ctx.fill(); ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.stroke();
   ctx.fillStyle = PAL.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   lines.forEach((l, i) => ctx.fillText(l, x, y + 11 + i * size * 1.25));
   ctx.restore();
@@ -337,62 +340,6 @@ export function drawFacade(ctx, id, x, y, w, h, t, { pressed = false, keeperMood
   return { x: dx, y: dy, w: dw, h: dh };
 }
 
-// Mags' swap cart. (x, y) = top-left, w x h.
-export function drawCart(ctx, x, y, w, h, t, { pressed = false, mood = 'idle' } = {}) {
-  ctx.save();
-  if (pressed) { ctx.translate(x + w / 2, y + h); ctx.scale(0.97, 0.97); ctx.translate(-(x + w / 2), -(y + h)); }
-  const cx = x + w / 2;
-  // umbrella pole
-  ctx.fillStyle = '#8a5230'; ctx.fillRect(cx - 3, y + 20, 6, h * 0.55); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(cx - 3, y + 20, 6, h * 0.55);
-  // umbrella
-  const uw = w * 0.48, uy = y + 30;
-  for (let i = 0; i < 6; i++) {
-    const a0 = Math.PI + i * Math.PI / 6, a1 = a0 + Math.PI / 6;
-    ctx.beginPath(); ctx.moveTo(cx, uy - 26); ctx.lineTo(cx + Math.cos(a0) * uw, uy + Math.sin(a0) * 10); ctx.quadraticCurveTo(cx + Math.cos((a0 + a1) / 2) * uw * 0.9, uy + 10, cx + Math.cos(a1) * uw, uy + Math.sin(a1) * 10); ctx.closePath();
-    ctx.fillStyle = i % 2 ? '#fff6ea' : '#e2a33b'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
-  }
-  ell(ctx, cx, uy - 28, 4, 4); fs(ctx, '#e2a33b', 2);
-  // Mags perched behind the counter
-  drawKeeper(ctx, 'mags', cx - 20, y + h * 0.53, Math.min(0.9, h / 360), t, mood);
-  // cart body
-  const by = y + h * 0.52, bh = h * 0.3;
-  ctx.fillStyle = '#c98b55'; roundRect(ctx, x + 8, by, w - 16, bh, 8); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-  ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.lineWidth = 2; for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x + 10, by + i * bh / 4); ctx.lineTo(x + w - 10, by + i * bh / 4); ctx.stroke(); }
-  // finds on the counter
-  ['shell', 'old_coin', 'feather', 'marble', 'lost_key'].forEach((id, i) => drawItemArt(ctx, id, x + 30 + i * (w - 60) / 4, by - 6, 26, { t, bob: false }));
-  ctx.fillStyle = '#fff6ea'; roundRect(ctx, x + 22, by + bh * 0.28, w - 44, bh * 0.46, 6); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
-  ctx.font = dfont(Math.min(22, bh * 0.36)); ctx.fillStyle = PAL.terracotta; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Swap & Sell', cx, by + bh * 0.52, w - 56);
-  // wheels
-  for (const wx of [x + 40, x + w - 40]) { ctx.save(); ctx.translate(wx, by + bh + 8); ell(ctx, 0, 0, 18, 18); fs(ctx, '#8a5230'); ctx.rotate(t * 0.2); ctx.strokeStyle = INK; ctx.lineWidth = 2; for (let k = 0; k < 4; k++) { ctx.rotate(Math.PI / 4); ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(14, 0); ctx.stroke(); } ell(ctx, 0, 0, 4, 4); fs(ctx, '#e2a33b', 1.5); ctx.restore(); }
-  ctx.restore();
-}
-
-// Chalkboard A-frame with today's deal.
-export function drawDealBoard(ctx, x, y, w, h, t, deal, itemName, { pressed = false, bought = false } = {}) {
-  ctx.save();
-  if (pressed) { ctx.translate(x + w / 2, y + h); ctx.scale(0.97, 0.97); ctx.translate(-(x + w / 2), -(y + h)); }
-  ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x + 14, y + h - 30); ctx.lineTo(x + 4, y + h); ctx.moveTo(x + w - 14, y + h - 30); ctx.lineTo(x + w - 4, y + h); ctx.stroke();
-  ctx.fillStyle = '#8a5230'; roundRect(ctx, x, y, w, h - 22, 10); ctx.fill(); ctx.lineWidth = 3; ctx.stroke();
-  ctx.fillStyle = '#34413a'; roundRect(ctx, x + 8, y + 8, w - 16, h - 38, 6); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.06)'; for (let i = 0; i < 5; i++) { ell(ctx, x + 20 + i * 25, y + 30 + (i % 2) * 40, 20, 8, 0.4); ctx.fill(); }
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = dfont(18); ctx.fillStyle = '#ffe9a8'; ctx.fillText("Today's Deal", x + w / 2 - 12, y + 28, w - 50);
-  drawItemArt(ctx, deal.id, x + w / 2, y + h * 0.42, Math.min(70, h * 0.33), { t });
-  ctx.font = font(14, 800); ctx.fillStyle = '#fff'; ctx.fillText(itemName, x + w / 2, y + h * 0.62, w - 24);
-  if (bought) { ctx.font = dfont(19); ctx.fillStyle = PAL.mint; ctx.fillText('Sold out!', x + w / 2, y + h * 0.69, w - 24); ctx.font = font(14, 800); ctx.fillStyle = '#e8e2d4'; ctx.fillText('Back tomorrow', x + w / 2, y + h * 0.69 + 20, w - 24); }
-  else {
-    ctx.font = font(15, 800); ctx.fillStyle = '#c8c2b5'; const was = String(deal.was); ctx.fillText(was, x + w / 2 - 30, y + h * 0.71);
-    const ww = ctx.measureText(was).width; ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x + w / 2 - 30 - ww / 2 - 2, y + h * 0.71); ctx.lineTo(x + w / 2 - 30 + ww / 2 + 2, y + h * 0.71); ctx.stroke();
-    ctx.font = dfont(22); ctx.fillStyle = PAL.butter; ctx.fillText(deal.price + 'c', x + w / 2 + 18, y + h * 0.71);
-  }
-  // sticker
-  ctx.save(); ctx.translate(x + w - 14, y + 12); ctx.rotate(0.25 + Math.sin(t * 3) * 0.05);
-  ctx.beginPath(); for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, r = i % 2 ? 22 : 26; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); fs(ctx, PAL.coral, 2.5);
-  ctx.font = font(13, 900); ctx.fillStyle = '#fff'; ctx.fillText('-' + deal.off + '%', 0, 1);
-  ctx.restore();
-  ctx.restore();
-}
-
 // Bunting string between two points.
 export function bunting(ctx, x0, y0, x1, y1, sag, t, n = 9) {
   ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath();
@@ -405,87 +352,4 @@ export function bunting(ctx, x0, y0, x1, y1, sag, t, n = 9) {
     ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(9, 0); ctx.lineTo(0, 20); ctx.closePath(); ctx.fillStyle = cols[i % cols.length]; ctx.fill(); ctx.lineWidth = 2; ctx.stroke();
     ctx.restore();
   }
-}
-
-export function lampPost(ctx, x, y, h, t) {
-  ctx.fillStyle = '#4a4e69'; ctx.fillRect(x - 4, y - h, 8, h); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(x - 4, y - h, 8, h);
-  roundRect(ctx, x - 12, y - 10, 24, 12, 4); ctx.fillStyle = '#4a4e69'; ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x - 14, y - h); ctx.lineTo(x + 14, y - h); ctx.lineTo(x + 9, y - h - 26); ctx.lineTo(x - 9, y - h - 26); ctx.closePath(); ctx.fillStyle = '#fff1b8'; ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(x - 13, y - h - 26); ctx.lineTo(0 + x, y - h - 38); ctx.lineTo(x + 13, y - h - 26); ctx.closePath(); ctx.fillStyle = '#4a4e69'; ctx.fill(); ctx.stroke();
-  ctx.globalAlpha = 0.18 + Math.sin(t * 2) * 0.04; ctx.fillStyle = '#ffe9a8'; ell(ctx, x, y - h - 12, 30, 30); ctx.fill(); ctx.globalAlpha = 1;
-}
-
-export function tree(ctx, x, y, h, t) {
-  const sway = Math.sin(t * 0.9) * 3;
-  ctx.fillStyle = 'rgba(59,42,34,0.14)'; ell(ctx, x, y + 4, 60, 12); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(x - 12, y); ctx.quadraticCurveTo(x - 6, y - h * 0.4, x - 8 + sway * 0.3, y - h * 0.62); ctx.lineTo(x + 8 + sway * 0.3, y - h * 0.62); ctx.quadraticCurveTo(x + 6, y - h * 0.4, x + 12, y); ctx.closePath(); fs(ctx, '#8a5a35');
-  ctx.beginPath(); ctx.moveTo(x, y - h * 0.45); ctx.quadraticCurveTo(x + 20, y - h * 0.55, x + 30 + sway * 0.5, y - h * 0.66); ctx.lineWidth = 6; ctx.strokeStyle = '#8a5a35'; ctx.stroke();
-  const blobs = [[-0.0, 0.82, 0.36], [-0.32, 0.68, 0.27], [0.32, 0.7, 0.28], [-0.18, 0.95, 0.26], [0.2, 0.97, 0.25], [0, 0.62, 0.26]];
-  for (const [bx, by, br] of blobs) { ell(ctx, x + bx * h + sway, y - by * h, br * h * 0.75, br * h * 0.62); fs(ctx, '#6fbf73'); }
-  ctx.fillStyle = '#8fd18f'; for (const [bx, by, br] of blobs) { ell(ctx, x + bx * h + sway - br * h * 0.2, y - by * h - br * h * 0.2, br * h * 0.35, br * h * 0.25); ctx.fill(); }
-  ctx.fillStyle = PAL.coral; for (let i = 0; i < 9; i++) { ell(ctx, x + Math.cos(i * 2.4) * h * 0.38 + sway, y - h * 0.8 + Math.sin(i * 1.7) * h * 0.18, 4.5, 4.5); ctx.fill(); }
-  for (let i = 0; i < 3; i++) { const p = (t * 0.12 + i / 3) % 1; ctx.save(); ctx.globalAlpha = Math.sin(p * Math.PI); ctx.translate(x - 50 + i * 50 + Math.sin(p * 9 + i) * 20, y - h * 0.6 + p * h * 0.6); ctx.rotate(p * 8); ell(ctx, 0, 0, 5, 2.5); ctx.fillStyle = '#7cc47a'; ctx.fill(); ctx.restore(); }
-}
-export function planterRow(ctx, y, t) {
-  for (let i = 0; i < 4; i++) {
-    const x = 26 + i * 140 + (i > 1 ? 40 : 0); if (i === 1 || i === 2) continue;
-    roundRect(ctx, x - 40, y, 80, 26, 6); fs(ctx, '#b5574a');
-    for (let k = 0; k < 7; k++) { const fx = x - 32 + k * 11, fy = y - 4 + Math.sin(t * 2 + k + i) * 1.2; ctx.fillStyle = '#5fae5a'; ell(ctx, fx, fy + 4, 7, 7); ctx.fill(); ctx.fillStyle = [PAL.butter, PAL.rose, '#fff', PAL.coral][k % 4]; ell(ctx, fx, fy - 2, 4.5, 4.5); ctx.fill(); }
-  }
-}
-
-// Sky band above the shop roofs on tall phones: sun, a drifting hot-air balloon, a flock of birds,
-// a festival banner and long swags of bunting so the top of the street never feels empty.
-export function skyDressing(ctx, y0, y1, t, W) {
-  const h = y1 - y0; if (h < 30) return;
-  // sun with slow-turning rays
-  const sx = W - 70, sy = y0 + Math.min(40, h * 0.3);
-  ctx.save(); ctx.translate(sx, sy); ctx.rotate(t * 0.12);
-  ctx.fillStyle = 'rgba(255,217,122,0.45)';
-  for (let i = 0; i < 12; i++) { ctx.rotate(Math.PI / 6); ctx.beginPath(); ctx.moveTo(-5, 34); ctx.lineTo(0, 52); ctx.lineTo(5, 34); ctx.closePath(); ctx.fill(); }
-  ctx.restore();
-  ell(ctx, sx, sy, 28, 28); fs(ctx, '#ffd34d', 2.5);
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'; ell(ctx, sx - 9, sy - 9, 8, 6); ctx.fill();
-  // hot-air balloon drifting left to right
-  const bx = ((t * 9) % (W + 200)) - 100, by = y0 + h * 0.42 + Math.sin(t * 0.7) * 6;
-  ctx.save(); ctx.translate(bx, by);
-  ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-10, 18); ctx.lineTo(-6, 34); ctx.moveTo(10, 18); ctx.lineTo(6, 34); ctx.stroke();
-  roundRect(ctx, -8, 32, 16, 11, 3); fs(ctx, '#b97c45', 2);
-  ctx.beginPath(); ctx.moveTo(0, 22); ctx.bezierCurveTo(-30, 4, -26, -30, 0, -30); ctx.bezierCurveTo(26, -30, 30, 4, 0, 22); fs(ctx, PAL.coral, 2.5);
-  ctx.save(); ctx.clip(); ctx.fillStyle = '#fff6ea'; for (const ox of [-14, 6]) ctx.fillRect(ox, -32, 8, 56); ctx.restore();
-  ctx.beginPath(); ctx.moveTo(0, 22); ctx.bezierCurveTo(-30, 4, -26, -30, 0, -30); ctx.bezierCurveTo(26, -30, 30, 4, 0, 22); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
-  ctx.restore();
-  // a small flock of birds
-  for (let i = 0; i < 5; i++) {
-    const px = ((t * (22 + i * 3) + i * 70) % (W + 120)) - 60, py = y0 + 22 + (i % 3) * 16 + Math.sin(t * 1.3 + i) * 5;
-    const fl = Math.sin(t * 9 + i * 1.7) * 5;
-    ctx.beginPath(); ctx.moveTo(px - 9, py - fl); ctx.quadraticCurveTo(px - 4, py - 4, px, py); ctx.quadraticCurveTo(px + 4, py - 4, px + 9, py - fl);
-    ctx.lineWidth = 2.2; ctx.strokeStyle = INK; ctx.stroke();
-  }
-  // festival banner hung from two long bunting swags
-  if (h >= 70) {
-    const by2 = y0 + h - 34;
-    bunting(ctx, -10, by2 - 30, W / 2 - 92, by2 - 4, 14, t, 6);
-    bunting(ctx, W / 2 + 92, by2 - 4, W + 10, by2 - 30, 14, t + 2, 6);
-    ctx.save(); ctx.translate(W / 2, by2 + Math.sin(t * 1.4) * 1.5);
-    ctx.beginPath(); ctx.moveTo(-96, -16); ctx.lineTo(96, -16); ctx.lineTo(96, 14); ctx.lineTo(84, 22); ctx.lineTo(72, 14); ctx.lineTo(-72, 14); ctx.lineTo(-84, 22); ctx.lineTo(-96, 14); ctx.closePath(); fs(ctx, '#3f6a8a', 3);
-    ctx.font = dfont(17); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Tap a shop to go in', 0, 0);
-    ctx.restore();
-  }
-}
-// Pigeons pecking about on the pavement.
-export function pigeons(ctx, pts, t) {
-  pts.forEach(([x, y, f], i) => {
-    const peck = Math.max(0, Math.sin(t * 2.2 + i * 2.1)) ** 6, hop = Math.abs(Math.sin(t * 0.9 + i)) > 0.995 ? 3 : 0;
-    ctx.save(); ctx.translate(x, y - hop); ctx.scale(f, 1);
-    ctx.fillStyle = 'rgba(59,42,34,0.15)'; ell(ctx, 0, 3, 13, 3); ctx.fill();
-    ctx.strokeStyle = '#d98b4a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-2, -2); ctx.lineTo(-3, 3); ctx.moveTo(3, -2); ctx.lineTo(3, 3); ctx.stroke();
-    ell(ctx, -2, -9, 13, 8, -0.15); fs(ctx, '#a9a9bd', 2);
-    ell(ctx, -6, -10, 7, 4.5, -0.3); ctx.fillStyle = '#8d8da6'; ctx.fill();
-    const hx = 9, hy = -15 + peck * 9;
-    ell(ctx, hx, hy, 5.5, 5.5); fs(ctx, '#8aa3a0', 2);
-    ctx.fillStyle = '#e0a03a'; ctx.beginPath(); ctx.moveTo(hx + 5, hy - 1); ctx.lineTo(hx + 10, hy + 1); ctx.lineTo(hx + 5, hy + 2); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = INK; ell(ctx, hx + 1.5, hy - 1.5, 1.4, 1.4); ctx.fill();
-    ctx.restore();
-  });
 }
