@@ -537,7 +537,7 @@ export function createDog3D(dog, opts = {}) {
       // secondary motion
       this._secondary(dt, P, amp);
       rig.apply(P, sec);
-      this._ground(P, rig);
+      this._ground(P, rig, dt);
       if (!this._noTailSolve) tailSolve(inst);
       if (animator.eff === 'eat' || animator.eff === 'drink') {
         // muzzle into the bowl, not the head: ease the head-down amount until the nose sits just inside a ~8 cm rim
@@ -633,26 +633,29 @@ export function createDog3D(dog, opts = {}) {
 
     // Ground contact: CPU-skin a sparse set of torso/head vertices; nothing may sink below the floor, and in floor
     // poses (lying, on the back, rolling) the body is pitched and lowered so rump and chest both rest on the floor.
-    _ground(P, rig) {
+    _ground(P, rig, dt) {
       const A = animator, F = inst.floor, name = A.override ? A.override.name : A.eff;
-      const fw = FLOOR_POSES[name] ? sm(A.blendK) * FLOOR_POSES[name] : 0;
+      // eased in and out on its own clock, so going from one floor pose to another, or getting up, never drops the hold at once
+      const fT = FLOOR_POSES[name] || 0; st.floorW = clamp((st.floorW ?? fT) + clamp(fT - (st.floorW ?? fT), -dt / 0.5, dt / 0.5), 0, 1);
+      const fw = sm(st.floorW);
       let m = floorMeasure(F, rig);
-      if (m.all >= -1e-4 && fw < 0.01) return;
+      // both corrections run through soft springs: which point of the coat happens to touch first can change from one
+      // frame to the next, and following that at once made the whole body jump
+      const G = st.floorG || (st.floorG = { p: 0, vp: 0, y: 0, vy: 0 });
+      const ease = (k, target, w) => { const vk = 'v' + k, n = Math.max(1, Math.ceil(dt * 120)), h = dt / n; for (let q = 0; q < n; q++) { G[vk] += ((target - G[k]) * w * w - 2 * w * G[vk]) * h; G[k] += G[vk] * h; } return G[k]; };
       const pr = inst.M.rest.pelvis;
       const piv = _v.set(pr[0] + P.px, pr[1] + P.py, pr[2] + P.pz);
-      if (fw > 0.01 && m.zf - m.zr > 1e-3) {
-        // tilt so the lowest points of the front and rear halves meet the floor together
-        const dp = clamp(Math.atan2(m.front - m.rear, m.zf - m.zr), -0.35, 0.35) * fw;
-        if (Math.abs(dp) > 1e-3) {
-          P.pitch -= dp;
-          _q.setFromAxisAngle(_v2.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)), dp);
-          for (const l of P.legs) if ((l.flat ?? 1) < 0.5) { _v3.set(l.x, l.y, l.z).sub(piv).applyQuaternion(_q).add(piv); l.x = _v3.x; l.y = _v3.y; l.z = _v3.z; }
-          rig.apply(P, sec); m = floorMeasure(F, rig);
-        }
+      // tilt so the lowest points of the front and rear halves meet the floor together
+      const dp = ease('p', fw > 0.01 && m.zf - m.zr > 1e-3 ? clamp(Math.atan2(m.front - m.rear, m.zf - m.zr), -0.35, 0.35) * fw : 0, 14);
+      if (Math.abs(dp) > 1e-3) {
+        P.pitch -= dp;
+        _q.setFromAxisAngle(_v2.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)), dp);
+        for (const l of P.legs) if ((l.flat ?? 1) < 0.5) { _v3.set(l.x, l.y, l.z).sub(piv).applyQuaternion(_q).add(piv); l.x = _v3.x; l.y = _v3.y; l.z = _v3.z; }
+        rig.apply(P, sec); m = floorMeasure(F, rig);
       }
       // lift out of the floor; in floor poses also settle down onto it (but never push the head through)
       const torso = Math.min(m.front, m.rear);
-      const dy = Math.max(-m.all, fw > 0.01 ? -torso * fw : -1e9);
+      const dy = ease('y', fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all), 18);
       if (Math.abs(dy) < 1e-5) return;
       P.py += dy;
       for (const l of P.legs) if ((l.flat ?? 1) < 0.5) l.y += dy;

@@ -63,6 +63,8 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   game.
 - `roomcheck.mjs`: home room checks with one puppy and three big dogs: crowding, walking around furniture, passing each other, bowls, care, fetch (also into corners), naps and hiding
   places. `--root` measures another checkout for comparison.
+- `smoothcheck.mjs`: looks for pops, skating feet and jerky starts, stops and turns in the dog animations. `--root`
+  measures another checkout for comparison.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
 - `walkcam.mjs`, `camprobe.mjs`, `steadycam.mjs` (and their `_sum.py` helpers): walk camera probes.
 - Dev scenes: `scene=dog3d` (3D dog turntable) and `scene=gallery` (2D dog gallery).
