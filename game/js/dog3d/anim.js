@@ -16,7 +16,7 @@ const fract = (x) => x - Math.floor(x);
 const wrapA = (a) => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
 const bump = (t, a, b) => sm((t - a) / ((b - a) * 0.3)) * sm((b - t) / ((b - a) * 0.3)); // 0..1 plateau between a..b
 
-export const CH = ['px', 'py', 'pz', 'pitch', 'yaw', 'roll', 'arch', 'bend', 'twist', 'breath', 'neckP', 'neckY', 'headP', 'headY', 'headR', 'headPush',
+export const CH = ['px', 'py', 'pz', 'pitch', 'yaw', 'roll', 'arch', 'bend', 'twist', 'breath', 'neckP', 'neckY', 'headP', 'headY', 'headR', 'headPush', 'neckX',
   'jaw', 'tongue', 'droop', 'lap', 'sniff', 'scapL', 'scapR', 'eyeY', 'eyeP', 'lidUL', 'lidUR', 'lidDL', 'lidDR', 'browL', 'browR', 'browIn',
   'earUp', 'earL', 'earR', 'earFold', 'tailUp', 'tailCurl', 'tailSide', 'wag', 'wagHz', 'quiet', 'breathK', 'lipUp', 'lipW'];
 const ANGLES = { yaw: 1, roll: 1 };
@@ -176,12 +176,12 @@ const POSES = {
     P.neckP = -th * 0.45 + 0.05; P.headP = -th * 0.45 + 0.08;
     P.tailUp += th * 0.85 - 0.25;
     const sc = L.sculpt ? 1 : 0;
-    if (sc) { P.arch = 0.22; P.neckP += 0.14; }                         // (a rounded back, so the chest does not jut out)
+    if (sc) { P.arch = 0.32; P.neckP += 0.22; }                         // (a rounded back, so the chest does not jut out)
     const sz = zAfter(c, S, th, P.pz);
     for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + (sc ? -0.02 : 0.06) * c.h; }
     for (const i of [2, 3]) {
       const l = P.legs[i]; const r = restLeg(c, i);
-      l.z = r[2] + (sc ? 0.48 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.6 : 1.25); l.hk = sc ? 1.2 : 1.3; if (sc) l.y = r[1] * 0.8; l.pt = sc ? 0 : 0.1;
+      l.z = r[2] + (sc ? 0.48 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.45 : 1.25); l.hk = sc ? 1.2 : 1.3; if (sc) l.y = r[1] * 0.8; l.pt = sc ? 0 : 0.1;
     }
   },
   lie(c, P) {
@@ -205,16 +205,16 @@ const POSES = {
     POSES.lie(c, P);
     P.roll += 0.22; P.px -= 0.02 * c.h;
     P.neckP -= 0.75; P.headP -= 0.25; P.neckY = 0.35; P.headR = 0.25;
-    if (c.L.sculpt) { P.py -= 0.08 * c.h; P.pitch -= 0.23; P.arch = 0.14; // the chest sinks into the bed, the neck is laid down until the chin rests between the paws, the head level on it
+    if (c.L.sculpt) { P.py -= 0.05 * c.h; P.pitch -= 0.35; P.arch = 0.10; // the chest sinks into the bed, the neck is laid down until the chin rests between the paws, the head level on it
       const L = c.L, a = bodyPt(c, P, L.N0), vy = L.N1[1] - L.N0[1], vz = L.N1[2] - L.N0[2], r = Math.hypot(vy, vz);
-      P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + 0.035 * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
+      P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + 0.00 * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
       P.neckY = 0.15; P.headR = 0.12;
     }
-    for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.03 : 0.12) * c.h; if (c.L.sculpt) l.hk += 0.32; }
+    for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.03 : 0.12) * c.h; if (c.L.sculpt) { l.hk += 0.10; l.z -= 0.03 * c.h; } }
     P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
     P.tailSide = 1.3; P.tailUp -= 0.25;
-    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : 1.0; P.roll = 0.10; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.02; for (const i of [0, 1]) { P.legs[i].z -= 0.04 * c.lgF; P.legs[i].x += 0.09 * c.h; } }
-    P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt && c.L.earType === 'prick' ? -0.25 : -0.6; P.quiet = 1;
+    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : 1.0; P.roll = 0.10; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.20; for (const i of [0, 1]) { P.legs[i].z -= 0.40 * c.lgF; P.legs[i].x += 0.16 * c.h; } }
+    P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt && c.L.earType === 'prick' ? -0.55 : -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;
   },
@@ -477,7 +477,7 @@ const POSES = {
     P.neckP = -0.85; P.headP = -0.4; P.pitch = -0.05;
     if (c.L.sculpt) { // the whole front leans down: back, withers and neck make one long slope to the nose
       const L = c.L, up = Math.atan2(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]);
-      P.pitch = -0.20; P.arch = 0.10; P.py -= 0.03 * c.h; P.pz += 0.07 * c.h; P.neckP = (-0.92 - up - P.pitch + P.arch) / 0.75; P.headP = -0.92 - (P.pitch - P.arch + P.neckP);
+      P.pitch = -0.27; P.arch = -0.02; P.neckX = 0.40; P.py -= 0.08 * c.h; P.pz += 0.05 * c.h; P.neckP = (-0.62 - up - P.pitch + P.arch) / 0.75; P.headP = -0.80 - (P.pitch - P.arch + P.neckP);
     }
     P.headY = 0.35 * Math.sin(T * 1.2) + 0.1 * Math.sin(T * 3.1); P.neckY = 0.2 * Math.sin(T * 1.2);
     const burst = Math.max(0, Math.sin(T * 1.7));

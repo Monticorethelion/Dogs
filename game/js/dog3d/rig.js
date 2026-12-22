@@ -71,7 +71,9 @@ export class Rig {
     // neck + head
     _e.set(-P.neckP * 0.5, P.neckY * 0.5, 0, 'YXZ'); bs[B.neck1].quaternion.setFromEuler(_e);
     _e.set(-P.neckP * 0.5, P.neckY * 0.5, 0, 'YXZ'); bs[B.neck2].quaternion.setFromEuler(_e);
-    bs[B.head].position.copy(rp[B.head]).addScaledVector(_t.set(0, 0, 1), P.headPush || 0);
+    const nx = 1 + (P.neckX || 0);                                       // (a neck reaching down to the floor gets longer)
+    bs[B.neck2].position.copy(rp[B.neck2]).multiplyScalar(nx);
+    bs[B.head].position.copy(rp[B.head]).multiplyScalar(nx).addScaledVector(_t.set(0, 0, 1), P.headPush || 0);
     _e.set(-P.headP, P.headY, P.headR, 'YXZ'); bs[B.head].quaternion.setFromEuler(_e);
     // jaw + tongue + nose
     // (sculpted dogs smile with parted lips)
