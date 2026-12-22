@@ -59,11 +59,12 @@ perch, and the dog in the rug preview is small. The mouth on dark muzzles looks 
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
 
-**New dog models (Dec 22, critic 5.5, 6, then 6.5; retriever puppy 7):** faces lose some charm in motion. Closed eyes
-still read as smooth domes, happy is close to calm on the adults, and the open jaw hangs a little apart. The back leg looks
-like a pipe when scratching, and the step from neck to back reads as a hump. After the last round the lids were flattened,
-the adults' legs lengthened, floating seniors fixed and the brown coat cooled; none of that was rescored. Hats, bows and
-knits haven't been fitted to the new shapes.
+**New dog models (Dec 22, second pass: critics 6.4, 6.3, then 6.5, against 5.5, 4.8 and 5 for the first version):** what
+the last critic still marked down: hind legs when sitting or lying (the thigh should be a bigger, rounder haunch), the open
+mouth (the jaw reads as a drawer, dark patches at the corners, a flat tongue), closed eyelids that look stuck on, a tall
+shoulder hump on sleeping adults, the husky puppy's cap like a helmet, and thin adult retriever silhouettes. After that
+round the resting mouths, jaw width, senior eyes and the cap's edge were changed; none of that was rescored. The back leg
+looks like a pipe when scratching. Hats, bows and knits haven't been fitted to the new shapes.
 
 **Mouths:** open mouths look boxy (thin lip frame, flat interior, roof seam), the lower jaw is a slab side-on, the
 panting tongue is too long on the pug and poodle puppy, and long muzzles show a flat red interior.

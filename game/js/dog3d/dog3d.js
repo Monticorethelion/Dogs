@@ -67,6 +67,7 @@ import { Face, EXPR } from './face.js';
 import { Petting, REGIONS } from './petting.js';
 import { buildAccessories } from './accessories.js';
 import { hasSculpt, buildSculpt } from './sculpt.js';
+import { createContact } from './contact.js';
 import { coatUniforms, coatMaterial, ballMaterial } from './coat3d.js';
 import { makeFurMaterial, eyeMaterial, eyeUniforms, highlightMaterial, proxyMaterial } from './materials.js';
 
@@ -345,6 +346,7 @@ export function createDog3D(dog, opts = {}) {
   const sculpt = !!opts.sculpt && hasSculpt(dog.breed), coatU = sculpt ? coatUniforms() : null;
   const furMat = sculpt ? coatMaterial(coatU, false) : makeFurMaterial(), hairMat = sculpt ? coatMaterial(coatU, true) : null;
   if (sculpt) furMat.userData.u = coatU;
+  const contact = sculpt && opts.shadows !== false ? createContact(root) : null;
   const eyeU = eyeUniforms(), hlMat = highlightMaterial(eyeU);
   const st = {
     lod: opts.lod || 0, idle: opts.idle !== false, now: opts.now ?? Date.now(),
@@ -394,7 +396,7 @@ export function createDog3D(dog, opts = {}) {
     if (sculpt) detail(body, hl, M, coatU, D);
     root.add(body, eyes, hl);
     furMat.userData.u.uScale.value = D.sc;
-    if (sculpt) furMat.userData.u.uPhil.value.fromArray(M.L.phil), furMat.userData.u.uNose.value.fromArray(M.L.noseP), furMat.userData.u.uNoseC.value.setRGB(...M.L.noseC, THREE.LinearSRGBColorSpace), furMat.userData.u.uSheen.value = M.L.sheen, furMat.userData.u.uSmile.value.set(M.L.smile[0], M.L.smile[1], M.L.smile[2] - M.L.smile[0], M.L.smile[3]), furMat.userData.u.uSmileB.value = M.L.smile[4], furMat.userData.u.uJaw.value = M.B.jaw;
+    if (sculpt) furMat.userData.u.uPhil.value.fromArray(M.L.phil), furMat.userData.u.uNose.value.fromArray(M.L.noseP), furMat.userData.u.uNoseC.value.setRGB(...M.L.noseC, THREE.LinearSRGBColorSpace), furMat.userData.u.uSheen.value = M.L.sheen, furMat.userData.u.uSmile.value.set(M.L.smile[0], M.L.smile[1], M.L.smile[2] - M.L.smile[0], M.L.smile[3]), furMat.userData.u.uSmileB.value = M.L.smile[4], furMat.userData.u.uJaw.value = M.B.jaw, furMat.userData.u.uHead.value.fromArray(M.L.headP), furMat.userData.u.uEyeP.value.fromArray(M.L.eyeP), furMat.userData.u.uCell.value = 185 / M.L.withers, coatU.uLidB.value.set(M.B.lidUL, M.B.lidUR, 0, 0), coatU.uEyeF.value.set(...M.L.eyes[0].f, M.B.head);
     if (sculpt) furMat.userData.u.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0);
     else { const fu = furMat.userData.u; M.L.eyes.forEach((e, i) => { fu.uEyeC.value[i].fromArray(e.c); fu.uEyeX.value[i].fromArray(e.x); fu.uEyeY.value[i].fromArray(e.y); fu.uEyeF.value[i].fromArray(e.f); }); fu.uRe.value = M.L.re; fu.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0); }
     const rig = new Rig(M, bones);
@@ -525,7 +527,7 @@ export function createDog3D(dog, opts = {}) {
       if (st.held) { P.jaw = st.heldJaw || 0.28; if ("pant" in P) P.pant = 0; P.tongue = 0; if ('lap' in P) P.lap = 0; }
       { // eyelids + gaze (eye shader)
         const U = eyeU.uLid.value, G = eyeU.uGaze.value;
-        if (sculpt) { const e = I.eyeM.uniforms; e.uGazeP.value = P.eyeP; e.uLidEdge.value.set(rig.lidEdge(P.lidUL, P.lidDL), rig.lidEdge(P.lidUR, P.lidDR)); }
+        if (sculpt) { const e = I.eyeM.uniforms; e.uGazeP.value = P.eyeP; coatU.uLidB.value.z = rig.eyes[0].shut; coatU.uLidB.value.w = rig.eyes[1].shut; coatU.uGrin.value = clamp((P.lipUp || 0) * 1.3, 0, 1); e.uLidEdge.value.set(rig.lidEdge(P.lidUL, P.lidDL), rig.lidEdge(P.lidUR, P.lidDR)); }
         U[0].set(P.lidUL, P.lidDL, P.browIn, 0); U[1].set(P.lidUR, P.lidDR, P.browIn, 0);
         G[0].set(P.eyeY, P.eyeP); G[1].set(P.eyeY, P.eyeP);
       }
@@ -568,6 +570,7 @@ export function createDog3D(dog, opts = {}) {
       rig.apply(P, sec);
       this._ground(P, rig, dt);
       if (!this._noTailSolve) tailSolve(inst);
+      if (contact) contact.update(rig);
       if (animator.eff === 'eat' || animator.eff === 'drink') {
         // muzzle into the bowl, not the head: ease the head-down amount until the nose sits just inside a ~8 cm rim
         const na = I.anchors.nose; na.updateWorldMatrix(true, false); root.updateWorldMatrix(true, false);
@@ -676,7 +679,7 @@ export function createDog3D(dog, opts = {}) {
       const piv = _v.set(pr[0] + P.px, pr[1] + P.py, pr[2] + P.pz);
       // tilt so the lowest points of the front and rear halves meet the floor together
       // (a sculpted dog lying on its chest keeps its hips up on the folded thighs, so its back stays level: the pose sets that tilt)
-      const level = rig.L.sculpt && (name === 'lie' || name === 'sleep' || name === 'crawl');
+      const level = rig.L.sculpt && (name === 'sleep' || name === 'lie' || name === 'crawl');
       const dp = ease('p', fw > 0.01 && !level && m.zf - m.zr > 1e-3 ? clamp(Math.atan2(m.front - m.rear, m.zf - m.zr), -0.35, 0.35) * fw : 0, 14);
       if (Math.abs(dp) > 1e-3) {
         P.pitch -= dp;
@@ -686,7 +689,8 @@ export function createDog3D(dog, opts = {}) {
       }
       // lift out of the floor; in floor poses also settle down onto it (but never push the head through)
       const torso = Math.min(m.front, m.rear);
-      const dy = ease('y', fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all), -m.all > G.y ? 34 : 16); // up out of the floor quickly, down onto it softly
+      const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly') ? (name === 'sleep' ? 0.145 : 0.035) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
+      const dy = ease('y', (fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all)) - sink, -m.all > G.y ? 34 : 16); // up out of the floor quickly, down onto it softly
       if (Math.abs(dy) < 1e-5) return;
       P.py += dy;
       for (const l of P.legs) if ((l.flat ?? 1) < 0.5) l.y += dy;
@@ -997,7 +1001,7 @@ export function createDog3D(dog, opts = {}) {
       inst.anchors.mouth.add(obj);
       obj.position.set(0, 0, 0);
     },
-    dispose() { teardown(); furMat.dispose(); if (hairMat) hairMat.dispose(); hlMat.dispose(); tailBlur.geo.dispose(); tailBlur.mat.dispose(); if (root.parent) root.parent.remove(root); },
+    dispose() { teardown(); if (contact) contact.dispose(); furMat.dispose(); if (hairMat) hairMat.dispose(); hlMat.dispose(); tailBlur.geo.dispose(); tailBlur.mat.dispose(); if (root.parent) root.parent.remove(root); },
   };
   build(st.now);
   void anim0;
