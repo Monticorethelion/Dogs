@@ -26,7 +26,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 | Screen | Look | What you do |
 |---|---|---|
 | Title and intro | 2D | Title hillside with your own dogs on Continue. The intro at Hazelbrook Rescue picks your first foster. |
-| Home | 3D | A cosy room, 4.6 by 4.3 m, with floor space for three big dogs. Pet (by body region), feed, water, treats, brush, bathe, play with toys (fetch, tug, squeaky), naps, poop clean-up. Neglected dogs hide and must be coaxed. Baths go scrub, rinse (the water lands where your finger touches the dog), shake, towel. Drag on the floor or walls to orbit the camera, pinch to zoom. |
+| Home | 3D | A cosy room, 4.6 by 4.3 m, with floor space for three big dogs. Dogs walk around furniture, walls and each other; toys bounce off furniture. Pet (by body region), feed, water, treats, brush, bathe, play with toys (fetch, tug, squeaky), naps, poop clean-up. Neglected dogs hide and must be coaxed. Baths go scrub, rinse (the water lands where your finger touches the dog), shake, towel. Drag on the floor or walls to orbit the camera, pinch to zoom. |
 | Walks | 3D | Draw a loop on the map of Bramblewick. You and the dog then walk it automatically on a physical leash, with a steady camera. A drag or tap starts free roam. Moments happen along the way (poop, puddles, finds, friends, the café, the park, forks), and a choice left alone moves on after about 9 seconds. Every junction has a zebra crossing, and the game walks you back if you end up off the route. The camera zooms out at junctions when you're off the path. |
 | Trick School | 3D yard | 13 tricks. Teach in three steps (coax the pose with a treat, draw the sign, reward), then practise. Learnt signs also work outside the school. |
 | Contests | 3D | Disc Dash, Manners Showcase (obedience) and Clover Dash (agility), each with 5 classes, then a results podium. |
@@ -61,7 +61,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 
 - `shot.mjs`: Playwright screenshot harness. Example: `index.html?demo=basic&scene=home`. `?fresh` starts a new
   game.
-- `roomcheck.mjs`: home room checks with one puppy and three big dogs: crowding, bowls, care, fetch, naps and hiding
+- `roomcheck.mjs`: home room checks with one puppy and three big dogs: crowding, walking around furniture, passing each other, bowls, care, fetch (also into corners), naps and hiding
   places. `--root` measures another checkout for comparison.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
 - `walkcam.mjs`, `camprobe.mjs`, `steadycam.mjs` (and their `_sum.py` helpers): walk camera probes.
