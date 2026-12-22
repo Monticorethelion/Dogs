@@ -62,14 +62,14 @@ export const title = {
 
   draw(ctx) {
     const t = game.time - t0, tt = game.time;
-    cast.forEach((c, i) => { // (a tag steps aside while another pup runs through it)
-      if (!c.own) return; const h = hill.head(i), up = !hill.pups[i].runs && h.y - 52 > ribbonY() + 34, p = up ? { x: h.x, y: h.y - 52 } : hill.foot(i), near = !up && cast.some((o, j) => { const q = hill.foot(j); return j !== i && q.y > p.y + 6 && Math.abs(q.x - p.x) < 84 && q.y - p.y < 120; });
-      c.tag = (c.tag ?? 1) + ((near ? 0 : 1) - (c.tag ?? 1)) * 0.16; if (c.tag > 0.03) nameTag(ctx, c.dog.name || 'Pup', p, c.tag);
-    });
     for (const h of hearts) {
       ctx.save(); ctx.globalAlpha = clamp01(Math.min(h.t * 3, (3 - h.t) * 1.2)) * 0.9;
       icon(ctx, 'heart', h.x + Math.sin(h.t * 3 + h.ph) * 8, h.y, h.s, h.ph > 3 ? PAL.rose : PAL.coral); ctx.restore();
     }
+    cast.forEach((c, i) => { // (a tag steps aside while another pup runs through it)
+      if (!c.own) return; const h = hill.head(i), up = !hill.pups[i].runs && h.y - 52 > ribbonY() + 34, sits = !hill.pups[i].runs, p = up ? { x: h.x, y: h.y - 52 } : sits ? { x: Math.max(56, Math.min(W - 56, h.x + (h.x > W / 2 ? 92 : -92))), y: h.y + 14 } : hill.foot(i), near = !sits && cast.some((o, j) => { const q = hill.foot(j); return j !== i && q.y > p.y + 6 && Math.abs(q.x - p.x) < 84 && q.y - p.y < 120; });
+      c.tag = (c.tag ?? 1) + ((near ? 0 : 1) - (c.tag ?? 1)) * 0.16; if (c.tag > 0.03) nameTag(ctx, c.dog.name || 'Pup', p, c.tag);
+    });
 
     // Start / Continue
     const cont = !!(game.state && game.state.flags && game.state.flags.introDone);

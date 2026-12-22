@@ -44,7 +44,7 @@ function pot(k, x, y, z, s) { k.add(lathe([[0.001, 0], [0.07, 0], [0.095, 0.13],
 
 export function createReception({ now = Date.now, dogs = [] } = {}) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 30), owned = []; scene.background = new THREE.Color('#fbe3c6');
-  const hemi = new THREE.HemisphereLight('#fffaf4', '#e8c9ac', 2.35), sun = new THREE.DirectionalLight('#fff3e2', 2.2), rim = new THREE.DirectionalLight('#ffdcae', 0.7); rim.position.set(2.5, 2.6, -1.5); sun.position.set(-2.2, 4.4, 3.8); scene.add(hemi, sun, sun.target, rim);
+  const hemi = new THREE.HemisphereLight('#fffaf4', '#e8c9ac', 2.15), sun = new THREE.DirectionalLight('#fff3e2', 2.2), rim = new THREE.DirectionalLight('#ffdcae', 0.7); rim.position.set(2.5, 2.6, -1.5); sun.position.set(-2.2, 4.4, 3.8); const fill = new THREE.DirectionalLight('#fff1e2', 0.75); fill.position.set(0.5, 0.9, 4); scene.add(hemi, sun, sun.target, rim, fill); // fill: from the front and low, so dark faces read
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.022; sun.shadow.radius = 3; const box = (l, r, t, b) => { Object.assign(sun.shadow.camera, { left: l, right: r, top: t, bottom: b, near: 0.5, far: 12 }); sun.shadow.camera.updateProjectionMatrix(); };
   const ft = boards(); ft.repeat.set(3.2, 3.2); owned.push(ft); const floorM = new THREE.MeshStandardMaterial({ map: ft, roughness: 0.75 }), vm = vcMat({ roughness: 0.86 });
   const floor = p => { const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 7).rotateX(-PI / 2), floorM); m.receiveShadow = true; m.position.z = 1.6; p.add(m); }, wall = (p, z, a, b) => { const t = paper(a, b); t.repeat.set(20, 7); owned.push(t); const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.3), new THREE.MeshStandardMaterial({ map: t, roughness: 1 })); m.position.set(0, 1.65, z); m.receiveShadow = true; p.add(m); };
@@ -72,9 +72,9 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
   // the counter: panels with a carved paw, a rounded top with her things on it
   { const k = kit(), z = 0.36; k.add(roundedBox(3.4, DESK - 0.05, 0.5, 0.05, 10, 8), '#d9a06a', { p: [0, (DESK - 0.05) / 2, z - 0.05] }); k.add(roundedBox(3.5, 0.075, 0.66, 0.035, 12, 7), '#f0c898', { p: [0, DESK - 0.03, z] }); k.add(new THREE.BoxGeometry(3.42, 0.09, 0.04), '#a96d3e', { p: [0, 0.045, z + 0.2] });
     for (let i = -2; i <= 2; i++) { k.add(roundedBox(0.58, 0.44, 0.03, 0.014, 8, 6), '#e9b984', { p: [i * 0.66, 0.36, z + 0.2] }); paw(k, i % 2 ? '#d9a06a' : '#f0855f', 0.17, i * 0.66, 0.36, z + 0.216, 0.1); }
-    pot(k, 0.52, DESK, z - 0.12, 0.8);
+    pot(k, -0.44, DESK, z - 0.14, 0.72);
     k.add(cyl(0.05, 0.056, 0.02, 18), '#8a5a34', { p: [-0.5, DESK + 0.018, z + 0.1] }); k.add(new THREE.SphereGeometry(0.047, 18, 9, 0, PI * 2, 0, PI / 2), '#f2c14e', { p: [-0.5, DESK + 0.028, z + 0.1] }); k.add(blob(0.011, 0.011, 0.011, 8, 6), '#c98d2a', { p: [-0.5, DESK + 0.083, z + 0.1] });
-    k.add(roundedBox(0.26, 0.03, 0.2, 0.012, 8, 5), '#7fb6d9', { p: [-0.47, DESK + 0.022, z - 0.16] }); for (let i = 0; i < 3; i++) k.add(new THREE.BoxGeometry(0.22, 0.008, 0.16), i % 2 ? '#fff3df' : '#ffffff', { p: [-0.47, DESK + 0.044 + i * 0.009, z - 0.16], r: [0, 0.08 * (i - 1), 0] });
+    k.add(roundedBox(0.26, 0.03, 0.2, 0.012, 8, 5), '#7fb6d9', { p: [0.44, DESK + 0.022, z - 0.1] }); for (let i = 0; i < 3; i++) k.add(new THREE.BoxGeometry(0.22, 0.008, 0.16), i % 2 ? '#fff3df' : '#ffffff', { p: [0.44, DESK + 0.044 + i * 0.009, z - 0.1], r: [0, 0.08 * (i - 1), 0] });
     const m = k.mesh(vm); desk.add(m); }
   // the hanging sign, and flags across the room
   const st = canvasTex(768, 150, c => plate(c, 768, 150, 'Hazelbrook Rescue', '#5fa57a')); owned.push(st);
@@ -85,7 +85,7 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
   const bench = new THREE.Group(); { const k = kit(); k.add(roundedBox(0.4, 1, 0.38, 0.04, 8, 8), '#e2ad78', { p: [0, -0.56, 0] }); k.add(roundedBox(0.46, 0.1, 0.44, 0.048, 12, 8), '#8fc9ec', { p: [0, -0.04, 0] }); bench.add(k.mesh(vm)); } bench.visible = false; desk.add(bench);
 
   // ================================================================ the three kennels
-  const ken = new THREE.Group(); scene.add(ken); floor(ken); const KZ = -0.95, TOP = 1.5, HUE = [['#e3f1fb', '#cbe4f5', '#6aa9d8'], ['#e6f5e6', '#cfeacf', '#67b07c'], ['#fdeaea', '#f9d6d8', '#e58493']], signs = [];
+  const ken = new THREE.Group(); scene.add(ken); floor(ken); const KZ = -0.95, TOP = 1.3, HUE = [['#e3f1fb', '#cbe4f5', '#6aa9d8'], ['#e6f5e6', '#cfeacf', '#67b07c'], ['#fdeaea', '#f9d6d8', '#e58493']], signs = [];
   { const k = kit();
     k.add(new THREE.BoxGeometry(9, 1.4, 0.05), '#f8dcb8', { p: [0, 2.2, KZ - 0.05] });
     for (let i = 0; i < 4; i++) { const x = (i - 1.5) * BAY; k.add(roundedBox(0.09, 0.86, 1.5, 0.035, 6, 6), '#e6b47e', { p: [x, 0.43, KZ + 0.75] }); k.add(roundedBox(0.13, 0.06, 1.56, 0.025, 6, 5), '#fff3df', { p: [x, 0.88, KZ + 0.75] }); k.add(roundedBox(0.12, TOP + 0.34, 0.12, 0.035, 7, 6), '#d79a63', { p: [x, (TOP + 0.34) / 2, KZ + 1.46] }); }
@@ -94,6 +94,7 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
       k.add(new THREE.BoxGeometry(BAY, TOP + 0.5, 0.05), c[0], { p: [x, (TOP + 0.5) / 2, KZ - 0.02] }); for (let j = -3; j <= 3; j++) k.add(roundedBox(0.16, 0.7, 0.03, 0.014, 5, 5), c[1], { p: [x + j * 0.19, 0.36, KZ + 0.015] }); k.add(roundedBox(BAY - 0.1, 0.05, 0.06, 0.02, 6, 5), '#fffaf0', { p: [x, 0.74, KZ + 0.03] }); k.add(new THREE.BoxGeometry(BAY - 0.1, 0.07, 0.04), '#fffaf0', { p: [x, 0.035, KZ + 0.03] });
       // a window high in the wall with a heart, a round rug, a cushion bed at the back, a full bowl, a toy
       k.add(cyl(0.21, 0.21, 0.05, 28).rotateX(PI / 2), '#fffaf0', { p: [x + 0.28, 1.12, KZ + 0.02] }); k.add(cyl(0.17, 0.17, 0.052, 28).rotateX(PI / 2), '#9fdcf5', { p: [x + 0.28, 1.12, KZ + 0.022] }); k.add(roundedBox(0.03, 0.34, 0.06, 0.01, 5, 4), '#fffaf0', { p: [x + 0.28, 1.12, KZ + 0.024] }); k.add(roundedBox(0.34, 0.03, 0.06, 0.01, 5, 4), '#fffaf0', { p: [x + 0.28, 1.12, KZ + 0.024] });
+      k.add(roundedBox(0.4, 0.32, 0.03, 0.014, 8, 6), '#fffaf0', { p: [x - 0.24, 1.1, KZ + 0.02] }); k.add(roundedBox(0.33, 0.25, 0.03, 0.01, 6, 5), c[1], { p: [x - 0.24, 1.1, KZ + 0.024] }); paw(k, c[2], 0.075, x - 0.24, 1.1, KZ + 0.041, 0.1); // a framed paw print
       k.add(cyl(0.54, 0.54, 0.014, 44), c[2], { p: [x, 0.007, 0.2] }); k.add(cyl(0.5, 0.5, 0.016, 44), '#fffaf0', { p: [x, 0.008, 0.2] }); k.add(cyl(0.43, 0.43, 0.017, 44), c[1], { p: [x, 0.0085, 0.2] }); for (let j = 0; j < 14; j++) { const a = j / 14 * PI * 2; k.add(cyl(0.017, 0.017, 0.003, 10), c[2], { p: [x + Math.cos(a) * 0.465, 0.0165, 0.2 + Math.sin(a) * 0.465] }); }
       k.add(new THREE.TorusGeometry(0.235, 0.075, 12, 30).rotateX(PI / 2).scale(1.12, 1, 0.8), new THREE.Color(c[2]).offsetHSL(0, 0, 0.06), { p: [x - 0.26, 0.07, KZ + 0.3] }); k.add(cyl(0.22, 0.22, 0.06, 26).scale(1.12, 1, 0.8), '#fff3df', { p: [x - 0.26, 0.045, KZ + 0.3] });
       k.add(lathe([[0.001, 0], [0.115, 0], [0.092, 0.065], [0.08, 0.065], [0.076, 0.035], [0.001, 0.035]], 24), '#6fb3dd', { p: [x + 0.43, 0, -0.32] }); k.add(blob(0.075, 0.018, 0.075, 14, 7), '#a86a3c', { p: [x + 0.43, 0.045, -0.32] });
@@ -102,18 +103,23 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
     ken.add(k.mesh(vm, { cast: false })); } // (only the dogs cast shadows here: posts and boards made the walls gloomy)
 
   // ---- the dogs
-  const pools = makeContacts(4); scene.add(pools.mesh);
-  const pups = dogs.map((dog, i) => { const d3 = createDog3D(dog, { now: now(), lod: 0, idle: false, gear: true }); ken.add(d3.root); const hh = d3.restAnchor('head', _v).y; return { d3, dog, i, x: (i - 1) * BAY, hh, z: 0.2, face: 0, o: { pose: 'sit', expression: 'happy', wag: 0.6, near: 1, away: 0 }, shot: 0, sx: 0 }; });
+  // a dark coat gets a soft warm lift, so legs, chest and face read apart: by how much of the skin is very dark
+  function liftDark(d3) {
+    d3.root.traverse(o => { const c = o.isSkinnedMesh && o.geometry.attributes.color; if (!c || !o.material.emissive) return; let n = 0, k = 0; for (let i = 0; i < c.count; i += 7) { n++; if (c.getX(i) * 0.3 + c.getY(i) * 0.6 + c.getZ(i) * 0.1 < 0.09) k++; }
+      const u = clamp((k / n - 0.25) / 0.5, 0, 1); o.material.emissive.set('#6b4634'); o.material.emissiveIntensity = u * 0.34; });
+  }
+  const pools = makeContacts(4); pools.mesh.position.y = 0.0145; scene.add(pools.mesh); // (on top of the rugs)
+  const pups = dogs.map((dog, i) => { const d3 = createDog3D(dog, { now: now(), lod: 0, idle: false, gear: true }); ken.add(d3.root); liftDark(d3); const hh = d3.restAnchor('head', _v).y; return { d3, dog, i, x: (i - 1) * BAY, hh, z: 0.2, face: 0, o: { pose: 'sit', expression: 'happy', wag: 0.6, near: 1, away: 0 }, shot: 0, sx: 0 }; });
   // below the lens, where a smile shows
   const toEye = p => { const c = camera.position, q = p.d3.root.getWorldPosition(_w); return _e.set(c.x, c.y - Math.hypot(c.x - q.x, c.z - q.z) * 0.3, c.z); };
   const ahead = (p, d) => _e.set((p.x / W) * 2 - 1, -(p.y / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(d).add(camera.position);
   let mode = '', V = {}, cur = null, t = 0, since = 0, chosen = 0;
   function goal() { // what must fit between two screen rows -> camera
     const top = V.top ?? 90, bot = V.bottom ?? H * 0.6, rows = Math.max(120, bot - top); let y0, y1, wide, x = 0, z = 0, pitch = 0.07, yaw = 0;
-    if (mode === 'desk') { y0 = 0.46; y1 = 2.2; wide = 1.02; z = -0.05; } else if (mode === 'name') { y0 = DESK + 0.02; y1 = 1.95; wide = 0.95; z = -0.1; }
+    if (mode === 'desk') { y0 = 0.46; y1 = 2.2; wide = 1.16; z = -0.05; } else if (mode === 'name') { y0 = DESK + 0.02; y1 = 1.95; wide = 1.06; z = -0.1; }
     else if (mode === 'desk+dog') { // (the dog sits on a padded bench at the front)
-      y0 = 0.4; y1 = 2.2; wide = 1.2; z = 0.1; x = 0.09; }
-    else if (mode === 'all') { const u = clamp((t - since) / 2.3, 0, 1); x = lerp(BAY, -BAY, u * u * (3 - 2 * u)); y0 = -0.08; y1 = 1.74; wide = BAY * 0.9; z = 0.25; pitch = 0.12; } // a glide past all three, to the first
+      y0 = 0.34; y1 = 2.2; wide = 1.32; z = 0.1; x = 0.12; }
+    else if (mode === 'all') { const u = clamp((t - since) / 2.3, 0, 1); x = lerp(BAY, -BAY, u * u * (3 - 2 * u)); y0 = -0.08; y1 = 1.5; wide = BAY * 0.86; z = 0.25; pitch = 0.12; } // a glide past all three, to the first
     else { const p = pups[chosen], a = p.d3.anchor('nose', _v).x, b = p.x - Math.sin(p.face) * p.d3.length * 0.5, lo = Math.min(a, b), hi = Math.max(a, b); x = (lo + hi) / 2; const s = p.hh * 1.3 + 0.04; y0 = -0.05; y1 = mode === 'pick' ? Math.max(s, 0.27) : s; wide = Math.max(p.d3.height * 1.2, hi - lo + p.d3.height * 0.7); z = p.z; pitch = mode === 'pick' ? 0.15 : 0.11; } // the whole dog, nose to tail, whatever its pose
     const d = F * Math.max((y1 - y0) / rows, wide / W) + (mode === 'pick' || mode === 'close' ? pups[chosen].d3.length * 0.3 : 0), cy = (y0 + y1) / 2; return { x, y: cy + Math.sin(pitch) * d, z: z + Math.cos(pitch) * d, lx: x, ly: cy, lz: z, shift: (top + bot) / 2 - H / 2 };
   }
@@ -122,13 +128,15 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
     camera.aspect = W / H; camera.fov = 2 * Math.atan(H / 2 / F) * 180 / PI; camera.position.set(cur.x, cur.y, cur.z); camera.lookAt(cur.lx, cur.ly, cur.lz); camera.setViewOffset(W, H, 0, -cur.shift, W, H); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   }
   const screen = v => { _w.copy(v).project(camera); return { x: (_w.x + 1) / 2 * W, y: (1 - _w.y) / 2 * H }; };
+  // what a finger touches on a pup; just over its head still counts as the head
+  function touch(p, at) { for (const lower of [0, 24, 48, 72]) { const h = gfx.pick({ x: at.x, y: at.y + lower }, p.d3.hitMeshes); if (h.length) return h; } return []; }
   function pup(p, dt) {
     const { d3, o } = p, r = d3.root, onBench = mode === 'desk+dog' && p.i === chosen; p.shot = Math.max(0, p.shot - dt);
     if (onBench) { r.position.copy(bench.position); r.rotation.y = -0.35; d3.setSpeed(0); if (d3.action !== 'sit') d3.setAction('sit'); d3.setExpression('happy'); d3.setWag(1); d3.pet(null); d3.lookAt(toEye(p)); d3.update(dt, now()); pools.set(p.i, 0, 0, 0, 0); return; }
     // it comes forward as it learns to trust you, and shrinks back when it is startled
     const z = lerp(-0.3, 0.24, o.near), nz = lerp(p.z, z, 1 - Math.exp(-dt * 3.2)), v = dt ? (nz - p.z) / dt : 0; p.z = nz; const f = o.away * 0.6, w = wrap(f - p.face); p.face += clamp(w * Math.min(1, dt * 5), -4 * dt, 4 * dt);
     r.position.set(p.x, 0.012, p.z); r.rotation.y = p.face; const moving = Math.abs(v) > 0.06; d3.setSpeed(moving ? v : 0); if (!p.shot) { const a = moving && v > 0 ? 'stand' : o.pose; if (d3.action !== a) d3.setAction(a); }
-    d3.setExpression(o.expression); d3.setWag(o.wag); d3.setPosture(o.low ? { crouch: 0.4 * o.low, up: -0.5 * o.low } : null); const h = o.ptr ? gfx.pick(o.ptr, d3.hitMeshes) : []; d3.pet(h.length ? { point: h[0].point, region: d3.regionAt(h[0]) } : null);
+    d3.setExpression(o.expression); d3.setWag(o.wag); d3.setPosture(o.low ? { crouch: 0.4 * o.low, up: -0.5 * o.low } : null); const h = o.ptr ? touch(p, o.ptr) : []; d3.pet(h.length ? { point: h[0].point, region: d3.regionAt(h[0]) } : null);
     if (o.look) { const q = ahead(o.look, camera.position.z - p.z - d3.length * 0.7), e = _v.copy(q); toEye(p); e.y = Math.min(e.y, _e.y + 0.12); d3.lookAt(e); } else if (o.away > 0.4) d3.lookAt(_v.set(p.x + 0.8, 0.05, p.z + 0.5)); else d3.lookAt(toEye(p)); d3.update(dt, now()); pools.set(p.i, p.x, p.z, d3.length * 0.95, d3.length * 0.8);
   }
 
@@ -152,14 +160,14 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
     sign(i, name) { const g = signs[i]; if (g.name === name) return; g.name = name; plate(g.t.image.getContext('2d'), 512, 128, name || ' ', g.bg, '#ffffff', false); g.t.needsUpdate = true; },
     pup(i, o) { Object.assign(pups[i].o, o); },
     act(i, a) { const p = pups[i]; if (a === 'bark') { p.d3.bark(); return; } p.d3.setAction(a, { loop: false }); p.shot = a === 'jump' ? 1.1 : 1.5; },
-    hit(p, i) { const q = pups[i]; if (gfx.pick(p, q.d3.hitMeshes).length) return true; const c = screen(_v.copy(q.d3.root.position).setY(q.hh * 0.6)); return Math.hypot(p.x - c.x, p.y - c.y) < 60; },
+    hit(p, i) { const q = pups[i]; if (touch(q, p).length) return true; const c = screen(_v.copy(q.d3.root.position).setY(q.hh * 0.6)); return Math.hypot(p.x - c.x, p.y - c.y) < 60; },
     head(i) { return screen(pups[i].d3.anchor('head', _v)); }, at(v) { return screen(v); },
     update(dt) {
-      t += dt; lens(dt); sg.position.set(0, 2.14, -0.5); sg.rotation.x = Math.sin(t * 1.1) * 0.02; if (desk.visible) { mari.update(dt); for (const f of sways) f(t); }
+      t += dt; lens(dt); sg.visible = mode !== 'name'; sg.position.set(0, 2.14, -0.5); sg.rotation.x = Math.sin(t * 1.1) * 0.02; if (desk.visible) { mari.update(dt); for (const f of sways) f(t); }
       for (const p of pups) if (p.d3.root.parent === ken ? ken.visible : desk.visible) pup(p, dt); else pools.set(p.i, 0, 0, 0, 0);
     },
     render(r) { const a = r.toneMapping, b = r.toneMappingExposure; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1; try { for (const k of want) { portrait(r, k); break; } r.render(scene, camera); } finally { r.toneMapping = a; r.toneMappingExposure = b; } },
-    dispose() { if (gfx.view === s) gfx.use(null); mari.dispose(); for (const p of pups) { p.d3.root.removeFromParent(); p.d3.dispose(); } pups.length = 0; pools.dispose(); disposeTree(scene); for (const o of owned) o.dispose(); for (const l of [hemi, sun, rim]) l.dispose(); scene.clear(); },
+    dispose() { if (gfx.view === s) gfx.use(null); mari.dispose(); for (const p of pups) { p.d3.root.removeFromParent(); p.d3.dispose(); } pups.length = 0; pools.dispose(); disposeTree(scene); for (const o of owned) o.dispose(); for (const l of [hemi, sun, rim, fill]) l.dispose(); scene.clear(); },
   };
   return s;
 }

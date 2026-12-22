@@ -121,7 +121,7 @@ export const intro = {
     const st = this.cur; if (!st || !stage) return;
     const pickAll = st.type === 'pick' && S.stepT < PICK_INTRO, typing = st.type === 'dogname' && S.typing, talk = st.type === 'talk';
     const mode = talk ? (st.dog ? 'desk+dog' : 'desk') : st.type === 'name' ? 'name' : pickAll ? 'all' : st.type === 'pick' ? 'pick' : 'close';
-    const rows = talk ? [96, this.bubbleY(st) - (st.dog ? 54 : 26)] : st.type === 'name' ? [40, nameTop() + 6] : pickAll ? [130, H - 150] : st.type === 'pick' ? [214, cardTop() - 22] : typing ? [120, nameTop() - 6] : [120, this.nameCardY() - 8];
+    const rows = talk ? [96, this.bubbleY(st) - (st.dog ? 44 : 26)] : st.type === 'name' ? [40, nameTop() + 6] : pickAll ? [130, H - 150] : st.type === 'pick' ? [214, cardTop() - 22] : typing ? [120, nameTop() - 6] : [120, this.nameCardY() - 8];
     const key = [mode, S.sel, ...rows].join(); if (key !== S.viewKey) { const kennel = m => !m.startsWith('desk') && m !== 'name'; if (S.viewKey && kennel(mode) !== kennel(stage.mode)) S.cover = 1; S.viewKey = key; stage.view(mode, { top: rows[0], bottom: rows[1], sel: S.sel }); }
     const saying = talk && S.stepT * 42 < this.textOf(st).length; stage.mari.setTalk(saying);
     stage.mari.setMood((talk && st.wave && S.stepT < 2.4) || (st.type === 'name' && S.stepT < 1.6) ? 'wave' : 'idle');
@@ -129,8 +129,9 @@ export const intro = {
     S.cands.forEach((c, i) => {
       stage.sign(i, i === S.sel && st.type === 'dogname' ? S.dogName : c.dog.name);
       const d = c.dog, shy = d.personality.shy > 0.6, sel = i === S.sel, tr = c.trust, o = { pose: 'sit', expression: 'happy', wag: sel ? 0.9 : 0.5, near: 1, away: 0, low: 0, look: null, ptr: null };
-      if (shy && tr < 3) { o.pose = tr < 1 ? 'lie' : 'sit'; o.expression = tr < 1 ? 'neutral' : 'curious'; o.wag = Math.min(1, 0.08 + tr * 0.22); o.near = Math.min(1, tr / 3) * 0.85; o.away = tr < 1 ? 1 : 0.35 / tr; o.low = 0.5 - tr * 0.15; }
+      if (shy && tr < 3) { o.pose = tr < 1 ? 'lie' : 'sit'; o.expression = tr < 1 ? 'neutral' : 'curious'; o.wag = Math.min(1, 0.08 + tr * 0.22); o.near = Math.min(1, tr / 3) * 0.85; o.away = tr < 1 ? 1 : 0.35 / tr; o.low = tr < 1 ? 0 : 0.5 - tr * 0.15; } else if (!shy) o.away = 0.3; // (sitting a little turned, not square to the lens)
       if (sel && st.type === 'pick') {
+        if (!shy || tr >= 3) { const q = S.cardT % 6; if (S.cardT > 0.2 && S.cardT < 1.3) o.expression = 'excited'; else if (q > 4.2 && q < 5.5) o.expression = 'curious'; if (S.onDog) o.pose = S.pose || 'sit'; else if (q > 1.8 && q < 3.8 && !(S.ptr && S.t - S.ptr.at < 2)) o.pose = d.personality.energy > 0.6 ? 'beg' : 'paw'; S.pose = o.pose; } // (it holds its pose while your hand is on it) // a glad hello, then a tilt of the head now and then
         if (R && rt < 1) {
           if (R.kind === 'hop' || R.kind === 'bark') { o.expression = 'excited'; o.wag = 1; }
           else if (R.kind === 'wag') { o.pose = 'beg'; o.expression = 'blissful'; o.wag = 1; }
@@ -142,7 +143,7 @@ export const intro = {
       stage.pup(i, o);
     });
   },
-  bubbleY(st) { return Math.round(H * 0.6) + (st.dog ? 104 : 40); },
+  bubbleY(st) { return Math.max(Math.round(H * 0.6) + (st.dog ? 104 : 40), H - (st.dog ? 204 : 230) - 70); },
   nameCardY() { return H - (H >= 1060 ? 486 : 356); },
 
   onKey(e) {
@@ -240,11 +241,11 @@ export const intro = {
   draw(ctx) {
     if (!S) return;
     const st = this.cur || S.steps[S.steps.length - 1];
-    if (st.type === 'talk') this.drawTalk(ctx, st);
+    if (st.type === 'talk') { S.fx.draw(ctx); this.drawTalk(ctx, st); } // (hearts stay behind the words)
     else if (st.type === 'name') this.drawNameEntry(ctx, 'What should Mari call you?', 'playerName', PLAYER_NAMES.slice(0, 4));
     else if (st.type === 'pick') this.drawPick(ctx);
     else if (st.type === 'dogname') this.drawDogName(ctx);
-    S.fx.draw(ctx);
+    if (st.type !== 'talk') S.fx.draw(ctx);
     ui.button(ctx, { id: 'intro_skip', x: W - 104, y: 18, w: 88, h: 44, label: 'Skip', style: 'ghost', size: 18, onTap: () => finish(true) });
     // a soft cream veil covers the change between the desk and the kennels
     const a = ease(S.cover);
@@ -278,7 +279,7 @@ export const intro = {
   },
 
   drawKeyboard(ctx, y0, field) {
-    const kw = 44, kh = 54, gap = 5;
+    const kw = 42, kh = 54, gap = 5;
     KEYS.forEach((row, r) => {
       const rw = row.length * (kw + gap) - gap + (r === 2 ? kw * 1.6 + gap : 0);
       let x = (W - rw) / 2;
@@ -313,15 +314,16 @@ export const intro = {
 
   drawPick(ctx) {
     const now = game.now(), u = ease((S.stepT - PICK_INTRO + 0.35) / 0.5), pop = ease(S.cardT * 4);
-    text(ctx, 'Who will you foster?', W / 2, 96, { size: 34, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
+    panel(ctx, W / 2 - 200, 68, 400, 56, { fill: 'rgba(255,250,240,0.92)', r: 28 });
+    text(ctx, 'Who will you foster?', W / 2, 97, { size: 34, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
     // name tabs: one for each kennel
     const tw = 162, ty = 128;
     if (u > 0) S.cands.forEach((c, i) => {
       const x = W / 2 + (i - 1) * (tw + 8) - tw / 2, sel = i === S.sel && u > 0;
-      panel(ctx, x, ty, tw, 58, { fill: sel ? PAL.butter : PAL.cream, r: 29 });
-      stage.photo(ctx, i, x + 7, ty + 6, 46, 46, 23);
-      text(ctx, c.dog.name, x + 58 + (tw - 68) / 2, ty + 30, { size: 20, maxWidth: tw - 70 });
-      S.thumbs[i] = { x, y: ty, w: tw, h: 58 };
+      panel(ctx, x, ty, tw, 66, { fill: sel ? PAL.butter : PAL.cream, r: 33 });
+      stage.photo(ctx, i, x + 6, ty + 5, 56, 56, 28);
+      text(ctx, c.dog.name, x + 65 + (tw - 75) / 2, ty + 34, { size: 20, maxWidth: tw - 78 });
+      S.thumbs[i] = { x, y: ty, w: tw, h: 66 };
     });
     if (u <= 0) return;
     ctx.save(); ctx.translate(0, (1 - u) * 380);

@@ -26,7 +26,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 
 | Screen | Look | What you do |
 |---|---|---|
-| Title and intro | 2D | Title hillside with your own dogs on Continue. The intro at Hazelbrook Rescue picks your first foster. |
+| Title and intro | 3D | Title hillside with your own dogs on Continue (code in `game/js/title3d/`: hill, toy logo; `game/js/intro3d/`: Mari's reception and three kennels; checks in `tools/introcheck.mjs`). The intro at Hazelbrook Rescue picks your first foster. |
 | Home | 3D | A cosy room, 4.6 by 4.3 m, with floor space for three big dogs. Dogs walk around furniture, walls and each other; toys bounce off furniture. Pet (by body region), feed, water, treats, brush, bathe, play with toys (fetch, tug, squeaky), naps, poop clean-up. Neglected dogs hide and must be coaxed. Baths go scrub and rinse in the tub (the water lands where your finger touches the dog), then the dog hops out to shake and be towelled on the floor. Drag on the floor or walls to orbit the camera, pinch to zoom. |
 | Walks | 3D | Draw a loop on the map of Bramblewick. You and the dog then walk it automatically on a physical leash, with a steady camera. A drag or tap starts free roam. Moments happen along the way (poop, puddles, finds, friends, the café, the park, forks), and a choice left alone moves on after about 9 seconds. Every junction has a zebra crossing, and the game walks you back if you end up off the route. The camera zooms out at junctions when you're off the path. |
 | Trick School | 3D yard | 13 tricks. Teach in three steps (coax the pose with a treat, draw the sign, reward), then practise. Learnt signs also work outside the school. |

@@ -59,7 +59,7 @@ export function makeLogo(tagline) {
   const paint = c => {
     const w = 1024, h = 112; c.fillStyle = '#ef8064'; c.fillRect(0, 0, w, h); const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(150,50,30,0.28)'); g.addColorStop(0.12, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0.12)'); g.addColorStop(0.88, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(150,50,30,0.28)'); c.fillStyle = g; c.fillRect(0, 0, w, h);
     c.setLineDash([12, 10]); c.lineWidth = 3.4; c.strokeStyle = 'rgba(255,255,255,0.75)'; for (const y of [13, h - 13]) { c.beginPath(); c.moveTo(10, y); c.lineTo(w - 10, y); c.stroke(); } c.setLineDash([]);
-    let px = 47; do { c.font = `800 ${px}px Nunito, sans-serif`; px--; } while (c.measureText(tagline).width > w - 56); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = 'rgba(110,35,20,0.35)'; c.fillText(tagline, w / 2, h / 2 + 5); c.fillStyle = '#ffffff'; c.fillText(tagline, w / 2, h / 2 + 2);
+    let px = 50; do { c.font = `900 ${px}px Nunito, sans-serif`; px--; } while (c.measureText(tagline).width > w - 48); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = 9; c.strokeStyle = '#b8452f'; c.strokeText(tagline, w / 2, h / 2 + 3); c.fillStyle = '#ffffff'; c.fillText(tagline, w / 2, h / 2 + 2);
   };
   const tex = canvasTex(1024, 112, paint); owned.push(tex);
   if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('800 40px Nunito')]).then(() => { if (!dead) { paint(tex.image.getContext('2d')); tex.needsUpdate = true; } }).catch(() => { });
