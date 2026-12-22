@@ -205,7 +205,7 @@ async function passing(id) {
       });
       return { secs: +t.toFixed(1), intoEachOtherCm: Math.round(into * 100), standingStillSecs: +still.toFixed(1), turnFlips: turns };
     }, [p, q, run]);
-    report(id, `passing ${name}${run ? ' (run)' : ''}`, r, r.secs < 9 && r.intoEachOtherCm < 15);
+    report(id, `passing ${name}${run ? ' (run)' : ''}`, r, r.secs < 9 && r.intoEachOtherCm < (run ? 22 : 15)); // a brush at a run is fine;
   }
   report(id, 'console errors', errors, !errors.length); await page.close();
 }

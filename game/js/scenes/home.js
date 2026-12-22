@@ -1129,6 +1129,7 @@ export const home = {
         if (pass.tight && pass.wait < 1.5 && !pinned(p) && (pinned(q) || this.list.indexOf(p) > this.list.indexOf(q))) { p.yielding = true; pass.wait += dt; }
         const near = 1 - ahead / look, over = clear - Math.abs(side);
         p.swerveT = clamp(p.swerveT + dir * Math.atan2(over, Math.max(0.15, ahead - q.rad)) * Math.min(1, near * 3), -1.2, 1.2); // it turns to go round, it does not slide
+        if (ahead < p.rad + q.rad && over > clear * 0.4) p.speed *= Math.exp(-9 * dt); // about to bump: slow down
         const k = Math.min(over, near * 0.3 * dt); p.x += hz * dir * k; p.z -= hx * dir * k;
       }
     }
