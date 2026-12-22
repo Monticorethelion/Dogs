@@ -222,7 +222,7 @@ export const home = {
   setFocus(kind, a = null, at = null) {
     const rig = this.rig; if (!rig) return;
     this.focusK = { kind, actor: a };
-    if (kind === 'overview') { rig.focus(this.overviewFit(), 0.9); return; }
+    if (kind === 'overview') { this._ovHold = this.overviewFit(); this._ovT = 0; rig.focus(this._ovHold, 0.9); return; }
     if (!a) return;
     a.chest(_v);
     const yaw = clamp(rig.state.yaw, -0.95, 0.95);
@@ -285,7 +285,7 @@ export const home = {
     const c = Math.cos(base.yaw), s = Math.sin(base.yaw); let r0 = 1e9, r1 = -1e9, f = 0, reach = 0;
     for (const a of this.list) { const r = a.x * c - a.z * s; r0 = Math.min(r0, r - a.len * 0.5); r1 = Math.max(r1, r + a.len * 0.5); const d = a.x * s + a.z * c; f += d / n; reach = Math.max(reach, d); }
     const near = 1 - Math.max(0, reach) * Math.cos(base.pitch) / base.dist; // a dog nearer the lens needs more room
-    const halfW = clamp((r1 - r0) / 2 / near + 0.1, 1.68, 2.35), slack = Math.max(0, halfW - (r1 - r0) / 2 / near);
+    const halfW = clamp((r1 - r0) / 2 / near + 0.1, n === 1 && this.list[0].h < 0.3 ? 1.35 : 1.68, 2.35), slack = Math.max(0, halfW - (r1 - r0) / 2 / near);
     const mid = (r0 + r1) / 2, r = clamp(mid * 0.5, mid - slack, mid + slack), d = clamp(f * 0.3, -0.35, 0.35);
     return { ...base, target: [T[0] + r * c + d * s, T[1], T[2] - r * s + d * c], dist: fitDist(halfW) };
   },
@@ -295,7 +295,10 @@ export const home = {
   updateCam(dt) {
     const rig = this.rig, f = this.focusK, a = f.actor;
     if (rig.gesture.active && this.press && this.press.kind === 'camera') return;
-    if (f.kind === 'overview') { const o = this.overviewFit(), k = Math.min(1, dt * 0.9); rig.goal.target.lerp(_v.fromArray(o.target), k); rig.goal.dist += (o.dist - rig.goal.dist) * k; return; }
+    if (f.kind === 'overview') { // hold still until the dogs have really moved, then settle on a new view
+      const now = this.overviewFit(); let o = this._ovHold;
+      if (!o || Math.hypot(now.target[0] - o.target[0], now.target[2] - o.target[2]) > 0.4 || now.dist > o.dist * 1.06 || (now.dist < o.dist * 0.88 && (this._ovT += dt) > 4)) { o = this._ovHold = now; this._ovT = 0; }
+      const k = Math.min(1, dt * 0.9); rig.goal.target.lerp(_v.fromArray(o.target), k); rig.goal.dist += (o.dist - rig.goal.dist) * k; return; }
     if (!a || !this.list.includes(a)) return;
     if (f.kind === 'shot') { this.updateShot(dt); return; }
     a.chest(_v);
@@ -1161,6 +1164,8 @@ export const home = {
         if (d < need) { const k = Math.min(need - d, 1.2 * dt) / Math.max(0.01, d); a.x += (dx || 0.01) * k; a.z += dz * k; }
       }
     }
+    // being nudged aside never pushes a dog through a wall
+    for (const a of list) { a.x = clamp(a.x, -ROOM.HX + 0.12, ROOM.HX - 0.12); a.z = clamp(a.z, -ROOM.HZ + 0.12, ROOM.HZ - 0.12); }
   },
 
   // ------------------------------------------------------------ input

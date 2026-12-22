@@ -1,6 +1,6 @@
 // Home room checks: runs the real home scene on a stepped clock (no waiting for frames) and reports how the room
 // works for one puppy and for three big dogs. Exits 1 if something is broken.
-// Usage: node tools/roomcheck.mjs [--root path/to/repo] [--mins 4] [--shots /tmp/dir]
+// Usage: node tools/roomcheck.mjs [--root path/to/repo] [--mins 4] [--seed 7] [--shots /tmp/dir]
 //   --root lets you measure another checkout (e.g. the old room) with the same checks; --shots saves key moments.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -23,7 +23,7 @@ const browser = await chromium.launch();
 
 // The page's clock only moves when we step it, and random numbers are seeded, so runs repeat.
 const clock = () => {
-  let t = 0, cb = null, seed = 7; const t0 = Date.now();
+  let t = 0, cb = null, seed = SEED; const t0 = Date.now();
   performance.now = () => t; Date.now = () => t0 + t;
   Math.random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   window.requestAnimationFrame = f => { cb = f; return 1; };
@@ -42,7 +42,7 @@ let bad = 0;
 async function open(pack) {
   const page = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, hasTouch: true });
   const errors = []; page.on('console', m => m.type() === 'error' && errors.push(m.text())); page.on('pageerror', e => errors.push(String(e)));
-  await page.addInitScript(clock); await page.goto(url); await page.waitForFunction(() => window.__game && window.__game.scene, null, { polling: 100 });
+  await page.addInitScript(`(${clock.toString().replace('SEED', Number(args.seed || 7))})()`); await page.goto(url); await page.waitForFunction(() => window.__game && window.__game.scene, null, { polling: 100 });
   await page.evaluate(async pack => {
     const { makeDog } = await import('./js/state.js'), g = window.__game;
     window.L = await import('./js/room3d/layout.js'); window.B = await import('./js/home/brain.js');
