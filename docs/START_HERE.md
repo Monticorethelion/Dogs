@@ -17,7 +17,8 @@ art, music or look.
   Settings, "Try the new dogs (test)". The rest of the game still uses today's dogs. The second pass scored 6.4, 6.3 and
   6.5 from three fresh critics, who gave the first version 5.5, 4.8 and 5 beside it (pass mark 8, not reached).
   Monti then checked them on a phone: puppies square from the side, a neck hump on the rest. The outlines were reshaped;
-  three fresh critics scored the side profiles 5.5, 6 and 6, against 3.5, 4 and 3.5 before.
+  then went through many more critic rounds at Monti's request (PR 21). The last fresh critic gave the side profiles 7,
+  against 5.5 for the second pass (pass mark 8, not reached). Two rounds in a row stayed at 7, so Monti's stop rule applied.
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Earlier:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A
