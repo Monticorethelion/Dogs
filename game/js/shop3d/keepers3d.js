@@ -1,13 +1,14 @@
-// The four shopkeepers of Market Lane as soft 3D toys: Bramble (hedgehog), Clementine (cat), Hazel (rabbit), Mags (magpie).
-//   const k = makeKeeper('bramble' | 'clementine' | 'hazel' | 'mags')
-//     -> { root, h, top, who, update(dt), setMood('idle' | 'wave' | 'happy' | 'sad'), setGlow(0..1), setLook(yaw | null), dispose() }
+// The four shopkeepers of Market Lane as soft 3D toys: Bramble (hedgehog), Clementine (cat), Hazel (rabbit), Mags (magpie),
+// and Mari, who runs Hazelbrook Rescue (the only person among them).
+//   const k = makeKeeper('bramble' | 'clementine' | 'hazel' | 'mags' | 'mari')
+//     -> { root, h, top, who, update(dt), setMood('idle' | 'wave' | 'happy' | 'sad'), setGlow(0..1), setLook(yaw | null), setTalk(bool), dispose() }
 // Feet at y = 0, facing +Z, h = height in metres without ears (top = with ears). A bust behind a counter: hide everything
 // under y = 0.3. setGlow lights a keeper from within its own colours (a lit shop at night, without another light).
 // makeKeeper(who, { detail: 0.55 }) is a lighter one for a keeper seen small.
 // Each keeper is two draw calls: every part rides on a bone of one small skeleton (matte mesh + glossy eyes and beads).
 //   glowMat(options) -> { mat, u }   vertex-colour material with that same glow (u.value), shared with street3d.js
 import { THREE } from '../gfx/gfx.js';
-import { kit, roundedBox as roundedBox0, blob as blob0, lathe as lathe0, vcMat, matrixOf } from '../room3d/kit.js';
+import { kit, roundedBox as roundedBox0, blob as blob0, lathe as lathe0, vcMat, matrixOf, canvasTex } from '../room3d/kit.js';
 
 const PI = Math.PI, INK = '#3b2a22';
 const ease = (a, b, dt, r) => a + (b - a) * (1 - Math.exp(-dt * r));
@@ -67,7 +68,7 @@ export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
   P.bone('armR', 'body', 0.175, 0.43, 0.03); P.bone('armL', 'body', -0.175, 0.43, 0.03);
   // front of the head at (x, y from the head's middle)
   const hz = (x, y) => HR[2] * Math.sqrt(Math.max(0.05, 1 - (x / HR[0]) ** 2 - (y / HR[1]) ** 2));
-  const face = ({ ex = 0.098, ey = 0.02, r = 0.034, mz, my, mw = 0.04, eye = null, happyCol = INK, ez = 0 }) => {
+  const face = ({ smile = false, ex = 0.098, ey = 0.02, r = 0.034, mz, my, mw = 0.04, eye = null, happyCol = INK, ez = 0 }) => {
     for (const [n, s] of [['L', -1], ['R', 1]]) {
       const z = hz(ex, ey) + ez;
       P.bone('eye' + n, 'head', s * ex, HY + ey, z); P.bone('smile' + n, 'head', s * ex, HY + ey - 0.012, z + 0.012); P.bone('brow' + n, 'head', s * ex, HY + ey + r * 1.75, hz(ex, ey + r * 1.75) + ez + 0.004);
@@ -80,7 +81,7 @@ export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
     }
     if (mz == null) return;
     P.bone('mIdle', 'head', 0, HY + my, mz); P.bone('mOpen', 'head', 0, HY + my, mz - 0.004); P.bone('mSad', 'head', 0, HY + my - 0.014, mz);
-    P.add('mIdle', arc(mw * 0.62, 0.0062, 2.3, -PI / 2), INK, { p: [-mw * 0.56, 0.012, 0] }); P.add('mIdle', arc(mw * 0.62, 0.0062, 2.3, -PI / 2), INK, { p: [mw * 0.56, 0.012, 0] });
+    if (smile) P.add('mIdle', arc(mw * 1.05, 0.0068, 1.9, -PI / 2), '#8f3f32', { p: [0, mw * 0.72, -0.002] }); else P.add('mIdle', arc(mw * 0.62, 0.0062, 2.3, -PI / 2), INK, { p: [-mw * 0.56, 0.012, 0] }); if (!smile) P.add('mIdle', arc(mw * 0.62, 0.0062, 2.3, -PI / 2), INK, { p: [mw * 0.56, 0.012, 0] });
     P.add('mOpen', new THREE.SphereGeometry(1, 14, 6, 0, PI * 2, PI / 2, PI / 2), '#8f3a34', { p: [0, 0.012, 0], s: [mw * 1.05, mw * 1.3, 0.018] }); P.add('mOpen', blob(mw * 0.6, mw * 0.42, 0.014, 10, 6), '#f08a86', { p: [0, -mw * 0.72, 0.01] });
     P.add('mSad', arc(mw * 0.8, 0.0062, 1.9, PI / 2), INK, { p: [0, -mw * 0.3, 0] });
   };
@@ -92,7 +93,7 @@ export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
   const tr = y => { const L = [[0.12, 0.235], [0.2, 0.245], [0.31, 0.225], [0.41, 0.185], [0.485, 0.13], [0.52, 0.07]]; for (let i = 1; i < L.length; i++) if (y <= L[i][0]) { const u = (y - L[i - 1][0]) / (L[i][0] - L[i - 1][0]); return L[i - 1][1] + (L[i][1] - L[i - 1][1]) * u; } return 0.07; };
   const on = (x, y, out = 0.004) => { const r = tr(y); return [x, y, Math.sqrt(Math.max(0, r * r - x * x)) * 0.9 + out]; };
   const whiskers = (col, y) => { for (const s of [-1, 1]) for (const k of [-1, 1]) P.add('head', new THREE.CylinderGeometry(0.0022, 0.0034, 0.17, 4).rotateZ(PI / 2), col, { p: [s * 0.205, HY + y - k * 0.02, 0.165], r: [0, s * 0.35, s * k * -0.13] }); };
-  let h = 1.0, top = 1.0, restY = 0;
+  let h = 1.0, top = 1.0, restY = 0, badge = null;
 
   if (who === 'bramble') {
     const skin = '#f3dfc0', arms = '#e8cfa8', spine = '#6e4a31', tip = '#a67a57';
@@ -175,6 +176,36 @@ export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
     arm(cardi, fur); for (const n of ['armR', 'armL']) P.add(n, new THREE.TorusGeometry(0.05, 0.014, 6, 14).rotateX(PI / 2), rib, { p: [0, -0.165, 0] });
     P.add('armR', roundedBox(0.026, 0.08, 0.026, 0.01, 6, 5), '#c98b55', { p: [0.0, -0.235, 0.05] }); P.add('armR', blob(0.032, 0.055, 0.009, 10, 7), '#9fb0bd', { p: [0, -0.315, 0.05] }, true);
     h = 0.97; top = 1.25;
+  } else if (who === 'mari') {
+    const skin = '#fbd8ba', hair = '#c25c34', hair2 = '#d4703f', cardi = '#f0bd45', rib = '#d59f2c', band = '#57a878';
+    for (const s of [-1, 1]) P.add('hips', blob(0.08, 0.05, 0.115, 12, 8), '#8a5a44', { p: [s * 0.09, 0.045, 0.05] });
+    torso(cardi, 1.0);
+    for (let i = -10; i <= 10; i++) { const a = i * 0.19; if (Math.abs(a) < 0.36) continue; P.add('body', new THREE.TubeGeometry(new THREE.CatmullRomCurve3([0.1, 0.2, 0.31, 0.41, 0.47].map(y => new THREE.Vector3(Math.sin(a) * tr(y) * 1.003, y, Math.cos(a) * tr(y) * 0.905))), seg(8, 4), 0.0065, seg(4, 3)), rib); }
+    // white shirt in the V of the cardigan, a mint collar, a button band
+    const V = new THREE.Shape(); V.moveTo(-0.082, 0); V.lineTo(0.082, 0); V.lineTo(0, -0.17); V.closePath(); P.add('body', new THREE.ExtrudeGeometry(V, { depth: 0.012, bevelEnabled: false }), '#fffaf2', { p: [0, 0.478, 0.123], r: [-0.36, 0, 0] });
+    for (const s of [-1, 1]) { P.add('body', tube([[s * 0.09, 0.482, 0.105], [s * 0.052, 0.395, 0.17], [s * 0.004, 0.305, 0.203]], 0.0125, 10), rib); P.add('body', blob(0.052, 0.018, 0.024, 12, 8), '#86cfae', { p: [s * 0.043, 0.474, 0.13], r: [0.3, 0, s * 0.62] }); }
+    P.add('body', tube([[0, 0.3, 0.206], [0, 0.2, 0.224], [0, 0.11, 0.212]], 0.012, 8), rib); for (const y of [0.262, 0.2, 0.138]) P.add('body', blob(0.0135, 0.0135, 0.008, 10, 7), '#c8523a', { p: on(0.0, y, 0.016) }, true);
+    // head, ears, a button nose, freckles
+    P.add('head', blob(...HR, 28, 20), skin, { p: [0, HY, 0] }); for (const s of [-1, 1]) P.add('head', blob(0.035, 0.045, 0.026, 10, 8), '#efbd97', { p: [s * 0.262, HY - 0.02, 0.0] });
+    P.add('head', blob(0.021, 0.0165, 0.02, 12, 9), '#ee9f80', { p: [0, HY - 0.035, 0.228] });
+    for (const [x, y] of [[0.115, -0.062], [0.142, -0.05], [0.135, -0.077], [0.166, -0.066]]) for (const s of [-1, 1]) P.add('head', blob(0.0052, 0.0045, 0.003, 6, 4), '#cf8258', { p: [s * x, HY + y, hz(x, y) + 0.0015], r: [0, s * 0.6, 0] });
+    face({ ex: 0.092, ey: 0.026, r: 0.037, mz: 0.217, my: -0.094, mw: 0.05, smile: true }); cheeks('#f5a893', 0.16, -0.07);
+    // eyebrows and the round blue spectacles
+    for (const s of [-1, 1]) { P.add('head', tube([[s * 0.058, HY + 0.108, hz(0.058, 0.108) + 0.003], [s * 0.092, HY + 0.12, hz(0.092, 0.12) + 0.004], [s * 0.126, HY + 0.108, hz(0.126, 0.108) + 0.003]], 0.0068, 8), '#a2461f'); P.add('head', new THREE.TorusGeometry(0.064, 0.0082, seg(8, 5), seg(30, 16)), '#3f78b5', { p: [s * 0.092, HY + 0.026, hz(0.092, 0.026) + 0.021], r: [0, s * 0.3, 0] }, true); }
+    P.add('head', arc(0.028, 0.0075, 2.4, PI / 2), '#3f78b5', { p: [0, HY + 0.012, 0.238] }, true);
+    // big red curls: a cap, ringlets down both sides, a fringe; a dotted green scarf holds them, tied in a bow
+    P.add('head', blob(0.285, 0.255, 0.235, 20, 14), hair, { p: [0, HY + 0.02, -0.055] });
+    const curl = (x, y, z, r2, c) => P.add('head', blob(r2, r2 * 0.94, r2 * 0.94, 12, 9), c, { p: [x, HY + y, z] });
+    for (let i = 0; i < 13; i++) { const a = PI * (-0.12 + i * 1.24 / 12); curl(Math.cos(a) * 0.268, 0.03 + Math.sin(a) * 0.24, -0.035 - (i % 2) * 0.03, 0.082, i % 2 ? hair : hair2); }
+    for (const s of [-1, 1]) for (const [x, y, z, r2, i] of [[0.272, -0.045, 0.04, 0.066, 0], [0.284, -0.125, 0.03, 0.068, 1], [0.27, -0.205, 0.035, 0.066, 0], [0.235, -0.27, 0.04, 0.056, 1], [0.225, -0.1, -0.08, 0.08, 1], [0.2, -0.2, -0.09, 0.085, 0]]) curl(s * x, y, z, r2, i ? hair : hair2);
+    for (let i = 0; i < 7; i++) { const x = (i - 3) * 0.058; curl(x, 0.165 - Math.abs(x) * 0.28 + (i % 2) * 0.008, hz(x, 0.15) * 0.95 + 0.012, 0.043, i % 2 ? hair : hair2); }
+    const bp = a => [Math.sin(a) * 0.288, HY + 0.05 + Math.cos(a) * 0.182, 0.045 + Math.cos(a) * 0.075]; for (let i = 0; i < 3; i++) P.add('head', tube([-1.75, -1.3, -0.85, -0.4, 0, 0.4, 0.85, 1.3, 1.75].map(a => { const q = bp(a); return [q[0], q[1] - i * 0.014, q[2] + i * 0.019 * Math.max(0.2, Math.cos(a))]; }), 0.0185, 30), band);
+    for (let i = -4; i <= 4; i++) { const a = i * 0.3, q = bp(a); P.add('head', blob(0.0085, 0.0085, 0.005, 7, 5), '#fff8ea', { p: [q[0] + Math.sin(a) * 0.012, q[1] + 0.0, q[2] + 0.036 * Math.cos(a)], r: [-0.5, a, 0] }); }
+    P.bone('earR', 'head', 0.262, HY + 0.125, 0.075); for (const [a, l] of [[0.5, 0.075], [-0.7, 0.07]]) P.add('earR', blob(l, 0.034, 0.024, 12, 8), band, { p: [Math.cos(a) * 0.066, Math.sin(a) * 0.066, 0.01], r: [0, 0, a] }); P.add('earR', blob(0.026, 0.026, 0.026, 9, 7), '#478f64', { p: [0, 0, 0.018] });
+    arm(cardi, skin, 0.18, 0.05); for (const n of ['armR', 'armL']) { P.add(n, new THREE.TorusGeometry(0.047, 0.014, 6, 14).rotateX(PI / 2), rib, { p: [0, -0.172, 0] }); P.add(n, blob(0.018, 0.03, 0.018, 8, 6), skin, { p: [n === 'armR' ? -0.04 : 0.04, -0.215, 0.022], r: [0, 0, n === 'armR' ? 0.5 : -0.5] }); }
+    // her clipboard
+    P.add('armL', roundedBox(0.19, 0.25, 0.016, 0.007, 8, 5), '#b98350', { p: [0.09, -0.235, 0.075], r: [0.62, -0.1, 0.14] }); P.add('armL', roundedBox(0.16, 0.205, 0.008, 0.003, 6, 4), '#fffdf6', { p: [0.0895, -0.236, 0.087], r: [0.62, -0.1, 0.14] }); P.add('armL', roundedBox(0.07, 0.032, 0.02, 0.008, 6, 4), '#9aa6b2', { p: [0.108, -0.142, 0.144], r: [0.62, -0.1, 0.14] }, true);
+    h = 1.0; top = 1.03; badge = [0.105, 0.345];
   } else {
     const ink = '#41414f', blue = '#4a78bd', beak = '#5b5a66';
     for (const s of [-1, 1]) for (let i = -1; i <= 1; i++) P.add('hips', blob(0.02, 0.018, 0.07, 8, 6), '#6a5f5a', { p: [s * 0.09 + i * 0.028, 0.02, 0.1], r: [0, i * 0.4, 0] });
@@ -198,8 +229,13 @@ export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
     h = 0.98; top = 1.0; restY = -0.2;
   }
 
-  const built = P.build(), S0 = { bramble: 0, clementine: 1.3, hazel: 2.1, mags: 0.7 }[who] || 0;
-  let t = S0 * 3, mood = 'idle', w = 0, hp = 0, sd = 0, bl = 1.5 + S0, blT = -1, look = null, ly = 0, dip = 0;
+  const built = P.build(), S0 = { bramble: 0, clementine: 1.3, hazel: 2.1, mags: 0.7, mari: 0.4 }[who] || 0;
+  if (badge) { // her name badge: the one thing here with writing on it
+    const t2 = canvasTex(192, 84, c => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, 192, 84); c.fillStyle = '#ef7f62'; c.beginPath(); c.ellipse(36, 52, 15, 12, 0, 0, 7); c.fill(); for (const [x, y] of [[19, 37], [30, 27], [43, 27], [54, 37]]) { c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill(); } c.fillStyle = INK; c.font = "800 44px 'Baloo 2', Nunito, sans-serif"; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('MARI', 68, 46); });
+    const [x, y] = badge, r = tr(y), g = new THREE.Group(), pin = new THREE.Mesh(roundedBox(0.135, 0.064, 0.014, 0.006, 8, 5), new THREE.MeshStandardMaterial({ color: '#c8523a', roughness: 0.6 })), m = new THREE.Mesh(new THREE.PlaneGeometry(0.122, 0.0534), new THREE.MeshStandardMaterial({ map: t2, roughness: 0.6 }));
+    m.position.z = 0.0076; g.add(pin, m); g.position.set(x, y, Math.sqrt(r * r - x * x) * 0.9 + 0.014); g.rotation.set(-0.28, 0.42, 0.03); B.body.add(g); built.root.userData.badge = [t2, pin.material, m.material];
+  }
+  let t = S0 * 3, mood = 'idle', talk = false, tk = 0, w = 0, hp = 0, sd = 0, bl = 1.5 + S0, blT = -1, look = null, ly = 0, dip = 0;
   const vis = (b, u) => { if (b) b.scale.setScalar(Math.max(0.0001, u)); };
   const restZ = who === 'mags' ? 0.16 : 0.34, restX = who === 'mags' ? 0 : -0.62;
   const k = {
@@ -209,6 +245,7 @@ export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
     setGlow(v) { for (const u of built.u) u.value = v; },
     // turn the head towards something (radians, + = its left, the viewer's right); null = look about by itself
     setLook(v) { look = v; },
+    setTalk(on) { talk = !!on; },
     update(dt) {
       t += dt; const ph = t + S0;
       w = ease(w, mood === 'wave' ? 1 : 0, dt, 9); hp = ease(hp, mood === 'happy' ? 1 : 0, dt, 11); sd = ease(sd, mood === 'sad' ? 1 : 0, dt, 7); dip = ease(dip, 0, dt, 9);
@@ -225,7 +262,8 @@ export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
         const lid = B['lid' + n]; B['eye' + n].scale.set(eh, eh * open * (1 - (lid ? 0 : sd * 0.12)), eh); vis(B['smile' + n], hp); vis(B['brow' + n], sd);
         if (lid) { lid.position.y = 0.022 + w * 0.008 - sd * 0.004; lid.rotation.z = (n === 'L' ? 1 : -1) * (0.04 + sd * 0.24); }
       }
-      const op = Math.max(hp, w * 0.92); vis(B.mOpen, op > 0.35 ? (op - 0.35) / 0.65 * (0.92 + Math.sin(ph * 11) * 0.06) : 0); vis(B.mSad, sd > 0.5 ? sd : 0); vis(B.mIdle, op > 0.35 || sd > 0.5 ? 0 : 1);
+      tk = ease(tk, talk ? 1 : 0, dt, 14); const say = tk * (0.5 + 0.5 * Math.abs(Math.sin(ph * 8.3) * Math.sin(ph * 5.1 + 1))); B.head.rotation.x += tk * Math.sin(ph * 5.1) * 0.025;
+      const op = talk || tk > 0.1 ? Math.max(hp, say) : Math.max(hp, w * 0.92); vis(B.mOpen, op > 0.35 ? (op - 0.35) / 0.65 * (0.92 + Math.sin(ph * 11) * 0.06) : 0); vis(B.mSad, sd > 0.5 ? sd : 0); vis(B.mIdle, op > 0.35 || sd > 0.5 ? 0 : 1);
       if (B.jaw) B.jaw.rotation.x = 0.04 + op * (0.4 + Math.sin(ph * 12) * 0.12) - sd * 0.03;
       const up = Math.max(w, hp), wav = Math.sin(ph * 9.5);
       B.armR.rotation.set(restX * (1 - up) + sd * 0.3, 0, restZ * (1 - up) + up * (2.45 + wav * 0.32) - sd * 0.12);
@@ -239,7 +277,7 @@ export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
       if (B.tail1) for (let i = 0; i < 5; i++) B['tail' + i].rotation.z = tail * ([-1.15, 0.5, 0.45, 0.12, -0.5][i] + Math.sin(ph * (1.6 + hp * 5) - i * 0.7) * (0.09 + hp * 0.07) * (i ? 1 : 0.5) - sd * (i ? 0.12 : 0.2));
       else if (B.tail0) B.tail0.rotation.set(-0.25 + Math.sin(ph * 2) * 0.05 + hp * Math.sin(ph * 14) * 0.16 + w * 0.1, 0, Math.sin(ph * 1.1) * 0.06);
     },
-    dispose() { built.dispose(); },
+    dispose() { for (const o of built.root.userData.badge || []) o.dispose(); built.dispose(); },
   };
   k.update(0); return k;
 }
