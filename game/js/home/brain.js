@@ -5,7 +5,7 @@
 //          save(), selected, spot, bedSeat, camPos }
 import { THREE } from '../gfx/gfx.js';
 import { clamp } from '../state.js';
-import { ROOM, randomSpot, freeSpot, HIDES } from '../room3d/layout.js';
+import { ROOM, randomSpot, freeSpot, restHeading, HIDES } from '../room3d/layout.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const pickW = (opts) => { const tot = opts.reduce((s, o) => s + Math.max(0, o[0]), 0); let r = Math.random() * tot; for (const o of opts) { r -= Math.max(0, o[0]); if (r <= 0) return o[1]; } return opts[opts.length - 1][1]; };
@@ -37,7 +37,7 @@ export function inCorridor(x, z, spot, pad) {
 export function parkSpot(a, world) {
   const sp = world.spot, w = ROOM.walk, others = occupied(a, world);
   let best = null, bs = -1e9;
-  for (let x = w.x0; x <= w.x1 + 1e-6; x += (w.x1 - w.x0) / 9) for (let z = w.z0; z <= w.z1 + 1e-6; z += (w.z1 - w.z0) / 8) {
+  for (let x = w.x0; x <= w.x1 + 1e-6; x += (w.x1 - w.x0) / 12) for (let z = w.z0; z <= w.z1 + 1e-6; z += (w.z1 - w.z0) / 11) {
     if (!freeSpot(x, z, a.rad * 0.6 + 0.04, world.extra)) continue;
     const d = Math.hypot(x - sp.x, z - sp.z);
     let s = -Math.hypot(x - a.x, z - a.z) * 0.6;
@@ -49,7 +49,7 @@ export function parkSpot(a, world) {
       if (Math.hypot(a.x + vx * u - sp.x, a.z + vz * u - sp.z) < sp.r * 0.8 + a.rad) s -= 5;
     }
     for (const o of others) { const e = Math.hypot(o.x - x, o.z - z); if (e < a.rad * 2 + 0.25) s -= 4 + (a.rad * 2 + 0.25 - e) * 6; }
-    s += Math.min(d, 2.2) * 0.4;
+    s += Math.min(d, 2.8) * 0.4;
     if (s > bs) { bs = s; best = { x, z }; }
   }
   return best || spotFor(a, world, false);
@@ -174,7 +174,7 @@ export function goNap(a, world) {
   else {
     const i = ROOM.cushions.findIndex((c, k) => !locks['cush' + k] || locks['cush' + k] === a);
     if (i >= 0) { key = 'cush' + i; const C = ROOM.cushions[i]; spot = { x: C.x, z: C.z }; seat = 0.075; }
-    else spot = world.home && world.rugSpot ? { x: ROOM.rug.x + R(-0.4, 0.4), z: ROOM.rug.z + R(-0.2, 0.2) } : spotFor(a, world, false);
+    else spot = world.home && world.rugSpot ? { x: ROOM.rug.x + R(-0.6, 0.6), z: ROOM.rug.z + R(-0.3, 0.3) } : spotFor(a, world, false);
   }
   if (key) locks[key] = a;
   const onBed = !!key;
@@ -185,11 +185,12 @@ export function goNap(a, world) {
   return true;
 }
 function napTasks(a, world, spot, seat, inBed, key) {
+  const face = inBed ? restHeading(spot.x, spot.z, a.len, 0.5, { skip: ['bed'] }) : null;
   const { locks } = world;
   return [
     { type: 'do', tag: 'nap', fn: x => { if (inBed) { x.hop(70); x.x = spot.x; x.z = spot.z; x.baseT = seat; x.noFloorClamp = true; } } },
-    { type: 'pose', pose: 'lie', dur: 1.2, tag: 'nap', expression: 'sleepy', tailWag: 0.2, face: inBed ? 0.5 : null },
-    { type: 'pose', pose: 'sleep', dur: 90, tag: 'nap', face: inBed ? 0.5 : null,
+    { type: 'pose', pose: 'lie', dur: 1.2, tag: 'nap', expression: 'sleepy', tailWag: 0.2, face },
+    { type: 'pose', pose: 'sleep', dur: 90, tag: 'nap', face,
       onTick: (a, dt, t) => {
         a.dog.needs.energy = clamp(a.dog.needs.energy + 1.6 * dt);
         t.zt = (t.zt || 0) - dt;
@@ -307,13 +308,13 @@ export function homeBrain(a, world) {
         { type: 'pose', pose: 'sit', dur: 1.5, expression: 'happy', tailWag: 1, onStart: () => world.sfx('pant') }];
     }
     case 'window': {
-      const w = ROOM.window, wx = w.x + R(-0.3, 0.3);
+      const w = ROOM.window, wx = w.x + R(-0.45, 0.45);
       return [{ type: 'goto', x: wx, z: ROOM.walk.z0 + 0.05 }, { type: 'pose', pose: Math.random() < 0.5 ? 'sit' : 'beg', dur: R(2.5, 4), face: Math.PI, lookAt: { x: w.x, y: w.y, z: -ROOM.HZ }, expression: 'curious', tailWag: 0.6,
         onStart: (a) => { if (Math.random() < 0.35) { a.emote('!', 1.5); world.sfx('bark'); a.hop(50); } } }];
     }
     case 'toy': {
       const toy = world.toys[Math.floor(Math.random() * world.toys.length)];
-      const B = ROOM.basket, bx = B.x - B.r - a.rad * 0.7, bz = B.z + 0.15;
+      const B = ROOM.basket, bx = B.x - 0.1, bz = B.z + B.r + 0.05 + a.len * 0.54; // from the front: beside it there is only a gap to the plant
       return [{ type: 'goto', x: bx, z: bz, stop: 0.05, noAvoid: true, face: { x: B.x, z: B.z } }, { type: 'pose', pose: 'dig', dur: 0.9, face: { x: B.x, z: B.z }, onStart: () => world.sfx('pop') },
         { type: 'do', fn: a => { a.setCarry(toy); a.hop(60); world.sfx(toy === 'squeaky' ? 'squeak' : 'pop'); } },
         { type: 'goto', ...spotFor(a, world), run: true, expression: 'excited', tailWag: 1 },
@@ -333,11 +334,11 @@ export function hideTasks(a, world, { first = false } = {}) {
   const there = Math.hypot(a.x - sp.x, a.z - sp.z) < 0.12;
   const ready = n.hunger >= 50 && n.thirst >= 50;
   const out = [];
-  if (!there) out.push({ type: 'goto', x: sp.x, z: sp.z, speedMul: 0.85, stop: 0.05, tag: 'hide', noAvoid: true, expression: 'sad', tailWag: 0.05, ignoreFinger: true, face: sp.face });
+  if (!there) out.push({ type: 'goto', x: sp.x, z: sp.z, speedMul: 0.85, stop: 0.05, tag: 'hide', under: sp.under, noAvoid: true, expression: 'sad', tailWag: 0.05, ignoreFinger: true, face: sp.face });
   // crouched low, ears back, facing out at the room (a fed dog peeks up at you, waiting to be coaxed)
-  if (ready) out.push({ type: 'pose', pose: 'lie', dur: R(3, 5), tag: 'hide', expression: 'sad', tailWag: 0.15, lookAt: 'camera', face: sp.face, noTurn: true, ignoreFinger: true,
+  if (ready) out.push({ type: 'pose', pose: 'lie', dur: R(3, 5), tag: 'hide', under: sp.under, expression: 'sad', tailWag: 0.15, lookAt: 'camera', face: sp.face, noTurn: true, ignoreFinger: true,
     onStart: x => { if (Math.random() < 0.4) x.emote('heart', 1.4); } });
-  else out.push({ type: 'pose', pose: 'lie', dur: R(5, 8), tag: 'hide', face: sp.face, noTurn: true, expression: 'sad', tailWag: 0, ignoreFinger: true,
+  else out.push({ type: 'pose', pose: 'lie', dur: R(5, 8), tag: 'hide', under: sp.under, face: sp.face, noTurn: true, expression: 'sad', tailWag: 0, ignoreFinger: true,
     lookAt: x => ({ x: x.x + Math.sin(sp.face) * 0.6, y: 0.02, z: x.z + Math.cos(sp.face) * 0.6 }),
     onStart: x => { if (first || Math.random() < 0.5) { world.sfx('whine'); if (sp.under !== 'table') x.emote(n.hunger < n.thirst ? 'food' : 'water', 2.4); } },
     onTick: (x) => { x.wiggle = Math.max(x.wiggle, 0.03); } });

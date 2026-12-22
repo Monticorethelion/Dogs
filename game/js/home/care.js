@@ -9,7 +9,7 @@ import { W } from '../config.js';
 import { clamp, useItem } from '../state.js';
 import { ITEMS } from '../data/items.js';
 import { coatOf } from '../dog/proportions.js';
-import { ROOM, freeSpot, pushOut } from '../room3d/layout.js';
+import { ROOM, freeSpot, pushOut, onStage } from '../room3d/layout.js';
 import { jugMesh, bagMesh, boneMesh, brushMesh, spongeMesh, towelMesh, showerMesh, tubMesh, tuftGeometry, foamGeometry } from '../room3d/props.js';
 import { disposeTree } from '../room3d/kit.js';
 import { foodColor, goEat, goDrink } from './brain.js';
@@ -100,7 +100,7 @@ export function giveTreat(env, itemId) {
   // the dog comes right up to the front of the room, sits up and begs; the biscuit flies from your hand
   const g = env.planePoint({ x: W / 2 + 30, y: env.bottom() - 170 }, 0) || v3(0, 0, 0.9);
   let spot = pushOut(g.x, g.z, a.rad);
-  spot = env.nearSpot ? env.nearSpot(a, spot) : { x: clamp(spot.x, -1.0, 1.0), z: clamp(spot.z, -0.75, 0.8) }; // open floor, off the walls
+  spot = env.nearSpot ? env.nearSpot(a, spot) : onStage(spot.x, spot.z); // open floor, off the walls
   const bone = boneMesh(it.c1 || '#e8c08c'); env.scene.add(bone); bone.visible = false;
   const fly = { t: -1, from: new THREE.Vector3(), done: false };
   if (env.shot) env.shot('treat', a, { body: 'whole', fill: 0.56, fillW: 0.62, pitch: 0.3, until: x => !x.isDoing('treat') });
@@ -188,11 +188,11 @@ function setInst(im, i, pos, n, s) { _q.setFromUnitVectors(_up, n); _m.compose(p
 function stageSpot(a, r = 0.45) {
   // open floor near the dog: off the furniture, the floor cushions, the bowls' mat and the walls
   const extra = ROOM.cushions.map(c => ({ x: c.x, z: c.z, r: c.r + 0.1 })).concat([{ x: ROOM.food.x, z: (ROOM.food.z + ROOM.water.z) / 2, r: 0.45 }]);
-  const w = ROOM.walk, ok = (x, z) => freeSpot(x, z, r * 0.6, extra);
+  const ok = (x, z) => freeSpot(x, z, r * 0.6, extra);
   let best = null, bs = -1e9;
   for (let i = 0; i < 60; i++) {
     const rr = i ? 0.08 + (i % 8) * 0.1 : 0, an = i * 2.39996;
-    const x = clamp(a.x + Math.cos(an) * rr, w.x0 + 0.25, w.x1 - 0.25), z = clamp(a.z + Math.sin(an) * rr, w.z0 + 0.3, w.z1 - 0.2);
+    const { x, z } = onStage(a.x + Math.cos(an) * rr, a.z + Math.sin(an) * rr);
     if (!ok(x, z)) continue;
     const sc = -Math.hypot(x - a.x, z - a.z) - Math.abs(x) * 0.15;
     if (sc > bs) { bs = sc; best = { x, z }; }
@@ -402,7 +402,7 @@ export function createBath(env) {
       this.task = { type: 'pose', pose: 'stand', dur: Infinity, tag: 'bath', ignoreFinger: true, expression: shy ? 'sad' : 'curious', tailWag: shy ? 0.2 : 0.7, face: ang0 + 0.85, lookAt: () => this.look(), noTurn: true };
       a.plan([this.task]);
       env.sfx(shy ? 'whine' : 'yip');
-      if (env.shot) env.shot('bath', a, { body: 'whole', fill: 0.7, fillW: 0.82, pitch: 0.4, minD: 0.4 + a.h * 1.1, item: () => [new THREE.Vector3(T.x, floorY + 0.02, T.z)], freeze: () => this.down || ((this.phase === 'scrub' || this.phase === 'towel') && this.t > 2.5 && !a.moving) });
+      if (env.shot) env.shot('bath', a, { body: 'whole', fill: 0.7, fillW: 0.82, pitch: 0.4, minD: 0.4 + a.h * 1.1, item: () => [this.outAt ? new THREE.Vector3(this.outAt.x, 0.02, this.outAt.z) : new THREE.Vector3(T.x, floorY + 0.02, T.z)], freeze: () => this.down || ((this.phase === 'scrub' || this.phase === 'towel') && this.t > 2.5 && !a.moving) });
       else env.focus({ target: [T.x, floorY + a.h * 0.7, T.z], dist: env.fit(Math.max(a.h * 0.95 + 0.1, 0.34)), pitch: 0.4 }, 0.8);
     },
     look() { return this.phase === 'rinse' && this.nozzle ? this.nozzle : this.hit && this.down ? this.hit.point : 'camera'; },
@@ -495,7 +495,7 @@ export function createBath(env) {
       sweepLocal(this.grid(), prev, cur, 0.07 * size, (c, w) => { c.v = Math.min(1, c.v + w * d / (0.045 * size)); });
       this.progress = Math.min(1, this.cells.reduce((s, c) => s + Math.min(1, c.v * 1.25), 0) / this.cells.length / 0.88);
       if (this.towelT > 9 && this.progress > 0.85) this.progress = Math.min(1, this.progress + 0.02); // the last damp bits (out of reach) dry by themselves
-      if (Math.random() < d / 0.04) env.fx.spawn3('drop', h ? h.point : a.chest(_v), { v: [R(-0.6, 0.6), R(0.2, 0.7), R(-0.6, 0.6)], g: 7, floor: floorY + 0.15, life: 0.7, size: R(10, 14), color: '#bfe6fa' });
+      if (Math.random() < d / 0.04) env.fx.spawn3('drop', h ? h.point : a.chest(_v), { v: [R(-0.6, 0.6), R(0.2, 0.7), R(-0.6, 0.6)], g: 7, floor: (this.outAt ? 0 : floorY) + 0.15, life: 0.7, size: R(10, 14), color: '#bfe6fa' });
       if (Math.random() < d / 0.5) { a.squashImpulse(0.05); a.wiggle = Math.max(a.wiggle, 0.15); }
       if (Math.random() < d / 0.8) { a.head(_v); env.fx.hearts3(_v, 1, true); }
       this.snd -= d / 0.35; if (this.snd <= 0) { this.snd = 0.25; env.sfx('brush'); }
@@ -518,6 +518,14 @@ export function createBath(env) {
       this.phase = 'rinse'; this.rinseT = 0; this.sprayT = 0; this.idleT = 0; env.sfx('splash');
       this.total = this.blobs.reduce((s, l) => s + l.r * l.r, 0) || 1;
       a.chest(_v); this.nozzle = v3(_v.x, this.nozzleY(), _v.z); this.land = _v.clone();
+    },
+    // rinsed: hop out of the tub onto the floor in front of it (towards the camera), then shake and towel off there
+    hopOut() {
+      this.phase = 'hopOut'; this.hopT = 0; this.blobs = []; this.nozzle = null; this.land = null; this.down = false;
+      const cam = env.camera.position, dx = cam.x - T.x, dz = cam.z - T.z, l = Math.hypot(dx, dz) || 1, r = Math.max(0.55, 0.42 * ts) + a.rad;
+      const p = pushOut(T.x + dx / l * r, T.z + dz / l * r, a.rad);
+      this.hopFrom = { x: a.x, z: a.z }; this.outAt = { x: p.x, z: p.z }; this.spot = { x: p.x, z: p.z };
+      this.task.expression = 'excited'; env.sfx('yip'); a.squashImpulse(0.3);
     },
     shakeAmp() { const k = this.shakeT / 1.8; return k >= 1 ? 0 : Math.sin(Math.min(1, k * 1.25) * Math.PI) * (k < 0.15 ? k / 0.15 : 1); },
     shakeOff() {
@@ -588,8 +596,16 @@ export function createBath(env) {
           for (let k = 0; k < 3; k++) env.fx.spawn3('drop', v3(n.x + R(-sw, sw) * 0.6, bot + 0.02, n.z + R(-sw, sw) * 0.6), { v: [R(-0.8, 0.8), R(0.3, 0.9), R(-0.8, 0.8)], g: 7, floor: floorY + 0.12, life: 0.7, size: R(10, 16), color: '#bfe6fa' });
           if (Math.random() < dt * 4) env.sfx('splash');
         }
-        if (this.rinseP >= 0.95 || !this.blobs.length || (this.sprayT || 0) > 10 || this.rinseT > 30) { this.rinseP = this.progress = 1; stream.visible = splash.visible = false; this.shakeOff(); }
+        if (this.rinseP >= 0.95 || !this.blobs.length || (this.sprayT || 0) > 10 || this.rinseT > 30) { this.rinseP = this.progress = 1; stream.visible = splash.visible = false; this.hopOut(); }
       } else stream.visible = splash.visible = false;
+      if (this.phase === 'hopOut') {
+        this.hopT += dt;
+        const k = clamp((this.hopT - 0.2) / 0.6, 0, 1), f = this.hopFrom, o = this.outAt;
+        a.x = f.x + (o.x - f.x) * k; a.z = f.z + (o.z - f.z) * k;
+        a.base = a.baseT = floorY * (1 - k) + Math.sin(k * Math.PI) * (0.22 + a.h * 0.4);
+        if (k > 0.05 && k < 0.6 && Math.random() < dt * 30) env.fx.spawn3('drop', a.chest(_v), { v: [R(-0.5, 0.5), R(-0.2, 0.3), R(-0.5, 0.5)], g: 7, floor: 0.02, life: 0.8, size: R(10, 16), color: '#8fd0f2' });
+        if (k >= 1) { a.base = a.baseT = 0; a.squashImpulse(0.35); env.sfx('splash'); this.shakeOff(); }
+      }
       if (this.phase === 'shake') {
         this.shakeT += dt;
         const A = this.shakeAmp();
@@ -641,7 +657,8 @@ export function createBath(env) {
     // back on the floor next to the tub
     leave() {
       a.noFloorClamp = false; a.baseT = 0;
-      const p = pushOut(T.x + 0.1, T.z + 0.45 * ts, a.rad); a.x = p.x; a.z = p.z; a.hop(100);
+      if (this.outAt && this.phase !== 'hopOut') return; // already out on the floor (dried off beside the tub)
+      const p = this.outAt || pushOut(T.x + 0.1, T.z + 0.45 * ts, a.rad); a.x = p.x; a.z = p.z; a.hop(100);
     },
     dispose() {
       for (const m of [tub, sponge, towel, shower, stream, splash]) { scene.remove(m); disposeTree(m); }

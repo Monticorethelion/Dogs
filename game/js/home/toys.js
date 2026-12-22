@@ -6,7 +6,7 @@ import { THREE, gfx } from '../gfx/gfx.js';
 import { W } from '../config.js';
 import { clamp } from '../state.js';
 import { PAL, font } from '../ui.js';
-import { ROOM, HX, HZ } from '../room3d/layout.js';
+import { ROOM, HX, HZ, solids, standSpot, reachSpot } from '../room3d/layout.js';
 import { toyMesh, ropeMaterial } from '../room3d/props.js';
 import { disposeTree } from '../room3d/kit.js';
 import { drawGrip } from './closeup.js';
@@ -85,8 +85,8 @@ export function createThrow(env, id) {
       const sp = this.samples && this.samples.length ? this.samples[this.samples.length - 1] : handScreen();
       const st = env.planePoint(sp, 0.5) || this.pos;
       this.pos.set(clamp(st.x, -HX + 0.2, HX - 0.2), 0.5, clamp(st.z, -HZ + 0.4, HZ - 0.15));
-      const hs = 1.0 + 2.3 * power;
-      this.vel.copy(_f).multiplyScalar(hs).addScaledVector(right, side * 1.8);
+      const hs = 1.3 + 3.1 * power;
+      this.vel.copy(_f).multiplyScalar(hs).addScaledVector(right, side * 2.3);
       this.vel.y = ph.float ? 0.8 + 1.0 * power : 1.3 + 1.6 * power;
       this.state = 'air'; this.groundT = 0; this.reChased = false; this.spin = (ph.float ? 18 : 8) * (side || 0.3);
       env.sfx('whistle');
@@ -107,17 +107,23 @@ export function createThrow(env, id) {
         const delay = a === act ? 0.12 : R(0.35, 0.7);
         const mine = a === act, hangBack = () => !mine && act && act.isDoing('fetch') && this.groundT < 2.5;
         const side = mine ? 0 : (lane++ % 2 ? 1 : -1) * (1 + Math.floor(lane / 2) * 0.6);
+        let spot = null;
         const tgt = () => {
           if (this.state !== 'air' && this.state !== 'ground') return null;
           // run to where the toy will land, not where it is
           const lead = this.state === 'air' ? Math.min(0.6, Math.max(0, this.vel.y / ph.g + 0.2)) : 0;
           const px = this.pos.x + this.vel.x * lead, pz = this.pos.z + this.vel.z * lead;
-          if (!hangBack()) return { x: px, z: pz };
-          return { x: clamp(px + side * (a.rad + 0.35), -HX + 0.3, HX - 0.3), z: pz + side * 0.15 };
+          // the spot is worked out again only when the toy has moved on
+          const back = hangBack();
+          if (spot && spot.back === back && Math.hypot(spot.px - px, spot.pz - pz) < (back ? 0.12 : 0.04)) return spot;
+          if (!back) return spot = { back, px, pz, ...reachSpot(px, pz, a.x, a.z, a.len) };
+          // the others wait a body's length away, on the open side, each to its own side
+          const an = Math.atan2(ROOM.center.x - px, ROOM.center.z - pz) + side * 0.8, away = a.len + 0.3;
+          return spot = { back, px, pz, ...standSpot(px + Math.sin(an) * away, pz + Math.cos(an) * away, a.len) };
         };
         a.plan([
           { type: 'pose', pose: 'stand', dur: delay, expression: 'excited', tailWag: 1, lookAt: () => this.pos, tag: 'fetch', onStart: x => x.squashImpulse(0.2) },
-          { type: 'follow', target: tgt, run: true, stop: () => hangBack() ? 0.2 : 0.04, speedMul: mine ? 1.05 : 0.85, dur: 12, expression: 'excited', tailWag: 1, tag: 'fetch', ignoreFinger: true,
+          { type: 'follow', target: tgt, run: true, stop: () => hangBack() ? 0.2 : 0.04, face: () => this.pos, speedMul: mine ? 1.05 : 0.85, dur: 12, expression: 'excited', tailWag: 1, tag: 'fetch', ignoreFinger: true,
             lookAt: () => this.pos, until: (x) => this.tryCatch(x) },
         ]);
       }
@@ -128,7 +134,7 @@ export function createThrow(env, id) {
       if (a !== act && act && act.isDoing('fetch') && this.groundT < 2.5) return false;
       a.mouth(_v);
       const dh = Math.hypot(_v.x - this.pos.x, _v.z - this.pos.z);
-      const reach = 0.1 + a.len * 0.22, high = this.pos.y - _v.y;
+      const reach = 0.1 + a.len * 0.22 + (this.groundT > 2.5 ? 0.2 : 0), /* a toy tucked in a corner: it stretches for it */ high = this.pos.y - _v.y;
       if (dh < reach && high < (ph.float ? 0.45 : 0.25) + a.h * 0.3) {
         const aerial = this.pos.y > r + 0.12;
         this.state = 'carried'; this.carrier = a;
@@ -184,13 +190,27 @@ export function createThrow(env, id) {
         this.pos.addScaledVector(this.vel, dt);
         const lim = (v, lo, hi, axis) => { if (this.pos[axis] < lo) { this.pos[axis] = lo; this.vel[axis] = Math.abs(this.vel[axis]) * 0.55; this.bounced(); } else if (this.pos[axis] > hi) { this.pos[axis] = hi; this.vel[axis] = -Math.abs(this.vel[axis]) * 0.55; this.bounced(); } };
         lim(0, -HX + 0.08, HX - 0.08, 'x'); lim(0, -HZ + 0.1, HZ - 0.06, 'z');
+        for (const f of solids()) { // toys bounce off the furniture too
+          const dx = this.pos.x - f.x, dz = this.pos.z - f.z, d = Math.hypot(dx, dz) || 1e-4, need = f.r + r;
+          if (this.over || d >= need || this.pos.y > f.h) continue;
+          const nx = dx / d, nz = dz / d, vn = this.vel.x * nx + this.vel.z * nz;
+          this.pos.x = f.x + nx * need; this.pos.z = f.z + nz * need;
+          if (vn < 0) { this.vel.x -= 1.5 * vn * nx; this.vel.z -= 1.5 * vn * nz; if (vn < -0.3) this.bounced(); }
+        }
         if (this.pos.y <= r) {
-          this.pos.y = r;
+          this.pos.y = r; this.over = false;
           if (this.vel.y < -0.8) { this.vel.y = -this.vel.y * ph.bounce; this.bounced(true); }
           else { this.vel.y = 0; this.state = 'ground'; }
         }
         if (this.state === 'ground') {
           this.groundT += dt; const f = Math.exp(-ph.fric * dt); this.vel.x *= f; this.vel.z *= f; this.spin *= f;
+          // tucked in where no dog of this size can get at it: the first one there paws it back out into the room
+          const by = this.groundT > 0.2 && this.chasers().find(a => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) < a.len + 0.7);
+          if (by && reachSpot(this.pos.x, this.pos.z, by.x, by.z, by.len).miss > 0.1) {
+            const dx = ROOM.center.x - this.pos.x, dz = ROOM.center.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
+            const v = 1.15 * ph.g / 5; // far enough to clear the furniture
+            this.vel.set(dx / d * v, 2.5, dz / d * v); this.state = 'air'; this.over = true; this.groundT = 0; by.hop(60); this.bounced();
+          }
           if (this.groundT > 2.5 && !this.reChased && !this.chasers().length) { this.reChased = true; this.startChase(); }
         }
       }
@@ -336,7 +356,7 @@ export function createTug(env) {
         // a little victory loop on the open floor around the tug spot, on the camera's side of the room (never
         // behind the table or the plant), so you see it prance with its prize
         const ca = camA(), sx = Math.cos(ca), sz = -Math.sin(ca), L = 0.45 + a.len * 0.4;
-        const pt = (u, v) => ({ x: clamp(A.x + sx * u + Math.sin(ca) * v, -0.9, 0.75), z: clamp(A.z + sz * u + Math.cos(ca) * v, -0.5, 0.9) });
+        const pt = (u, v) => ({ x: clamp(A.x + sx * u + Math.sin(ca) * v, ROOM.stage.x0, ROOM.stage.x1), z: clamp(A.z + sz * u + Math.cos(ca) * v, ROOM.stage.z0, ROOM.stage.z1) });
         const p1 = pt(-L, 0.05), p2 = pt(L, -0.05);
         a.plan([{ type: 'do', fn: x => x.hop(140) }, { type: 'goto', x: p1.x, z: p1.z, run: true, expression: 'excited', tailWag: 1, speedMul: 1.1, noAvoid: true },
           { type: 'pose', pose: 'stand', dur: 0.6, wiggle: 0.6, expression: 'excited', tailWag: 1, face: 'camera' },
