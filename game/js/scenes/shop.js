@@ -409,7 +409,7 @@ export const shop = {
     for (let i = 0; i < 6; i++) { const a = (t * 0.7 + i / 6) % 1; ctx.globalAlpha = Math.sin(a * Math.PI); icon(ctx, 'sparkle', px + 40 + ((i * 131) % (pw - 80)), py + ph * (0.85 - a * 0.7), 14 + (i % 3) * 5, i % 2 ? '#fff' : PAL.butter); } ctx.globalAlpha = 1;
     ctx.restore();
     roundRect(ctx, px, py, pw, ph, 20); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-    if (locked) { ctx.fillStyle = 'rgba(59,42,34,0.35)'; roundRect(ctx, px, py, pw, ph, 20); ctx.fill(); padlock(ctx, W / 2, py + ph / 2, 60, '#fff6ea'); }
+    if (locked) { const lx = px + pw - 38, ly = py + 74; ctx.fillStyle = '#fff6ea'; ell(ctx, lx, ly, 26, 26); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke(); padlock(ctx, lx, ly + 1, 28); }
     // texts
     let ty = py + ph + 20;
     ctx.font = dfont(32); ctx.fillStyle = PAL.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(it.name, x + 26, ty, w - 52);

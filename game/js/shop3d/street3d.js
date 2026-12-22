@@ -24,8 +24,8 @@ const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _o = new THREE.Object3D(), _c = new THREE.Color();
 
 const LIGHT = {
-  morning: { sky: ['#8fd0f2', '#fbeedd'], hemi: ['#fff3e0', '#d6b99c', 1.85], sun: ['#ffe3b4', 2.5, [-4.2, 5.2, 5.5]], glow: 0.05, lamp: 0, cloud: '#ffffff', far: 1, orb: '#ffe08a' },
-  afternoon: { sky: ['#7cc6f0', '#fdf3df'], hemi: ['#fff8ea', '#d6bfa6', 2.0], sun: ['#fff1d4', 2.6, [-2.6, 7, 5.2]], glow: 0.05, lamp: 0, cloud: '#ffffff', far: 1, orb: '#ffd95e' },
+  morning: { sky: ['#8fd0f2', '#fbeedd'], hemi: ['#fff3e0', '#dcc2a8', 2.2], sun: ['#ffe9c8', 2.9, [-4.2, 5.2, 5.5]], glow: 0.05, lamp: 0, cloud: '#ffffff', far: 1, orb: '#ffe08a' },
+  afternoon: { sky: ['#7cc6f0', '#fdf3df'], hemi: ['#fff8ea', '#dcc8b2', 2.35], sun: ['#fff4dd', 3.0, [-2.6, 7, 5.2]], glow: 0.05, lamp: 0, cloud: '#ffffff', far: 1, orb: '#ffd95e' },
   evening: { sky: ['#8d86c9', '#ffc79a'], hemi: ['#ffd2b0', '#a67c78', 1.2], sun: ['#ffa868', 1.9, [-5.2, 3.6, 5]], glow: 0.5, lamp: 0.75, cloud: '#ffd9c4', far: 0.8, orb: '#ffb35a' },
   night: { sky: ['#1d2653', '#5d5f9e'], hemi: ['#8e9ede', '#5a5072', 1.15], sun: ['#a9bcff', 0.85, [3.6, 6, 4.5]], glow: 0.85, lamp: 1, cloud: '#5f679c', far: 0.36, orb: '#fff6d8' },
 };
@@ -102,7 +102,7 @@ function makeShop(key, signs) {
   const S = SHOPS[key], g = new THREE.Group(), k = kit(), wallC = shade(S.wall, -0.02, 0.06), trim = S.trim, hi = shade(S.wall, 0.055), zf = 0;
   // walls round a real window opening
   const x0 = -SW / 2, x1 = SW / 2, wl = WX - WW / 2, wr = WX + WW / 2, top = 3.28, wall = (a, b, c, d) => k.add(box(b - a + 0.008, d - c + 0.008, 0.14), wallC, { p: [(a + b) / 2, (c + d) / 2, zf - 0.07] });
-  wall(x0, wl, 0, top); wall(wr, x1, 0, top); wall(wl, wr, 0, WY0); wall(wl, wr, WY1, top);
+  wall(x0, wl, 0, WY1); wall(wr, x1, 0, WY1); wall(wl, wr, 0, WY0); wall(x0, x1, WY1, top);
   for (const s of [-1, 1]) { k.add(box(0.1, top, 1.1), wallC, { p: [s * (SW / 2 - 0.05), top / 2, -0.6] }); k.add(roundedBox(0.1, 2.3, 0.1, 0.035, 8, 6), hi, { p: [s * (SW / 2 - 0.04), 1.15, 0.0] }); }
   // a scatter of soft bricks
   const R = rng(key.length * 77 + 5); for (let i = 0; i < 16; i++) { const by = 0.12 + Math.floor(R() * 24) * 0.13, bx = x0 + 0.13 + R() * (SW - 0.26); if (by > 2.25 && by < 2.98 || (bx > wl - 0.16 && bx < wr + 0.14 && by > 0.4 && by < WY1 + 0.1) || (bx > DX - 0.28 && by < DTOP + 0.1)) continue; k.add(roundedBox(0.15, 0.07, 0.02, 0.009, 6, 4), hi, { p: [bx, by, 0.004] }); }
@@ -169,9 +169,9 @@ function makeCart(signs) {
   // wheels
   for (const s of [-1, 1]) { const x = s * 0.47; k.add(new THREE.TorusGeometry(0.165, 0.032, 8, 22), dark, { p: [x, 0.195, 0.36] }); for (let i = 0; i < 4; i++) k.add(cyl(0.013, 0.013, 0.31, 6), '#a86c3e', { p: [x, 0.195, 0.36], r: [0, 0, i * PI / 4 + 0.2] }); k.add(blob(0.045, 0.045, 0.035, 10, 7), '#eda93c', { p: [x, 0.195, 0.38] }); k.add(new THREE.TorusGeometry(0.165, 0.032, 6, 16), dark, { p: [x, 0.195, -0.36] }); }
   // parasol: eight soft segments with a scalloped hem
-  const px = -0.02, py = 1.6, n = 10; k.add(cyl(0.022, 0.026, 1.1, 10), dark, { p: [px, 1.3, -0.4] });
-  for (let i = 0; i < n; i++) { const a = i / n * PI * 2, pts = [[0.02, 0.3], [0.25, 0.255], [0.5, 0.13], [0.69, -0.05]].map(p => new THREE.Vector2(...p)); const s = new THREE.LatheGeometry(pts, 3, a, PI * 2 / n); k.add(s, cols[i % 2], { p: [px, py, -0.38], s: [1, 1, 0.8] }); k.add(blob(0.2, 0.065, 0.028, 8, 5), cols[i % 2], { p: [px + Math.sin(a + PI / n) * 0.665, py - 0.055, -0.38 + Math.cos(a + PI / n) * 0.665 * 0.8], r: [0, a + PI / n, 0] }); }
-  k.add(blob(0.04, 0.05, 0.04, 10, 7), '#e07a4a', { p: [px, py + 0.33, -0.38] });
+  const px = -0.08, py = 1.56, n = 10; k.add(cyl(0.022, 0.026, 1.1, 10), dark, { p: [px, 1.3, -0.4] });
+  for (let i = 0; i < n; i++) { const a = i / n * PI * 2, pts = [[0.02, 0.27], [0.22, 0.23], [0.43, 0.12], [0.59, -0.04]].map(p => new THREE.Vector2(...p)); const s = new THREE.LatheGeometry(pts, 3, a, PI * 2 / n); k.add(s, cols[i % 2], { p: [px, py, -0.38], s: [1, 1, 0.8] }); const hem = new THREE.CylinderGeometry(0.595, 0.6, 0.1, 8, 3, true, a, PI * 2 / n), hp = hem.attributes.position; for (let q = 0; q < hp.count; q++) { const v = (0.05 - hp.getY(q)) / 0.1, u = (q % 9) / 8; hp.setY(q, 0.05 - v * (0.025 + 0.075 * Math.sin(u * PI))); } k.add(hem, cols[i % 2], { p: [px, py - 0.085, -0.38], s: [1, 1, 0.8] }); }
+  k.add(blob(0.04, 0.05, 0.04, 10, 7), '#e07a4a', { p: [px, py + 0.3, -0.38] });
   // odd finds on the counter: shell, coin, feather, marble, key tin
   const cy = 0.805; k.add(blob(0.05, 0.04, 0.045, 10, 7), '#f3cdb8', { p: [-0.58, cy + 0.03, 0.2] }); for (let i = 0; i < 4; i++) k.add(cyl(0.036, 0.036, 0.013, 14), i % 2 ? '#e8b84a' : '#f4d070', { p: [-0.44 + (i % 2) * 0.006, cy + 0.008 + i * 0.014, 0.25] });
   k.add(blob(0.037, 0.037, 0.037, 12, 9), '#58b8a0', { p: [0.1, cy + 0.036, 0.27] }); k.add(blob(0.028, 0.028, 0.028, 10, 8), '#8f7fe0', { p: [0.19, cy + 0.028, 0.23] }); k.add(blob(0.05, 0.036, 0.046, 10, 8), '#b57a45', { p: [0.31, cy + 0.03, 0.26] }); k.add(blob(0.056, 0.022, 0.052, 10, 6), '#7a4f2c', { p: [0.31, cy + 0.056, 0.26] });
@@ -221,7 +221,7 @@ export function createStreet({ now = Date.now, dog = null, time = null } = {}) {
   for (const [s, c, r] of [[-1, '#c9d9b6', '#9a6a58'], [1, '#f0d2a0', '#7f8fb5']]) { k.add(box(1.6, 3.1, 0.8), c, { p: [s * 3.16, 1.55, -0.55] }); k.add(roundedBox(1.75, 0.5, 0.95, 0.12, 8, 6), r, { p: [s * 3.16, 3.25, -0.5] }); for (const y of [1.0, 2.2]) for (const x of [-0.35, 0.35]) k.add(roundedBox(0.44, 0.7, 0.06, 0.03, 8, 6), '#fff6ea', { p: [s * 3.16 + x, y, -0.14] }); }
   k.add(box(4.7, 3.1, 0.06), '#7a5a4c', { p: [0, 1.55, -0.98] });
   // street name plate on two short posts
-  k.add(roundedBox(0.92, 0.2, 0.05, 0.022, 8, 6), '#2f5270', { p: [1.2, 0.36, 0.98] }); for (const s of [-1, 1]) { k.add(cyl(0.022, 0.026, 0.56, 9), '#4a4e69', { p: [1.2 + s * 0.4, 0.2, 0.96] }); k.add(blob(0.034, 0.034, 0.034, 9, 7), '#f2c14e', { p: [1.2 + s * 0.4, 0.485, 0.96] }); }
+  k.add(roundedBox(0.92, 0.2, 0.05, 0.022, 8, 6), '#2f5270', { p: [1.52, 0.56, 1.0] }); for (const s of [-1, 1]) { k.add(cyl(0.022, 0.026, 0.72, 9), '#4a4e69', { p: [1.52 + s * 0.4, 0.32, 0.98] }); k.add(blob(0.034, 0.034, 0.034, 9, 7), '#f2c14e', { p: [1.52 + s * 0.4, 0.69, 0.98] }); }
   // two lamp posts between the shops
   const LX = [-0.69, 0.69], LZ = 1.12, LY = 2.08, iron = '#4a4e69';
   for (const x of LX) { k.add(lathe([[0.001, 0], [0.095, 0], [0.09, 0.07], [0.05, 0.11], [0.045, 0.24], [0.026, 0.3], [0.022, LY - 0.1], [0.05, LY - 0.05], [0.055, LY - 0.02], [0.001, LY - 0.02]], 12), iron, { p: [x, 0, LZ] }); k.add(new THREE.ConeGeometry(0.115, 0.1, 6), iron, { p: [x, LY + 0.25, LZ] }); k.add(blob(0.022, 0.03, 0.022, 7, 6), '#f2c14e', { p: [x, LY + 0.32, LZ] }); for (let i = 0; i < 6; i++) k.add(box(0.009, 0.23, 0.009), iron, { p: [x + Math.cos(i * PI / 3) * 0.078, LY + 0.095, LZ + Math.sin(i * PI / 3) * 0.078] }); planter(k, x, LY - 0.5, LZ + 0.02, 0.27, '#8a5230', 3); }
@@ -231,7 +231,7 @@ export function createStreet({ now = Date.now, dog = null, time = null } = {}) {
   const TX = 0.33, TZ = 2.0; k.add(cyl(0.3, 0.33, 0.13, 20), '#d3c2ac', { p: [TX, 0.06, TZ] }); k.add(cyl(0.25, 0.25, 0.02, 18), '#8a6249', { p: [TX, 0.13, TZ] }); for (let i = 0; i < 9; i++) k.add(blob(0.045, 0.04, 0.045, 7, 5), i % 3 ? '#7cb872' : FLOWERS[i % 5], { p: [TX + Math.cos(i * 0.7) * 0.2, 0.15, TZ + Math.sin(i * 0.7) * 0.2] });
   k.add(cyl(0.04, 0.062, 0.6, 9), '#94694c', { p: [TX, 0.4, TZ] });
   add(k.mesh(vcMat({ roughness: 0.9 })));
-  const pl = kit(); pl.add(cell('lane', 0.88, 0.155), '#ffffff', { p: [1.2, 0.36, 1.008] }); add(pl.mesh(signs, { cast: false, receive: false }));
+  const pl = kit(); pl.add(cell('lane', 0.88, 0.155), '#ffffff', { p: [1.52, 0.56, 1.028] }); add(pl.mesh(signs, { cast: false, receive: false }));
   // its crown sways
   const ck = kit(); for (const [x, y, z, r, c] of [[0, 0.3, 0, 0.29, '#7fbf74'], [-0.2, 0.15, 0.04, 0.21, '#74b56b'], [0.21, 0.17, 0.02, 0.22, '#8bc97e'], [0.04, 0.12, 0.17, 0.2, '#94cf86'], [0.0, 0.46, 0.03, 0.18, '#94cf86']]) ck.add(blob(r, r * 0.92, r, 14, 10), c, { p: [x, y, z] });
   const Rb = rng(5); for (let i = 0; i < 22; i++) { const a = Rb() * PI * 2, e = Rb() * 1.5 - 0.35, q = 0.33; ck.add(blob(0.026, 0.026, 0.02, 6, 5), i % 3 ? '#ffc2cc' : '#fff3ee', { p: [Math.cos(a) * Math.cos(e) * q, 0.27 + Math.sin(e) * q * 0.9, Math.abs(Math.sin(a) * Math.cos(e)) * q * 0.9 + 0.03] }); }
@@ -257,7 +257,7 @@ export function createStreet({ now = Date.now, dog = null, time = null } = {}) {
   const flagM = add(new THREE.InstancedMesh(fg, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 }), flags.length)); flags.forEach((f, i) => flagM.setColorAt(i, _c.set(f.c))); flagM.frustumCulled = false;
   // lantern glasses, bulbs and far windows: one unlit mesh that brightens at dusk
   for (const x of LX) gk.add(cyl(0.085, 0.06, 0.21, 6), '#ffe9b4', { p: [x, LY + 0.09, LZ] });
-  const bulbs = kit(); for (let i = 0; i < 6; i++) { const a = -0.9 + i * 0.36; bulbs.add(blob(0.022, 0.028, 0.022, 7, 5), '#ffe2a0', { p: [-0.02 + Math.sin(a) * 0.63, 1.49, -0.38 + Math.cos(a) * 0.5] }); }
+  const bulbs = kit(); for (let i = 0; i < 6; i++) { const a = -0.9 + i * 0.36; bulbs.add(blob(0.022, 0.028, 0.022, 7, 5), '#ffe2a0', { p: [-0.08 + Math.sin(a) * 0.5, 1.42, -0.38 + Math.cos(a) * 0.4] }); }
   const glowM = add(gk.mesh(new THREE.MeshBasicMaterial({ vertexColors: true }), { cast: false, receive: false })); T.sell.g.add(bulbs.mesh(glowM.material, { cast: false, receive: false }));
   // soft pools of light: halos round the lanterns, warm patches in front of the windows
   const ht = canvasTex(64, 64, (c) => { const g = c.createRadialGradient(32, 32, 1, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.38)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }); owned.push(ht);
@@ -271,7 +271,7 @@ export function createStreet({ now = Date.now, dog = null, time = null } = {}) {
   const smokeM = add(new THREE.InstancedMesh(blk, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false }), 8)); smokeM.frustumCulled = false; owned.push(blk);
   const pk = kit(); pk.add(blob(0.062, 0.055, 0.09, 12, 8), '#9aa6bd', { p: [0, 0.095, 0] }); pk.add(blob(0.05, 0.03, 0.06, 10, 6), '#c3cbdb', { p: [0, 0.075, 0.03] }); pk.add(roundedBox(0.055, 0.016, 0.11, 0.007, 6, 4), '#69758f', { p: [0, 0.105, -0.105], r: [0.2, 0, 0] }); for (const s of [-1, 1]) { pk.add(blob(0.02, 0.038, 0.072, 8, 6), '#7e8aa4', { p: [s * 0.052, 0.1, -0.012] }); pk.add(cyl(0.006, 0.006, 0.05, 5), '#ef8a6a', { p: [s * 0.024, 0.025, 0.01] }); pk.add(blob(0.015, 0.005, 0.022, 6, 4), '#ef8a6a', { p: [s * 0.024, 0.004, 0.02] }); }
   const pe = kit(); pe.add(blob(0.033, 0.05, 0.033, 10, 7), '#6fa08f', { p: [0, 0.025, 0.012], r: [0.25, 0, 0] }); pe.add(blob(0.037, 0.036, 0.037, 11, 8), '#8a97b2', { p: [0, 0.078, 0.026] }); pe.add(new THREE.ConeGeometry(0.011, 0.036, 6).rotateX(PI / 2), '#f0a060', { p: [0, 0.072, 0.074] }); for (const s of [-1, 1]) pe.add(blob(0.0085, 0.0095, 0.006, 6, 5), '#2c1d18', { p: [s * 0.029, 0.086, 0.044] });
-  const birds = [[-0.25, 1.62, 1.2], [0.95, 1.75, -1.0], [1.5, 2.1, -0.6], [0.16, 3.0, 0.5], [-1.45, 1.8, 0.9]].map(([x, z, a], i) => ({ x, z, hx: x, hz: z, a, mode: 0, t: i * 0.7, s: 1.05, fly: 0, peck: 0 }));
+  const birds = [[1.15, 1.7, 1.2], [1.95, 1.85, -1.0], [1.5, 2.15, -0.6], [-0.95, 4.92, 0.5], [0.95, 4.8, -0.9]].map(([x, z, a], i) => ({ x, z, hx: x, hz: z, a, mode: 0, t: i * 0.7, s: 1.05, fly: 0, peck: 0 }));
   const bBody = add(pk.mesh(vcMat(), { cast: false, receive: false })), bHead = add(pe.mesh(vcMat(), { cast: false, receive: false })); const inst = m => { const im = new THREE.InstancedMesh(m.geometry, m.material, birds.length); im.frustumCulled = false; scene.remove(m); return add(im); };
   const birdB = inst(bBody), birdH = inst(bHead); birdB.castShadow = true;
   const wg = new THREE.CircleGeometry(0.045, 10); wg.scale(1, 1.2, 1); wg.translate(0.042, 0, 0); const flyM = add(new THREE.InstancedMesh(wg, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 6)); flyM.frustumCulled = false; for (let i = 0; i < 6; i++) flyM.setColorAt(i, _c.set(['#ffd25e', '#c7a8f2', '#ff9f8a'][i >> 1]));

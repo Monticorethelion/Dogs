@@ -45,7 +45,7 @@ export function composeCounter({ shop = 'pantry', items = [], aspect = 2.7 }) {
 
   // wall and its lower panelling
   const wt = wallTex(shop); wt.repeat.set(VW * 1.4 / 0.85, 2.4 / 0.85);
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(VW * 1.4, 2.4), new THREE.MeshStandardMaterial({ map: wt, roughness: 1, emissive: '#ffffff', emissiveMap: wt, emissiveIntensity: 0.22 })); wall.position.set(0, 0.9, -0.62); wall.receiveShadow = true; root.add(wall);
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(VW * 1.4, 2.4), new THREE.MeshStandardMaterial({ map: wt, roughness: 1, emissive: '#ffffff', emissiveMap: wt, emissiveIntensity: 0.22 })); wall.position.set(0, 0.9, -0.62); wall.receiveShadow = !cart; root.add(wall);
   const k = kit();
   k.add(roundedBox(VW * 1.4, 0.05, 0.05, 0.015, 6, 4), WAIN[shop], { p: [0, 0.4, -0.6] });
   // the counter: a thick top with a rounded lip over boarded fronts

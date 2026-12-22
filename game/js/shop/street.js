@@ -227,13 +227,17 @@ export function speech(ctx, str, x, y, w, px, py, { size = 19, t = 1 } = {}) {
   const h = lines.length * size * 1.25 + 22;
   const sc = 0.85 + 0.15 * Math.min(1, t * 6);
   ctx.translate(x, y + h / 2); ctx.scale(sc, sc); ctx.translate(-x, -(y + h / 2));
-  ctx.fillStyle = PAL.shadow; roundRect(ctx, x - w / 2, y + 4, w, h, 18); ctx.fill();
-  ctx.fillStyle = PAL.white; roundRect(ctx, x - w / 2, y, w, h, 18); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
-  // tail
-  const tx = Math.max(x - w / 2 + 20, Math.min(x + w / 2 - 20, px));
-  const ty = py < y ? y : y + h;
-  ctx.beginPath(); ctx.moveTo(tx - 10, ty); ctx.lineTo(px, py); ctx.lineTo(tx + 10, ty); ctx.closePath(); ctx.fillStyle = PAL.white; ctx.fill(); ctx.stroke();
-  ctx.fillRect(tx - 9, ty - (py < y ? -1 : 4), 18, 4);
+  // one outline with a short, plump tail out of the side nearest the speaker (px, py)
+  const x0 = x - w / 2, x1 = x + w / 2, y1 = y + h, r = 18, left = px < x, ym = Math.max(y + r + 9, Math.min(y1 - r - 9, py)), L = 24, tipY = ym + Math.max(-8, Math.min(12, (py - ym) * 0.5));
+  const path = () => {
+    ctx.beginPath(); ctx.moveTo(x0 + r, y); ctx.arcTo(x1, y, x1, y1, r);
+    if (!left) { ctx.lineTo(x1, ym - 10); ctx.quadraticCurveTo(x1 + L * 0.4, ym - 4, x1 + L, tipY); ctx.quadraticCurveTo(x1 + L * 0.3, ym + 10, x1, ym + 9); }
+    ctx.arcTo(x1, y1, x0, y1, r); ctx.arcTo(x0, y1, x0, y, r);
+    if (left) { ctx.lineTo(x0, ym + 9); ctx.quadraticCurveTo(x0 - L * 0.3, ym + 10, x0 - L, tipY); ctx.quadraticCurveTo(x0 - L * 0.4, ym - 4, x0, ym - 10); }
+    ctx.arcTo(x0, y, x1, y, r); ctx.closePath();
+  };
+  ctx.save(); ctx.translate(0, 4); path(); ctx.fillStyle = PAL.shadow; ctx.fill(); ctx.restore();
+  path(); ctx.fillStyle = PAL.white; ctx.fill(); ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.stroke();
   ctx.fillStyle = PAL.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   lines.forEach((l, i) => ctx.fillText(l, x, y + 11 + i * size * 1.25));
   ctx.restore();
