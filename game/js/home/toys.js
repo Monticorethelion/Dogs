@@ -85,8 +85,8 @@ export function createThrow(env, id) {
       const sp = this.samples && this.samples.length ? this.samples[this.samples.length - 1] : handScreen();
       const st = env.planePoint(sp, 0.5) || this.pos;
       this.pos.set(clamp(st.x, -HX + 0.2, HX - 0.2), 0.5, clamp(st.z, -HZ + 0.4, HZ - 0.15));
-      const hs = 1.0 + 2.3 * power;
-      this.vel.copy(_f).multiplyScalar(hs).addScaledVector(right, side * 1.8);
+      const hs = 1.3 + 3.1 * power;
+      this.vel.copy(_f).multiplyScalar(hs).addScaledVector(right, side * 2.3);
       this.vel.y = ph.float ? 0.8 + 1.0 * power : 1.3 + 1.6 * power;
       this.state = 'air'; this.groundT = 0; this.reChased = false; this.spin = (ph.float ? 18 : 8) * (side || 0.3);
       env.sfx('whistle');
@@ -336,7 +336,7 @@ export function createTug(env) {
         // a little victory loop on the open floor around the tug spot, on the camera's side of the room (never
         // behind the table or the plant), so you see it prance with its prize
         const ca = camA(), sx = Math.cos(ca), sz = -Math.sin(ca), L = 0.45 + a.len * 0.4;
-        const pt = (u, v) => ({ x: clamp(A.x + sx * u + Math.sin(ca) * v, -0.9, 0.75), z: clamp(A.z + sz * u + Math.cos(ca) * v, -0.5, 0.9) });
+        const pt = (u, v) => ({ x: clamp(A.x + sx * u + Math.sin(ca) * v, ROOM.stage.x0, ROOM.stage.x1), z: clamp(A.z + sz * u + Math.cos(ca) * v, ROOM.stage.z0, ROOM.stage.z1) });
         const p1 = pt(-L, 0.05), p2 = pt(L, -0.05);
         a.plan([{ type: 'do', fn: x => x.hop(140) }, { type: 'goto', x: p1.x, z: p1.z, run: true, expression: 'excited', tailWag: 1, speedMul: 1.1, noAvoid: true },
           { type: 'pose', pose: 'stand', dur: 0.6, wiggle: 0.6, expression: 'excited', tailWag: 1, face: 'camera' },

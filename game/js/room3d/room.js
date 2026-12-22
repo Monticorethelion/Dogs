@@ -26,12 +26,12 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
   // ------------------------------------------------------------ lights
   const hemi = new THREE.HemisphereLight('#fff1dc', '#c79a74', 1.5);
   const sun = new THREE.DirectionalLight('#fff0d6', 2.0);
-  sun.position.set(2.4, 4.6, 3.2); sun.target.position.set(0, 0, -0.2);
+  sun.position.set(2.9, 5.6, 3.9); sun.target.position.set(0, 0, -0.2);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  Object.assign(sun.shadow.camera, { left: -2.3, right: 2.3, top: 2.3, bottom: -2.3, near: 0.5, far: 12 });
+  Object.assign(sun.shadow.camera, { left: -3.2, right: 3.2, top: 3.0, bottom: -3.0, near: 0.5, far: 14 });
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.025; sun.shadow.radius = 3;
-  const lamp = new THREE.PointLight('#ffc98a', 2, 5.5, 1.6);
+  const lamp = new THREE.PointLight('#ffc98a', 2, 7.5, 1.5);
   lamp.position.set(ROOM.lamp.x + 0.05, 1.28, ROOM.lamp.z + 0.05);
   group.add(hemi, sun, sun.target, lamp);
   room.lights = { hemi, sun, lamp };
@@ -99,17 +99,17 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
       for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; k.add(blob(0.03, 0.03, 0.03, 8, 6), ['#f4a7b9', '#ffd97a', '#ffffff'][i % 3], { p: [x + w * 0.32 + Math.cos(a) * 0.04, y - h / 2 + 0.09 + (i % 2) * 0.03, 0.07 + Math.sin(a) * 0.04] }); }
       k.add(blob(0.06, 0.04, 0.06, 8, 6), '#6fae6a', { p: [x + w * 0.32, y - h / 2 + 0.06, 0.07] });
       // curtain rod
-      k.add(cyl(0.015, 0.015, w + 0.7, 10).rotateZ(Math.PI / 2), '#b57d4a', { p: [x, y + h / 2 + 0.16, 0.1] });
-      for (const sx of [-1, 1]) k.add(blob(0.035, 0.035, 0.035, 10, 8), '#b57d4a', { p: [x + sx * (w / 2 + 0.36), y + h / 2 + 0.16, 0.1] });
+      k.add(cyl(0.015, 0.015, w + 0.84, 10).rotateZ(Math.PI / 2), '#b57d4a', { p: [x, y + h / 2 + 0.16, 0.1] });
+      for (const sx of [-1, 1]) k.add(blob(0.035, 0.035, 0.035, 10, 8), '#b57d4a', { p: [x + sx * (w / 2 + 0.43), y + h / 2 + 0.16, 0.1] });
       // bunting garland
       const cols = ['#ef8a6a', '#ffd97a', '#9cc5a1', '#a9d6f0', '#f4a7b9'];
-      for (let i = 0; i < 15; i++) {
-        const u = i / 14, bx = -W2 / 2 + 0.2 + u * (W2 - 0.4), by = WALL_H - 0.16 - Math.sin(u * Math.PI) * 0.12;
+      for (let i = 0; i < 21; i++) {
+        const u = i / 20, bx = -W2 / 2 + 0.2 + u * (W2 - 0.4), by = WALL_H - 0.16 - Math.sin(u * Math.PI) * 0.16;
         const tri = new THREE.ConeGeometry(0.045, 0.1, 3); tri.rotateX(Math.PI); tri.scale(1, 1, 0.25);
         k.add(tri, cols[i % 5], { p: [bx, by - 0.05, 0.03] });
       }
       // dog-face clock (hands are separate meshes)
-      const cx = 1.02, cy = 1.5;
+      const cx = 1.62, cy = 1.72;
       k.add(cyl(0.16, 0.16, 0.04, 28).rotateX(Math.PI / 2), '#ef8a6a', { p: [cx, cy, 0.03] });
       k.add(cyl(0.135, 0.135, 0.02, 28).rotateX(Math.PI / 2), '#fff6ea', { p: [cx, cy, 0.05] });
       for (const sx of [-1, 1]) k.add(blob(0.06, 0.12, 0.03, 10, 8), '#8a5a39', { p: [cx + sx * 0.16, cy + 0.05, 0.04], r: [0, 0, sx * 0.5] });
@@ -123,10 +123,10 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
       upper.add(room.hourHand, room.minHand);
       // curtains: soft wavy drapes, tied back
       for (const sx of [-1, 1]) {
-        const cg = new THREE.PlaneGeometry(0.34, h + 0.42, 10, 8), p = cg.attributes.position;
+        const cg = new THREE.PlaneGeometry(0.42, h + 0.42, 12, 8), p = cg.attributes.position;
         for (let i = 0; i < p.count; i++) { const px = p.getX(i), py = p.getY(i), v = (py + (h + 0.42) / 2) / (h + 0.42); const pinch = 1 - 0.45 * Math.exp(-Math.pow((v - 0.38) / 0.12, 2)); p.setXYZ(i, px * pinch + sx * 0.02 * (1 - pinch), py, Math.sin(px * 40 + 1) * 0.018 + 0.02); }
         cg.computeVertexNormals();
-        const cm = new THREE.Mesh(cg, curtainMat); cm.position.set(x + sx * (w / 2 + 0.17), y - 0.04, 0.09); cm.castShadow = false;
+        const cm = new THREE.Mesh(cg, curtainMat); cm.position.set(x + sx * (w / 2 + 0.2), y - 0.04, 0.09); cm.castShadow = false;
         upper.add(cm);
       }
     },
@@ -149,7 +149,7 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
     pos: [-HX, 0, 0], rotY: Math.PI / 2, normal: [1, 0, 0],
     mounted(k, upper) {
       // (local x runs from front (-) to back (+) along the left wall)
-      const sx = 0.55, sy = 1.25;
+      const sx = 0.95, sy = 1.35;
       k.add(roundedBox(0.7, 0.035, 0.2, 0.012), '#d39d65', { p: [sx, sy, 0.1] });
       for (const bx of [-0.25, 0.25]) k.add(roundedBox(0.03, 0.12, 0.12, 0.01), '#b57d4a', { p: [sx + bx, sy - 0.07, 0.07] });
       const books = [['#ef8a6a', 0.17], ['#9cc5a1', 0.2], ['#ffd97a', 0.16], ['#a9d6f0', 0.19], ['#c7b6e8', 0.15]];
@@ -158,20 +158,22 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
       k.add(blob(0.03, 0.06, 0.03, 8, 6), '#7fb279', { p: [sx + 0.12, sy + 0.12, 0.1] });
       k.add(blob(0.012, 0.03, 0.012, 6, 4), '#7fb279', { p: [sx + 0.15, sy + 0.12, 0.1], r: [0, 0, -0.8] });
       k.add(blob(0.04, 0.04, 0.04, 10, 8), '#f2c14e', { p: [sx + 0.25, sy + 0.058, 0.1] });                     // a trophy ball
-      framed(upper, k, 'dog', sx, 1.68, 0.3, 0.37);
-      framed(upper, k, 'paw', -0.55, 1.45, 0.24, 0.3);
+      framed(upper, k, 'dog', sx, 1.86, 0.36, 0.44);
+      framed(upper, k, 'paw', -0.35, 1.5, 0.3, 0.37);
+      framed(upper, k, 'heart', -0.8, 1.66, 0.22, 0.27);
     },
   });
   makeWall('right', D2, {
     pos: [HX, 0, 0], rotY: -Math.PI / 2, normal: [-1, 0, 0],
     mounted(k, upper) {
-      framed(upper, k, 'heart', -0.25, 1.5, 0.3, 0.37);
+      framed(upper, k, 'heart', -0.5, 1.6, 0.36, 0.44);
+      framed(upper, k, 'dog', -1.05, 1.5, 0.26, 0.32);
       // a hook with a leash hanging, ready for walks
-      k.add(roundedBox(0.16, 0.05, 0.03, 0.012), '#b57d4a', { p: [0.45, 1.3, 0.015] });
-      k.add(cyl(0.008, 0.008, 0.05, 8).rotateX(Math.PI / 2), '#e6c27a', { p: [0.45, 1.3, 0.04] });
+      k.add(roundedBox(0.16, 0.05, 0.03, 0.012), '#b57d4a', { p: [0.95, 1.3, 0.015] });
+      k.add(cyl(0.008, 0.008, 0.05, 8).rotateX(Math.PI / 2), '#e6c27a', { p: [0.95, 1.3, 0.04] });
       const leash = new THREE.TorusGeometry(0.09, 0.009, 6, 24, Math.PI * 1.6); leash.rotateZ(Math.PI * 1.2);
-      k.add(leash, '#e05d5d', { p: [0.45, 1.2, 0.05] });
-      k.add(cyl(0.009, 0.009, 0.3, 6), '#e05d5d', { p: [0.42, 1.04, 0.05] });
+      k.add(leash, '#e05d5d', { p: [0.95, 1.2, 0.05] });
+      k.add(cyl(0.009, 0.009, 0.3, 6), '#e05d5d', { p: [0.92, 1.04, 0.05] });
     },
   });
   makeWall('front', W2, { pos: [0, 0, HZ], rotY: Math.PI, normal: [0, 0, -1] });
@@ -193,9 +195,9 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
       f.add(blob(0.15, 0.022, 0.09, 12, 6), i % 2 ? '#6fae6a' : '#5f9a6a', { p: [P.x + Math.cos(a) * (out + 0.1), 0.34 + up, P.z + Math.sin(a) * (out + 0.1)], r: [0, -a, 0.45], order: 'YXZ', vary: 0.05 });
     } }
   // dining mat + bowls (contents are separate meshes)
-  { const fo = ROOM.food, wa = ROOM.water, mx = (fo.x + wa.x) / 2, mz = (fo.z + wa.z) / 2;
-    f.add(roundedBox(0.42, 0.012, 0.86, 0.006), '#9cc5a1', { p: [mx, 0.006, mz] });
-    f.add(roundedBox(0.36, 0.014, 0.8, 0.006), '#cfe8d0', { p: [mx, 0.008, mz] });
+  { const fo = ROOM.food, wa = ROOM.water, mx = (fo.x + wa.x) / 2, mz = (fo.z + wa.z) / 2, ml = Math.abs(wa.z - fo.z) + 0.42;
+    f.add(roundedBox(0.42, 0.012, ml, 0.006), '#9cc5a1', { p: [mx, 0.006, mz] });
+    f.add(roundedBox(0.36, 0.014, ml - 0.06, 0.006), '#cfe8d0', { p: [mx, 0.008, mz] });
     const prof = [[0, 0], [0.095, 0], [0.12, 0.012], [0.135, 0.06], [0.128, 0.07], [0.11, 0.035], [0.0, 0.028]];
     f.add(lathe(prof, 26), '#ef8a6a', { p: [fo.x, 0.014, fo.z] });
     f.add(lathe(prof, 26), '#6fa9d6', { p: [wa.x, 0.014, wa.z] });
@@ -259,8 +261,8 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
     c.fillStyle = g; c.fillRect(8, 0, w - 16, h);
     c.fillStyle = 'rgba(0,0,0,1)'; c.globalCompositeOperation = 'destination-out'; c.fillRect(w / 2 - 4, 0, 8, h); c.fillRect(0, h * 0.4, w, 7);
   });
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.5), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.3, toneMapped: false }));
-  beam.rotation.set(-Math.PI / 2, 0, 0.35); beam.position.set(win.x + 0.25, 0.006, -HZ + 0.85); group.add(beam); room.beam = beam;
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.0), new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.3, toneMapped: false }));
+  beam.rotation.set(-Math.PI / 2, 0, 0.35); beam.position.set(win.x + 0.25, 0.006, -HZ + 1.15); group.add(beam); room.beam = beam;
 
   // ------------------------------------------------------------ bowl contents
   const foodGeo = (() => { const k = kit(); k.add(blob(0.1, 0.03, 0.1, 16, 8), '#ffffff'); for (let i = 0; i < 16; i++) { const a = i * 2.4, r = 0.025 + (i % 5) * 0.017; k.add(blob(0.018, 0.012, 0.018, 6, 4), '#ffffff', { p: [Math.cos(a) * r, 0.022 + (i % 3) * 0.005, Math.sin(a) * r], vary: 0.25 }); } return k.geometry(); })();

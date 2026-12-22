@@ -28,7 +28,7 @@ import { gfx, THREE } from '../gfx/gfx.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { ACTIONS } from '../dog3d/dog3d.js';
 import { buildRoom } from '../room3d/room.js';
-import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, furniture } from '../room3d/layout.js';
+import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, nearestFree, furniture, onStage } from '../room3d/layout.js';
 import { Actor3D } from '../room3d/actor3d.js';
 import { poopMesh, animatePoop, glowSprite, ringMesh, gloomMesh } from '../room3d/props.js';
 import { disposeTree, canvasTex } from '../room3d/kit.js';
@@ -47,8 +47,8 @@ const HIDE_AFTER_H = 10;
 const FOV = 40;
 // Fit the whole room across the (portrait) screen width, whatever the phone's aspect.
 const OVERVIEW = { target: [0.0, 0.1, 0.02], yaw: 0.42, pitch: 0.62, dist: 6 };
-const fitDist = (halfW = 1.78) => { const hf = Math.atan(Math.tan(FOV * Math.PI / 360) * (gfx.aspect || 0.45)); return clamp(halfW / Math.tan(hf), 0.6, 11); };
-const overviewSpec = () => ({ ...OVERVIEW, dist: fitDist(1.22) }); // the floor fills the screen down to the action bar (the sides crop a little; drag to look around)
+const fitDist = (halfW = 1.78) => { const hf = Math.atan(Math.tan(FOV * Math.PI / 360) * (gfx.aspect || 0.45)); return clamp(halfW / Math.tan(hf), 0.6, 13); };
+const overviewSpec = () => ({ ...OVERVIEW, dist: fitDist(1.68) }); // the floor fills the screen down to the action bar (the sides crop a little; drag to look around)
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _inv = new THREE.Matrix4();
 const CUSHIONS = ROOM.cushions.map(c => ({ x: c.x, z: c.z, r: c.r }));
 const KINDS_HEAD = new Set(['head', 'muzzle', 'ear']), KINDS_FRONT = new Set(['head', 'muzzle', 'ear', 'neck', 'torso']);
@@ -83,6 +83,7 @@ export const home = {
     st.home ??= {}; st.home.food ??= { item: null, amount: 0, happy: 0 }; st.home.water ??= 60; st.home.poops ??= [];
     st.decor ??= { wallpaper: 'cream', floor: 'wood', rug: null, bed: 'basic' };
     st.home.poops = st.home.poops.map(q => q.w ? q : { ...legacyToFloor(q, H), w: 1, at: q.at, seed: q.seed ?? Math.random() });
+    for (const q of st.home.poops) if (!freeSpot(q.x, q.z, 0.06)) Object.assign(q, nearestFree(q.x, q.z)); // furniture may have moved since it was saved
     // ---- 3D world
     const scene = new THREE.Scene();
     scene.background = canvasTex(4, 256, (c, w, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#fbe9d6'); g.addColorStop(0.55, '#f6d9c0'); g.addColorStop(1, '#e9bfa0'); c.fillStyle = g; c.fillRect(0, 0, w, h); });
@@ -90,7 +91,7 @@ export const home = {
     this.world3 = new THREE.Group(); scene.add(this.world3);
     this.room = buildRoom(st.decor, { toys: this.ownedToys() });
     scene.add(this.room.group);
-    this.rig = createCameraRig({ ...overviewSpec(), fov: FOV, minPitch: 0.1, maxPitch: 1.25, minDist: 0.5, maxDist: 12, yawLimit: [-1.1, 1.1], bounds: { minX: -1.45, maxX: 1.45, minZ: -1.25, maxZ: 1.35 } });
+    this.rig = createCameraRig({ ...overviewSpec(), fov: FOV, minPitch: 0.1, maxPitch: 1.25, minDist: 0.5, maxDist: 13, yawLimit: [-1.1, 1.1], bounds: { minX: -ROOM.HX + 0.15, maxX: ROOM.HX - 0.15, minZ: -ROOM.HZ + 0.15, maxZ: ROOM.HZ - 0.05 } });
     this.glow = glowSprite('rgba(255,236,190,1)', 0.1); this.glow.visible = false; scene.add(this.glow);
     this.selRing = ringMesh(0.3); this.selRing.visible = false; scene.add(this.selRing);
     this.poopMeshes = new Map(); this.gloom = new Map(); this.ripples = [];
@@ -109,7 +110,7 @@ export const home = {
       const a = this.activeActor();
       if (a && !a.dog.hiding) {
         if (a.pose !== 'sleep' && !a.noFloorClamp) { // it comes to say hello on open floor, the room behind it
-          const sp = this.nearSpot(a, { x: 0.15, z: 0.45 }); a.x = sp.x; a.z = sp.z; a.heading = 0.3;
+          const sp = this.nearSpot(a, { x: 0.15, z: 0.55 }); a.x = sp.x; a.z = sp.z; a.heading = 0.3;
           a.plan([{ type: 'pose', pose: 'sit', dur: 3.5, expression: 'happy', tailWag: 1, lookAt: 'camera', face: 'camera', onStart: x => { x.emote('heart', 1.4); x.squashImpulse(0.2); } }]);
         }
         this.focusK = { kind: 'dog', actor: a }; const f = this.midFrame(a); this.rig.focus({ target: f.target, dist: f.dist, pitch: f.pitch, yaw: f.yaw }, 0);
@@ -209,7 +210,7 @@ export const home = {
       if (!o) break;
       const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz) || 1; x = o.x + dx / d * (o.rad + 0.1); z = o.z + dz / d * (o.rad + 0.1);
     }
-    if (!freeSpot(clamp(x, w.x0, w.x1), clamp(z, w.z0, w.z1), 0.06)) { const p = pushOut(x, z, 0.08); x = p.x; z = p.z; }
+    if (!freeSpot(clamp(x, w.x0, w.x1), clamp(z, w.z0, w.z1), 0.06)) { const p = nearestFree(x, z); x = p.x; z = p.z; }
     st.home.poops.push({ x: clamp(x, w.x0, w.x1), z: clamp(z, w.z0, w.z1), w: 1, at: game.now(), seed: Math.random() });
     this.fx.burst3('poof', _v.set(x, 0.05, z), 3, { speed: [0.05, 0.2], size: 26, life: 0.6, color: 'rgba(255,255,255,0.8)' });
     audio.play('pop');
@@ -279,7 +280,7 @@ export const home = {
     return best;
   },
   overview() { this.dismissNear(true); this.setFocus('overview'); },
-  playView() { if (this.mode !== 'throw') return; this.shot = null; this.focusK = { kind: 'play', actor: null }; this.rig.focus({ target: [0.05, 0.22, 0.05], dist: fitDist(1.5), pitch: 0.52, yaw: clamp(this.rig.goal.yaw, -0.6, 0.6) }, 0.8); },
+  playView() { if (this.mode !== 'throw') return; this.shot = null; this.focusK = { kind: 'play', actor: null }; this.rig.focus({ target: [0.05, 0.22, 0.05], dist: fitDist(1.85), pitch: 0.55, yaw: clamp(this.rig.goal.yaw, -0.6, 0.6) }, 0.8); },
   mealDist(a, sep) { const tanV = Math.tan(FOV * Math.PI / 360), tanH = tanV * (gfx.aspect || 0.45); return clamp(Math.max((a.len + 0.25 + sep * 0.5) / (0.85 * 2 * tanH), (a.h * 1.3 + 0.1) / (0.5 * 2 * tanV)), 0.8, 4.5); },
   updateCam(dt) {
     const rig = this.rig, f = this.focusK, a = f.actor;
@@ -434,7 +435,7 @@ export const home = {
     this.list.forEach((a, i) => {
       if (a.isDoing('bath') || a.isDoing('held') || a.isDoing('groom')) return;
       if (a.dog.hiding) { a.emote('?', 1.5); return; }
-      const x = ROOM.front.x + (i - (n - 1) / 2) * 0.62, z = ROOM.front.z - (i % 2) * 0.12;
+      const x = ROOM.front.x + (i - (n - 1) / 2) * 0.72, z = ROOM.front.z - (i % 2) * 0.12;
       const asleep = a.pose === 'sleep', delay = (asleep ? 0.9 : 0.15) + i * 0.15;
       a.plan([
         { type: 'pose', pose: asleep ? 'lie' : 'stand', dur: delay, expression: asleep ? 'sleepy' : 'excited', tailWag: 1, onStart: x => { x.emote('!', 1.2); x.squashImpulse(0.2); } },
@@ -509,7 +510,7 @@ export const home = {
       tgt = pushOut(a.x + dx / d * step, a.z + dz / d * step, a.rad);
     }
     // the close-up happens on open floor, away from walls, furniture and the other dogs, with room depth behind
-    tgt = fetch ? { x: clamp(tgt.x, -1.0, 1.0), z: clamp(tgt.z, -0.75, 0.8) } : this.nearSpot(a, tgt);
+    tgt = fetch ? onStage(tgt.x, tgt.z) : this.nearSpot(a, tgt);
     const n = this.near && this.near.actor === a ? this.near : { actor: a, t: 0 };
     Object.assign(n, { phase: 'come', idle: 0, keep, coax, onArrive, tx: tgt.x, tz: tgt.z, yaw: null });
     this.near = n; a.memo.near = n;
@@ -518,7 +519,7 @@ export const home = {
     const asleep = a.pose === 'sleep' || (a.noFloorClamp && a.baseT);
     if (asleep) { n.tx = a.x; n.tz = a.z; a.memo.near = n; this.arriveNear(a, true); }
     else a.plan([
-      { type: 'goto', x: tgt.x, z: tgt.z, run: speedMul >= 1 && fetch, speedMul, stop: 0.05, tag: 'near', ignoreFinger: true, noAvoid: true, expression, tailWag: coax ? 0.2 : 1, face: 'camera', until: x => x.cur && x.cur.age > (coax ? 8 : 3),
+      { type: 'goto', x: tgt.x, z: tgt.z, run: speedMul >= 1 && fetch, speedMul, stop: 0.05, tag: 'near', ignoreFinger: true, noAvoid: true, expression, tailWag: coax ? 0.2 : 1, face: 'camera', until: x => x.cur && x.cur.age > (coax ? 8 : fetch ? 7 : 3),
         onStart: x => { if (!coax) { x.emote('!', 0.9); x.squashImpulse(0.2); } } },
       { type: 'do', tag: 'near', fn: x => self.arriveNear(x) },
     ]);
@@ -662,14 +663,14 @@ export const home = {
   },
   // A good place for a close-up near `base`: open floor, off the walls, away from dogs that are busy or asleep.
   nearSpot(a, base) {
-    let best = { x: clamp(base.x, -0.85, 0.85), z: clamp(base.z, -0.45, 0.78) }, bs = -1e9;
+    let best = onStage(base.x, base.z), bs = -1e9;
     for (let i = 0; i < 48; i++) {
       const r = i ? 0.1 + (i % 6) * 0.13 : 0, an = i * 2.39996;
-      const x = clamp(base.x + Math.cos(an) * r, -0.85, 0.85), z = clamp(base.z + Math.sin(an) * r, -0.45, 0.78);
+      const { x, z } = onStage(base.x + Math.cos(an) * r, base.z + Math.sin(an) * r);
       if (!freeSpot(x, z, a.rad * 0.6 + 0.18, CUSHIONS)) continue; // open floor (not on a cushion either)
       let s = -Math.hypot(x - base.x, z - base.z) * 1.1;
       for (const f of furniture()) { const d = Math.hypot(x - f.x, z - f.z) - f.r; if (d < 0.75) s -= (0.75 - d) * (f.h > 0.3 ? 1.6 : 0.6); }
-      s -= Math.max(0, Math.abs(x) - 0.5) * 1.2;
+      s -= Math.max(0, Math.abs(x) - 0.95) * 1.2;
       for (const o of this.list) if (o !== a) {
         const d = Math.hypot(o.x - x, o.z - z), stuck = o.pose === 'sleep' || o.isDoing('eat') || o.isDoing('drink') || o.isDoing('nap') || o.dog.hiding;
         if (d < 1.2) s -= (1.2 - d) * (stuck ? 4 : 1.2);

@@ -37,7 +37,7 @@ export function inCorridor(x, z, spot, pad) {
 export function parkSpot(a, world) {
   const sp = world.spot, w = ROOM.walk, others = occupied(a, world);
   let best = null, bs = -1e9;
-  for (let x = w.x0; x <= w.x1 + 1e-6; x += (w.x1 - w.x0) / 9) for (let z = w.z0; z <= w.z1 + 1e-6; z += (w.z1 - w.z0) / 8) {
+  for (let x = w.x0; x <= w.x1 + 1e-6; x += (w.x1 - w.x0) / 12) for (let z = w.z0; z <= w.z1 + 1e-6; z += (w.z1 - w.z0) / 11) {
     if (!freeSpot(x, z, a.rad * 0.6 + 0.04, world.extra)) continue;
     const d = Math.hypot(x - sp.x, z - sp.z);
     let s = -Math.hypot(x - a.x, z - a.z) * 0.6;
@@ -49,7 +49,7 @@ export function parkSpot(a, world) {
       if (Math.hypot(a.x + vx * u - sp.x, a.z + vz * u - sp.z) < sp.r * 0.8 + a.rad) s -= 5;
     }
     for (const o of others) { const e = Math.hypot(o.x - x, o.z - z); if (e < a.rad * 2 + 0.25) s -= 4 + (a.rad * 2 + 0.25 - e) * 6; }
-    s += Math.min(d, 2.2) * 0.4;
+    s += Math.min(d, 2.8) * 0.4;
     if (s > bs) { bs = s; best = { x, z }; }
   }
   return best || spotFor(a, world, false);
@@ -174,7 +174,7 @@ export function goNap(a, world) {
   else {
     const i = ROOM.cushions.findIndex((c, k) => !locks['cush' + k] || locks['cush' + k] === a);
     if (i >= 0) { key = 'cush' + i; const C = ROOM.cushions[i]; spot = { x: C.x, z: C.z }; seat = 0.075; }
-    else spot = world.home && world.rugSpot ? { x: ROOM.rug.x + R(-0.4, 0.4), z: ROOM.rug.z + R(-0.2, 0.2) } : spotFor(a, world, false);
+    else spot = world.home && world.rugSpot ? { x: ROOM.rug.x + R(-0.6, 0.6), z: ROOM.rug.z + R(-0.3, 0.3) } : spotFor(a, world, false);
   }
   if (key) locks[key] = a;
   const onBed = !!key;
@@ -307,7 +307,7 @@ export function homeBrain(a, world) {
         { type: 'pose', pose: 'sit', dur: 1.5, expression: 'happy', tailWag: 1, onStart: () => world.sfx('pant') }];
     }
     case 'window': {
-      const w = ROOM.window, wx = w.x + R(-0.3, 0.3);
+      const w = ROOM.window, wx = w.x + R(-0.45, 0.45);
       return [{ type: 'goto', x: wx, z: ROOM.walk.z0 + 0.05 }, { type: 'pose', pose: Math.random() < 0.5 ? 'sit' : 'beg', dur: R(2.5, 4), face: Math.PI, lookAt: { x: w.x, y: w.y, z: -ROOM.HZ }, expression: 'curious', tailWag: 0.6,
         onStart: (a) => { if (Math.random() < 0.35) { a.emote('!', 1.5); world.sfx('bark'); a.hop(50); } } }];
     }
