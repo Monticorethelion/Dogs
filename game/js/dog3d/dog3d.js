@@ -127,8 +127,12 @@ const FLOOR_TAGS = { rump: 0, waist: 0, thigh: 0, chest: 1, brisket: 1, shoulder
 // A sparse sample of body vertices (skin data copied) used to keep the dog out of the floor.
 function floorSamples(M) {
   const G = M.geo, Lb = M.L.body, P = G.attributes.position.array, SI = G.attributes.skinIndex.array, SW = G.attributes.skinWeight.array;
-  const pick = [];
-  for (let i = 0; i < Lb.vcount; i++) { const g = FLOOR_TAGS[Lb.TAGS[Lb.vtag[i]]]; if (g !== undefined) pick.push(i, g); }
+  const pick = [], L = M.L, mid = L.sculpt ? (L.zC + L.zR) / 2 : 0;
+  for (let i = 0; i < Lb.vcount; i++) {
+    let g = FLOOR_TAGS[Lb.TAGS[Lb.vtag[i]]];
+    if (L.sculpt && g < 2) g = P[i * 3 + 2] > L.N0[2] + 0.02 * L.H || Lb.TAGS[Lb.vtag[i]] === 'neck' ? 2 : P[i * 3 + 2] > mid ? 1 : 0; // (one skin runs from nape to tail here, so the halves go by place)
+    if (g !== undefined) pick.push(i, g);
+  }
   const n = pick.length / 2, step = Math.max(1, Math.floor(n / 420)), cnt = Math.ceil(n / step);
   const out = { n: 0, p: new Float32Array(cnt * 3), b: new Uint16Array(cnt * 4), w: new Float32Array(cnt * 4), g: new Uint8Array(cnt), rest: M.rest, B: M.boneDefs.map(d => M.rest[d.name]) };
   for (let k = 0; k < n; k += step) {
@@ -194,7 +198,7 @@ function tailColliders(M, D, rig) {
   const NT = L.NT, rs = L.tailR ? L.tailR.r : null, rm = L.tailR ? L.tailR.rMax : null;
   // (a feathered plume's long fringe is soft hair: it may brush the thighs, so its core radius counts for less there,
   // and the plume hangs low behind the hocks instead of being shoved up over the rump)
-  const kR = D.tailType === 'plume' && D.fur === 'long' && !L.tailCurly ? 0.5 : 1;
+  const kR = (D.tailType === 'plume' && D.fur === 'long' && !L.tailCurly) || L.sculpt ? 0.5 : 1; // (sculpted dogs: the root swells into the croup, so only the core counts)
   const rad = [], radF = []; for (let i = 0; i <= NT; i++) { rad.push((rs ? rs[i] : D.tailR0) * sc * kR); radF.push((rm ? rm[i] : D.tailR0 * 1.2) * sc); }
   const tip = new THREE.Vector3(...L.tailDir).multiplyScalar(L.tLen / NT);
   return { E, C, bonesUsed, inv, rad, radF, tip, rest: M.rest, B, n: NT, ids: rig.tail, stub: D.tailType === 'stub', curly: !!L.tailCurly };
@@ -539,7 +543,7 @@ export function createDog3D(dog, opts = {}) {
       // senior: lower head carriage
       const sen = I.D.sen;
       // senior: lower head carriage, a slight sag in the back, ears and tail carried lower
-      if (sen) { P.neckP -= (sculpt ? 0.3 : 0.5) * sen; P.headP += (sculpt ? 0.09 : 0.14) * sen; P.arch -= (sculpt ? 0.1 : 0.42) * sen; P.py -= (sculpt ? 0.035 : 0.02) * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= 0.45 * sen; P.tailCurl *= 1 - 0.4 * sen; }
+      if (sen) { P.neckP -= (sculpt ? 0.28 : 0.5) * sen; P.headP += (sculpt ? 0.10 : 0.14) * sen; P.arch -= (sculpt ? 0.1 : 0.42) * sen; P.py -= (sculpt ? 0.035 : 0.02) * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= (sculpt ? (I.D.look.tailCurl > 1.5 ? 1.5 : 0.3) : 0.45) * sen; P.tailCurl *= 1 - 0.4 * sen; }
       this._tailCarriage(dt, P);
       // wag
       let wagT = Math.max(st.wagSet ?? 0, face.wagExpr || 0, pw * 0.95);
@@ -689,7 +693,7 @@ export function createDog3D(dog, opts = {}) {
       }
       // lift out of the floor; in floor poses also settle down onto it (but never push the head through)
       const torso = Math.min(m.front, m.rear);
-      const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly') ? (name === 'sleep' ? 0.145 : 0.035) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
+      const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly') ? (name === 'sleep' ? 0.18 : 0.035) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
       const dy = ease('y', (fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all)) - sink, -m.all > G.y ? 34 : 16); // up out of the floor quickly, down onto it softly
       if (Math.abs(dy) < 1e-5) return;
       P.py += dy;

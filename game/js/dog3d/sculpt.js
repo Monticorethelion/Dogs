@@ -45,14 +45,14 @@ const scaled = (v, s) => (typeof v === 'number' ? v * s : Array.isArray(v) ? v.m
 
 // tail carriage of the sculpted breeds (radians: lift at the root, curl along the tail, lean to one side)
 const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-const TAIL = { husky: { tailUp: 0.95, tailCurl: 2.5, tailSide: 0.35 }, lab: { tailUp: -0.15, tailCurl: 0.45 } };
+const TAIL = { husky: { tailUp: 0.95, tailCurl: 2.5, tailSide: 0.35 }, lab: { tailUp: -0.02, tailCurl: 0.60 } };
 
 export function buildSculpt(D0) {
   const t0 = performance.now(), { H, a } = files.get(D0.breed), mix = ageMix(D0);
   const U = blend(mix.map(([k, w]) => [H.layout[k], w])), h = U.H, n = H.verts;       // U: layout in withers heights
   const D = { ...D0, sc: h, legR: U.legR, paw: U.paw, look: { ...D0.look, ...TAIL[D0.breed], fluffBum: false }, sculpt: true };
   const L = scaled(U, h);
-  Object.assign(L, { H: h, earType: D.earType, NT: 8, tailDir: [0, 0.45 / Math.hypot(0.45, 1), -1 / Math.hypot(0.45, 1)], nDir: U.nDir, jawK: 0.74, tailCurly: false, sculpt: true });
+  Object.assign(L, { H: h, earType: D.earType, NT: 8, tailDir: U.tailDir, nDir: U.nDir, jawK: 0.74, tailCurly: false, sculpt: true });
   L.collar.axis = U.collar.axis; L.collar.front = U.collar.front;
   L.tailR = { r: U.tailRad, rMax: U.tailRad }; delete L.tailRad;
   L.tongue.ty = 0; L.tongue.tz0 = 0; L.tongue.slide = L.tongue.tl * 0.46; L.tongue.lift = L.tongue.tt * 3.1;

@@ -72,6 +72,8 @@ function kick(T, i) {
   const e = Math.max(0, a - 0.55) / 0.45;
   return e * (0.6 + 0.4 * Math.sin(T * 13 + i)) + 0.12 * Math.sin(T * 1.7 + i * 1.9);
 }
+// upside down, a sculpted dog lays its neck out along the floor; a puppy's big skull needs it tucked further, or it would prop the body up
+function backNeck(c) { const L = c.L; return -Math.min(Math.atan2(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]) * 1.32, 1.36) - 0.62 * c.D.pp; }
 function setLegBody(c, P, i, off, o = {}) {
   const r = restLeg(c, i), l = P.legs[i];
   const p = bodyPt(c, P, [r[0] + off[0], r[1] + off[1], r[2] + off[2]]);
@@ -179,7 +181,7 @@ const POSES = {
     for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + (sc ? -0.02 : 0.06) * c.h; }
     for (const i of [2, 3]) {
       const l = P.legs[i]; const r = restLeg(c, i);
-      l.z = r[2] + (sc ? 0.48 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.6 : 1.25); l.hk = 1.3; l.pt = sc ? 0 : 0.1;
+      l.z = r[2] + (sc ? 0.48 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.6 : 1.25); l.hk = sc ? 1.2 : 1.3; if (sc) l.y = r[1] * 0.8; l.pt = sc ? 0 : 0.1;
     }
   },
   lie(c, P) {
@@ -194,7 +196,7 @@ const POSES = {
     for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + c.lgF * 0.95; l.x *= 1.05; l.y = restLeg(c, i)[1] * 0.9; l.pt = 0.15; }
     for (const i of [2, 3]) {
       const l = P.legs[i], r = restLeg(c, i);
-      l.z = r[2] + (L.sculpt ? 0.56 : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.45 + 0.25 * c.D.pp : 1.75); l.hk = 1.45; l.y = r[1] * 1.1; l.pt = L.sculpt ? 0 : 0.3;
+      l.z = r[2] + (L.sculpt ? 0.47 : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.45 + 0.25 * c.D.pp : 1.75); l.hk = L.sculpt ? 1.25 : 1.45; l.y = r[1] * (L.sculpt ? 0.8 : 1.1); l.pt = L.sculpt ? 0 : 0.3;
     }
     P.neckP = -th * 0.4 + 0.08; P.headP = -0.05;
     P.tailUp += th - 0.35; P.tailSide += 0.5;
@@ -203,15 +205,15 @@ const POSES = {
     POSES.lie(c, P);
     P.roll += 0.22; P.px -= 0.02 * c.h;
     P.neckP -= 0.75; P.headP -= 0.25; P.neckY = 0.35; P.headR = 0.25;
-    if (c.L.sculpt) { // the neck is laid down until the chin rests between the paws, the head level on it
+    if (c.L.sculpt) { P.py -= 0.08 * c.h; P.pitch -= 0.23; P.arch = 0.14; // the chest sinks into the bed, the neck is laid down until the chin rests between the paws, the head level on it
       const L = c.L, a = bodyPt(c, P, L.N0), vy = L.N1[1] - L.N0[1], vz = L.N1[2] - L.N0[2], r = Math.hypot(vy, vz);
-      P.neckP = Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch; P.headP = -(P.neckP + P.pitch) - 0.04;
+      P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + 0.035 * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
       P.neckY = 0.15; P.headR = 0.12;
     }
-    for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.03 : 0.12) * c.h; }
+    for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.03 : 0.12) * c.h; if (c.L.sculpt) l.hk += 0.32; }
     P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
     P.tailSide = 1.3; P.tailUp -= 0.25;
-    if (c.L.sculpt) { P.tailUp = -0.75; P.tailCurl = 1.0; P.roll = 0.10; P.py -= 0.05 * c.h; P.pitch -= 0.13; P.arch = 0.10; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.neckP += 0.06; P.headP = -(P.neckP + P.pitch) - 0.02; for (const i of [0, 1]) { P.legs[i].z -= 0.30 * c.lgF; P.legs[i].x += 0.05 * c.h; } }
+    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : 1.0; P.roll = 0.10; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.02; for (const i of [0, 1]) { P.legs[i].z -= 0.04 * c.lgF; P.legs[i].x += 0.09 * c.h; } }
     P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt && c.L.earType === 'prick' ? -0.25 : -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;
@@ -255,7 +257,7 @@ const POSES = {
     }
     // head rolls toward the side the belly faces, so face and belly are seen together (upside-down grin)
     // (a sculpted dog lays its neck out along the floor, however high it carries its head when it stands)
-    P.neckP = L.sculpt ? -Math.min(Math.atan2(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]) * 1.32, 1.36) : -0.2; P.headP = L.sculpt ? -0.7 - P.neckP : -0.25; P.neckY = -0.35; P.headY = -0.3; P.headR = 0.6;
+    P.neckP = L.sculpt ? backNeck(c) : -0.2; P.headP = L.sculpt ? -0.7 - P.neckP : -0.25; P.neckY = -0.35; P.headY = -0.3; P.headR = 0.6;
     P.tailUp = -0.35; P.tailCurl *= 0.25; P.tailSide = 0.7;
     P.earUp = -0.35;
     P.jaw = 0.3; P.tongue = 0.45; P.droop = -0.35;
@@ -271,6 +273,7 @@ const POSES = {
     for (const i of [0, 1]) setLegBody(c, P, i, [(i ? -1 : 1) * 0.04 * h, lgF * (0.06 + tw(i)), lgF * (0.16 + 0.06 * i)], { flat: 0, pt: -0.55, hk: 0 });
     for (const i of [2, 3]) setLegBody(c, P, i, [(i === 2 ? 1 : -1) * 0.05 * h, lgF * (0.05 + tw(i)), -lgF * (0.04 + 0.06 * (i - 2))], { flat: 0, pt: -0.3, hk: 0.35 });
     P.neckP = 0.12; P.neckY = -0.3 * m; P.headY = -0.25 * m; P.headR = 0.45 * m; P.headP = 0.18;
+    if (L.sculpt) { P.neckP = backNeck(c); P.headP = -0.45 - P.neckP; P.arch = 0.06; } // (neck and head laid back along the floor, as in the belly-up pose)
     P.lidUL = P.lidUR = 1; P.tongue = 0.9; P.droop = 1; P.jaw = 0.35; P.quiet = 1;
     P.tailUp = -0.5; P.tailCurl *= 0.1; P.wag = 0; P.earUp = -0.45;
     P.breath *= 0.3;
@@ -472,6 +475,10 @@ const POSES = {
   sniff(c, P) {
     const T = c.T;
     P.neckP = -0.85; P.headP = -0.4; P.pitch = -0.05;
+    if (c.L.sculpt) { // the whole front leans down: back, withers and neck make one long slope to the nose
+      const L = c.L, up = Math.atan2(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]);
+      P.pitch = -0.20; P.arch = 0.10; P.py -= 0.03 * c.h; P.pz += 0.07 * c.h; P.neckP = (-0.92 - up - P.pitch + P.arch) / 0.75; P.headP = -0.92 - (P.pitch - P.arch + P.neckP);
+    }
     P.headY = 0.35 * Math.sin(T * 1.2) + 0.1 * Math.sin(T * 3.1); P.neckY = 0.2 * Math.sin(T * 1.2);
     const burst = Math.max(0, Math.sin(T * 1.7));
     P.sniff = burst * (0.5 + 0.5 * Math.sin(T * TAU * 7));

@@ -45,7 +45,7 @@ def ear(P, L):
     if P['ear'] == 'prick':
         up = unit(A([P['earOut'], 1, -P['earBack']]))
         c = base + np.outer(v, up) * l + np.outer(np.sin(v * np.pi) * .035 * l, [1, 0, -.4])
-        c = c - np.outer((1 - v) ** 3, up) * .16 * l
+        c = c - np.outer((1 - v) ** 3, up) * .25 * l
         face = np.tile(unit(A([.42, -.05, 1.])), (nv, 1))                      # the cup opens forward and a little outward
         vv_ = np.clip((v - .12) / .88, 0, 1); prof = (1 - vv_) * (1 + .55 * vv_) * .93 + .115 * np.sin(vv_ * np.pi) ** .8; prof = np.where(v > .86, (.115 * np.sin((.86 - .12) / .88 * np.pi) ** .8 + (1 - (.86 - .12) / .88) * (1 + .55 * (.86 - .12) / .88) * .93) * np.sqrt(np.clip(1.0 - ((v - .86) / .143) ** 2, 0, 1)), prof)
         cup = .62 * (1 - .55 * v)
@@ -135,7 +135,7 @@ def tail(P, L):
     r = P['tailR0'] * (1 - tc) + P['tailR1'] * tc
     r = r * (1 + fl * .75 * np.sin(np.clip((tc + .02) / 1.02, 0, 1) ** .85 * np.pi) ** .9) + P['bodyFur'] * .5
     r = r * np.where(tc > .72, np.sqrt(np.maximum(.0, 1 - (np.maximum(tc - .72, 0) / .285) ** 2.4)), 1)
-    r = r * np.interp(t, [-.10, -.04, .03, .20], [.66, 1.08, 1.20, 1.])                 # widest where it leaves the croup; the open end dives inside, so no edge shows
+    r = r * np.interp(t, [-.10, -.04, .03, .20], [.70, 1.0, 1.05, 1.])                 # widest where it leaves the croup; the open end dives inside, so no edge shows
     a = np.linspace(0, 2 * np.pi, nu, endpoint=False)
     c = L['Tb'] + np.outer(t * l, T)
     R = c[:, None] + r[:, None, None] * (np.cos(a)[None, :, None] * side + (np.sin(a) * np.where(np.sin(a) < 0, 1 + .25 * fl, 1.))[None, :, None] * up)

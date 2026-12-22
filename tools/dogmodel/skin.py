@@ -52,6 +52,8 @@ def body_weights(S, p, names):
         for q, d, t in zip(solid, D, T):
             w = np.exp(-np.maximum(d - dm, 0) / (q.k * .45 + .004)); w[w < .02] = 0
             if len(q.bones) == 1: G[:, idx[q.bones[0]]] += w
+            elif q.kind == 'tube':
+                for i, b in enumerate(q.bones): G[:, idx[b]] += w * np.interp(t, q.knots, np.eye(len(q.bones))[i])
             else:
                 u = np.clip((t - q.t[0]) / (q.t[1] - q.t[0]), 0, 1); u = u * u * (3 - 2 * u)
                 G[:, idx[q.bones[0]]] += w * (1 - u); G[:, idx[q.bones[1]]] += w * u
