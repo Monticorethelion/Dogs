@@ -37,6 +37,7 @@ Dates are in UTC. Quotes are Monti's own words.
 | 2026-12-22 | Finish the 3D fixes in order (bigger room, dog vs furniture collisions, smoother animation): "Start with that then move to 2d screen upgrades". Boxy mouths stay parked. | The go-ahead for the fix list settled on Dec 21. |
 | 2026-12-22 | "Keep the upgrades moving please": don't pause for a phone check between upgrades; phone feedback gets folded in as it arrives. Each merge is still Monti's call. | Keep momentum. |
 | 2026-12-22 | Merge the bigger room (PR 11), the furniture fix (PR 12) and smoother animations (PR 14), each picked "Merge and send APK". | Critic scores old to new: room 5 to 7, collisions 3.5 to 7.5, animation 4.5 to 7. |
+| 2026-12-22 | Merge fostering in 3D (PR 16), the shop in 3D (PR 17) and the title and intro in 3D (PR 18), each with Monti's OK. | The Dec 22 go-ahead for the 2D screens. Critic scores, 3D against 2D: fostering 6.5 to 7 vs 6.5, shop 7.5 vs 6.5, title and intro 6.5 vs 6. |
 | 2026-12-22 | Bath: "The dogs stay in the tub when you dry them off which seems weird. Can we update that to take them out after rinse is completed?" | Drying in the tub looked odd. |
 
 ## Engineering rules learnt along the way

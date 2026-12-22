@@ -24,9 +24,10 @@ phone checks of all three are pending.
 Done: jitter (Dec 5), grimace (Dec 6), tail clipping (Dec 6), walk camera and crossings (Dec 16), and auto-walk
 with a steady camera (Dec 17, Monti checked it on a phone on Dec 21 and it feels good).
 
-## Remaining 2D screens to move to 3D (approved Dec 22)
+## 2D screens moved to 3D (done Dec 22)
 
-Fostering, shop, and title and intro. Monti gave the go on Dec 22 but no order. Fostering was started first.
+Fostering (PR 16), shop (PR 17), and title and intro (PR 18) are all 3D now. Monti's phone checks of the Dec 22
+builds are pending. The "Grew up!" popup is still 2D.
 
 ## Later, maybe
 
@@ -47,6 +48,12 @@ and corner fetches are about 2 s slower.
 
 **Smoother animation (Dec 22):** hind legs crumple for about 0.2 s going belly-up, running paws slide a little
 more, and the shake-off and jump landing are still abrupt.
+
+**Fostering, shop, and title and intro in 3D (Dec 22):** special-needs gear doesn't show at home or on walks.
+The last cuddle and the foster cards scored below their 2D versions. Knit patterns stretch on the chest, hats
+perch, and the dog in the rug preview is small. The mouth on dark muzzles looks like a thin red line. The title
+is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
+fixed afterwards but not rescored.
 
 **Mouths:** open mouths look boxy (thin lip frame, flat interior, roof seam), the lower jaw is a slab side-on, the
 panting tongue is too long on the pug and poodle puppy, and long muzzles show a flat red interior.

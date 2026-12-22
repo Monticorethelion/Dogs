@@ -7,9 +7,10 @@ art, music or look.
 
 ## Where it stands (Dec 22, 2026)
 
-- **3D on main:** the dog, home, walks, tricks and contests.
-- **Still 2D:** the shop, fostering, and the title and intro screens.
-- **Latest changes (Dec 22):** a bigger home room (PR 11), dogs walk around furniture and each other (PR 12),
+- **3D on main:** every screen: the dog, home, walks, tricks, contests, fostering, the shop, and the title and
+  intro. Only the "Grew up!" popup is still 2D.
+- **Latest changes (Dec 22):** fostering (PR 16), the shop (PR 17) and the title and intro (PR 18) moved to 3D.
+- **Also Dec 22:** a bigger home room (PR 11), dogs walk around furniture and each other (PR 12),
   the dog hops out of the tub after the rinse (PR 13), and smoother animations (PR 14). Monti's phone checks
   are pending.
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
@@ -19,16 +20,15 @@ art, music or look.
   feels good.
 - **Last critic scores** (1 to 10, where 7 is on par with the reference): auto-walk 6, walk camera 7 (interactive
   moments 5.5), tricks 7, contests 6 to 6.5, dog motion 7, mouths 6, tails 5.5. Dec 22: bigger room 7,
-  collisions 7.5, smoother animation 7. See [archive/scores-3d.md](archive/scores-3d.md)
+  collisions 7.5, smoother animation 7, fostering 6.5 to 7 (2D was 6.5), shop 7.5 (2D 6.5), title and intro 6.5
+  (2D 6). See [archive/scores-3d.md](archive/scores-3d.md)
   for the history. The Dec 16 and 17 walk scores live only in this file and in [DECISIONS](DECISIONS.md).
 
-## Next 3 steps (Monti said go on Dec 22)
+## Next 3 steps (suggested, waiting on Monti's pick)
 
-1. Move fostering to 3D (in progress).
-2. Move the shop and the title and intro screens to 3D (no order given).
-3. Monti switches GitHub's default branch to main in GitHub's settings (confirmed Dec 22; Claude can't change it).
-
-Phone checks of the Dec 22 fixes get folded in as they arrive. See [BACKLOG](BACKLOG.md).
+1. Monti checks the Dec 22 builds on a phone (room, furniture, animation, bath, fostering, shop, title and intro).
+2. Monti switches GitHub's default branch to main in GitHub's settings (confirmed Dec 22; Claude can't change it).
+3. Monti picks what's next from [BACKLOG](BACKLOG.md): the Dec 22 leftovers, or the parked boxy mouths.
 
 ## Links
 
