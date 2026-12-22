@@ -1,5 +1,6 @@
 // Scene: intro. New-game welcome at Hazelbrook Rescue: Mari (the foster coordinator) explains fostering,
 // asks the player's name, offers 3 foster candidates, and the player names their first foster.
+// The place, Mari and the dogs are 3D (intro3d/reception3d.js); this file owns the story, words, taps and buttons.
 // Skippable at any time (Skip / back button): defaults are filled in and flags.introDone is set.
 import { game } from '../game.js';
 import { ui, PAL, text, wrapText, panel, roundRect, icon, font } from '../ui.js';
@@ -7,10 +8,10 @@ import { W, H, MAX_DOGS_AT_HOME } from '../config.js';
 import { ageLabel, stageOf } from '../state.js';
 import { BREEDS } from '../data/breeds.js';
 import { RESCUE, PLAYER_NAMES, nameSuggestions, BACKSTORIES, pick, fillText } from '../data/names.js';
-import { drawCoordinator } from '../foster/people.js';
-import { sceneBg, chip, Particles, CONFETTI, drawDogFit, fitScale, fitPlace, moodFace } from '../foster/art.js';
+import { chip, Particles, CONFETTI } from '../foster/art.js';
+import { gfx } from '../gfx/gfx.js';
+import { createReception } from '../intro3d/reception3d.js';
 import { makeOffer, dogFromSeed, ensureFoster, ensureDog, addMail, HOUR } from '../foster/logic.js';
-import { drawDog, dogHitTest, dogAnchors } from '../dog/render.js';
 import { audio } from '../audio.js';
 const sfx = (n, o) => { try { audio.play(n, o); } catch (e) { } };
 
@@ -18,7 +19,10 @@ const KEYS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 const MAXLEN = 12;
 
 let S = null; // scene-local state
-const inBox = (p, b) => b && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+let stage = null; // the 3D reception and kennels
+const PICK_INTRO = 2.6; // s the camera glides past all three kennels before the first dog comes close
+const ease = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+const cardTop = () => H - 344, nameTop = () => Math.max(320, H - 620); // where the pages' panels begin
 
 function steps() {
   const pn = () => S.playerName || 'friend';
@@ -86,12 +90,14 @@ export const intro = {
   enter() {
     S = { step: 0, stepT: 0, t: 0, playerName: game.state.playerName || '', cands: makeCandidates(), sel: 0, dogName: '', typing: false,
       fx: new Particles(), swipeX: null, finished: false, nameSugg: [], cardT: 0, thumbs: [] };
-    S.steps = steps();
+    S.steps = steps(); S.cover = 1;
+    stage = createReception({ now: () => game.now(), dogs: S.cands.map(c => c.dog) }); gfx.use(stage); this.direct(0);
     this._key = e => this.onKey(e);
     window.addEventListener('keydown', this._key);
     try { audio.music('intro'); } catch (e) { }
   },
-  exit() { window.removeEventListener('keydown', this._key); },
+  exit() { window.removeEventListener('keydown', this._key); if (stage) { stage.dispose(); stage = null; } },
+  get stage() { return stage; },
   get cur() { return S.steps[S.step]; },
 
   next() {
@@ -107,8 +113,38 @@ export const intro = {
   update(dt) {
     if (!S) return;
     S.t += dt; S.stepT += dt; S.cardT += dt;
-    S.fx.update(dt);
+    S.fx.update(dt); S.cover = Math.max(0, S.cover - dt * 3.2);
+    this.direct(dt);
   },
+  // Tells the 3D stage what this step of the story shows and how everybody behaves.
+  direct() {
+    const st = this.cur; if (!st || !stage) return;
+    const pickAll = st.type === 'pick' && S.stepT < PICK_INTRO, typing = st.type === 'dogname' && S.typing, talk = st.type === 'talk';
+    const mode = talk ? (st.dog ? 'desk+dog' : 'desk') : st.type === 'name' ? 'name' : pickAll ? 'all' : st.type === 'pick' ? 'pick' : 'close';
+    const rows = talk ? [96, this.bubbleY(st) - (st.dog ? 44 : 26)] : st.type === 'name' ? [40, nameTop() + 6] : pickAll ? [130, H - 150] : st.type === 'pick' ? [214, cardTop() - 22] : typing ? [120, nameTop() - 6] : [120, this.nameCardY() - 8];
+    const key = [mode, S.sel, ...rows].join(); if (key !== S.viewKey) { const kennel = m => !m.startsWith('desk') && m !== 'name'; if (S.viewKey && kennel(mode) !== kennel(stage.mode)) S.cover = 1; S.viewKey = key; stage.view(mode, { top: rows[0], bottom: rows[1], sel: S.sel }); }
+    const saying = talk && S.stepT * 42 < this.textOf(st).length; stage.mari.setTalk(saying);
+    stage.mari.setMood((talk && st.wave && S.stepT < 2.4) || (st.type === 'name' && S.stepT < 1.6) ? 'wave' : 'idle');
+    const petting = S.petT != null && S.t - S.petT < 0.45, R = S.react, rt = R ? S.t - R.t0 : 99;
+    S.cands.forEach((c, i) => {
+      stage.sign(i, i === S.sel && st.type === 'dogname' ? S.dogName : c.dog.name);
+      const d = c.dog, shy = d.personality.shy > 0.6, sel = i === S.sel, tr = c.trust, o = { pose: 'sit', expression: 'happy', wag: sel ? 0.9 : 0.5, near: 1, away: 0, low: 0, look: null, ptr: null };
+      if (shy && tr < 3) { o.pose = tr < 1 ? 'lie' : 'sit'; o.expression = tr < 1 ? 'neutral' : 'curious'; o.wag = Math.min(1, 0.08 + tr * 0.22); o.near = Math.min(1, tr / 3) * 0.85; o.away = tr < 1 ? 1 : 0.35 / tr; o.low = tr < 1 ? 0 : 0.5 - tr * 0.15; } else if (!shy) o.away = 0.3; // (sitting a little turned, not square to the lens)
+      if (sel && st.type === 'pick') {
+        if (!shy || tr >= 3) { const q = S.cardT % 6; if (S.cardT > 0.2 && S.cardT < 1.3) o.expression = 'excited'; else if (q > 4.2 && q < 5.5) o.expression = 'curious'; if (S.onDog) o.pose = S.pose || 'sit'; else if (q > 1.8 && q < 3.8 && !(S.ptr && S.t - S.ptr.at < 2)) o.pose = d.personality.energy > 0.6 ? 'beg' : 'paw'; S.pose = o.pose; } // (it holds its pose while your hand is on it) // a glad hello, then a tilt of the head now and then
+        if (R && rt < 1) {
+          if (R.kind === 'hop' || R.kind === 'bark') { o.expression = 'excited'; o.wag = 1; }
+          else if (R.kind === 'wag') { o.pose = 'beg'; o.expression = 'blissful'; o.wag = 1; }
+          else if (R.kind === 'flinch') { o.near = Math.max(0, o.near - 0.3); o.low = 1; o.wag = 0; o.expression = 'neutral'; }
+        }
+        const live = S.ptr && S.t - S.ptr.at < 1.6 && S.ptr.y < cardTop() && S.ptr.y > 200; if (live && !(shy && tr < 1)) o.look = S.ptr;
+        if (S.onDog && live && !(shy && tr < 3)) { o.ptr = S.ptr; } if (petting && !(shy && tr < 3)) { o.expression = 'blissful'; o.wag = 1; }
+      } else if (sel && st.type === 'dogname') { o.near = 1; o.away = 0; o.low = 0; o.pose = 'sit'; o.expression = typing ? 'curious' : 'happy'; o.wag = 0.9; }
+      stage.pup(i, o);
+    });
+  },
+  bubbleY(st) { return Math.max(Math.round(H * 0.6) + (st.dog ? 104 : 40), H - (st.dog ? 204 : 230) - 70); },
+  nameCardY() { return H - (H >= 1060 ? 486 : 356); },
 
   onKey(e) {
     const st = this.cur; if (!st) return;
@@ -140,10 +176,7 @@ export const intro = {
   // Pick screen: the candidate is pettable. Down on the dog = tap/pet; elsewhere = swipe between dogs.
   onDown(p) {
     S.swipeX = p.x; S.swipeY = p.y; S.ptr = { x: p.x, y: p.y, at: S.t }; S.petDist = 0; S.onDog = false;
-    if (this.cur && this.cur.type === 'pick' && S.dogOpts) {
-      const c = S.cands[S.sel];
-      if (dogHitTest(c.dog, S.dogOpts, p) || inBox(p, S.dogBox)) { S.onDog = true; S.swipeX = null; }
-    }
+    if (this.cur && this.cur.type === 'pick' && S.stepT > PICK_INTRO && p.y > 200 && p.y < cardTop() && stage.hit(p, S.sel)) { S.onDog = true; S.swipeX = null; }
   },
   onMove(p) {
     if (!S.ptr) return;
@@ -159,6 +192,7 @@ export const intro = {
     if (st.type === 'talk') return this.onTapTalk();
     if (st.type === 'pick') {
       if (S.onDog && !S.petted) this.tapCand(p);
+      else if (S.stepT < PICK_INTRO) S.stepT = PICK_INTRO;
       else if (S.swipeX != null) {
         const dx = p.x - S.swipeX;
         if (Math.abs(dx) > 60) this.select((S.sel + (dx < 0 ? 1 : 2)) % 3);
@@ -182,6 +216,7 @@ export const intro = {
     const kinds = ['hop', 'bark', 'wag'];
     const kind = kinds[(c.taps = (c.taps || 0) + 1) % 3];
     S.react = { kind, t0: S.t };
+    if (kind === 'hop') stage.act(S.sel, 'jump'); else if (kind === 'bark') stage.act(S.sel, 'bark');
     if (kind === 'bark') sfx('bark', { size: small, variant: d.kind === 'puppy' ? 'yip' : 'arf' });
     else if (kind === 'hop') sfx('hop');
     else sfx('heart');
@@ -196,6 +231,7 @@ export const intro = {
   },
   onBack() { finish(true); return true; },
   select(i) {
+    if (S.stepT < PICK_INTRO) S.stepT = PICK_INTRO; // (choosing ends the opening glide)
     if (i === S.sel) return;
     S.sel = i; S.cardT = 0; S.react = null;
     sfx(S.cands[i].dog.kind === 'puppy' ? 'yip' : 'bark');
@@ -205,82 +241,25 @@ export const intro = {
   draw(ctx) {
     if (!S) return;
     const st = this.cur || S.steps[S.steps.length - 1];
-    this.drawRoom(ctx);
-    if (st.type === 'talk') this.drawTalk(ctx, st);
+    if (st.type === 'talk') { S.fx.draw(ctx); this.drawTalk(ctx, st); } // (hearts stay behind the words)
     else if (st.type === 'name') this.drawNameEntry(ctx, 'What should Mari call you?', 'playerName', PLAYER_NAMES.slice(0, 4));
     else if (st.type === 'pick') this.drawPick(ctx);
     else if (st.type === 'dogname') this.drawDogName(ctx);
-    S.fx.draw(ctx);
+    if (st.type !== 'talk') S.fx.draw(ctx);
     ui.button(ctx, { id: 'intro_skip', x: W - 104, y: 18, w: 88, h: 44, label: 'Skip', style: 'ghost', size: 18, onTap: () => finish(true) });
-    // fade in
-    const a = 1 - Math.min(1, S.stepT * 4);
-    if (a > 0 && S.step === 0) { ctx.fillStyle = `rgba(251,232,211,${a})`; ctx.fillRect(0, 0, W, H); }
-  },
-
-  drawRoom(ctx) {
-    const t = S.t, floorY = H * 0.6;
-    const g = ctx.createLinearGradient(0, 0, 0, floorY); g.addColorStop(0, '#fde9cf'); g.addColorStop(1, '#f6d3ad');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, floorY);
-    // wallpaper dots
-    ctx.fillStyle = 'rgba(239,138,106,0.12)';
-    for (let y = 30; y < floorY - 20; y += 44) for (let x = (y / 44 % 2) * 22 + 10; x < W; x += 44) { ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); }
-    // window
-    const wx = 34, wy = 120, ww = 150, wh = 150;
-    ctx.save(); ctx.beginPath(); roundRect(ctx, wx, wy, ww, wh, 14); ctx.clip(); sceneBg(ctx, 'park', wx, wy, ww, wh * 1.3, t); ctx.restore();
-    ctx.lineWidth = 6; ctx.strokeStyle = '#fff6ea'; roundRect(ctx, wx, wy, ww, wh, 14); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(wx + ww / 2, wy); ctx.lineTo(wx + ww / 2, wy + wh); ctx.moveTo(wx, wy + wh / 2); ctx.lineTo(wx + ww, wy + wh / 2); ctx.stroke();
-    ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, wx - 3, wy - 3, ww + 6, wh + 6, 16); ctx.stroke();
-    // notice board with polaroids
-    const bx = W - 200, by = 110;
-    ctx.fillStyle = '#c99a6b'; roundRect(ctx, bx, by, 170, 130, 10); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
-    ctx.fillStyle = '#e8c49a'; roundRect(ctx, bx + 8, by + 8, 154, 114, 6); ctx.fill();
-    [[bx + 45, by + 55, -0.12, PAL.sky], [bx + 120, by + 60, 0.1, PAL.rose], [bx + 85, by + 95, 0.04, PAL.mint]].forEach(([x, y, a, c]) => {
-      ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillStyle = '#fff'; ctx.fillRect(-26, -26, 52, 56); ctx.fillStyle = c; ctx.fillRect(-21, -21, 42, 36);
-      icon(ctx, 'paw', 0, -3, 22, 'rgba(90,61,49,0.6)'); ctx.restore(); });
-    // sign
-    panel(ctx, W / 2 - 150, 30, 300, 54, { fill: PAL.sage, r: 27 });
-    icon(ctx, 'heart', W / 2 - 118, 57, 24, PAL.white);
-    text(ctx, RESCUE.name, W / 2 + 12, 58, { size: 24, color: PAL.white, stroke: { color: PAL.cocoa, width: 4 } });
-    // bunting
-    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 96); ctx.quadraticCurveTo(W / 2, 118, W, 96); ctx.stroke();
-    for (let i = 0; i < 11; i++) {
-      const x = 20 + i * 50, y = 96 + Math.sin((x / W) * Math.PI) * 11;
-      ctx.fillStyle = [PAL.coral, PAL.butter, PAL.sky, PAL.sage][i % 4];
-      ctx.beginPath(); ctx.moveTo(x - 13, y); ctx.lineTo(x + 13, y); ctx.lineTo(x, y + 24 + Math.sin(t * 2 + i) * 2); ctx.closePath(); ctx.fill(); ctx.stroke();
-    }
-    // floor
-    ctx.fillStyle = '#d6a878'; ctx.fillRect(0, floorY, W, H - floorY);
-    ctx.strokeStyle = 'rgba(90,61,49,0.18)'; ctx.lineWidth = 2;
-    for (let y = floorY + 26; y < H; y += 34) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-    ctx.fillStyle = '#c8956a'; ctx.fillRect(0, floorY, W, 10);
-    // reception desk (behind Mari)
-    ctx.fillStyle = '#b97f52'; roundRect(ctx, 30, floorY - 70, W - 60, 90, 12); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.stroke();
-    ctx.fillStyle = '#d49a69'; roundRect(ctx, 22, floorY - 82, W - 44, 22, 8); ctx.fill(); ctx.stroke();
-    // plant
-    ctx.fillStyle = '#c8644a'; roundRect(ctx, W - 86, floorY - 128, 50, 48, 8); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#6aa863';
-    for (let i = 0; i < 5; i++) { ctx.save(); ctx.translate(W - 61, floorY - 126); ctx.rotate(-1.2 + i * 0.6 + Math.sin(t + i) * 0.05); ctx.beginPath(); ctx.ellipse(0, -28, 10, 28, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore(); }
-  },
-
-  drawMari(ctx, y, s, talking, wave) {
-    drawCoordinator(ctx, W / 2, y, s, S.t, { talking, wave, bounce: Math.max(0, 6 - S.stepT * 30) });
+    // a soft cream veil covers the change between the desk and the kennels
+    const a = ease(S.cover);
+    if (a > 0) { ctx.fillStyle = `rgba(251,232,211,${a})`; ctx.fillRect(0, 0, W, H); }
   },
 
   drawTalk(ctx, st) {
     const txt = this.textOf(st);
     const shown = Math.min(txt.length, Math.floor(S.stepT * 42));
     const talking = shown < txt.length;
-    const floorY = H * 0.6;
-    this.drawMari(ctx, floorY - 60, 1.05, talking, st.wave && S.stepT < 2.5);
-    if (st.dog) {
-      const c = S.cands[S.sel];
-      const sc = fitScale(c.dog, game.now(), 220, 190, 'sit');
-      drawDog(ctx, c.dog, { x: W / 2 + 150, y: floorY + 120, scale: sc, now: game.now(), pose: 'sit', t: S.t, expression: 'happy', tailWag: 1, facing: -1 });
-      if (S.stepT < 0.1 && !S.burst) { S.burst = true; S.fx.burst(W / 2 + 150, floorY + 20, 10, 'heart', { size: 22 }); }
-    }
+    if (st.dog && S.stepT > 0.5 && !S.burst) { S.burst = true; const h = stage.head(S.sel); S.fx.burst(h.x, h.y, 10, 'heart', { size: 22 }); }
     // speech bubble
-    const bx = 24, by = floorY + (st.dog ? 170 : 40), bw = W - 48;
-    const bh = Math.min(260, H - by - 40);
+    const bx = 24, by = this.bubbleY(st), bw = W - 48;
+    const bh = Math.min(st.dog ? 204 : 230, H - by - 28);
     panel(ctx, bx, by, bw, bh, { fill: PAL.white, r: 26 });
     ctx.fillStyle = PAL.white; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(W / 2 - 20, by + 2); ctx.lineTo(W / 2, by - 26); ctx.lineTo(W / 2 + 20, by + 2); ctx.fill();
@@ -300,7 +279,7 @@ export const intro = {
   },
 
   drawKeyboard(ctx, y0, field) {
-    const kw = 44, kh = 54, gap = 5;
+    const kw = 42, kh = 54, gap = 5;
     KEYS.forEach((row, r) => {
       const rw = row.length * (kw + gap) - gap + (r === 2 ? kw * 1.6 + gap : 0);
       let x = (W - rw) / 2;
@@ -321,16 +300,7 @@ export const intro = {
   },
 
   drawNameEntry(ctx, prompt, field, sugg) {
-    const floorY = H * 0.6;
-    if (field === 'playerName') { ctx.fillStyle = 'rgba(251,232,211,0.55)'; ctx.fillRect(0, 0, W, H); }
-    // little Mari peeking
-    const top = Math.max(320, H - 620);
-    if (field === 'playerName') {
-      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, top + 10); ctx.clip();
-      const ms = Math.min(1.1, (top - 40) / 300);
-      drawCoordinator(ctx, W / 2, top + 14, ms, S.t, { talking: false, wave: S.stepT < 2 });
-      ctx.restore();
-    }
+    const top = nameTop();
     panel(ctx, 24, top, W - 48, H - top - 24, { fill: PAL.cream, r: 26 });
     text(ctx, prompt, W / 2, top + 40, { size: 26, color: PAL.terracotta });
     this.drawNameField(ctx, top + 72, S[field], 'Type your name');
@@ -343,66 +313,34 @@ export const intro = {
   },
 
   drawPick(ctx) {
-    const now = game.now(), t = S.t;
-    ctx.fillStyle = 'rgba(251,232,211,0.75)'; ctx.fillRect(0, 0, W, H);
-    text(ctx, 'Who will you foster?', W / 2, 108, { size: 34, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
-    text(ctx, 'Tap a friend to meet them', W / 2, 146, { size: 18, color: PAL.cocoa });
-    // thumbnails: same kennel backdrop, whole dog visible
-    const tw = 150, th = 120, ty = 166;
-    S.cands.forEach((c, i) => {
-      const x = W / 2 + (i - 1) * (tw + 14) - tw / 2, sel = i === S.sel;
-      const lift = sel ? -6 : 0;
-      panel(ctx, x, ty + lift, tw, th, { fill: sel ? PAL.butter : PAL.cream, r: 18 });
-      ctx.save(); ctx.beginPath(); roundRect(ctx, x + 6, ty + lift + 6, tw - 12, th - 38, 12); ctx.clip();
-      sceneBg(ctx, 'kennel', x + 6, ty + lift + 6, tw - 12, th - 38, t);
-      const shy = c.dog.personality.shy > 0.6 && c.trust < 3;
-      drawDogFit(ctx, c.dog, x + 10, ty + lift + 10, tw - 20, th - 46, { now, pose: shy ? 'lie' : 'sit', t: t + i, tailWag: shy ? 0.1 : sel ? 1 : 0.5,
-        expression: shy ? 'neutral' : sel ? 'excited' : 'happy', facing: i === 2 ? -1 : 1, key: 'thumb' + i, fill: 0.95 });
-      ctx.restore();
-      text(ctx, c.dog.name, x + tw / 2, ty + lift + th - 17, { size: 19 });
-      S.thumbs[i] = { x, y: ty, w: tw, h: th };
+    const now = game.now(), u = ease((S.stepT - PICK_INTRO + 0.35) / 0.5), pop = ease(S.cardT * 4);
+    panel(ctx, W / 2 - 200, 68, 400, 56, { fill: 'rgba(255,250,240,0.92)', r: 28 });
+    text(ctx, 'Who will you foster?', W / 2, 97, { size: 34, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
+    // name tabs: one for each kennel
+    const tw = 162, ty = 128;
+    if (u > 0) S.cands.forEach((c, i) => {
+      const x = W / 2 + (i - 1) * (tw + 8) - tw / 2, sel = i === S.sel && u > 0;
+      panel(ctx, x, ty, tw, 66, { fill: sel ? PAL.butter : PAL.cream, r: 33 });
+      stage.photo(ctx, i, x + 6, ty + 5, 56, 56, 28);
+      text(ctx, c.dog.name, x + 65 + (tw - 75) / 2, ty + 34, { size: 20, maxWidth: tw - 78 });
+      S.thumbs[i] = { x, y: ty, w: tw, h: 66 };
     });
-    // big card: the dog fills the photo and reacts to your finger
-    const c = S.cands[S.sel], d = c.dog, sd = c.seed;
-    const cy = ty + th + 18, ch = H - cy - 118;
-    const pop = Math.min(1, S.cardT * 5);
-    ctx.save(); ctx.globalAlpha = 0.4 + 0.6 * pop; ctx.translate(0, (1 - pop) * 20);
-    panel(ctx, 22, cy, W - 44, ch, { fill: PAL.cream, r: 26 });
-    const ph = Math.max(280, ch - 286), px = 34, py = cy + 12, pw = W - 68;
-    S.dogBox = { x: px, y: py, w: pw, h: ph };
-    ctx.save(); ctx.beginPath(); roundRect(ctx, px, py, pw, ph, 18); ctx.clip();
-    sceneBg(ctx, 'kennel', px, py, pw, ph, t);
-    const shy = d.personality.shy > 0.6, trust = c.trust;
-    const facing = S.sel === 2 ? -1 : 1;
-    const base = fitPlace(d, now, px + 30, py + 44, pw - 60, ph - 56, { pose: 'sit', facing, fill: 0.96 });
-    const R = S.react, rt = R ? S.t - R.t0 : 99;
-    const petting = S.petT != null && S.t - S.petT < 0.45;
-    let pose = 'sit', exp = shy ? (trust < 1 ? 'neutral' : trust < 3 ? 'curious' : 'happy') : 'happy', wag = shy ? Math.min(1, 0.1 + trust * 0.3) : 0.9, dx = 0, dy = 0, bubble = null;
-    if (shy && trust < 1 && !R) pose = 'lie';
-    if (S.cardT < 0.6 && !shy) { pose = 'jump'; dy = -Math.sin(S.cardT / 0.6 * Math.PI) * 26; exp = 'excited'; }
-    if (R && rt < 0.9) {
-      if (R.kind === 'hop') { const u = Math.min(1, rt / 0.55); pose = u < 1 ? 'jump' : 'sit'; dy = -Math.sin(u * Math.PI) * 60; exp = 'excited'; wag = 1; }
-      else if (R.kind === 'bark') { exp = 'excited'; wag = 1; bubble = rt < 0.7 ? (d.kind === 'puppy' ? 'Yip!' : 'Woof!') : null; }
-      else if (R.kind === 'wag') { pose = 'beg'; exp = 'blissful'; wag = 1; }
-      else if (R.kind === 'flinch') { pose = 'lie'; exp = 'neutral'; wag = 0; dx = -facing * 18 * Math.sin(Math.min(1, rt / 0.3) * Math.PI / 2); bubble = '...'; }
-      else if (R.kind === 'warm') { exp = 'happy'; wag = 0.8; bubble = rt < 0.8 ? '♥' : null; }
-    }
-    if (petting && !(shy && trust < 3)) { exp = 'blissful'; wag = 1; }
-    const ptr = S.ptr && (S.t - S.ptr.at < 1.6) && inBox(S.ptr, S.dogBox) ? { x: S.ptr.x, y: S.ptr.y } : null;
-    const lookAt = ptr && !(shy && trust < 1) ? ptr : (shy && trust < 2 ? { x: base.x - facing * 200, y: base.y + 40 } : null);
-    S.dogOpts = { x: base.x + dx, y: base.y + dy, scale: base.scale, now, pose, t, expression: exp, tailWag: wag, facing, lookAt, key: 'pick' };
-    drawDog(ctx, d, S.dogOpts);
+    if (u <= 0) return;
+    ctx.save(); ctx.translate(0, (1 - u) * 380);
+    const c = S.cands[S.sel], d = c.dog, sd = c.seed, cy = cardTop(), ch = H - cy - 116;
+    // what the dog says
+    const R = S.react, rt = R ? S.t - R.t0 : 99, shy = d.personality.shy > 0.6;
+    const bubble = !R ? null : R.kind === 'bark' && rt < 0.7 ? (d.kind === 'puppy' ? 'Yip!' : 'Woof!') : R.kind === 'flinch' && rt < 0.9 ? '...' : R.kind === 'warm' && rt < 0.8 ? '♥' : null;
     if (bubble) {
-      const hd = dogAnchors(d, S.dogOpts).head;
-      const bx = Math.max(px + 56, Math.min(px + pw - 56, hd.x + facing * 30)), by = Math.max(py + 70, hd.y - base.scale * 40);
+      const hd = stage.head(S.sel), bx = Math.max(80, Math.min(W - 80, hd.x + 78)), by = Math.max(214, hd.y - 42);
       panel(ctx, bx - 46, by - 22, 92, 44, { fill: PAL.white, r: 22, shadow: false });
       text(ctx, bubble, bx, by + 1, { size: 22, color: bubble === '♥' ? PAL.coral : PAL.ink });
     }
-    const hint = shy && trust < 3 ? `${d.name} is shy. Tap gently, again and again...` : `Tap or stroke ${d.name} to say hello!`;
-    chip(ctx, hint, W / 2, py + 10, { align: 'center', color: 'rgba(255,255,255,0.88)', size: 15, h: 28, ic: 'paw' });
-    ctx.restore();
-    ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, px, py, pw, ph, 18); ctx.stroke();
-    let y = py + ph + 34;
+    panel(ctx, 14, cy, W - 28, ch, { fill: PAL.cream, r: 26 });
+    const hint = shy && c.trust < 3 ? `${d.name} is shy. Tap gently, again and again...` : `Tap or stroke ${d.name} to say hello!`;
+    chip(ctx, hint, W / 2, cy - 15, { align: 'center', color: '#ffffff', size: 16, h: 30, ic: 'paw' });
+    ctx.save(); ctx.globalAlpha = 0.35 + 0.65 * pop;
+    let y = cy + 42;
     text(ctx, d.name, 44, y, { size: 32, align: 'left', color: PAL.ink });
     ctx.font = font(32); const nw = ctx.measureText(d.name).width;
     icon(ctx, 'heart', 44 + nw + 20, y, 22, d.sex === 'girl' ? PAL.rose : PAL.sky);
@@ -419,55 +357,32 @@ export const intro = {
       for (let k = 0; k < 5; k++) { ctx.fillStyle = k < Math.round(v * 5) ? PAL.coral : 'rgba(90,61,49,0.15)'; ctx.beginPath(); ctx.arc(mx + 112 + k * 18, my + 11, 6.5, 0, 7); ctx.fill(); }
     });
     y += 66;
-    const room = cy + ch - y - 8;
-    if (room > 30) {
-      ctx.save(); ctx.beginPath(); ctx.rect(30, y - 4, W - 60, room); ctx.clip();
-      wrapText(ctx, '"' + d.backstory + '"', 44, y, W - 88, { size: 17, color: PAL.ink, weight: 700, lineH: 1.3 });
-      ctx.restore();
-    }
+    ctx.save(); ctx.beginPath(); ctx.rect(24, y - 4, W - 48, cy + ch - y - 4); ctx.clip();
+    wrapText(ctx, '"' + d.backstory + '"', 44, y, W - 88, { size: 16, color: PAL.ink, weight: 700, lineH: 1.26 });
+    ctx.restore();
     ctx.restore();
     // arrows + choose
     ui.button(ctx, { id: 'cand_prev', x: 20, y: H - 96, w: 84, h: 70, label: 'Prev', size: 18, style: 'secondary', onTap: () => this.select((S.sel + 2) % 3) });
     ui.button(ctx, { id: 'cand_next', x: W - 104, y: H - 96, w: 84, h: 70, label: 'Next', size: 18, style: 'secondary', onTap: () => this.select((S.sel + 1) % 3) });
-    ui.button(ctx, { id: 'cand_choose', x: 114, y: H - 98, w: W - 228, h: 74, icon: 'heart', label: `Foster ${d.name}`, onTap: () => { S.fx.burst(W / 2, py + ph / 2, 14, 'heart'); sfx('success'); this.next(); } });
+    ui.button(ctx, { id: 'cand_choose', x: 114, y: H - 98, w: W - 228, h: 74, icon: 'heart', label: `Foster ${d.name}`, onTap: () => { const h = stage.head(S.sel); S.fx.burst(h.x, h.y, 14, 'heart'); sfx('success'); this.next(); } });
+    ctx.restore();
   },
 
   drawDogName(ctx) {
-    const now = game.now(), t = S.t;
-    const c = S.cands[S.sel], d = c.dog;
-    ctx.fillStyle = 'rgba(251,232,211,0.75)'; ctx.fillRect(0, 0, W, H);
-    if (S.typing) {
-      const top = Math.max(320, H - 620);
-      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, top); ctx.clip();
-      const sc = fitScale(d, now, 300, top - 110, 'sit');
-      drawDog(ctx, d, { x: W / 2, y: top - 8, scale: sc, now, pose: 'sit', t, expression: 'curious', tailWag: 0.8, view: 'front' });
-      ctx.restore();
-      return this.drawNameEntry(ctx, `A new name for your foster`, 'dogName', S.nameSugg);
-    }
-    // a calm, opaque backdrop (the reception room behind is busy)
-    const bgG = ctx.createLinearGradient(0, 0, 0, H); bgG.addColorStop(0, '#fde9cf'); bgG.addColorStop(1, '#f6d3ad');
-    ctx.fillStyle = bgG; ctx.fillRect(0, 0, W, H);
-    for (let yy = 30; yy < H; yy += 58) for (let xx = (Math.floor(yy / 58) % 2) * 29 + 16; xx < W; xx += 58) icon(ctx, 'paw', xx, yy, 16, 'rgba(200,100,74,0.10)');
-    text(ctx, 'A name for your foster', W / 2, 92, { size: 32, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
-    const below = 368, tipH = 118;
-    const room = H - 124 - below;
-    const showTip = room - tipH >= 320;
-    const py = 124, ph = Math.max(280, Math.min(560, showTip ? room - tipH - 12 : room));
-    ctx.save(); ctx.beginPath(); roundRect(ctx, 30, py, W - 60, ph, 24); ctx.clip();
-    sceneBg(ctx, 'sofa', 30, py, W - 60, ph, t);
-    const sc = fitScale(d, now, W - 200, ph * 0.6, 'sit', { view: 'front' });
-    drawDog(ctx, d, { x: W / 2, y: py + ph - 18, scale: Math.min(sc, 3), now, pose: 'sit', t, expression: 'happy', tailWag: 0.9, view: 'front', lookAt: { x: W / 2, y: py + ph + 80 } });
-    ctx.restore();
-    ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, 30, py, W - 60, ph, 24); ctx.stroke();
+    const t = S.t, d = S.cands[S.sel].dog;
+    if (S.typing) return this.drawNameEntry(ctx, 'A new name for your foster', 'dogName', S.nameSugg);
+    text(ctx, 'A name for your foster', W / 2, 96, { size: 32, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
+    const top = this.nameCardY(), showTip = H >= 1060, burst = () => { const h = stage.head(S.sel); return [h.x, h.y]; };
+    panel(ctx, 14, top, W - 28, 350, { fill: PAL.cream, r: 28 });
     // name tag
-    const ny = py + ph + 26;
+    const ny = top + 12;
     ctx.save(); ctx.translate(W / 2, ny + 42); ctx.rotate(Math.sin(t * 2) * 0.03);
     ctx.fillStyle = PAL.butter; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(-170, -36); ctx.lineTo(150, -36); ctx.lineTo(182, 0); ctx.lineTo(150, 36); ctx.lineTo(-170, 36); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = PAL.white; ctx.beginPath(); ctx.arc(155, 0, 8, 0, 7); ctx.fill(); ctx.stroke();
     text(ctx, S.dogName, -8, 2, { size: 40, color: PAL.ink });
     ctx.restore();
-    let y = ny + 104;
+    let y = ny + 100;
     text(ctx, `Shelter name: ${d.name}. Keep it, or choose a new one:`, W / 2, y, { size: 17, color: PAL.cocoa, maxWidth: W - 60 });
     y += 22;
     const opts = [d.name, ...S.nameSugg];
@@ -478,15 +393,13 @@ export const intro = {
         onTap: () => { S.dogName = nm; sfx('pop'); } });
     });
     ui.button(ctx, { id: 'dname_type', x: 30 + 2 * (bw + 10), y: y + 60, w: bw, h: 50, label: 'Type...', size: 19, style: 'secondary', color: PAL.peach, onTap: () => { S.typing = true; S.dogName = ''; } });
-    ui.button(ctx, { id: 'dname_ok', x: W / 2 - 140, y: Math.min(y + 136, H - 100), w: 280, h: 72, icon: 'heart', label: `Hello, ${S.dogName}!`, disabled: !S.dogName.trim(),
-      onTap: () => { S.fx.burst(W / 2, py + ph / 2, 16, 'heart'); S.fx.burst(W / 2, py + ph / 2, 30, 'confetti', { colors: CONFETTI, speed: 380 }); sfx('success'); this.confirmName(); } });
+    ui.button(ctx, { id: 'dname_ok', x: W / 2 - 140, y: y + 126, w: 280, h: 72, icon: 'heart', label: `Hello, ${S.dogName}!`, disabled: !S.dogName.trim(),
+      onTap: () => { S.fx.burst(...burst(), 16, 'heart'); S.fx.burst(...burst(), 30, 'confetti', { colors: CONFETTI, speed: 380 }); sfx('success'); this.confirmName(); } });
     // Mari's tip fills the space at the bottom on taller phones
     if (showTip) {
-      const ty = H - tipH - 18;
+      const tipH = 114, ty = H - tipH - 8;
       panel(ctx, 22, ty, W - 44, tipH, { fill: '#eaf5ec', r: 22 });
-      ctx.save(); ctx.beginPath(); roundRect(ctx, 26, ty + 4, 112, tipH - 8, 18); ctx.clip();
-      drawCoordinator(ctx, 82, ty + tipH + 40, 0.46, t, { talking: Math.sin(t * 0.7) > 0.3 });
-      ctx.restore();
+      stage.photo(ctx, 'mari', 34, ty + 9, 100, tipH - 18);
       text(ctx, 'Tip from Mari', 150, ty + 28, { size: 17, align: 'left', color: '#3f8f5f' });
       wrapText(ctx, `Say "${S.dogName || d.name}" softly with a treat. Dogs learn their new name in a day or two!`, 150, ty + 46, W - 196, { size: 15, lineH: 1.3 });
     }
