@@ -124,7 +124,7 @@ export class Actor3D {
           const step = Math.min(d, this.speed * align * dt);
           this.x += dx / d * step; this.z += dz / d * step;
           this.moving = true;
-          if (t.type === 'goto' && t.age > 12) t.done = true;
+          if (t.type === 'goto' && t.age > (t.giveUp ??= Math.max(12, d / sp * 1.8 + 4))) t.done = true; // stuck: long enough for a slow puppy to cross the whole room
         } else {
           this.speed = 0;
           if (t.type === 'goto') t.done = true;

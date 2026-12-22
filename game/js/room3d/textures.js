@@ -107,10 +107,10 @@ export function floorTex(id) {
 }
 
 // Rugs: shape painted with alpha (alphaTest on the plane). Returns { tex, w, d } (size in metres).
-export const RUG_SIZE = { round: [1.5, 1.5], round_red: [1.45, 1.45], stripe: [1.9, 0.82], bone: [1.7, 0.85], paw: [1.45, 1.45], rainbow: [1.8, 1.2], oval_blue: [1.8, 1.15] };
+export const RUG_SIZE = { round: [2.05, 2.05], round_red: [2.0, 2.0], stripe: [2.6, 1.12], bone: [2.35, 1.18], paw: [2.0, 2.0], rainbow: [2.5, 1.65], oval_blue: [2.5, 1.6] };
 export function rugTex(id) {
   const r = DECOR.rug[id]; if (!r || id === 'none') return null;
-  const [rw, rd] = RUG_SIZE[id] || [1.5, 1.2];
+  const [rw, rd] = RUG_SIZE[id] || [2.05, 1.65];
   const W = 512, Hh = Math.round(512 * rd / rw);
   const tex = canvasTex(W, Hh, (c, w, h) => {
     const cx = w / 2, cy = h / 2;

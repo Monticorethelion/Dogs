@@ -1,32 +1,34 @@
 // Floor plan of the 3D home, in metres. The camera side (+Z) is open like a dollhouse; walls stand at
 // x = -HX (left), x = +HX (right), z = -HZ (back), z = +HZ (front, cut away while the camera is there).
 // Everything that walks or is placed in the room uses these spots, so logic never depends on rendering.
-export const HX = 1.6, HZ = 1.4, WALL_H = 2.2;
+export const HX = 2.3, HZ = 2.15, WALL_H = 2.6;
 
 export const ROOM = {
   HX, HZ, WALL_H,
   walk: { x0: -HX + 0.28, x1: HX - 0.28, z0: -HZ + 0.3, z1: HZ - 0.22 },
-  bed: { x: -1.02, z: -0.86, r: 0.42 },              // back-left, by the lamp
-  food: { x: -1.3, z: 0.18, r: 0.13 },               // dining mat along the left wall
-  water: { x: -1.3, z: 0.62, r: 0.13 },
-  basket: { x: 1.22, z: -1.02, r: 0.24 },            // toy basket, back-right corner
-  plant: { x: 0.62, z: -1.16, r: 0.2 },
-  lamp: { x: -1.38, z: -1.2, r: 0.16 },
-  window: { x: -0.12, y: 1.32, w: 1.1, h: 0.95 },     // on the back wall
-  rug: { x: 0.18, z: 0.22 },
-  table: { x: 1.3, z: 0.42, r: 0.3, h: 0.5 },       // skirted side table on the right wall: a hidey hole underneath
-  cushions: [{ x: 1.18, z: -0.12, r: 0.21 }, { x: -1.12, z: 1.0, r: 0.21 }], // floor cushions: more nap spots
-  tub: { x: 0.35, z: 0.55 },                         // bath tub appears here
-  tug: { x: 0.35, z: 0.2 },
-  front: { x: 0.1, z: 1.0 },                          // where called dogs line up
-  center: { x: 0.05, z: 0.15 },
+  stage: { x0: -1.3, x1: 1.3, z0: -0.9, z1: 1.35 },   // open middle of the floor: close-ups and care happen here
+  bed: { x: -1.58, z: -1.5, r: 0.42 },               // back-left, by the lamp
+  food: { x: -HX + 0.3, z: 0.1, r: 0.13 },           // dining mat along the left wall, room for two dogs side by side
+  water: { x: -HX + 0.3, z: 0.7, r: 0.13 },
+  basket: { x: 1.88, z: -1.74, r: 0.24 },            // toy basket, back-right corner
+  plant: { x: 1.12, z: -1.86, r: 0.24 },
+  lamp: { x: -2.07, z: -1.94, r: 0.16 },
+  window: { x: -0.2, y: 1.5, w: 1.5, h: 1.15 },       // on the back wall
+  rug: { x: 0.12, z: 0.3 },
+  table: { x: HX - 0.36, z: 0.62, r: 0.36, h: 0.58 },  // skirted side table on the right wall: a hidey hole underneath
+  cushions: [{ x: 1.8, z: -0.5, r: 0.25 }, { x: -1.7, z: 1.6, r: 0.25 }], // floor cushions: more nap spots
+  tub: { x: 0.35, z: 0.6 },                          // bath tub appears here
+  tug: { x: 0.35, z: 0.3 },
+  front: { x: 0.1, z: 1.4 },                          // where called dogs line up
+  center: { x: 0.05, z: 0.2 },
 };
+export const onStage = (x, z) => { const s = ROOM.stage; return { x: Math.max(s.x0, Math.min(s.x1, x)), z: Math.max(s.z0, Math.min(s.z1, z)) }; };
 
 // Every solid floor obstacle as { k, x, z, r, h } (cushions are soft: dogs may step on them, so not listed).
 let _furn = null;
 export function furniture() {
   if (!_furn) {
-    const R = ROOM, hs = { bed: 0.24, food: 0.08, water: 0.08, basket: 0.24, plant: 1.1, lamp: 1.45, table: R.table.h };
+    const R = ROOM, hs = { bed: 0.24, food: 0.08, water: 0.08, basket: 0.24, plant: 1.3, lamp: 1.45, table: R.table.h };
     _furn = ['bed', 'food', 'water', 'basket', 'plant', 'lamp', 'table'].map(k => ({ k, x: R[k].x, z: R[k].z, r: R[k].r, h: hs[k] }));
   }
   return _furn;
@@ -50,6 +52,14 @@ export function pushOut(x, z, rad, skip = null) {
   const w = R.walk;
   return { x: Math.max(w.x0, Math.min(w.x1, x)), z: Math.max(w.z0, Math.min(w.z1, z)) };
 }
+// The nearest open floor point to x, z (for things left on the floor, which must stay reachable).
+export function nearestFree(x, z, pad = 0.08) {
+  for (let i = 0; i < 400; i++) {
+    const r = 0.03 * Math.sqrt(i) * 1.6, an = i * 2.39996, px = x + Math.cos(an) * r, pz = z + Math.sin(an) * r;
+    if (freeSpot(px, pz, pad)) return { x: px, z: pz };
+  }
+  return pushOut(x, z, pad);
+}
 const R_ = (a, b) => a + Math.random() * (b - a);
 // front: nearer the camera side; back: further back. others: [{x,z}] to keep clear of.
 export function randomSpot(tries = 14, { front = false, back = false, others = null, extra = null } = {}) {
@@ -61,7 +71,7 @@ export function randomSpot(tries = 14, { front = false, back = false, others = n
     if (!freeSpot(x, z, 0.14, extra)) continue;
     if (!others || !others.length) return { x, z };
     const d = Math.min(...others.map(o => Math.hypot(o.x - x, o.z - z)));
-    if (d > 0.6) return { x, z };
+    if (d > 0.9) return { x, z };
     if (d > bestD) { bestD = d; best = { x, z }; }
   }
   return best || { x: ROOM.center.x + R_(-0.3, 0.3), z: ROOM.center.z + R_(-0.2, 0.2) };

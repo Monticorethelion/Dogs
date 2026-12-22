@@ -9,7 +9,7 @@ import { W } from '../config.js';
 import { clamp, useItem } from '../state.js';
 import { ITEMS } from '../data/items.js';
 import { coatOf } from '../dog/proportions.js';
-import { ROOM, freeSpot, pushOut } from '../room3d/layout.js';
+import { ROOM, freeSpot, pushOut, onStage } from '../room3d/layout.js';
 import { jugMesh, bagMesh, boneMesh, brushMesh, spongeMesh, towelMesh, showerMesh, tubMesh, tuftGeometry, foamGeometry } from '../room3d/props.js';
 import { disposeTree } from '../room3d/kit.js';
 import { foodColor, goEat, goDrink } from './brain.js';
@@ -100,7 +100,7 @@ export function giveTreat(env, itemId) {
   // the dog comes right up to the front of the room, sits up and begs; the biscuit flies from your hand
   const g = env.planePoint({ x: W / 2 + 30, y: env.bottom() - 170 }, 0) || v3(0, 0, 0.9);
   let spot = pushOut(g.x, g.z, a.rad);
-  spot = env.nearSpot ? env.nearSpot(a, spot) : { x: clamp(spot.x, -1.0, 1.0), z: clamp(spot.z, -0.75, 0.8) }; // open floor, off the walls
+  spot = env.nearSpot ? env.nearSpot(a, spot) : onStage(spot.x, spot.z); // open floor, off the walls
   const bone = boneMesh(it.c1 || '#e8c08c'); env.scene.add(bone); bone.visible = false;
   const fly = { t: -1, from: new THREE.Vector3(), done: false };
   if (env.shot) env.shot('treat', a, { body: 'whole', fill: 0.56, fillW: 0.62, pitch: 0.3, until: x => !x.isDoing('treat') });
@@ -188,11 +188,11 @@ function setInst(im, i, pos, n, s) { _q.setFromUnitVectors(_up, n); _m.compose(p
 function stageSpot(a, r = 0.45) {
   // open floor near the dog: off the furniture, the floor cushions, the bowls' mat and the walls
   const extra = ROOM.cushions.map(c => ({ x: c.x, z: c.z, r: c.r + 0.1 })).concat([{ x: ROOM.food.x, z: (ROOM.food.z + ROOM.water.z) / 2, r: 0.45 }]);
-  const w = ROOM.walk, ok = (x, z) => freeSpot(x, z, r * 0.6, extra);
+  const ok = (x, z) => freeSpot(x, z, r * 0.6, extra);
   let best = null, bs = -1e9;
   for (let i = 0; i < 60; i++) {
     const rr = i ? 0.08 + (i % 8) * 0.1 : 0, an = i * 2.39996;
-    const x = clamp(a.x + Math.cos(an) * rr, w.x0 + 0.25, w.x1 - 0.25), z = clamp(a.z + Math.sin(an) * rr, w.z0 + 0.3, w.z1 - 0.2);
+    const { x, z } = onStage(a.x + Math.cos(an) * rr, a.z + Math.sin(an) * rr);
     if (!ok(x, z)) continue;
     const sc = -Math.hypot(x - a.x, z - a.z) - Math.abs(x) * 0.15;
     if (sc > bs) { bs = sc; best = { x, z }; }
