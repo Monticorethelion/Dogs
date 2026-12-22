@@ -123,6 +123,16 @@ export function wayRound(x, z, tx, tz, len, memo, { skip = null, extra = null } 
   }
   return { x: nx, z: nz };
 }
+// Where a dog this long should stand to pick something up at x, z: nose on it, body clear of everything, not far from fx, fz.
+export function reachSpot(x, z, fx, fz, len) {
+  let best = null, bs = 1e9; const nose = len * 0.52, a0 = Math.atan2(x - fx, z - fz);
+  for (let i = 0; i < 24; i++) {
+    const off = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12, h = a0 + off, sx = x - Math.sin(h) * nose, sz = z - Math.cos(h) * nose, p = bodyPush(sx, sz, h, len);
+    const sc = Math.hypot(p.x, p.z) * 12 + Math.abs(off) * 0.25;
+    if (sc < bs) { bs = sc; best = { x: sx + p.x, z: sz + p.z, face: h, miss: Math.hypot(p.x, p.z) }; // miss: how far the nose stays from it }
+  }
+  return best;
+}
 // Lying down at x, z: the heading nearest `want` that keeps the whole body off the furniture and walls.
 export function restHeading(x, z, len, want, opts) {
   let best = want, bs = 1e9;

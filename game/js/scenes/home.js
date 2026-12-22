@@ -1102,6 +1102,7 @@ export const home = {
     let worst = 0;
     // 1) look ahead: a walking dog curves around anyone in its path (sleepers get a wider berth)
     for (const p of list) {
+      p.swerveT = 0;
       if (!p.moving || p.noFloorClamp) continue;
       const hx = Math.sin(p.heading), hz = Math.cos(p.heading);
       for (const q of this.list) {
@@ -1113,14 +1114,18 @@ export const home = {
         if (Math.abs(side) >= clear) continue;
         const goal = p.cur && p.cur.type === 'goto' ? p.cur : null;
         if (goal && Math.hypot(goal.x - q.x, goal.z - q.z) < q.rad * 0.5) continue; // walking up to that dog on purpose
-        const dir = side > 0 ? -1 : 1, k = (clear - Math.abs(side)) * (1 - ahead / look) * Math.max(0.6, p.speed * 3) * dt * 3;
-        p.x += hz * dir * k; p.z -= hx * dir * k;
+        let dir = side > 0 ? -1 : 1; // the free side, unless furniture or a wall is there
+        const shut = sd => { const h = p.heading + sd * 0.8, o = bodyPush(p.x + Math.sin(h) * 0.35, p.z + Math.cos(h) * 0.35, h, p.len, { skip: solidSkip(p) }); return Math.hypot(o.x, o.z) > 0.03; };
+        if (shut(dir) && !shut(-dir)) dir = -dir;
+        const near = 1 - ahead / look, over = clear - Math.abs(side);
+        p.swerveT = clamp(p.swerveT + dir * Math.atan2(over, Math.max(0.15, ahead - q.rad)) * Math.min(1, near * 2), -1.2, 1.2); // it turns to go round, it does not slide
+        const k = Math.min(over, near * 0.3 * dt); p.x += hz * dir * k; p.z -= hx * dir * k;
       }
     }
     // 2) hard separation
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
       const p = list[i], q = list[j], fp = !pinned(p), fq = !pinned(q);
-      const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001, need = p.rad + q.rad;
+      const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001, need = (p.rad + q.rad) * (Math.max(p.stuck, q.stuck) > 0.5 ? 0.6 : 1);
       if (d >= need) continue;
       worst = Math.max(worst, 1 - d / need);
       let wp = fp && fq ? 0.5 : fp ? 1 : fq ? 0 : 0.5; if (fp && fq && p.moving !== q.moving) wp = p.moving ? 0.8 : 0.2;
@@ -1128,7 +1133,7 @@ export const home = {
         const pk = p.pose === 'sleep' || p.isDoing('held') || p.isDoing('near') ? 3 : p.noFloorClamp ? 2 : 1, qk = q.pose === 'sleep' || q.isDoing('held') || q.isDoing('near') ? 3 : q.noFloorClamp ? 2 : 1;
         wp = pk > qk ? 0 : pk < qk ? 1 : 0.5; if (p.noFloorClamp && q.noFloorClamp) continue;
       }
-      const amt = Math.min(need - d, 1.6 * dt + (need - d) * 0.3);
+      const amt = Math.min(need - d, Math.min(0.25 + (need - d) * 7, 1.3) * dt); // eased apart at a walking pace, never in one jerk
       p.x -= dx / d * amt * wp; p.z -= dz / d * amt * wp; q.x += dx / d * amt * (1 - wp); q.z += dz / d * amt * (1 - wp);
     }
     this.overlapNow = worst; if (this.mode === 'room') this.maxOverlap = Math.max(this.maxOverlap, worst);
@@ -1150,7 +1155,10 @@ export const home = {
       // the whole body, nose to hips, stays out of the furniture and the walls (also on the way to a bowl or to you)
       if (!a.noFloorClamp && !a.isDoing('held') && (!pinned(a) || (a.moving && a.cur && a.cur.noAvoid))) {
         const p = bodyPush(a.x, a.z, a.heading, a.len, { skip: solidSkip(a) }), d = Math.hypot(p.x, p.z);
-        if (d > 1e-4) { const k = Math.min(1, (Math.min(d * 14, 2.6) + 0.3) * dt / d); a.x += p.x * k; a.z += p.z * k; }
+        if (d > 1e-4) { const k = Math.min(1, (Math.min(d * 14, 2.6) + 0.3) * dt / d); a.x += p.x * k; a.z += p.z * k;
+          const against = -(p.x * Math.sin(a.heading) + p.z * Math.cos(a.heading)) / d; // running into something slows it down
+          if (a.moving && against > 0.2) a.speed *= 1 - Math.min(0.8, against * d * 14);
+        }
       }
       if (pinned(a)) continue;
       if (this.mode === 'bath') { const T = ROOM.tub, dx = a.x - T.x, dz = a.z - T.z, d = Math.hypot(dx, dz), need = 0.55 + a.rad; if (d < need) { a.x = T.x + dx / (d || 1) * need; a.z = T.z + dz / (d || 1) * need; } }

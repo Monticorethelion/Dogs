@@ -48,7 +48,7 @@ export class Actor3D {
     this.lookOverride = null; this.lookOverrideT = 0;
     this.carry = null; this.carryMesh = null; this.carryLoose = false;
     this._act = null; this._expr = null; this._wag = -1; this._dirty = -1; this.lastLook = null;
-    this.noFloorClamp = false;
+    this.noFloorClamp = false; this.swerve = 0; this.swerveT = 0; this.stuck = 0; this._px = x; this._pz = z;
     this.sync(0);
   }
   get h() { return this.d3.height || 0.3; }
@@ -128,16 +128,22 @@ export class Actor3D {
         const sp = this.walkSpeed * (run ? 2.6 : 1) * (t.speedMul || 1) * (n.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
         const stop = typeof t.stop === 'function' ? t.stop(this) : (t.stop ?? 0.06);
         if (d > stop) {
-          const want = Math.atan2(dx, dz), diff = wrap(want - this.heading);
+          this.swerve += ((d > 0.25 ? this.swerveT : 0) - this.swerve) * Math.min(1, dt * 8); // bending round another dog (home.js steer)
+          const want = Math.atan2(dx, dz) + this.swerve, diff = wrap(want - this.heading);
           this.heading += clamp(diff, -7 * dt, 7 * dt);
-          const align = Math.max(0.15, Math.cos(diff));
+          // it goes where it is facing: turning round first, then curving in, instead of sliding sideways
+          const left = wrap(want - this.heading), align = d < 0.12 ? Math.max(0.3, Math.cos(left)) : Math.max(0, Math.cos(left)) ** 2;
+          const dir = d < 0.12 ? want : this.heading + clamp(left, -0.2, 0.2);
           this.speed = Math.min(sp, this.speed + sp * 3 * dt, Math.max(0.15, d * 3));
           const step = Math.min(dw, this.speed * align * dt);
-          this.x += dx / dw * step; this.z += dz / dw * step;
+          this.x += Math.sin(dir) * step; this.z += Math.cos(dir) * step;
           this.moving = true;
+          // blocked (usually by another dog): it squeezes past (home.js steer), and a dog that was only strolling thinks of something else
+          this.stuck = Math.max(0, this.stuck + (Math.hypot(this.x - this._px, this.z - this._pz) < sp * dt * 0.25 && Math.abs(left) < 1 ? dt : -dt * 2)); this._px = this.x; this._pz = this.z;
+          if (this.stuck > 1.5 && t.type === 'goto' && !t.tag && !t.noAvoid) t.done = true;
           if (t.type === 'goto' && t.age > (t.giveUp ??= Math.max(12, d / sp * 1.8 + 4))) t.done = true; // stuck: long enough for a slow puppy to cross the whole room
         } else {
-          this.speed = 0;
+          this.speed = 0; this.stuck = 0;
           if (t.type === 'goto') t.done = true;
           else pose = t.waitPose || 'stand';
           if (t.face != null) faceT = this.faceAngle(t.face, world);

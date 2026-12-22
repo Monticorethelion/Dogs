@@ -166,6 +166,27 @@ async function care(id) {
   report(id, 'saved messes clear of furniture', old, old.every(d => d > 0));
   report(id, 'console errors', errors, !errors.length); await page.close();
 }
-await Promise.all(Object.keys(PACKS).flatMap(id => [life(id), care(id)]));
+// a ball that rolls into an awkward corner, with everybody chasing: caught without diving through things or being yanked about
+async function corners(id) {
+  const { page, errors } = await open(PACKS[id]);
+  for (const [name, x, z] of [['behind the basket', 2.15, -2], ['plant and basket gap', 1.5, -1.95], ['beside the bed', -1.05, -1.95], ['lamp corner', -1.9, -1.05], ['behind the table', 2.2, 1.1], ['front corner', -2.1, 2]]) {
+    const r = await page.evaluate(([x, z]) => {
+      const h = window.__game.scene; h.setMode('room'); h.overview(); h.list.forEach((o, i) => { o.release(); o.dog.needs.energy = 90; o.x = -0.6 + i * 0.8; o.z = 0.4; }); window.__step(1);
+      h.setMode('throw', 'ball'); window.__step(1); h.debugThrow(0.5, 0); const c = h.ctrl; c.pos.set(x, 0.3, z); c.vel.set(0, 0, 0);
+      let t = 0, deep = 0, what = null, yank = 0, was = null, skid = 0, caught = 0;
+      const back = window.__step(30, () => {
+        t += 0.05; if (!caught && c.state === 'carried') caught = t;
+        for (const a of h.list) { const p = window.__deep(a); if (p.worst > deep) { deep = p.worst; what = p.what; } }
+        const now = h.list.map(a => [a.x, a.z, a.heading]);
+        if (was) now.forEach((n, i) => { const s = Math.abs((n[0] - was[i][0]) * Math.cos(n[2]) - (n[1] - was[i][1]) * Math.sin(n[2])) / 0.05; yank = Math.max(yank, s); if (s > 0.3) skid += 0.05; });
+        was = now; return !!c.offering;
+      });
+      return { caught: +caught.toFixed(1), back: !!back, inCm: Math.round(deep * 100), what, sidewaysMax: +yank.toFixed(2), sidewaysSecs: +skid.toFixed(1) };
+    }, [x, z]);
+    report(id, 'fetch ' + name, r, r.back && r.inCm < 12);
+  }
+  report(id, 'console errors', errors, !errors.length); await page.close();
+}
+await Promise.all([...Object.keys(PACKS).flatMap(id => [life(id), care(id)]), corners('big3')]);
 await browser.close(); server.close();
 console.log(bad ? `\n${bad} problem(s)` : '\nall good'); process.exit(bad ? 1 : 0);
