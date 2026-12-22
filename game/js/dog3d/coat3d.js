@@ -141,7 +141,7 @@ export function ballMaterial(iris, cloud) {
   float fib = 0.5 + 0.5 * sin(an * 23.0 + sin(an * 9.0) * 2.0);
   vec3 ir = uIris * (0.65 + 0.35 * fib * smoothstep(0.35, 0.6, r)) * mix(0.8, 2.3, smoothstep(0.45, -0.75, d.y)) * uIrisK;   // brighter below, as light falls through
   ir = mix(ir, uIris * 0.12, smoothstep(0.86, 1.06, r));
-  vec3 white = mix(vec3(0.46, 0.41, 0.38), vec3(0.12, 0.07, 0.06), smoothstep(1.08, 1.3, r));
+  vec3 white = mix(vec3(0.46, 0.41, 0.38), vec3(0.12, 0.07, 0.06), smoothstep(1.22, 1.5, r));
   vec3 c = mix(ir, white, smoothstep(1.08 - aa, 1.08 + aa, r));
   c = mix(vec3(0.004), c, smoothstep(0.45 - aa, 0.47 + aa, r));
   c = mix(c, vec3(0.45, 0.52, 0.58), uCloud * 0.35 * smoothstep(0.7, 0.1, r));
@@ -155,6 +155,6 @@ export function ballMaterial(iris, cloud) {
   outgoingLight = outgoingLight * 0.9 + vec3(1.0, 0.98, 0.95) * s1 * 0.95 + vec3(0.8, 0.85, 0.9) * s2 * 0.35;
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'coat3d-eye-4';
+  m.customProgramCacheKey = () => 'coat3d-eye-5';
   return { material: m, uniforms: u, release() { m.dispose(); } };
 }

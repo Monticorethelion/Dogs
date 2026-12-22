@@ -194,7 +194,7 @@ const POSES = {
     for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + c.lgF * 0.95; l.x *= 1.05; l.y = restLeg(c, i)[1] * 0.9; l.pt = 0.15; }
     for (const i of [2, 3]) {
       const l = P.legs[i], r = restLeg(c, i);
-      l.z = r[2] + (L.sculpt ? 0.56 : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.75 : 1.75); l.hk = 1.45; l.y = r[1] * 1.1; l.pt = L.sculpt ? 0 : 0.3;
+      l.z = r[2] + (L.sculpt ? 0.56 : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.45 + 0.25 * c.D.pp : 1.75); l.hk = 1.45; l.y = r[1] * 1.1; l.pt = L.sculpt ? 0 : 0.3;
     }
     P.neckP = -th * 0.4 + 0.08; P.headP = -0.05;
     P.tailUp += th - 0.35; P.tailSide += 0.5;
@@ -254,7 +254,7 @@ const POSES = {
       setLegBody(c, P, i, [s * (0.2 * h + 0.03 * h * tw), lgF * (0.32 + 0.15 * tw), lgF * (0.38 + 0.2 * tw)], { flat: 0, pt: -0.7 - 0.5 * tw, hk: 0.95 - 0.3 * tw });
     }
     // head rolls toward the side the belly faces, so face and belly are seen together (upside-down grin)
-    P.neckP = L.sculpt ? -0.62 : -0.2; P.headP = L.sculpt ? 0.10 : -0.25; P.neckY = -0.35; P.headY = -0.3; P.headR = 0.6;
+    P.neckP = L.sculpt ? -0.50 : -0.2; P.headP = L.sculpt ? 0.10 : -0.25; P.neckY = -0.35; P.headY = -0.3; P.headR = 0.6;
     P.tailUp = -0.35; P.tailCurl *= 0.25; P.tailSide = 0.7;
     P.earUp = -0.35;
     P.jaw = 0.3; P.tongue = 0.45; P.droop = -0.35;
