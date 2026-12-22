@@ -148,13 +148,13 @@ export function createAdopt(dog, now) {
     s.stroke(o.petting ? o.ptr : null); d3.setExpression(o.expression); d3.setWag(o.wag); d3.lookAt(o.look ? s.toward(o.look, 0.8, o.petting ? 0.55 : 0.4) : s.eye());
   };
   // the new collar floats above it until you tap it, then settles round its neck: s.collar({ show, x, y, u: 0 floating .. 1 on })
-  const R = d3.height * 0.21, ck = kit(); ck.add(new THREE.TorusGeometry(R, R * 0.2, 12, 36), '#d84a3a', { r: [Math.PI / 2, 0, 0] });
+  const R = d3.height * 0.21, ck = kit(); ck.add(new THREE.TorusGeometry(R, R * 0.14, 12, 36), '#d84a3a', { r: [Math.PI / 2, 0, 0] });
   ck.add(new THREE.CylinderGeometry(R * 0.3, R * 0.3, R * 0.08, 20), '#f2c14e', { p: [0, -R * 0.42, R * 1.12], r: [Math.PI / 2, 0, 0] });
   const band = ck.mesh(vcMat({ roughness: 0.5 })); band.visible = false; s.scene.add(band); s.extra.push({ dispose: () => disposeTree(band) });
   s.collar = o => {
     band.visible = o.show; if (!o.show) return;
     const f = s.ahead(o, s.camera.position.distanceTo(d3.anchor('collar', _w2))), nk = d3.anchor('collar', _w2); nk.z -= R * 0.9;
-    band.position.lerpVectors(f, nk, o.u); band.rotation.set(lerp(0.5, 0.25, o.u), Math.sin(s.t * 1.6) * 0.35 * (1 - o.u), 0); band.scale.setScalar(lerp(0.95, 1.05, o.u));
+    band.position.lerpVectors(f, nk, o.u); band.rotation.set(lerp(0.5, 0.25, o.u), Math.sin(s.t * 1.6) * 0.35 * (1 - o.u), 0); band.scale.setScalar(lerp(0.95, 0.9, o.u));
   };
   s.wearCollar = () => { delete s.dopt.accessory; }; // from now on it wears what the save says (the red collar)
   return s;
@@ -181,7 +181,7 @@ export function createGoHome(dog, fam, now) {
   const n = fam.members.length; let hi = fam.members.findIndex(m => m.age === 'kid'); if (hi < 0) hi = 0;
   const ppl = fam.members.map(makeMember), gap = Math.min(0.62, 2.0 / Math.max(1, n));
   const others = ppl.map((_, i) => i).filter(i => i !== hi);
-  const hug = { x: 0.02, z: 1.35 }, tiny = s.hh < 0.4 && ppl[hi].s > 0.8, dogHug = { x: hug.x + 0.3 + L * 0.2 + (tiny ? 0.06 : 0), z: hug.z + (tiny ? 0.42 : 0.2) }; // side by side, half turned to you: both faces show
+  const hug = { x: 0.02, z: 1.35 }, tiny = s.hh < 0.4 && ppl[hi].s > 0.8, dogHug = { x: hug.x + 0.3 * Math.min(1, ppl[hi].s * 1.05) + L * 0.17 + (tiny ? 0.06 : 0), z: hug.z + (tiny ? 0.42 : 0.2) }; // side by side, half turned to you: both faces show
   const spot = ppl.map((_, i) => i === hi ? { x: hug.x - 0.1, z: 0.95 } : { x: (others.indexOf(i) - (others.length - 1) / 2) * gap - 0.1, z: 0.35 });
   ppl.forEach((p, i) => { p.root.position.set(spot[i].x, 0, spot[i].z); p.yaw = 0; p.root.traverse(o => { if (o.isSkinnedMesh) o.castShadow = true; }); s.scene.add(p.root); s.extra.push(p); });
   const pets = fam.pets.slice(0, 2).map((kind, i) => { const p = makePet(kind, i); p.root.position.set(win.x + 0.6 + i * 0.35, 0, door.z + 0.9); s.scene.add(p.root); s.extra.push(p); return p; });

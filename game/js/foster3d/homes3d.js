@@ -93,7 +93,7 @@ export function makeHome(kind = 'house', { live = true } = {}) {
   hall.add(new THREE.CylinderGeometry(0.03, 0.045, 0.16, 12), '#5fa39a', { p: [tx, y0 + 0.72, hz] }); hall.add(new THREE.CylinderGeometry(0.07, 0.12, 0.17, 16), '#fff3c4', { p: [tx, y0 + 0.88, hz] });
   hall.add(new THREE.BoxGeometry(DW * 0.66, 0.012, 1.3), '#c9604c', { p: [dx, y0 + 0.008, zf - 0.8] }); hall.add(new THREE.BoxGeometry(DW * 0.5, 0.014, 1.2), '#e79a72', { p: [dx, y0 + 0.009, zf - 0.8] });
   // the lit room behind the key window
-  hall.add(new THREE.PlaneGeometry(key.w + 1.4, key.h + 1.2), '#ffc976', { p: [key.x, key.y, zf - 1.3] });
+  hall.add(new THREE.PlaneGeometry(key.w + 1.4, key.h + 1.2), '#eda24e', { p: [key.x, key.y, zf - 1.3] });
   hall.add(new THREE.BoxGeometry(0.4, 0.3, 0.03), '#e58f6a', { p: [key.x + 0.12, key.y + 0.22, zf - 1.27] });
   const shell = k.mesh(vcMat({ roughness: 0.9 })); shell.name = 'home'; group.add(shell);
   const hallMesh = hall.mesh(new THREE.MeshBasicMaterial({ vertexColors: true }), { cast: false, receive: false }); group.add(hallMesh);

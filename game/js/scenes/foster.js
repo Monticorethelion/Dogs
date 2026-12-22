@@ -805,7 +805,7 @@ export const foster = {
     const v = this.onStage('home', nw => createGoHome(dog, fam, nw), (q, dt) => q.sync({ t, waveAt: fw.waveAt, closedAt: fw.closedAt, winAt: fw.winAt, lookBack: S.t - fw.lookBackT < 1.1 }, dt));
     const T = v.T, hugName = fam.members[v.hi].n || 'everyone', allIn = fw.closedAt != null, head = v.at('head');
     if (v.dogIn && !fw.dogIn) { fw.dogIn = true; fw.closedAt = t + 0.1; sfx('bark', { size: 0.4, vol: 0.35 }); }
-    if (t >= T.dogAt && !fw.whined) { fw.whined = true; sfx('whine', { vol: 0.5, size: 0.5 }); }
+    if (t >= T.dogAt + 0.5 && !fw.whined) { fw.whined = true; sfx('whine', { vol: 0.5, size: 0.5 }); }
     if (t >= T.HUG && !S.hearted) { S.hearted = true; S.fx.burst(head.x, head.y - 30, 16, 'heart', { size: 26 }); sfx('bark', { size: 0.5, variant: 'arf', count: 2 }); }
     if (t > T.HUG && t < T.dogStart && Math.random() < 0.05) S.fx.burst(head.x + (Math.random() - 0.5) * 80, head.y - 30, 1, 'heart', { size: 18, speed: 80 });
     if (fw.winAt != null) { // its face pops up at the lit window
@@ -825,7 +825,7 @@ export const foster = {
     }
     // ---- banner + caption ----
     const pop = Math.min(1, fw.phaseT * 3);
-    const atDoor = t >= T.dogAt && !fw.dogIn;
+    const atDoor = t >= T.dogAt + 0.5 && !fw.dogIn;
     ctx.save(); ctx.translate(W / 2, 66); ctx.scale(pop, pop);
     panel(ctx, -205, -36, 410, 72, { fill: allIn ? PAL.sage : PAL.coral, r: 36 });
     text(ctx, allIn ? `${dog.name} is home.` : `Goodbye, ${dog.name}!`, 0, 2, { size: 32, color: PAL.white, stroke: { color: PAL.cocoa, width: 5 }, maxWidth: 380 });
