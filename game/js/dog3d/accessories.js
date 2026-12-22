@@ -46,6 +46,8 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
     if (!it || it.kind !== 'accessory') continue;
     if (it.slot === 'head') headItems.push(it); else neckItems.push(it);
   }
+  // ---------- special-needs gear (opts.gear: the foster centre's portraits and ceremonies) ----------
+  if (opts.gear && dog.need) needGear(dog.need, { L, at, mat, geo, rest: model.rest });
   // ---------- neck ----------
   const C = L.collar;
   const axis = new THREE.Vector3(...C.axis);
@@ -309,4 +311,40 @@ function sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, tex) {
   const mesh = new THREE.SkinnedMesh(g, m);
   mesh.bind(skeleton, bindMatrix); mesh.castShadow = true; mesh.frustumCulled = false;
   return mesh;
+}
+
+// Glasses, an eye patch, a clear recovery cone or a wheel cart, fitted to this dog's own head and hips.
+function needGear(need, { L, at, mat, geo, rest }) {
+  const hR = L.hR, [e0, e1] = L.eyes.map(e => new THREE.Vector3(...e.c));
+  const Z = new THREE.Vector3(0, 0, 1), fwd = (e) => new THREE.Quaternion().setFromUnitVectors(Z, new THREE.Vector3(...e.f).normalize());
+  if (need === 'glasses') {
+    const frame = mat('#3b2a22', { rough: 0.5 }), r = hR * 0.36;
+    L.eyes.forEach((e, i) => {
+      const m = new THREE.Mesh(geo(new THREE.TorusGeometry(r, hR * 0.045, 6, 20)), frame), f = new THREE.Vector3(...e.f).normalize();
+      m.quaternion.copy(fwd(e)); at('head', m, (i ? e1 : e0).clone().addScaledVector(f, hR * 0.3).toArray());
+    });
+    const a = e0.clone().addScaledVector(new THREE.Vector3(...L.eyes[0].f).normalize(), hR * 0.32), b = e1.clone().addScaledVector(new THREE.Vector3(...L.eyes[1].f).normalize(), hR * 0.32);
+    const d = Math.max(hR * 0.1, a.distanceTo(b) - r * 1.8), br = new THREE.Mesh(geo(new THREE.CylinderGeometry(hR * 0.04, hR * 0.04, d, 6)), frame);
+    br.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); at('head', br, a.add(b).multiplyScalar(0.5).toArray());
+  } else if (need === 'patch') {
+    const e = L.eyes[0], m = new THREE.Mesh(geo(new THREE.SphereGeometry(hR * 0.34, 14, 10)), mat('#3b2a22')); m.scale.set(1, 0.9, 0.35);
+    m.quaternion.copy(fwd(e)); at('head', m, e0.clone().addScaledVector(new THREE.Vector3(...e.f).normalize(), hR * 0.12).toArray());
+  } else if (need === 'cone') {
+    const c = L.collar, len = hR * 2.1, g = geo(new THREE.CylinderGeometry(hR * 1.95, c.r * 1.15, len, 26, 1, true));
+    const m = new THREE.Mesh(g, mat('#dff0fb', { rough: 0.25, side: THREE.DoubleSide })); m.material.transparent = true; m.material.opacity = 0.34; m.material.depthWrite = false;
+    const rim = new THREE.Mesh(geo(new THREE.TorusGeometry(hR * 1.95, hR * 0.04, 6, 30)), mat('#8fb6d0'));
+    const dir = new THREE.Vector3(...L.Mt).sub(new THREE.Vector3(...c.c)).normalize(), base = new THREE.Vector3(...c.c);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); rim.quaternion.setFromUnitVectors(Z, dir);
+    at('head', m, base.clone().addScaledVector(dir, len / 2).toArray()); at('head', rim, base.addScaledVector(dir, len).toArray());
+  } else if (need === 'cart') {
+    const p = rest.pelvis, r = Math.max(0.05, p[1] * 0.5), w = L.rRx * 1.35, bar = mat('#5ec2e8', { rough: 0.5 }), tyre = mat('#3b3b44'), hub = mat('#cfd6dd', { rough: 0.4 });
+    for (const sx of [-1, 1]) {
+      const t = new THREE.Mesh(geo(new THREE.TorusGeometry(r * 0.84, r * 0.17, 8, 22)), tyre), h = new THREE.Mesh(geo(new THREE.CylinderGeometry(r * 0.72, r * 0.72, r * 0.1, 18)), hub);
+      t.rotation.y = Math.PI / 2; h.rotation.z = Math.PI / 2;
+      at('pelvis', t, [sx * (w + r * 0.2), r, p[2]]); at('pelvis', h, [sx * (w + r * 0.2), r, p[2]]);
+      const len = L.zC - p[2], b = new THREE.Mesh(geo(new THREE.CylinderGeometry(r * 0.09, r * 0.09, len, 6)), bar); b.rotation.x = Math.PI / 2;
+      at('pelvis', b, [sx * w, p[1] * 0.92, p[2] + len / 2]);
+      const post = new THREE.Mesh(geo(new THREE.CylinderGeometry(r * 0.09, r * 0.09, p[1] * 0.92 - r, 6)), bar); at('pelvis', post, [sx * w, (p[1] * 0.92 + r) / 2, p[2]]);
+    }
+  }
 }

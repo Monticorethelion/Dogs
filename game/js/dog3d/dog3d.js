@@ -34,7 +34,7 @@
 // ADDITIONS (optional, backwards compatible):
 //   createDog3D(dog, { now, lod = 0 | 1, idle = true, accessory, headwear, shadows = true })
 //      lod 1 = lighter mesh (~60% triangles) for crowds / far dogs. accessory/headwear override the dog's worn items
-//      (null = none). idle = personality-driven idle fidgets while standing still (glance, sniff, sit, scratch, yawn...).
+//      (null = none). gear = true also shows special-needs gear (glasses, patch, cone, wheel cart). idle = personality-driven idle fidgets while standing still (glance, sniff, sit, scratch, yawn...).
 //   d3.setIdle(bool)               turn idle fidgets on/off (e.g. during scripted moments)
 //   d3.setLod(0|1)                 rebuild at another detail level
 //   d3.chew(0..1)                  jaw chewing amount (eating from the hand)
@@ -412,7 +412,7 @@ export function createDog3D(dog, opts = {}) {
     anc('pawL', 'pawL', L.front[0].Pc); anc('pawR', 'pawR', L.front[1].Pc);
     anc('pawHL', 'pawHL', L.hind[0].Pc); anc('pawHR', 'pawHR', L.hind[1].Pc);
     // accessories
-    const acc = buildAccessories(dog, M, bones, skeleton, body.bindMatrix, { accessory: opts.accessory, headwear: opts.headwear, parent: root });
+    const acc = buildAccessories(dog, M, bones, skeleton, body.bindMatrix, { accessory: opts.accessory, headwear: opts.headwear, gear: opts.gear, parent: root });
     inst = { D, entry, M, bones, skeleton, body, eyes, hl, eyeM, rig, proxies, anchors, anchorRest, acc, worn: wornKey(), coatKey: D.key, floor: floorSamples(M), tcol: tailColliders(M, D, rig) };
     if (!animator) { animator = new Animator(D, L, rest, dog.personality); face = new Face(animator.pers, D); }
     else { animator.setLayout(D, L, rest); face.D = D; }

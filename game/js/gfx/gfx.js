@@ -4,6 +4,7 @@
 //
 //   import { gfx, THREE } from '../gfx/gfx.js';
 //   gfx.use({ scene, camera, update(dt) {...} })   // update optional, runs just before render
+//      (a view may bring render(renderer) to draw its own viewports instead of one full-screen scene)
 //   gfx.use(null)                                   // stop 3D (canvas hidden). game.go() does this automatically.
 //   gfx.ray(p) -> THREE.Raycaster for a logical point p {x,y} (same coords as onDown/onMove)
 //   gfx.pick(p, objects, recursive = true) -> intersections (closest first)
@@ -81,7 +82,8 @@ export const gfx = {
     if (v.update) v.update(dt);
     const cam = v.camera;
     if (cam.isPerspectiveCamera && Math.abs(cam.aspect - this.aspect) > 1e-4) { cam.aspect = this.aspect; cam.updateProjectionMatrix(); }
-    this.renderer.render(v.scene, cam);
+    if (v.render) v.render(this.renderer); // a view that draws several little windows itself (foster centre cards)
+    else this.renderer.render(v.scene, cam);
     const info = this.renderer.info.render;
     this.stats.calls = info.calls; this.stats.tris = info.triangles;
   },
