@@ -12,6 +12,7 @@ const _bw = V(), _bx = V(), _bq = Q();
 const _a = V(), _b = V(), _c = V(), _d = V(), _t = V(), _h = V(), _p = V(), _x = V(), _y = V();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const LEGS = ['L', 'R', 'L', 'R']; // FL FR HL HR
 
 export class Rig {
@@ -112,6 +113,7 @@ export class Rig {
       bs[E.brow].position.copy(rp[E.brow]).add(_t.set(0, bu * this.L.re * 0.32, 0));
       bs[E.brow].quaternion.setFromAxisAngle(_y.fromArray(e.f), -side * P.browIn * 0.42);
     }
+    if (this.L.sculpt) this.applyLids(P);
     // ears
     this.applyEars(P, S);
     // tail
@@ -120,6 +122,25 @@ export class Rig {
     this.fk();
     for (let i = 0; i < 4; i++) this.solveLeg(i, P.legs[i], P);
     this.fk(); // leg bones changed: keep model matrices current (ground contact, anchors)
+  }
+
+  // Sculpted dogs have real eyelids: shells that turn about the line through the corners of the eye.
+  // up 0 open .. 1 shut, down 0 .. 1 raised (a happy squint); returns the two turns in radians
+  lidTurn(up, down) {
+    const off = (1 - (this.L.lidOpen ?? 1)) * 0.5, lo = -0.80 + off + 0.60 * clamp01(down), hi = 1.0 - off;
+    return [hi + (lo - 0.05 - hi) * Math.max(-0.12, Math.min(1, up)) - 1.0, lo + 0.80];
+  }
+  lidEdge(up, down) { return Math.sin(1.0 + this.lidTurn(up, down)[0]); }
+  applyLids(P) {
+    for (const [k, E] of this.eyes.entries()) {
+      const [u, d] = this.lidTurn(k ? P.lidUR : P.lidUL, k ? P.lidDR : P.lidDL);
+      _x.fromArray(E.e.x);
+      this.bones[E.up].quaternion.setFromAxisAngle(_x, -u); this.bones[E.dn].quaternion.setFromAxisAngle(_x, -d);
+      _e.set(-P.eyeP, P.eyeY, 0, 'YXZ'); this.bones[E.eye].quaternion.setFromEuler(_e);
+      // a shut eye lies flatter in the face
+      const s = clamp01(((k ? P.lidUR : P.lidUL) - 0.45) / 0.5), in_ = this.L.re * 0.30 * s * s * (3 - 2 * s);
+      for (const i of [E.up, E.dn, E.eye]) this.bones[i].position.copy(this.restPos[i]).addScaledVector(_y.fromArray(E.e.f), -in_);
+    }
   }
 
   applyEars(P, S) {
