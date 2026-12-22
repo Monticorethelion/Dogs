@@ -17,7 +17,7 @@ export const EXPR = {
   blissful: { lidU: 0.98, lidD: 0.75, brow: 0.3, browIn: 0, jaw: 0.06, tongue: 0.5, ear: -0.35, wag: 0.9, tail: 0.25, tilt: 0.08, headP: 0, lip: 1, neck: 0 },
 };
 // the sculpted dogs have a mouth that can really smile: happy is a softly open mouth
-const SCULPT = { happy: { ...EXPR.happy, jaw: 0.32, tongue: 0.9, lidD: 0.36 } };
+const SCULPT = { neutral: { ...EXPR.neutral, lip: 0.4 }, happy: { ...EXPR.happy, jaw: 0.32, tongue: 0.9, lidD: 0.36 } };
 const KEYS = ['lidU', 'lidD', 'brow', 'browIn', 'jaw', 'tongue', 'ear', 'wag', 'tail', 'tilt', 'headP', 'asym', 'lip', 'neck', 'bounce', 'nod'];
 
 export class Face {

@@ -86,7 +86,7 @@ export function buildSculpt(D0) {
   const plain = D.pattern === 'solid', dark = pal.dark, tags = H.tags, MZ = tags.indexOf('muzzle'), CH = tags.indexOf('chin'), HD = tags.indexOf('head'), CK = tags.indexOf('cheek');
   const light = plain ? mixc(pal.base, dark ? [0.36, 0.29, 0.25] : [1, 0.965, 0.9], dark ? 0.35 : 0.62) : mixc(pal.base, [1, 1, 1], 0.12), deep = mixc(pal.base, dark ? [0.05, 0.035, 0.03] : [0.35, 0.2, 0.1], plain ? 0.3 : 0.28);
   const nose = choc ? [0.29, 0.17, 0.135] : [0.15, 0.128, 0.132];
-  const PARTS = [['inner', mixc([0.90, 0.74, 0.68], plain ? pal.base : pal.acc, dark ? 0.55 : 0.45), 0], ['pad', dark ? [0.16, 0.12, 0.115] : D0.g < 0.4 ? [0.55, 0.36, 0.35] : [0.27, 0.20, 0.195], 0.15], ['lip', dark ? [0.1, 0.075, 0.07] : [0.27, 0.18, 0.165], 0.2], ['rim', dark ? [0.085, 0.06, 0.055] : [0.16, 0.115, 0.10], 0.3], ['gum', [0.62, 0.27, 0.29], 0.7],
+  const PARTS = [['inner', mixc([0.90, 0.74, 0.68], plain ? pal.base : pal.acc, dark ? 0.55 : 0.45), 0], ['pad', dark ? [0.16, 0.12, 0.115] : D0.g < 0.4 ? [0.55, 0.36, 0.35] : [0.27, 0.20, 0.195], 0.15], ['lip', dark ? [0.1, 0.075, 0.07] : [0.33, 0.21, 0.19], 0.2], ['rim', dark ? [0.085, 0.06, 0.055] : [0.16, 0.115, 0.10], 0.3], ['gum', [0.62, 0.27, 0.29], 0.7],
     ['tongue', [0.88, 0.45, 0.48], 0.72], ['tooth', [0.96, 0.94, 0.87], 0.7], ['claw', mixc(dark ? [0.13, 0.1, 0.1] : [0.40, 0.33, 0.30], plain ? pal.base : pal.acc, dark ? 0.1 : 0.22), 0.4]];
   for (let i = 0; i < n; i++) {
     let c = mixc(pal.base, light, M.light[i] / 255); c = mixc(c, deep, M.dark[i] / 255);

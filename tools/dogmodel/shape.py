@@ -26,9 +26,9 @@ BREEDS = {
                       legF=1.34, legH=1.30, paw=1.26, ear='prick', noseS=.94, brow=.044, earL=.27, earW=.26, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70),
     },
     'lab': {
-        'adult': dict(H=.575, HL=.635, headY=1.145, headZ=.635, skW=.284, skH=.232, dome=.30, mL=.390, mW0=.168, mW1=.126, mD=.116, stop=1.05, brow=.054, lip=1.2, eyeSlant=-.12, eyeR=.071, eyeOpen=1.0,
+        'adult': dict(H=.575, HL=.660, headY=1.145, headZ=.635, skW=.284, skH=.232, dome=.30, mL=.390, mW0=.168, mW1=.126, mD=.116, stop=1.05, brow=.054, lip=1.2, eyeSlant=-.12, eyeR=.071, eyeOpen=1.0,
                       BL=1.0, neck0=.200, neck1=.152, stance=.134, chestW=.228, brisket=.445, elbow=.485, loinW=.158, loinD=.155, tuck=.575, rumpW=.166, legF=1.42, legH=1.36, paw=1.28,
-                      ear='flop', earL=.52, earW=.37, earX=.185, earY=.140, earZ=-.040, noseS=1.10, tail='otter', tailL=.62, tailR0=.088, tailR1=.034, tailFluff=.22, cheek=1.05),
+                      ear='flop', earL=.52, earW=.37, earX=.185, earY=.140, earZ=-.040, noseS=1.10, tail='otter', tailL=.62, tailR0=.090, tailR1=.052, tailFluff=.22, cheek=1.05),
     },
 }
 
@@ -46,11 +46,11 @@ def age_of(P, age):
     """default growth stages, relative to the breed's adult"""
     m = lambda k, f: P[k] * f
     if age == 'puppy':
-        return dict(H=m('H', .505), HL=.95, headY=1.13, headZ=.52, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .56, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .98),
-                    mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.07), eyeOpen=1.06, eyeSlant=P['eyeSlant'] - .12, noseS=.86, browY=.112, jawW=.96, jawL=.86,
+        return dict(H=m('H', .505), HL=.95, headY=1.13, headZ=.52, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .52, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .90),
+                    mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.07), eyeOpen=1.06, eyeSlant=P['eyeSlant'] - .05, noseS=.95, browY=.112, jawW=.96, jawL=.86,
                     neck0=.215, neck1=.200, chestW=.245, brisket=.335, BL=.84, loinW=.215, loinD=.195, tuck=.42, rumpW=.205, rumpD=.190, belly=1., elbow=.375, stance=.150, stanceH=.140,
                     legF=m('legF', 1.42), legH=m('legH', 1.32), paw=m('paw', 1.48), thigh=1.12, hockY=.215, cheek=1.0,
-                    earL=m('earL', .76 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.2), tailR1=m('tailR1', 1.15),
+                    earL=m('earL', .94 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.2), tailR1=m('tailR1', 1.15),
                     ruff=P['ruff'] * .7, britch=P['britch'] * .7, bodyFur=P['bodyFur'] + .012, legFur=.3, cheekFur=P['cheekFur'] * .9)
     if age == 'young':
         return dict(H=m('H', .86), HL=m('HL', 1.03), headY=P['headY'] + .02, mL=m('mL', .97), chestW=m('chestW', .84), brisket=P['brisket'] + .06, elbow=P['elbow'] + .035, loinW=m('loinW', .86), loinD=m('loinD', .88),
@@ -239,7 +239,7 @@ def _head(S, P, L):
     jb = ('jaw',)
     S.cap(op(hp(jw0 * .95, yj0 + .012, z(-.42))), op(hp(jw1 * .47, yj1 + .004, z(.63 * jl))), jd * 1.10 * HL, jd * .72 * HL, k=.035 * K, tag='chin', bones=('head', 'jaw'), t=(-.35, .15), group='jaw', sym=True)
     S.cap(op(hp(0, yj0 - .010, z(-.30))), op(hp(0, yj1 - .002, z(.68 * jl))), jw0 * .72 * HL, jd * .72 * HL, k=.03 * K, tag='chin', bones=('head', 'jaw'), t=(-.35, .15), group='jaw', sq=(0, 1, 0), f=.72)
-    S.ell(op(hp(0, yj1 + .006, z(.70 * jl))), h(jw1 * .84, jd * .60, .056), k=.03 * K, tag='chin', bones=jb, group='jaw')
+    S.ell(op(hp(0, yj1 + .006, z(.70 * jl))), h(jw1 * .74, jd * .80, .056), k=.03 * K, tag='chin', bones=jb, group='jaw')
     # the floor of the mouth, between the lower gums
     S.cap(op(hp(0, yj0 + .055, z(-.05))), op(hp(0, yj1 + .050, z(.55))), jw0 * .62 * HL, jw1 * .62 * HL, k=.008 * K, tag='gum', bones=jb, group='jaw', sub=True, sq=(0, 1, 0), f=.62)
 

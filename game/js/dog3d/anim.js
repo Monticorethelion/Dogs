@@ -179,7 +179,7 @@ const POSES = {
     for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + (sc ? -0.02 : 0.06) * c.h; }
     for (const i of [2, 3]) {
       const l = P.legs[i]; const r = restLeg(c, i);
-      l.z = r[2] + (sc ? 0.42 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.45 : 1.25); l.hk = 1.3; l.pt = 0.1;
+      l.z = r[2] + (sc ? 0.48 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.6 : 1.25); l.hk = 1.3; l.pt = sc ? 0 : 0.1;
     }
   },
   lie(c, P) {
@@ -194,7 +194,7 @@ const POSES = {
     for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + c.lgF * 0.95; l.x *= 1.05; l.y = restLeg(c, i)[1] * 0.9; l.pt = 0.15; }
     for (const i of [2, 3]) {
       const l = P.legs[i], r = restLeg(c, i);
-      l.z = r[2] + (L.sculpt ? 0.50 : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.6 : 1.75); l.hk = 1.45; l.y = r[1] * 1.1; l.pt = 0.3;
+      l.z = r[2] + (L.sculpt ? 0.56 : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.75 : 1.75); l.hk = 1.45; l.y = r[1] * 1.1; l.pt = L.sculpt ? 0 : 0.3;
     }
     P.neckP = -th * 0.4 + 0.08; P.headP = -0.05;
     P.tailUp += th - 0.35; P.tailSide += 0.5;
@@ -211,7 +211,7 @@ const POSES = {
     for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.03 : 0.12) * c.h; }
     P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
     P.tailSide = 1.3; P.tailUp -= 0.25;
-    if (c.L.sculpt) { P.tailUp = -0.75; P.tailCurl = 1.0; P.roll = 0.10; P.py -= 0.05 * c.h; P.pitch -= 0.20; P.arch = 0.10; P.neckY = 0.5; P.headY = 0.25; P.headR = -0.1; P.bend = 0.25; P.legs[0].x -= 0.02 * c.h; P.neckP += 0.34; for (const i of [0, 1]) P.legs[i].z -= 0.16 * c.lgF; }
+    if (c.L.sculpt) { P.tailUp = -0.75; P.tailCurl = 1.0; P.roll = 0.10; P.py -= 0.05 * c.h; P.pitch -= 0.20; P.arch = 0.10; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.neckP += 0.40; for (const i of [0, 1]) { P.legs[i].z -= 0.30 * c.lgF; P.legs[i].x += 0.05 * c.h; } }
     P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt && c.L.earType === 'prick' ? -0.25 : -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;

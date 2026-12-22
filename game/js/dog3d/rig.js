@@ -149,7 +149,7 @@ export class Rig {
       _e.set(-P.eyeP, P.eyeY, 0, 'YXZ'); this.bones[E.eye].quaternion.setFromEuler(_e);
       // a shut eye lies level with the face around it: the dome of the ball is pressed in and the folds of the lid come forward
       const s = clamp01(((k ? P.lidUR : P.lidUL) - 0.25) / 0.5), shut = E.shut = s * s * (3 - 2 * s), flat = -0.08 - 0.54 * shut;
-      for (const i of [E.up, E.mid, E.dn, E.eye]) this.bones[i].position.copy(this.restPos[i]).addScaledVector(_y.fromArray(E.e.f), this.L.re * (0.44 * shut - (i === E.eye ? 0.40 * shut + 0.08 * clamp01((k ? P.lidUR : P.lidUL) / 0.3) : 0)));
+      for (const i of [E.up, E.mid, E.dn, E.eye]) this.bones[i].position.copy(this.restPos[i]).addScaledVector(_y.fromArray(E.e.f), this.L.re * (0.36 * shut - (i === E.eye ? 0.42 * shut + 0.08 * clamp01((k ? P.lidUR : P.lidUL) / 0.3) : 0)));
       // ball and lids are pressed flat toward the face (a stretch along the way the eye looks, on top of each bone's turn)
       const f = E.e.f; _m2.set(1 + flat * f[0] * f[0], flat * f[0] * f[1], flat * f[0] * f[2], 0, flat * f[1] * f[0], 1 + flat * f[1] * f[1], flat * f[1] * f[2], 0, flat * f[2] * f[0], flat * f[2] * f[1], 1 + flat * f[2] * f[2], 0, 0, 0, 0, 1);
       for (const i of [E.up, E.mid, E.dn, E.eye]) { const b = this.bones[i]; b.matrixAutoUpdate = false; b.matrix.makeRotationFromQuaternion(b.quaternion).premultiply(_m2).setPosition(b.position); b.matrixWorldNeedsUpdate = true; }
@@ -167,7 +167,7 @@ export class Rig {
       if (hang) {
         // perk: lift outward/up + forward; down/back: tuck back against the head
         rx = (up > 0 ? -up * 0.35 * hk : -up * (this.L.sculpt ? 0.08 : 0.55)) + sx;
-        rz = s * (up > 0 ? up * 0.55 * (this.L.sculpt ? 0.4 : 1) : up * 0.12) * hk + sz * s;
+        rz = s * (up > 0 ? up * 0.55 * (this.L.sculpt ? 0.2 : 1) : up * 0.12) * hk + sz * s;
         fold = 0;
       } else {
         rx = (up > 0 ? up * 0.25 : up * 0.9) + sx;   // forward / pinned back
