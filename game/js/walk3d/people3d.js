@@ -108,7 +108,7 @@ export function makePerson(spec = {}, { scale = 1 } = {}) {
         armL.rotation.set(-0.45, 0, 0.12); armR.rotation.set(-0.45, 0, -0.12);
       } else if (this.pose === 'crouch') {
         // kneeling on one knee, leaning in to greet the dog: both feet stay on the pavement
-        body.position.y = -0.4 - drop * 0.55; body.rotation.x = 0.28;
+        body.position.y = -0.4 - drop * 0.55; body.rotation.x = 0.28 + (this.bow || 0); // bow: further down to a small dog
         legL.rotation.set(-1.25, 0, 0.04); kneeL.rotation.set(1.45, 0, 0);
         legR.rotation.set(0.05, 0, -0.04); kneeR.rotation.set(1.55, 0, 0);
       } else if (this.pose === 'brace') {

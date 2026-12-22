@@ -514,9 +514,10 @@ export const foster = {
     }
     // your hand holding out a treat
     if (out < 0.9) {
-      const hp = treat || (A.lastTreat && out >= 0 ? A.lastTreat : null);
+      const from = treat || (A.lastTreat && out >= 0 ? A.lastTreat : null), hp = from && { x: from.x, y: from.y };
       if (hp) {
         const ang = -Math.PI * 0.82;
+        if (out > 0) { hp.x += Math.min(1, out * 3) * 46; hp.y += Math.min(1, out * 3) * 50; } // out of its face as it steps out
         const wx = hp.x + 64, wy = hp.y + 56;
         softArm(ctx, wx + 40, wy + 60, wx + 20, wy + 30, wx, wy, 60, 54, { color: '#7fb3d9', t: S.t, hand: { pose: 'cup', side: 1, size: 96, ang } });
         if (out < 0.6) { ctx.save(); ctx.translate(hp.x, hp.y); ctx.rotate(-0.4); icon(ctx, 'treat', 0, 0, 46); ctx.restore(); }

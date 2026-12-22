@@ -39,7 +39,7 @@ export function compose(spec, aspect) {
   const pcx = people.length && d3 ? 0.12 + dl * 0.2 : 0;
   people.forEach((p, i) => {
     const x = xs[i] - pw / 2 + pcx, z = d3 ? -0.42 - dl * 0.25 + (p.s <= KID ? 0.22 : 0) : (p.s <= KID ? 0.2 : 0);
-    p.root.position.set(x, 0, z); p.root.rotation.y = -x * 0.18; p.wave = spec.wave && i === 0 ? 0.74 : 0; set.scene.add(p.root); pools.set(np++, x, z, 0.62 * p.s, 0.5 * p.s); span(x, 0.62 * p.s, p.h + 0.04);
+    p.root.position.set(x, 0, z); p.root.rotation.y = -x * 0.18; p.wave = spec.wave && i % 2 === 0 ? 0.74 : 0; if (people.length > 1) p.root.rotation.z = clampLean(x); set.scene.add(p.root); pools.set(np++, x, z, 0.62 * p.s, 0.5 * p.s); span(x, 0.62 * p.s, p.h + 0.04);
   });
   // somebody small (or the only grown-up) kneels to hold the dog; the others lean in, and every second one waves
   let kn = null;
