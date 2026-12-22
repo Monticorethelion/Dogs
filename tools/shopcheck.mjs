@@ -1,0 +1,105 @@
+// Shop checks on a stepped clock: the street's taps, every page and tab, buying, wearing, placing, swapping and selling by their
+// real buttons, and the item card of every item. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
+// Usage: node tools/shopcheck.mjs [--part flow|cards|leak] [--of 1/2]   (--of splits the item cards, so parts can run side by side)
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
+const root = path.resolve(new URL('..', import.meta.url).pathname, 'game'), MAX_CALLS = 150, MAX_TRIS = 120000;
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
+const server = http.createServer((req, res) => {
+  const f = path.join(root, decodeURIComponent(req.url.split('?')[0]));
+  if (!f.startsWith(root) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
+}).listen(0);
+const browser = await chromium.launch();
+let fails = 0; const ok = (good, what) => { if (!good) fails++; console.log((good ? 'ok    ' : 'FAIL  ') + what); };
+const clock = () => {
+  let t = 0, cb = null; const t0 = Date.now();
+  performance.now = () => t; Date.now = () => t0 + t; window.requestAnimationFrame = f => { cb = f; return 1; };
+  window.__f = () => { t += 50; const f = cb; cb = null; if (f) f(t); };
+  window.__max = { calls: 0, tris: 0 };
+  // n drawn frames, then s seconds without drawing
+  window.__go = (n, s = 0) => {
+    const g = window.__game, r = g.gfx.renderer;
+    for (let i = 0; i < n; i++) { __f(); const q = g.gfx.stats; __max.calls = Math.max(__max.calls, q.calls); __max.tris = Math.max(__max.tris, q.tris); }
+    const d = r.render; r.render = () => {}; for (let i = 0; i < s / 0.05; i++) __f(); r.render = d;
+  };
+  window.__ready = () => { for (let i = 0; i < 60; i++) { __go(1); if (i > 1 && !__game.scene.host.busy) return true; } return false; };
+  window.__press = id => window.__game.debug.pressButton(id);
+};
+async function open() {
+  const page = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1 }), errors = [];
+  page.on('console', m => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text()); }); page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(clock); await page.goto(`http://localhost:${server.address().port}/index.html?demo=ready&scene=shop`);
+  await page.waitForFunction(() => window.__game && window.__game.scene, null, { polling: 50 });
+  await page.evaluate(() => { __go(2); });
+  const ev = (f, a) => page.evaluate(f, a);
+  return { page, ev, errors, async done(what) {
+    const m = await ev(() => window.__max); ok(!errors.length, `${what}: no console errors ${errors.slice(0, 2).join(' | ')}`);
+    ok(m.calls <= MAX_CALLS && m.tris <= MAX_TRIS, `${what}: heaviest frame ${m.calls} calls, ${m.tris} triangles`); await page.close();
+  } };
+}
+const parts = {
+  async flow() {
+    const p = await open();
+    // each target on the street opens its page; Back returns
+    for (const [t, want] of [['pantry', 'store:pantry'], ['boutique', 'store:boutique'], ['home', 'store:home'], ['sell', 'sell'], ['deal', 'store+card'], ['dog', 'street+happy']]) {
+      const got = await p.ev(t => {
+        __game.go('shop'); __ready(); const S = __game.scene, b = S.host.street(__game.state.dogs[0]).box(t); let x = b.x + b.w / 2, y = b.y + b.h / 2;
+        if (S.streetTarget({ x, y }) !== t) y = b.y + b.h * 0.2; // (its middle is behind the cart)
+        __game.debug.tap(x, y); __go(1, 0.2); const happy = S.dogTap > 0; __go(1, 1); __ready();
+        const m = S.mode + (S.mode === 'store' && !S.detail ? ':' + S.shopId : '') + (S.detail ? '+card' : '') + (happy ? '+happy' : ''); if (S.detail) S.closeDetail(); if (S.mode !== 'street') { S.onBack(); __go(1, 1); } return m + (S.mode === 'street' ? '' : ' (stuck)');
+      }, t); ok(got === want, `street: tapping ${t} -> ${got}`);
+    }
+    const r = await p.ev(async () => {
+      const { SHOPS } = await import('./js/shop/street.js'), S = __game.scene, s = __game.state, out = [], has = id => s.inventory[id] || 0, card = id => { __game.go('shop', { item: id }); __ready(); };
+      s.money = 9000; s.pawPoints = 2000;
+      for (const shop of ['pantry', 'boutique', 'home']) { __game.go('shop', { shop }); __ready(); for (const [tab] of SHOPS[shop].tabs) { __press('tab_' + tab); __ready(); S.scroll = S.maxScroll; __ready(); } } out.push(['every shop tab scrolled to its end', !S.host.busy]);
+      for (const id of ['all', 'eat', 'care', 'toy', 'style', 'home', 'found']) { __game.go('shop', { mode: 'bag' }); __press('btab_' + id); out.push(['bag tab ' + id, __ready()]); }
+      const n = has('kibble'), m = s.money; card('kibble'); __press('d_buy'); __go(3, 2); out.push(['buying kibble', has('kibble') === n + 1 && s.money < m]);
+      card('bow_pink'); __press('d_buy'); __go(3, 2); out.push(['buying a hair bow', has('bow_pink') === 1]);
+      const d0 = S.detail.dogIdx; __press('d_nextdog'); __ready(); out.push(['the mirror shows the next dog', S.detail.dogIdx !== d0 && S.host.wins.get('card').drawn]);
+      __press('d_equip'); __ready(); out.push(['wearing it', s.dogs.some(d => d.headwear === 'bow_pink')]);
+      card('rug_paw'); __press('d_buy'); __go(3, 2); __press('d_place'); __ready(); out.push(['buying and placing a rug', s.decor.rug === 'paw']);
+      const { swapOffers, swapNeeds } = await import('./js/shop/economy.js'), rare = swapOffers(__game.now())[0]; for (const q of swapNeeds(s, rare)) s.inventory[q.id] = q.need + 2;
+      __game.go('shop', { mode: 'sell', tab: 'swap' }); __ready(); const b = S.sellCells.find(c => c.swap === rare); __game.debug.tap(b.x + b.w / 2, b.y + b.h / 2); __go(3, 2); out.push(['swapping finds for ' + rare, has(rare) === 1]);
+      __press('stab_found'); __ready(); const m2 = s.money, c = S.sellCells.find(c => c.id && c.ok); __game.debug.tap(c.x + c.w / 2, c.y + c.h / 2); __go(3, 2); out.push(['selling a find', s.money > m2]);
+      return out;
+    });
+    for (const [what, good] of r) ok(good, what);
+    await p.done('flow');
+  },
+  async cards() {
+    const p = await open(), [k, n] = (args.of || '1/1').split('/').map(Number);
+    const ids = await p.ev(async () => Object.keys((await import('./js/data/items.js')).ITEMS)), mine = ids.filter((_, i) => i % n === k - 1);
+    for (let i = 0; i < mine.length; i += 8) {
+      const bad = await p.ev(async list => {
+        const bad = [];
+        for (const id of list) {
+          __game.go('shop', { item: id }); const S = __game.scene; if (!__ready()) bad.push(id + ' never ready'); __go(2);
+          const w = S.host.wins.get('card'); if (!S.detail || S.detail.id !== id || !w || !w.drawn) { bad.push(id + ' no picture'); continue; }
+          // the picture is really there: many different colours inside the window
+          const c = document.createElement('canvas'); c.width = 48; c.height = 32; const g = c.getContext('2d'), k2 = __game.gfx.canvas.width / 540; __game.gfx.render(0); g.drawImage(__game.gfx.canvas, w.q.x * k2, w.q.y * k2, w.q.w * k2, w.q.h * k2, 0, 0, 48, 32);
+          const d = g.getImageData(0, 0, 48, 32).data, set = new Set(); for (let j = 0; j < d.length; j += 4) set.add((d[j] >> 4) << 8 | (d[j + 1] >> 4) << 4 | d[j + 2] >> 4); if (set.size < 14) bad.push(`${id} looks empty (${set.size} colours)`);
+        }
+        return bad;
+      }, mine.slice(i, i + 8));
+      ok(!bad.length, `cards ${mine[i]} … ${mine[Math.min(mine.length, i + 8) - 1]} ${bad.join(', ')}`);
+    }
+    await p.done('cards');
+  },
+  async leak() {
+    const p = await open(), mem = await p.ev(() => {
+      const r = __game.gfx.renderer.info, one = () => { __game.go('shop'); __ready(); for (const q of [{ shop: 'boutique' }, { item: 'hat_party' }, { item: 'bed_royal' }, { item: 'ball' }, { mode: 'sell' }, { mode: 'bag' }]) { __game.go('shop', q); __ready(); } __game.go('title'); __go(2); return `${r.memory.geometries}/${r.memory.textures}/${r.programs.length}`; };
+      const a = [one(), one()]; for (let i = 0; i < 4; i++) one(); a.push(one()); return a;
+    });
+    const [a, b] = [mem[1], mem[2]].map(x => x.split('/').map(Number)); ok(b.every((v, i) => v <= a[i] + 2), `3D memory (shapes/pictures/programs) after leaving 1, 2 and 7 times: ${mem.join(' -> ')}`);
+    await p.done('leak');
+  },
+};
+for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
+console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); await browser.close(); server.close(); process.exit(fails ? 1 : 0);

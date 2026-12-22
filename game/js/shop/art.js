@@ -574,11 +574,15 @@ function filteredSprite(id, mode, px) {
   sprites.set(key, c);
   return c;
 }
+// While the shop is open, its 3D host draws the items instead (pictures of the models in shop3d/items3d.js).
+let models = null;
+export function setItemModels(fn) { models = fn; }
 export function drawItemArt(ctx, id, x, y, size, { t = 0, locked = false, silhouette = false, bob = true } = {}) {
   const it = ITEMS[id]; if (!it) return;
   ctx.save();
   ctx.translate(x, y + (bob ? Math.sin(t * 2 + id.length) * size * 0.015 : 0));
   ctx.scale(size / 100, size / 100);
+  if (models) { if (it.rare && !locked && !silhouette) rareAura(ctx, t); models(ctx, id, { locked, silhouette, stand: size >= 80 }); ctx.restore(); return; }
   if (locked || silhouette) {
     const m = ctx.getTransform(), dev = Math.hypot(m.a, m.b);   // device pixels per art unit
     const px = Math.min(1024, Math.max(16, Math.ceil(SPRITE_EXT * 2 * dev / 8) * 8));

@@ -398,7 +398,7 @@ export function bedMesh(id) {
       k.add(roundedBox(0.72, 0.09, 0.44, 0.04), c.b, { p: [0, 0.26, 0.03] });
       k.add(roundedBox(0.84, 0.36, 0.14, 0.06), c.a, { p: [0, 0.36, -0.21] });
       for (const sx of [-1, 1]) { k.add(roundedBox(0.13, 0.26, 0.52, 0.05), c.a, { p: [sx * 0.39, 0.27, 0] }); k.add(cyl(0.025, 0.018, 0.08, 8), c.c, { p: [sx * 0.34, 0.04, 0.18] }); k.add(cyl(0.025, 0.018, 0.08, 8), c.c, { p: [sx * 0.34, 0.04, -0.18] }); }
-      k.add(blob(0.1, 0.08, 0.04, 10, 8), c.c, { p: [0.22, 0.38, -0.12], r: [0.2, 0, 0.3] });
+      k.add(roundedBox(0.19, 0.19, 0.06, 0.028, 8, 6), c.c, { p: [0.255, 0.4, -0.11], r: [-0.28, -0.35, 0.12] }); // a square cushion in the corner (a round one read as the sleeper's tail)
       seat = 0.3; break;
     case 'royal':
       k.add(blob(0.44, 0.11, 0.38, 22, 12), c.a, { p: [0, 0.1, 0] });
