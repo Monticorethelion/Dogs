@@ -86,6 +86,12 @@ export function makeHome(kind = 'house', { live = true } = {}) {
   hall.add(new THREE.PlaneGeometry(DW + 0.6, DH + 0.3), '#ffdf9e', { p: [dx, y0 + DH / 2, zf - 1.65] });
   for (const s of [-1, 1]) hall.add(new THREE.PlaneGeometry(1.7, DH + 0.3), '#f7c97f', { p: [dx + s * (DW / 2 + 0.24), y0 + DH / 2, zf - 0.85], r: [0, -s * Math.PI / 2, 0] });
   hall.add(new THREE.BoxGeometry(0.46, 0.36, 0.03), '#b5653f', { p: [dx - 0.1, y0 + 1.4, zf - 1.62] }); hall.add(new THREE.BoxGeometry(0.36, 0.26, 0.03), '#a9d6f0', { p: [dx - 0.1, y0 + 1.4, zf - 1.6] });
+  // a coat stand with a scarf and a lead, a little table with a lamp, and a runner on the floor: somebody lives here
+  const hx = dx - 0.42, tx = dx + 0.42, hz = zf - 1.45;
+  hall.add(new THREE.CylinderGeometry(0.018, 0.022, 1.5, 8), '#8a5a3c', { p: [hx, y0 + 0.75, hz] }); hall.add(roundedBox(0.2, 0.62, 0.1, 0.04, 6, 5), '#d9705a', { p: [hx + 0.02, y0 + 1.1, hz + 0.06] }); hall.add(roundedBox(0.07, 0.5, 0.05, 0.02, 6, 5), '#6fa5c9', { p: [hx + 0.14, y0 + 1.18, hz + 0.1] });
+  hall.add(roundedBox(0.34, 0.05, 0.26, 0.02, 6, 5), '#9c6740', { p: [tx, y0 + 0.62, hz] }); for (const s of [-1, 1]) hall.add(new THREE.CylinderGeometry(0.018, 0.014, 0.6, 8), '#8a5a3c', { p: [tx + s * 0.13, y0 + 0.3, hz + 0.05] });
+  hall.add(new THREE.CylinderGeometry(0.03, 0.045, 0.16, 12), '#5fa39a', { p: [tx, y0 + 0.72, hz] }); hall.add(new THREE.CylinderGeometry(0.07, 0.12, 0.17, 16), '#fff3c4', { p: [tx, y0 + 0.88, hz] });
+  hall.add(new THREE.BoxGeometry(DW * 0.66, 0.012, 1.3), '#c9604c', { p: [dx, y0 + 0.008, zf - 0.8] }); hall.add(new THREE.BoxGeometry(DW * 0.5, 0.014, 1.2), '#e79a72', { p: [dx, y0 + 0.009, zf - 0.8] });
   // the lit room behind the key window
   hall.add(new THREE.PlaneGeometry(key.w + 1.4, key.h + 1.2), '#ffc976', { p: [key.x, key.y, zf - 1.3] });
   hall.add(new THREE.BoxGeometry(0.4, 0.3, 0.03), '#e58f6a', { p: [key.x + 0.12, key.y + 0.22, zf - 1.27] });

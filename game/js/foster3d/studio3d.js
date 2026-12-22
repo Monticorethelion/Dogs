@@ -16,6 +16,7 @@ import { makeMember, makeMari, makePet, KID } from './family3d.js';
 
 const _v = new THREE.Vector3();
 const PHOTO_MAX = 24, FOV = 26, TAN = Math.tan(FOV * Math.PI / 360);
+const clampLean = x => Math.max(-0.05, Math.min(0.05, x * 0.08)); // heads together
 const LOW = new Set(['lie', 'sleep', 'belly', 'roll', 'playdead', 'crawl']);
 
 // Builds one picture: a set with a dog and / or people in it, and a camera that frames them for the given aspect.
@@ -40,6 +41,9 @@ export function compose(spec, aspect) {
     const x = xs[i] - pw / 2 + pcx, z = d3 ? -0.42 - dl * 0.25 + (p.s <= KID ? 0.22 : 0) : (p.s <= KID ? 0.2 : 0);
     p.root.position.set(x, 0, z); p.root.rotation.y = -x * 0.18; p.wave = spec.wave && i === 0 ? 0.74 : 0; set.scene.add(p.root); pools.set(np++, x, z, 0.62 * p.s, 0.5 * p.s); span(x, 0.62 * p.s, p.h + 0.04);
   });
+  // somebody small (or the only grown-up) kneels to hold the dog; the others lean in, and every second one waves
+  let kn = null;
+  if (d3 && people.length) { kn = people.find(p => p.s <= KID) || (people.length === 1 ? people[0] : null); people.forEach((p, i) => { p.root.rotation.z = p === kn ? 0 : clampLean(xs[i] - pw / 2); if (p !== kn && spec.wave && i % 2 === 0) p.wave = 0.74; }); }
   const dx = people.length ? pcx - pw / 2 - dl * 0.08 : 0;
   if (d3) {
     d3.root.position.set(dx, 0, people.length ? 0.28 : 0); d3.root.rotation.y = yaw; set.scene.add(d3.root); d3.root.updateMatrixWorld(true);
@@ -48,6 +52,10 @@ export function compose(spec, aspect) {
     const hd = d3.anchor('head', new THREE.Vector3()), rm = d3.anchor('rump', new THREE.Vector3()), ns = d3.anchor('nose', new THREE.Vector3()), bk = d3.anchor('back', new THREE.Vector3());
     const wide = dh * 0.2, y = Math.max(hd.y, bk.y) + dh * 0.28;
     span((hd.x + ns.x) / 2, wide * 2, y); span(rm.x, wide * 2, y); span(hd.x, dh * 0.7, y);
+  }
+  if (kn) {
+    const bk = d3.anchor('back', new THREE.Vector3()), side = dx - dl * 0.45 - 0.3 * kn.s; kn.root.position.set(side, 0, 0.1); kn.root.rotation.y = 0.95; kn.wave = 0; kn.pose = 'crouch';
+    kn.pet = kn.leashArm = 1; kn.petTarget = kn.leashTarget = bk; pools.set(people.indexOf(kn), side, 0.1, 0.6 * kn.s, 0.6 * kn.s); span(side, 0.6 * kn.s, kn.h * 0.8);
   }
   pets.forEach((p, i) => { const x = (d3 ? x1 : pw / 2 + 0.05) + (people.length ? -0.1 : 0.12) + i * 0.24; p.root.position.set(x, 0, 0.3); p.root.rotation.y = -0.35; set.scene.add(p.root); pools.set(np++, x, 0.3, 0.3, 0.3); span(x, 0.24, 0.3); });
   if (!top) { top = 1.4; x0 = -1; x1 = 1; }
@@ -59,7 +67,7 @@ export function compose(spec, aspect) {
   const dist = Math.max(top * 1.16 / 2 / TAN, bw * 1.12 / 2 / TAN / aspect) + 0.12;
   const pitch = people.length ? 0.07 : 0.13;
   cam.position.set(cx, cy + Math.sin(pitch) * dist, Math.cos(pitch) * dist + (people.length ? 0 : 0.05)); cam.lookAt(cx, cy, 0); cam.updateMatrixWorld();
-  if (d3) d3.lookAt(spec.lookOut ? null : cam.position);
+  if (d3) d3.lookAt(spec.lookOut ? null : new THREE.Vector3(cam.position.x, cam.position.y - dist * 0.26, cam.position.z)); // chin a little down: seen from above the lips smile
   let t = 0;
   const pic = {
     scene: set.scene, cam, d3, people, set, spec, aspect,

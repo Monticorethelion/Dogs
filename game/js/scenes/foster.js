@@ -926,7 +926,7 @@ export const foster = {
     const pet = S.t - ad.petT < 0.45, licking = S.t - ad.lickT < 0.7, nzB = ad.nuzzle && Math.sin(S.t * 1.7) > -0.2;
     const ptr = held && ad.ptr && S.t - ad.ptr.at < 1.5 ? ad.ptr : null;
     const v = this.onStage('adopt', nw => createAdopt(dog, nw), (q, dt) => q.sync({ phase: p, pt: u, petting: ad.petting, ptr: ad.ptr, lean: ad.lean, cert: certUp, wag: 1,
-      expression: held && !licking && (pet || nzB) ? 'blissful' : 'excited', look: ptr || (ad.nuzzle ? ad.ptr : null) }, dt));
+      expression: held && !licking && (pet || nzB) && p !== 'cert' ? 'blissful' : 'excited', look: ptr || (ad.nuzzle ? ad.ptr : null) }, dt));
     const head = v.at('head');
     if (ad.landed) { ad.landed = false; S.fx.burst(W / 2, head.y, 40, 'confetti', { colors: CONFETTI, speed: 480, spread: Math.PI * 1.8, size: 18, life: 2.4 }); S.fx.burst(W / 2, head.y, 14, 'heart', { size: 28, speed: 300 }); sfx('success'); }
     if (p === 'call') {
@@ -937,7 +937,7 @@ export const foster = {
     }
     if (held) {
       const nk = v.at('collar'), side = v.side(), collarOn = ad.collarT != null && S.t - ad.collarT > 0.5;
-      ad.neck = { x: nk.x, y: nk.y, rx: (side.r - side.l) * 0.3 };
+      ad.neck = { x: nk.x, y: nk.y };
       // your arms come up from the bottom of the screen: soft knitted sleeves, hands cupped round the dog's sides
       if (certUp < 1) {
         const squeeze = Math.sin(S.t * 2.2) * 4, drop = certUp * 260;
@@ -950,11 +950,9 @@ export const foster = {
       this.drawPetHand(ctx, ad);
       if (licking) { const a = clamp01((0.7 - (S.t - ad.lickT)) * 3); ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2 + 130, 230); ctx.rotate(-0.15); text(ctx, 'lick!', 0, 0, { size: 34, color: PAL.coral, stroke: { color: PAL.white, width: 7 } }); ctx.restore(); }
       // the collar: floats above, tap it and it settles round the neck (from then on the dog really wears it)
+      const home = { x: W / 2, y: 206 }, since = ad.collarT == null ? -1 : S.t - ad.collarT;
+      v.collar({ show: since < 0.7, x: home.x, y: home.y + Math.sin(t * 3) * 6, u: ease(since / 0.5) });
       if (!collarOn) {
-        const home = { x: W / 2, y: 196 };
-        let cx = home.x, cy = home.y + Math.sin(t * 3) * 6, cs = 1;
-        if (ad.collarT != null) { const e = ease((S.t - ad.collarT) / 0.5); cx = lerp(home.x, ad.neck.x, e); cy = lerp(home.y, ad.neck.y, e); cs = lerp(1, ad.neck.rx / 58, e); }
-        this.drawCollar(ctx, cx, cy, 58 * cs, t);
         ad.collarBox = { x: home.x - 90, y: home.y - 50, w: 180, h: 110 };
         if (ad.collarT == null && p === 'arms' && u > 0.6) {
           const b = 1 + Math.sin(t * 5) * 0.05;
@@ -1007,21 +1005,6 @@ export const foster = {
       text(ctx, `+${res.rewards.pawPoints} paw points · wearing the Red Collar`, W / 2, cy + chh - 26, { size: 14, color: PAL.cocoa, maxWidth: W - 120 });
       if (u > 1.0) ui.button(ctx, { id: 'adopt_ok', x: W / 2 - 140, y: H - 96, w: 280, h: 72, icon: 'heart', label: 'Hooray!', onTap: () => { st().activeDogId = dog.id; game.go('home'); } });
     }
-  },
-
-  // The red collar while it floats above the dog (once on, the 3D dog wears the real one). rx = half width.
-  drawCollar(ctx, x, y, rx, t) {
-    const ry = rx * 0.3, lw = Math.max(5, rx * 0.24);
-    ctx.save(); ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7);
-    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = lw + 5; ctx.stroke();
-    ctx.strokeStyle = '#d84a3a'; ctx.lineWidth = lw; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = lw * 0.25; ctx.beginPath(); ctx.ellipse(x, y - lw * 0.15, rx * 0.96, ry * 0.9, 0, 0.3, Math.PI - 0.3); ctx.stroke();
-    const tr = Math.max(6, rx * 0.24);
-    ctx.save(); ctx.translate(x, y + ry + lw * 0.9 - tr * 0.6); ctx.rotate(Math.sin(t * 3) * 0.15); ctx.translate(0, tr * 0.6);
-    ctx.fillStyle = '#f2c14e'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = Math.max(2, tr * 0.2); ctx.beginPath(); ctx.arc(0, 0, tr, 0, 7); ctx.fill(); ctx.stroke();
-    icon(ctx, 'paw', 0, 0, tr * 1.05, PAL.cocoa); ctx.restore();
-    ctx.restore();
   },
 
   // ---------- letter / mail reader ----------

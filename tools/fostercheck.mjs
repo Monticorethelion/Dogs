@@ -67,7 +67,7 @@ const parts = {
     for (const [breed, age, need, shy] of breeds) {
       const r = await p.ev(([breed, age, need, shy]) => {
         const g = __game, s = g.state; s.dogs.length = 1; const o = s.foster.offers[0] || window.__offer; window.__offer = JSON.parse(JSON.stringify(o)); if (!s.foster.offers.length) s.foster.offers.push(JSON.parse(JSON.stringify(window.__offer)));
-        g.scene.doAccept(s.foster.offers[0]); const d = s.dogs.at(-1); Object.assign(d, { breed, need }); d.personality.shy = shy; d.birthAt = g.now() - age * 86400000; __go(1.6);
+        g.scene.doAccept(s.foster.offers[0]); const d = s.dogs.at(-1); Object.assign(d, { breed, need }); d.personality.shy = shy; d.birthAt = g.now() - age * 86400000; d.lastStageSeen = 'senior'; __go(1.6);
         const S = g.scene._S, m = S.stage.v.mouth(); g.scene.onDown({ x: m.x, y: m.y });
         const out = __until(() => { g.scene.onMove({ x: m.x + (g.time * 20 % 2 | 0) * 14, y: m.y }); return S.arr.outT != null; }, 30); g.scene.onUp({ x: m.x, y: m.y });
         __go(1); __go(2.6, 2); const home = __press('arrive_list'); __go(0.2); return { out, home, view: S.view, stage: !!S.stage };

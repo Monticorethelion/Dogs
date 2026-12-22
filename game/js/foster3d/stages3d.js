@@ -14,7 +14,7 @@ import { makeHome } from './homes3d.js';
 import { makeMember, makePet } from './family3d.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, u) => a + (b - a) * u, sm = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _w2 = new THREE.Vector3();
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _w2 = new THREE.Vector3(), _e = new THREE.Vector3();
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 function base(setKind, dog, now, { home = 'house', warm = false, fov = 32, accessory, fence = true } = {}) {
@@ -45,6 +45,14 @@ function base(setKind, dog, now, { home = 'house', warm = false, fov = 32, acces
     at(name) { return s.screen(name === 'base' ? _v.copy(d3.root.position) : d3.anchor(name, _v)); },
     // screen span of the dog's flanks (your hands go there)
     side() { const p = d3.root.position, w = d3.height * 0.42, y = p.y + s.hh * 0.3, a = s.screen(_v.set(p.x - w, y, p.z + 0.05)), b = s.screen(_v.set(p.x + w, y, p.z + 0.05)); return { l: a.x, r: b.x, y: a.y }; },
+    // where the dog looks to face you: below the lens, so you see its face a little from above, where the mouth smiles
+    // (a chin tipped up at the camera makes the same lips read as a frown)
+    eye() { const p = d3.root.position, c = camera.position; return _e.set(c.x, c.y - Math.hypot(c.x - p.x, c.z - p.z) * 0.34, c.z); },
+    // the same, turned towards a finger or treat on screen (the chin follows it down, never up)
+    toward(p, d = 0.8, drop = 0) {
+      const v = s.ahead(p, d), h = d3.anchor('head', _w2), e = s.eye(), u = clamp((v.z - h.z) / (e.z - h.z || 1), 0, 1), y = lerp(h.y, e.y, u);
+      v.y = clamp(v.y, y - 0.3, y) - drop; return v;
+    },
     // a world point in front of the lens under a screen point (what the dog looks at when it watches your finger)
     ahead(p, d = 0.8) { return new THREE.Vector3((p.x / W) * 2 - 1, -(p.y / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(d).add(camera.position); },
     update(dt) {
@@ -63,16 +71,16 @@ function base(setKind, dog, now, { home = 'house', warm = false, fov = 32, acces
 function closeUp(s, x, z, { top = 0.2, bottom = 0.76, wide = 1.15 } = {}) {
   const tall = s.hh * 1.42, frac = bottom - top, dist = Math.max(tall / (2 * s.tv * frac), s.d3.height * wide / (2 * s.th)) + s.d3.length * 0.3;
   const midRow = (top + bottom) / 2, cy = tall * 0.47 + (midRow - 0.5) * 2 * s.tv * dist; // shift so the dog sits in its band
-  s.aim(x, cy + dist * 0.1, z + dist, x, cy, z);
+  s.aim(x, cy + dist * 0.24, z + dist, x, cy, z);
 }
 
 // ---------------------------------------------------------------- one last cuddle
 export function createCuddle(dog, now) {
   const s = base('garden', dog, now, { home: null, warm: true });
-  s.put(0, 0, 0); s.act('sit'); closeUp(s, 0, 0, { top: 0.17, bottom: 0.74 }); s.snap();
+  s.put(0, 0, 0); s.act('sit'); closeUp(s, 0, 0, { top: 0.15, bottom: 0.79 }); s.snap();
   s.sync = o => { // { petting, ptr, expression, wag, look, lean }
     s.stroke(o.petting ? o.ptr : null); s.d3.setExpression(o.expression); s.d3.setWag(o.wag);
-    s.d3.lookAt(o.look ? s.ahead(o.look) : s.camera.position); s.d3.setPosture({ side: clamp(-o.lean * 0.12, -0.14, 0.14), tilt: clamp(o.lean * 0.16, -0.2, 0.2) });
+    s.d3.lookAt(o.look ? s.toward(o.look, 0.8, o.petting ? 0.55 : 0.12) : s.eye()); s.d3.setPosture({ side: clamp(-o.lean * 0.12, -0.14, 0.14), tilt: clamp(o.lean * 0.16, -0.2, 0.2) });
   };
   return s;
 }
@@ -101,6 +109,8 @@ export function createArrive(dog, now) {
   const bowl = wk.mesh(vcMat()); s.scene.add(bowl); s.extra.push({ dispose: () => disposeTree(bowl) });
   const ux = Math.sin(ang), uz = Math.cos(ang), front = cl / 2;
   const alongIn = -cl * 0.02, alongPeek = front + L * 0.02, outX = 0.08, outZ = bz + front * uz + L * 1.35;
+  const tk = kit(); tk.add(roundedBox(0.075, 0.03, 0.045, 0.012, 6, 5), '#c98a4a', {}); for (const sx of [-1, 1]) for (const sz of [-1, 1]) tk.add(new THREE.SphereGeometry(0.021, 8, 6), '#c98a4a', { p: [sx * 0.04, 0, sz * 0.017] });
+  const treat = tk.mesh(vcMat()); treat.visible = false; s.scene.add(treat); s.extra.push({ dispose: () => disposeTree(treat) });
   s.put(bx + ux * alongIn, bz + uz * alongIn, ang); d3.root.visible = false;
   const span = Math.max(L * 2.5, ch * 1.7), dist = span / (2 * s.th) * 1.08;
   const wide = () => s.aim(0.1, ch * 0.9 + dist * 0.26, bz + dist, 0.02, ch * 0.4, bz);
@@ -110,11 +120,12 @@ export function createArrive(dog, now) {
     if (o.out < 0) { const a = lerp(alongIn, alongPeek, o.peek); s.act(o.crouch ? 'crawl' : 'stand'); d3.setPosture({ up: 0.25 * o.peek, crouch: 0.15 }); s.place(bx + ux * a, 0.02, bz + uz * a, dt, ang); wide(); }
     else {
       const u = sm(o.out / 1.15), a0x = bx + ux * alongPeek, a0z = bz + uz * alongPeek; d3.setPosture(null);
-      s.place(lerp(a0x, outX, u), 0.02 * (1 - u), lerp(a0z, outZ, u), dt, u > 0.92 ? 0 : null, 5);
+      s.place(lerp(a0x, outX, u), 0.02 * (1 - u), lerp(a0z, outZ, u), dt, u > 0.92 ? (o.out < 1.95 ? 0.95 : 0) : null, 8);
+      treat.visible = o.out > 0.3 && o.out < 1.6; treat.position.set(outX + Math.sin(0.95) * L * 0.62, 0.015, outZ + Math.cos(0.95) * L * 0.62);
       s.act(o.out < 1.15 ? 'stand' : o.out < 1.95 ? 'eat' : o.out < 2.5 ? 'stand' : 'sit');
       if (o.out > 0.5) closeUp(s, outX, outZ, { top: 0.17, bottom: 0.62, wide: 1.5 });
     }
-    d3.setExpression(o.expression); d3.setWag(o.wag); d3.lookAt(o.look ? s.ahead(o.look, dist * 0.55) : s.camera.position);
+    d3.setExpression(o.expression); d3.setWag(o.wag); d3.lookAt(o.look ? s.toward(o.look, dist * 0.55) : s.eye());
   };
   s.mouth = () => s.screen(_v.set(bx + ux * (front + L * 0.16), ch * 0.45, bz + uz * (front + L * 0.16)));
   s.label = () => s.screen(_v.set(bx, ch * 1.02, bz));
@@ -134,7 +145,16 @@ export function createAdopt(dog, now) {
       closeUp(s, 0, z1, o.cert > 0 ? { top: 0.12, bottom: 0.6 } : { top: 0.24, bottom: 0.8 });
       d3.setPosture({ side: clamp(-o.lean * 0.12, -0.14, 0.14), tilt: clamp(o.lean * 0.16, -0.2, 0.2) });
     }
-    s.stroke(o.petting ? o.ptr : null); d3.setExpression(o.expression); d3.setWag(o.wag); d3.lookAt(o.look ? s.ahead(o.look) : s.camera.position);
+    s.stroke(o.petting ? o.ptr : null); d3.setExpression(o.expression); d3.setWag(o.wag); d3.lookAt(o.look ? s.toward(o.look, 0.8, o.petting ? 0.55 : 0.12) : s.eye());
+  };
+  // the new collar floats above it until you tap it, then settles round its neck: s.collar({ show, x, y, u: 0 floating .. 1 on })
+  const R = d3.height * 0.21, ck = kit(); ck.add(new THREE.TorusGeometry(R, R * 0.2, 12, 36), '#d84a3a', { r: [Math.PI / 2, 0, 0] });
+  ck.add(new THREE.CylinderGeometry(R * 0.3, R * 0.3, R * 0.08, 20), '#f2c14e', { p: [0, -R * 0.42, R * 1.12], r: [Math.PI / 2, 0, 0] });
+  const band = ck.mesh(vcMat({ roughness: 0.5 })); band.visible = false; s.scene.add(band); s.extra.push({ dispose: () => disposeTree(band) });
+  s.collar = o => {
+    band.visible = o.show; if (!o.show) return;
+    const f = s.ahead(o, s.camera.position.distanceTo(d3.anchor('collar', _w2))), nk = d3.anchor('collar', _w2); nk.z -= R * 0.9;
+    band.position.lerpVectors(f, nk, o.u); band.rotation.set(lerp(0.5, 0.25, o.u), Math.sin(s.t * 1.6) * 0.35 * (1 - o.u), 0); band.scale.setScalar(lerp(0.95, 1.05, o.u));
   };
   s.wearCollar = () => { delete s.dopt.accessory; }; // from now on it wears what the save says (the red collar)
   return s;
@@ -161,16 +181,18 @@ export function createGoHome(dog, fam, now) {
   const n = fam.members.length; let hi = fam.members.findIndex(m => m.age === 'kid'); if (hi < 0) hi = 0;
   const ppl = fam.members.map(makeMember), gap = Math.min(0.62, 2.0 / Math.max(1, n));
   const others = ppl.map((_, i) => i).filter(i => i !== hi);
-  const hug = { x: 0.02, z: 1.35 }, dogHug = { x: hug.x + Math.max(0.46, 0.24 + L * 0.42), z: hug.z + 0.02 };
+  const hug = { x: 0.02, z: 1.35 }, dogHug = { x: hug.x + Math.max(0.46, 0.24 + L * 0.42), z: hug.z + (L < 0.5 ? 0.24 : 0.04) }; // small dogs a little nearer to you, clear of the knee
   const spot = ppl.map((_, i) => i === hi ? { x: hug.x - 0.1, z: 0.95 } : { x: (others.indexOf(i) - (others.length - 1) / 2) * gap - 0.1, z: 0.35 });
   ppl.forEach((p, i) => { p.root.position.set(spot[i].x, 0, spot[i].z); p.yaw = 0; p.root.traverse(o => { if (o.isSkinnedMesh) o.castShadow = true; }); s.scene.add(p.root); s.extra.push(p); });
   const pets = fam.pets.slice(0, 2).map((kind, i) => { const p = makePet(kind, i); p.root.position.set(win.x + 0.6 + i * 0.35, 0, door.z + 0.9); s.scene.add(p.root); s.extra.push(p); return p; });
   const order = [...others, hi], T = { HUG: 1.9, IN: 3.9, STEP: 0.85, DUR: 2.6 }, starts = {}; order.forEach((i, j) => { starts[i] = T.IN + j * T.STEP; });
   T.first = starts[order[0]] + T.DUR - 0.5; T.dogStart = starts[hi] + 0.35; T.dogAt = T.dogStart + 2.9; s.T = T; s.hi = hi; s.starts = starts;
-  const stepY = z => home.door.y * sm((door.z + 1.05 - z) / 0.5), run0 = { x: 1.15, z: 4.6 };
+  const stepY = z => home.door.y * sm((door.z + 1.05 - z) / 0.5), run0 = { x: 0.42, z: 4.5 };
   s.put(run0.x, run0.z, -2.8);
   const doorstep = { x: door.x, z: door.z + 0.42 + L * 0.2 };
   const walk = (p, x, z, dt) => { const dx = x - p.root.position.x, dz = z - p.root.position.z, d = Math.hypot(dx, dz); if (d > 1e-4) p.yaw += clamp(wrap(Math.atan2(dx, dz) - p.yaw), -5 * dt, 5 * dt); p.root.position.set(x, stepY(z), z); p.root.rotation.y = p.yaw; return dt > 0 ? d / dt : 0; };
+  // lamplight on its face at the window
+  const lamp = new THREE.PointLight('#ffd9a0', 0, 1.6, 1.2); lamp.position.set(win.x + 0.2, win.y + 0.12, win.z + 0.26); s.scene.add(lamp);
   const sun0 = s.set.sun.intensity, hemi0 = s.set.hemi.intensity;
   let inside = false;
   s.sync = (o, dt) => { // { t, waveAt, closedAt, winAt, lookBack }
@@ -184,7 +206,7 @@ export function createGoHome(dog, fam, now) {
       if (t < st) {
         v = walk(p, sx, sz, dt);
         const face = i === hi && t > T.HUG - 0.9 ? Math.PI / 2 : 0; p.yaw += clamp(wrap(face - p.yaw), -5 * dt, 5 * dt); p.root.rotation.y = p.yaw;
-        if (i === hi && t > T.HUG - 0.25 && t < st - 0.35) { // kneels and wraps both arms round the dog
+        if (i === hi && t > T.HUG - 0.25 && t < st - 0.1) { // kneels and wraps both arms round the dog
           p.pose = 'crouch'; const k = sm((t - T.HUG + 0.25) / 0.35); p.pet = k; p.leashArm = k; p.petTarget = d3.anchor('back', p._a ||= new THREE.Vector3()); p.leashTarget = d3.anchor('collar', p._b ||= new THREE.Vector3());
         }
       } else { // up the path, through the door
@@ -198,9 +220,9 @@ export function createGoHome(dog, fam, now) {
     const open = o.closedAt != null ? 1 - sm((t - o.closedAt) / 0.5) : sm((t - T.first) / 0.5); home.setDoor(open);
     home.setLit(o.closedAt != null ? sm((t - o.closedAt) / 0.7) : 0);
     // dusk falls a little as the lights come on
-    const dusk = o.closedAt != null ? sm((t - o.closedAt - 0.2) / 1.4) : 0; s.set.sun.intensity = sun0 * (1 - 0.6 * dusk); s.set.hemi.intensity = hemi0 * (1 - 0.38 * dusk);
+    const dusk = o.closedAt != null ? sm((t - o.closedAt - 0.2) / 1.4) : 0; s.set.sun.intensity = sun0 * (1 - 0.75 * dusk); s.set.hemi.intensity = hemi0 * (1 - 0.42 * dusk); lamp.intensity = o.winAt != null ? 2.6 * sm((t - o.winAt) / 0.6) : 0;
     // ---- the dog
-    let look = s.camera.position, exp = 'excited', wag = 1;
+    let look = s.eye(), exp = 'excited', wag = 1;
     if (t < T.HUG) { const u = clamp(t / T.HUG, 0, 1), e = 1 - Math.pow(1 - u, 1.7); s.act('stand'); s.place(lerp(run0.x, dogHug.x, e), 0, lerp(run0.z, dogHug.z, e), dt, u > 0.86 ? -Math.PI / 2 : null, 9); look = hugger.head(_v); }
     else if (t < T.dogStart) { s.place(dogHug.x, 0, dogHug.z, dt, -Math.PI / 2); if (o.lookBack) exp = 'excited'; else { exp = 'blissful'; look = hugger.head(_v); } }
     else if (t < T.dogAt) { const u = sm((t - T.dogStart) / (T.dogAt - T.dogStart)), z = lerp(dogHug.z, doorstep.z, u); s.act('stand'); s.place(lerp(dogHug.x, doorstep.x, Math.min(1, u * 1.3)), stepY(z), z, dt, null, 5); look = null; }
@@ -217,13 +239,13 @@ export function createGoHome(dog, fam, now) {
         d3.root.position.set(win.x, y - (1 - up) * win.h * 1.2 + Math.abs(Math.sin(p * 5)) * 0.03, win.z - 0.1 - L * 0.5 * k);
       }
     }
-    if (o.winAt != null) look = _w2.copy(s.camera.position).setY(win.y - 0.35); // chin down, over the sill
+    if (o.winAt != null) look = _w2.copy(s.camera.position).setY(win.y - 1.5); // chin down, over the sill
     s.dogIn = inside; d3.setExpression(exp); d3.setWag(wag); d3.lookAt(look);
     // ---- camera: wide for the hug, along behind them, close on the doorstep, then the house, then the window
     if (o.winAt != null) { s.rate = 2.4; const d = (win.w * 0.5 + 0.2) / s.th; s.aim(win.x + 0.15, win.y + 0.15, win.z + d, win.x, win.y - 0.05, win.z); }
     else if (o.closedAt != null && t > o.closedAt + 0.5) { const mx = (win.x + door.x) / 2, d = (Math.abs(win.x - door.x) / 2 + 1.05) / s.th; s.rate = 1.7; s.aim(mx + 0.2, 1.8, door.z + d, mx, Math.max(1.5, win.y), door.z); }
     else if (o.waveAt != null && t - o.waveAt > 2.7) { s.rate = 2; s.aim(door.x - 0.1, 1.4, door.z + 5.4, door.x, home.door.y + 0.95, door.z); }
-    else if (t > T.dogAt - 1.1) { s.rate = 2.2; s.aim(door.x + 0.12, home.door.y + 0.3 + s.hh, door.z + 1.3 + s.hh * 2.7, door.x, home.door.y + s.hh * 0.62, door.z + 0.3); }
+    else if (t > T.dogAt - 1.1) { s.rate = 2.2; { const d = 2.3 + s.hh * 2.1; s.aim(door.x + 0.42, home.door.y + 0.45 + s.hh, door.z + d, door.x + 0.05, home.door.y + s.hh * 0.5 + 0.12, door.z + 0.3); } }
     else if (t > T.HUG - 0.3 && t < T.IN) { s.rate = 2.0; s.aim(0.4, 1.2, 5.3, 0.15, 0.72, 0.9); }
     else { s.rate = 1.7; s.aim(0.2, 1.75, 7.4, 0.15, 1.12, 0); }
   };
