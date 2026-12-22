@@ -44,8 +44,9 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   dog barks; see `game/sounds/LICENSES.md`. All other sound and music is synthesized.
 - **New dog models (on trial):** `tools/dogmodel/` sculpts one master dog in Python, reshapes it into each breed at four
   ages, and bakes one file per breed into `game/models/dogs/` (`python bake.py husky lab`, about 15 seconds; needs numpy
-  and Blender's `bpy`). `game/js/dog3d/sculpt.js` loads and blends the ages, and `coat3d.js` draws skin, layered fur and
-  eyes. `createDog3D(dog, { sculpt: true })` picks them; without it a dog looks as it always has. Shapes are our own: no
+  and Blender's `bpy`). `game/js/dog3d/sculpt.js` loads and blends the ages, `coat3d.js` draws skin, layered fur, nose, the
+  husky's mask and eyes, and `contact.js` the soft shade under the dog. Change the shape files, then bake again: never
+  edit the `.dog` files. `createDog3D(dog, { sculpt: true })` picks them; without it a dog looks as it always has. Shapes are our own: no
   outside models or textures.
 - **Phone budget per 3D scene:** under 120k triangles, under 150 draw calls, one shadow light (1024 map), and no
   post-processing.

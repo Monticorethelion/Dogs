@@ -13,8 +13,9 @@ art, music or look.
 - **Also Dec 22:** a bigger home room (PR 11), dogs walk around furniture and each other (PR 12),
   the dog hops out of the tub after the rinse (PR 13), and smoother animations (PR 14). Monti's phone checks
   are pending.
-- **New dog models, on trial:** a sculpted husky and retriever at every age, seen only in Settings, "Try the new dogs
-  (test)". The rest of the game still uses today's dogs. Critic: 6.5 against 4 for today's dogs (pass mark 8).
+- **New dog models, on trial (PR 19, second pass after it):** a sculpted husky and retriever at every age, seen only in
+  Settings, "Try the new dogs (test)". The rest of the game still uses today's dogs. The second pass scored 6.4, 6.3 and
+  6.5 from three fresh critics, who gave the first version 5.5, 4.8 and 5 beside it (pass mark 8, not reached).
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Earlier:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A
