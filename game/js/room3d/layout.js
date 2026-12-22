@@ -60,6 +60,91 @@ export function nearestFree(x, z, pad = 0.08) {
   }
   return pushOut(x, z, pad);
 }
+// ---------------------------------------------------------------- solid bodies
+// A dog on the floor is three circles in a row (chest and head, belly, hips), sized by its length. bodyPush says how
+// far to move it so that none of them is inside a piece of furniture, `extra` circles or a wall.
+const BODY = [[0.46, 0.13], [0.06, 0.19], [-0.34, 0.15]]; // [offset along the body, radius], as shares of the length
+export const solids = () => furniture().filter(f => f.h >= 0.12); // bowls are low enough to step over
+const skirt = f => f.r + (f.k === 'table' ? 0.09 : f.k === 'basket' || f.k === 'plant' ? 0.03 : 0); // cloth, rim and leaves reach past r
+export function bodyPush(x, z, heading, len, { skip = null, extra = null } = {}) {
+  const s = Math.sin(heading), c = Math.cos(heading), list = extra ? solids().concat(extra) : solids();
+  let px = 0, pz = 0;
+  for (let it = 0; it < 3; it++) {
+    let moved = false;
+    for (const [o, r] of BODY) {
+      const R = r * len, bx = x + px + s * o * len, bz = z + pz + c * o * len;
+      for (const f of list) {
+        if (skip && skip.includes(f.k)) continue;
+        const dx = bx - f.x, dz = bz - f.z, d = Math.hypot(dx, dz) || 1e-4, deep = skirt(f) + R - d;
+        if (deep > 0) { px += dx / d * deep; pz += dz / d * deep; moved = true; }
+      }
+      const wx = Math.max(-HX + R, Math.min(HX - R, bx)) - bx, wz = Math.max(-HZ + R, Math.min(HZ - R, bz)) - bz;
+      if (wx || wz) { px += wx; pz += wz; moved = true; }
+    }
+    if (!moved) break;
+  }
+  return { x: px, z: pz };
+}
+// The nearest place to x, z where a dog this long can stand and turn round without touching anything.
+export function standSpot(x, z, len, { skip = null, extra = null } = {}) {
+  const pad = len * 0.5 + 0.03, list = extra ? solids().concat(extra) : solids();
+  const ok = (px, pz) => Math.abs(px) <= HX - pad && Math.abs(pz) <= HZ - pad && list.every(f => (skip && skip.includes(f.k)) || Math.hypot(px - f.x, pz - f.z) >= skirt(f) + pad);
+  for (let i = 0; i < 700; i++) { const r = 0.045 * Math.sqrt(i), an = i * 2.39996, px = x + Math.cos(an) * r, pz = z + Math.sin(an) * r; if (ok(px, pz)) return { x: px, z: pz }; }
+  return { x, z };
+}
+// Walking from x, z to tx, tz: the point to head for next, so the path bends round whatever stands in the way.
+// `memo` (kept on the walk) remembers which side was chosen, so a dog never dithers in front of the table.
+export function wayRound(x, z, tx, tz, len, memo, { skip = null, extra = null } = {}) {
+  const list = extra ? solids().concat(extra) : solids(), edge = len * 0.2;
+  let nx = tx, nz = tz;
+  for (let hop = 0; hop < 3; hop++) {
+    const vx = nx - x, vz = nz - z, L = Math.hypot(vx, vz); if (L < 0.02) break;
+    let hit = null, hitU = L;
+    for (const f of list) {
+      if (skip && skip.includes(f.k)) continue;
+      const fx = f.x - x, fz = f.z - z, d = Math.hypot(fx, fz) || 1e-4;
+      // keep a body's width away, or less if the walk starts or ends right beside it
+      const keep = Math.min(skirt(f) + len * 0.3 + 0.04, d * 0.98, Math.max(skirt(f), Math.hypot(f.x - tx, f.z - tz) * 0.98));
+      const u = (fx * vx + fz * vz) / L; if (u <= 0 || u >= L) continue;
+      if (Math.abs(fx * vz - fz * vx) / L < keep - 0.005 && u < hitU) { hitU = u; hit = { f, d, keep, a: Math.atan2(fx, fz) }; }
+    }
+    if (!hit) break;
+    const { f, d, keep, a } = hit, open = Math.asin(Math.min(1, keep / d)), run = Math.sqrt(Math.max(0.0025, d * d - keep * keep));
+    const side = sd => {
+      const an = a + sd * (open + 0.03), px = x + Math.sin(an) * run, pz = z + Math.cos(an) * run;
+      const by = skirt(f) + edge, qx = f.x + Math.sin(a + sd * Math.PI / 2) * by, qz = f.z + Math.cos(a + sd * Math.PI / 2) * by, over = (u, v) => Math.max(0, Math.abs(u) - HX + edge) + Math.max(0, Math.abs(v) - HZ + edge);
+      const out = over(px, pz) + over(qx, qz); // no way through between it and the wall
+      return { px, pz, cost: run + Math.hypot(tx - px, tz - pz) + out * 50 + (memo.key === f.k && memo.side === sd ? -0.4 : 0) };
+    };
+    const l = side(-1), r = side(1), sd = l.cost < r.cost ? -1 : 1, best = sd < 0 ? l : r;
+    if (hop === 0 || memo.key === f.k) { memo.key = f.k; memo.side = sd; }
+    // look a little past the tangent point, so the dog rounds the corner instead of stopping at it
+    const reach = Math.max(run, 0.25), an = a + sd * (open + 0.03); nx = x + Math.sin(an) * reach; nz = z + Math.cos(an) * reach;
+    if (best.cost > 1e6) break;
+  }
+  return { x: nx, z: nz };
+}
+// Where a dog this long should stand to pick something up at x, z: nose on it, body clear of everything, not far from fx, fz.
+export function reachSpot(x, z, fx, fz, len) {
+  let best = null, bs = 1e9; const nose = len * 0.52, a0 = Math.atan2(x - fx, z - fz), off = (px, pz, h) => { const p = bodyPush(px, pz, h, len); return Math.hypot(p.x, p.z); };
+  for (let i = 0; i < 24; i++) {
+    const turn = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12, h = a0 + turn, s = Math.sin(h), c = Math.cos(h), sx = x - s * nose, sz = z - c * nose, p = bodyPush(sx, sz, h, len);
+    // how far the nose stays from it, and whether the dog could walk in and back out of there at all
+    const miss = Math.hypot(p.x, p.z) + off(sx + p.x, sz + p.z, h) * 4 + off(sx + p.x - s * len * 0.5, sz + p.z - c * len * 0.5, h), sc = miss * 12 + Math.abs(turn) * 0.25;
+    if (sc < bs) { bs = sc; best = { x: sx + p.x, z: sz + p.z, face: h, miss }; }
+  }
+  if (best.miss > 0.1) { const p = standSpot(x, z, len); return { ...p, face: Math.atan2(x - p.x, z - p.z), miss: best.miss }; } // out of reach: wait beside it
+  return best;
+}
+// Lying down at x, z: the heading nearest `want` that keeps the whole body off the furniture and walls.
+export function restHeading(x, z, len, want, opts) {
+  let best = want, bs = 1e9;
+  for (let i = 0; i < 24; i++) {
+    const off = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12, p = bodyPush(x, z, want + off, len * 1.1, opts), sc = Math.hypot(p.x, p.z) * 20 + Math.abs(off) * 0.3;
+    if (sc < bs) { bs = sc; best = want + off; }
+  }
+  return best;
+}
 const R_ = (a, b) => a + Math.random() * (b - a);
 // front: nearer the camera side; back: further back. others: [{x,z}] to keep clear of.
 export function randomSpot(tries = 14, { front = false, back = false, others = null, extra = null } = {}) {
