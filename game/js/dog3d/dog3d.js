@@ -58,7 +58,7 @@
 //      sinks and hind legs coil (before a jump), tilt head tilt (rad), side body roll (rad).
 // Files: params.js (breed + age -> dimensions/palette), sdf.js (smooth body surface), model.js (geometry + skeleton),
 // rig.js (FK/IK), anim.js (actions, gaits, blending), face.js (expressions), petting.js, accessories.js, materials.js.
-import { THREE } from '../gfx/gfx.js';
+import { gfx, THREE } from '../gfx/gfx.js';
 import { params3 } from './params.js';
 import { buildModel, makeBones, TAIL_NT } from './model.js';
 import { Rig } from './rig.js';
@@ -66,6 +66,8 @@ import { Animator, ONE_SHOTS } from './anim.js';
 import { Face, EXPR } from './face.js';
 import { Petting, REGIONS } from './petting.js';
 import { buildAccessories } from './accessories.js';
+import { hasSculpt, buildSculpt } from './sculpt.js';
+import { coatUniforms, coatMaterial, ballMaterial } from './coat3d.js';
 import { makeFurMaterial, eyeMaterial, eyeUniforms, highlightMaterial, proxyMaterial } from './materials.js';
 
 export const ACTIONS = ['stand', 'sit', 'lie', 'sleep', 'beg', 'roll', 'belly', 'jump', 'eat', 'drink', 'shake', 'spin',
@@ -79,9 +81,10 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 // ---------- geometry cache (shared between dogs with the same look; ref-counted) ----------
 const cache = new Map();
-function getModel(D) {
-  let e = cache.get(D.key);
-  if (!e) { e = { m: buildModel(D), refs: 0 }; cache.set(D.key, e); }
+function getModel(D, sculpt) {
+  const key = (sculpt ? 'sculpt|' : '') + D.key;
+  let e = cache.get(key);
+  if (!e) { e = { m: sculpt ? buildSculpt(D) : buildModel(D), refs: 0 }; cache.set(key, e); }
   e.refs++;
   return e;
 }
@@ -90,8 +93,25 @@ function releaseModel(e) {
   // keep a few unused models around (gallery flips back and forth)
   e.idle = performance.now();
   const unused = [...cache.entries()].filter(([, v]) => v.refs <= 0).sort((a, b) => a[1].idle - b[1].idle);
-  while (unused.length > 6) { const [k, v] = unused.shift(); v.m.geo.dispose(); v.m.eyeGeo.dispose(); v.m.hlGeo.dispose(); cache.delete(k); }
+  while (unused.length > 6) { const [k, v] = unused.shift(); v.m.geo.dispose(); v.m.eyeGeo.dispose(); if (v.m.hlGeo) v.m.hlGeo.dispose(); if (v.m.shell) v.m.shell.dispose(); cache.delete(k); }
 }
+
+// Sculpted dogs draw as much as their size on screen deserves: fewer triangles and fewer fur layers when small or when
+// the phone is struggling. Each dog has its own view of the shared arrays, so two dogs of one litter can differ.
+function ownGeo(g) { const o = g.isInstancedBufferGeometry ? new THREE.InstancedBufferGeometry() : new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); o.boundingSphere = g.boundingSphere; o.boundingBox = g.boundingBox; return o; }
+const _dp = new THREE.Vector3();
+function detail(body, hair, M, U, D) {
+  const thick = D.fur !== 'short', gb = body.geometry, gh = hair.geometry; let lv = 0;
+  hair.onBeforeRender = (r, s, cam) => {
+    if (!cam.isPerspectiveCamera) return;
+    const d = _dp.setFromMatrixPosition(body.matrixWorld).distanceTo(cam.getWorldPosition(_dp2)), f = M.L.withers * cam.projectionMatrix.elements[5] / Math.max(0.05, d) * 0.5;  // height on screen, 1 = full
+    const q = gfx.quality < 1 ? 0.6 : 1, n = Math.max(2, Math.round((thick ? 10 : 6) * Math.min(1, 0.12 + f * 1.6) * q));
+    gh.instanceCount = n; U.uLayers.value = n;
+    lv = D.lod ? 1 : f * q > (lv ? 0.24 : 0.20) ? 0 : 1; if (f * q < 0.07) lv = 2;
+    if (gb.index !== M.idx[lv]) { gb.setIndex(M.idx[lv]); gh.setIndex(M.furIdx[lv]); }                    // (used from the next frame on)
+  };
+}
+const _dp2 = new THREE.Vector3();
 
 let proxyGeo = null;
 function proxySphere() { if (!proxyGeo) proxyGeo = new THREE.SphereGeometry(1, 10, 8); return proxyGeo; }
@@ -321,7 +341,10 @@ const ANG_CH = new Set(['roll', 'yaw']);
 export function createDog3D(dog, opts = {}) {
   const root = new THREE.Group();
   root.name = 'dog3d';
-  const furMat = makeFurMaterial();
+  // opts.sculpt: the sculpted model (sculpt.js) where the breed has one and its file is loaded
+  const sculpt = !!opts.sculpt && hasSculpt(dog.breed), coatU = sculpt ? coatUniforms() : null;
+  const furMat = sculpt ? coatMaterial(coatU, false) : makeFurMaterial(), hairMat = sculpt ? coatMaterial(coatU, true) : null;
+  if (sculpt) furMat.userData.u = coatU;
   const eyeU = eyeUniforms(), hlMat = highlightMaterial(eyeU);
   const st = {
     lod: opts.lod || 0, idle: opts.idle !== false, now: opts.now ?? Date.now(),
@@ -353,24 +376,27 @@ export function createDog3D(dog, opts = {}) {
 
   function build(now) {
     const t0 = performance.now();
-    const D = params3(dog, now, st.lod);
-    const entry = getModel(D);
-    const M = entry.m;
+    const D0 = params3(dog, now, st.lod);
+    const entry = getModel(D0, sculpt);
+    const M = entry.m, D = M.D || D0;
     const bones = makeBones(M);
-    const body = new THREE.SkinnedMesh(M.geo, furMat);
+    const body = new THREE.SkinnedMesh(sculpt ? ownGeo(M.geo) : M.geo, furMat);
     body.add(bones[0]);
     body.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(bones);
     body.bind(skeleton, new THREE.Matrix4());
     body.castShadow = opts.shadows !== false; body.receiveShadow = false; body.frustumCulled = false;
     body.userData.region = 'body';
-    const eyeM = eyeMaterial(D.eyeColor, D.sen, eyeU);
+    const eyeM = sculpt ? ballMaterial(D.eyeColor, D.sen) : eyeMaterial(D.eyeColor, D.sen, eyeU);
     for (let i = 0; i < 2; i++) { eyeU.uLidUp.value[i].fromArray(M.L.lidCol[i][0]); eyeU.uLidDn.value[i].fromArray(M.L.lidCol[i][1]); }
     const eyes = new THREE.SkinnedMesh(M.eyeGeo, eyeM.material); eyes.bind(skeleton, body.bindMatrix); eyes.frustumCulled = false;
-    const hl = new THREE.SkinnedMesh(M.hlGeo, hlMat); hl.bind(skeleton, body.bindMatrix); hl.frustumCulled = false;
+    const hl = new THREE.SkinnedMesh(sculpt ? ownGeo(M.shell) : M.hlGeo, sculpt ? hairMat : hlMat); hl.bind(skeleton, body.bindMatrix); hl.frustumCulled = false; // (sculpted dogs: the fur layers)
+    if (sculpt) detail(body, hl, M, coatU, D);
     root.add(body, eyes, hl);
     furMat.userData.u.uScale.value = D.sc;
-    { const fu = furMat.userData.u; M.L.eyes.forEach((e, i) => { fu.uEyeC.value[i].fromArray(e.c); fu.uEyeX.value[i].fromArray(e.x); fu.uEyeY.value[i].fromArray(e.y); fu.uEyeF.value[i].fromArray(e.f); }); fu.uRe.value = M.L.re; fu.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0); }
+    if (sculpt) furMat.userData.u.uPhil.value.fromArray(M.L.phil), furMat.userData.u.uNose.value.fromArray(M.L.noseP), furMat.userData.u.uNoseC.value.setRGB(...M.L.noseC, THREE.LinearSRGBColorSpace), furMat.userData.u.uSheen.value = M.L.sheen, furMat.userData.u.uSmile.value.set(M.L.smile[0], M.L.smile[1], M.L.smile[2] - M.L.smile[0], M.L.smile[3]), furMat.userData.u.uSmileB.value = M.L.smile[4], furMat.userData.u.uJaw.value = M.B.jaw;
+    if (sculpt) furMat.userData.u.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0);
+    else { const fu = furMat.userData.u; M.L.eyes.forEach((e, i) => { fu.uEyeC.value[i].fromArray(e.c); fu.uEyeX.value[i].fromArray(e.x); fu.uEyeY.value[i].fromArray(e.y); fu.uEyeF.value[i].fromArray(e.f); }); fu.uRe.value = M.L.re; fu.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0); }
     const rig = new Rig(M, bones);
     // picking proxies (invisible, cheap)
     const L = M.L, rest = M.rest, B = M.B;
@@ -425,7 +451,7 @@ export function createDog3D(dog, opts = {}) {
     d3.height = L.withers * (1 - 0.04 * D.sen); d3.length = L.length;
     d3.hitMeshes.length = 0; d3.hitMeshes.push(...proxies);
     d3.meshes = [body, eyes, hl, ...acc.meshes];
-    d3.info = { tris: L.tris, buildMs: Math.round((performance.now() - t0) * 10) / 10, modelMs: Math.round(L.buildMs * 10) / 10, bones: bones.length, lod: st.lod, key: D.key };
+    d3.info = { tris: L.tris, furTris: L.furTris || 0, buildMs: Math.round((performance.now() - t0) * 10) / 10, modelMs: Math.round(L.buildMs * 10) / 10, bones: bones.length, lod: st.lod, key: D.key };
     if (st.held) anchors.mouth.add(st.held);
     rig.fk();
   }
@@ -499,18 +525,19 @@ export function createDog3D(dog, opts = {}) {
       if (st.held) { P.jaw = st.heldJaw || 0.28; if ("pant" in P) P.pant = 0; P.tongue = 0; if ('lap' in P) P.lap = 0; }
       { // eyelids + gaze (eye shader)
         const U = eyeU.uLid.value, G = eyeU.uGaze.value;
+        if (sculpt) { const e = I.eyeM.uniforms; e.uGazeP.value = P.eyeP; e.uLidEdge.value.set(rig.lidEdge(P.lidUL, P.lidDL), rig.lidEdge(P.lidUR, P.lidDR)); }
         U[0].set(P.lidUL, P.lidDL, P.browIn, 0); U[1].set(P.lidUR, P.lidDR, P.browIn, 0);
         G[0].set(P.eyeY, P.eyeP); G[1].set(P.eyeY, P.eyeP);
       }
       // while petted upright, never tip the head back so far that the face turns away from the person
       if (pw > 0.01 && !FLOOR_POSES[animator.override ? animator.override.name : animator.eff]) {
-        const up = P.pitch + P.neckP + P.headP, cap = 0.45; // world-ish nose-up angle (a sitting body is pitched up too)
+        const up = P.pitch + P.neckP + P.headP, cap = sculpt ? 0.2 : 0.45; // world-ish nose-up angle (a sitting body is pitched up too)
         if (up > cap) { const ex = (up - cap) * pw; P.headP -= ex * 0.7; P.neckP -= ex * 0.3; }
       }
       // senior: lower head carriage
       const sen = I.D.sen;
       // senior: lower head carriage, a slight sag in the back, ears and tail carried lower
-      if (sen) { P.neckP -= 0.5 * sen; P.headP += 0.14 * sen; P.arch -= 0.42 * sen; P.py -= 0.02 * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= 0.45 * sen; P.tailCurl *= 1 - 0.4 * sen; }
+      if (sen) { P.neckP -= 0.5 * sen; P.headP += 0.14 * sen; P.arch -= (sculpt ? 0.1 : 0.42) * sen; P.py -= (sculpt ? 0.035 : 0.02) * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= 0.45 * sen; P.tailCurl *= 1 - 0.4 * sen; }
       this._tailCarriage(dt, P);
       // wag
       let wagT = Math.max(st.wagSet ?? 0, face.wagExpr || 0, pw * 0.95);
@@ -648,7 +675,9 @@ export function createDog3D(dog, opts = {}) {
       const pr = inst.M.rest.pelvis;
       const piv = _v.set(pr[0] + P.px, pr[1] + P.py, pr[2] + P.pz);
       // tilt so the lowest points of the front and rear halves meet the floor together
-      const dp = ease('p', fw > 0.01 && m.zf - m.zr > 1e-3 ? clamp(Math.atan2(m.front - m.rear, m.zf - m.zr), -0.35, 0.35) * fw : 0, 14);
+      // (a sculpted dog lying on its chest keeps its hips up on the folded thighs, so its back stays level: the pose sets that tilt)
+      const level = rig.L.sculpt && (name === 'lie' || name === 'sleep' || name === 'crawl');
+      const dp = ease('p', fw > 0.01 && !level && m.zf - m.zr > 1e-3 ? clamp(Math.atan2(m.front - m.rear, m.zf - m.zr), -0.35, 0.35) * fw : 0, 14);
       if (Math.abs(dp) > 1e-3) {
         P.pitch -= dp;
         _q.setFromAxisAngle(_v2.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)), dp);
@@ -667,6 +696,7 @@ export function createDog3D(dog, opts = {}) {
     // Closed eyes are part of the face, not lids painted on a ball: as the lids close the eyeball sinks under the skin
     // and the coat itself shows a soft lid dome, a curved lash line and a crease (fur shader), lit like the fur around.
     _eyesShut(P) {
+      if (sculpt) return; // (real eyelids: rig.js)
       const fu = furMat.userData.u, I = inst, rig = I.rig, L = I.M.L;
       for (let k = 0; k < 2; k++) {
         const lu = clamp(k ? P.lidUR : P.lidUL, -0.2, 1), ld = clamp(k ? P.lidDR : P.lidDL, 0, 1);
@@ -967,7 +997,7 @@ export function createDog3D(dog, opts = {}) {
       inst.anchors.mouth.add(obj);
       obj.position.set(0, 0, 0);
     },
-    dispose() { teardown(); furMat.dispose(); hlMat.dispose(); tailBlur.geo.dispose(); tailBlur.mat.dispose(); if (root.parent) root.parent.remove(root); },
+    dispose() { teardown(); furMat.dispose(); if (hairMat) hairMat.dispose(); hlMat.dispose(); tailBlur.geo.dispose(); tailBlur.mat.dispose(); if (root.parent) root.parent.remove(root); },
   };
   build(st.now);
   void anim0;

@@ -42,6 +42,11 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 - **Android:** a thin WebView shell in `android/` packages `game/` as app assets.
 - **Art:** everything is procedural (code-built geometry and canvas-drawn textures). The only recordings are CC0
   dog barks; see `game/sounds/LICENSES.md`. All other sound and music is synthesized.
+- **New dog models (on trial):** `tools/dogmodel/` sculpts one master dog in Python, reshapes it into each breed at four
+  ages, and bakes one file per breed into `game/models/dogs/` (`python bake.py husky lab`, about 15 seconds; needs numpy
+  and Blender's `bpy`). `game/js/dog3d/sculpt.js` loads and blends the ages, and `coat3d.js` draws skin, layered fur and
+  eyes. `createDog3D(dog, { sculpt: true })` picks them; without it a dog looks as it always has. Shapes are our own: no
+  outside models or textures.
 - **Phone budget per 3D scene:** under 120k triangles, under 150 draw calls, one shadow light (1024 map), and no
   post-processing.
 
@@ -70,4 +75,5 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   Foster centre card and letter. `--part`, `--of` and `--demo` split it so parts can run side by side.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
 - `walkcam.mjs`, `camprobe.mjs`, `steadycam.mjs` (and their `_sum.py` helpers): walk camera probes.
-- Dev scenes: `scene=dog3d` (3D dog turntable) and `scene=gallery` (2D dog gallery).
+- Dev scenes: `scene=dog3d` (3D dog turntable), `scene=newdogs` (new dogs next to today's,
+  also in Settings) and `scene=gallery` (2D dog gallery).

@@ -173,11 +173,11 @@ export function openSettings() {
   const au = game.audio;
   au && au.unlock && au.unlock();
   ui.dialog({
-    title: 'Settings', icon: 'gear', w: 480, h: 690, dismissable: true,
+    title: 'Settings', icon: 'gear', w: 480, h: 752, dismissable: true,
     buttons: [{ id: 'settings_done', label: 'Done' }],
     draw(ctx, x, y, w, h) {
       const lx = x + 30, rx = x + w - 30, rw = w - 60;
-      const compact = h < 700; // short phones: tighter rows
+      const compact = h < 762; // short phones: tighter rows
       const gap = compact ? 58 : 64;
       let ry = y + 128;
       // sound on / off
@@ -222,6 +222,8 @@ export function openSettings() {
       ];
       saves.forEach(([id, label, ic, fn], i) => ui.button(ctx, { id, x: lx + i * (bw + 10), y: ry, w: bw, h: bh, label, icon: ic, style: 'secondary', size: 18,
         color: id === 'settings_reset' ? '#f6d6cf' : undefined, iconColor: id === 'settings_reset' ? PAL.terracotta : undefined, onTap: fn }));
+      ry += bh + 12;
+      ui.button(ctx, { id: 'settings_newdogs', x: lx, y: ry, w: rw, h: bh, label: 'Try the new dogs (test)', icon: 'paw', style: 'secondary', size: 18, onTap: () => { ui.dialogStack.length = 0; game.go('newdogs'); } });
     },
   });
 }

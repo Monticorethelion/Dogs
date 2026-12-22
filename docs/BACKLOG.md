@@ -14,6 +14,10 @@ the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
   change repo settings, so Monti switches it in GitHub's settings. Until then it's the old 2D branch
   `claude/project-thread-jrjd50`.
 
+- **New dog models (phone check first).** The husky and retriever are on the test screen. Waiting on Monti: the look,
+  the frame rate with three dogs, and a yes for the other eight breeds. Only then do the new dogs replace today's in the
+  game, which would also settle the parked boxy mouths.
+
 ## Fix list still open (from Monti's Dec 5 list)
 
 - Boxy open mouths (yawn, bark): parked by Monti on Dec 6 "as a smaller fix for later".
@@ -54,6 +58,12 @@ The last cuddle and the foster cards scored below their 2D versions. Knit patter
 perch, and the dog in the rug preview is small. The mouth on dark muzzles looks like a thin red line. The title
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
+
+**New dog models (Dec 22, critic 5.5, 6, then 6.5; retriever puppy 7):** faces lose some charm in motion. Closed eyes
+still read as smooth domes, happy is close to calm on the adults, and the open jaw hangs a little apart. The back leg looks
+like a pipe when scratching, and the step from neck to back reads as a hump. After the last round the lids were flattened,
+the adults' legs lengthened, floating seniors fixed and the brown coat cooled; none of that was rescored. Hats, bows and
+knits haven't been fitted to the new shapes.
 
 **Mouths:** open mouths look boxy (thin lip frame, flat interior, roof seam), the lower jaw is a slab side-on, the
 panting tongue is too long on the pug and poodle puppy, and long muzzles show a flat red interior.

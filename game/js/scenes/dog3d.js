@@ -13,6 +13,7 @@ import { game } from '../game.js';
 import { gfx, THREE } from '../gfx/gfx.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { createDog3D, ACTIONS, EXPRESSIONS } from '../dog3d/dog3d.js';
+import { loadSculpts } from '../dog3d/sculpt.js';
 import { BREED_IDS, BREEDS } from '../data/breeds.js';
 import { MS_PER_DOG_MONTH } from '../config.js';
 import { ui, text, PAL } from '../ui.js';
@@ -43,7 +44,7 @@ function makeFloorTex() {
 }
 
 export const dog3d = {
-  s: null,
+  s: null, loadSculpts,
   enter(params = {}) {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xf4e3cc);
@@ -85,7 +86,7 @@ export const dog3d = {
       dog.accessory = s.extra.accessory !== undefined ? s.extra.accessory : acc;
       dog.headwear = s.extra.headwear !== undefined ? s.extra.headwear : head;
       const lod = s.lodSet ? s.lod : s.mode === 'one' ? s.lod : 1; // lineups: the crowd LOD (as the game uses for groups)
-      const d = createDog3D(dog, { now: game.now(), lod, idle: s.mode === 'one' && !s.extra.noIdle });
+      const d = createDog3D(dog, { now: game.now(), lod, idle: s.mode === 'one' && !s.extra.noIdle, sculpt: !!s.extra.sculpt });
       d.root.position.set(x, 0, z); d.root.rotation.y = rot;
       s.scene.add(d.root); s.dogs.push(d);
       d.setAction(ACTIONS[s.action]); d.setExpression(EXPRESSIONS[s.expr]);
@@ -206,6 +207,7 @@ export const dog3d = {
     if (o.acc !== undefined) { s.acc = o.acc; re = true; }
     if ('accessory' in o) { s.extra.accessory = o.accessory; re = true; }
     if ('headwear' in o) { s.extra.headwear = o.headwear; re = true; }
+    if ('sculpt' in o && o.sculpt !== !!s.extra.sculpt) { s.extra.sculpt = !!o.sculpt; re = true; }  // the sculpted model (await loadSculpts() first)
     if ('idle' in o) { s.extra.noIdle = !o.idle; re = true; }
     if (re) this.rebuild();
     for (const d of s.dogs) {

@@ -12,6 +12,7 @@ const _bw = V(), _bx = V(), _bq = Q();
 const _a = V(), _b = V(), _c = V(), _d = V(), _t = V(), _h = V(), _p = V(), _x = V(), _y = V();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const LEGS = ['L', 'R', 'L', 'R']; // FL FR HL HR
 
 export class Rig {
@@ -34,7 +35,7 @@ export class Rig {
     this.hinge0 = X.clone();
     this.ear = ['L', 'R'].map(s => ({ i0: this.B['ear' + s + '0'], i1: this.B['ear' + s + '1'], side: s === 'L' ? 1 : -1 }));
     this.tail = []; for (let i = 0; i < model.L.NT; i++) this.tail.push(this.B['tail' + i]);
-    this.eyes = ['L', 'R'].map((s, i) => ({ eye: this.B['eye' + s], up: this.B['lidU' + s], dn: this.B['lidD' + s], brow: this.B['brow' + s], e: model.L.eyes[i] }));
+    this.eyes = ['L', 'R'].map((s, i) => ({ eye: this.B['eye' + s], up: this.B['lidU' + s], dn: this.B['lidD' + s], mid: this.B['lidM' + s], brow: this.B['brow' + s], e: model.L.eyes[i] }));
     this._qs = this.bones.map(() => new THREE.Quaternion());
   }
 
@@ -73,7 +74,9 @@ export class Rig {
     bs[B.head].position.copy(rp[B.head]).addScaledVector(_t.set(0, 0, 1), P.headPush || 0);
     _e.set(-P.headP, P.headY, P.headR, 'YXZ'); bs[B.head].quaternion.setFromEuler(_e);
     // jaw + tongue + nose
-    _e.set(P.jaw * (this.L.jawK || 0.62), 0, 0, 'YXZ'); bs[B.jaw].quaternion.setFromEuler(_e);
+    // (sculpted dogs smile with parted lips)
+    const smile = this.L.sculpt ? 0.06 * clamp01(P.lipUp || 0) * (1 - clamp01((P.jaw || 0) * 2)) : 0;
+    _e.set((P.jaw + smile) * (this.L.jawK || 0.62), 0, 0, 'YXZ'); bs[B.jaw].quaternion.setFromEuler(_e);
     // The tongue lies on the jaw floor and rides with the jaw. It only slides out over the lower lip once the mouth
     // is open enough to let it through (a smile or a barely parted mouth keeps it inside: never poking through the
     // chin), and it only droops once it is past the lip.
@@ -97,7 +100,7 @@ export class Rig {
     // (a frown only droops the corners a little: the lips are split from the jaw there and must stay closed)
     const sR = this.L.sR, lu0 = (P.lipUp || 0), lu = (lu0 < 0 ? lu0 * 0.35 : lu0) - P.jaw * 0.25;
     for (const [s, k] of [[1, 'lipL'], [-1, 'lipR']]) {
-      bs[B[k]].position.copy(rp[B[k]]).add(_t.set(s * (P.lipW || 0) * sR * 0.12, lu * sR * 0.28, -Math.abs(lu) * sR * 0.1 - P.jaw * sR * 0.1));
+      bs[B[k]].position.copy(rp[B[k]]).add(_t.set(s * ((P.lipW || 0) * 0.12 + (this.L.sculpt ? 0.10 * Math.max(0, lu) : 0)) * sR, lu * sR * (this.L.sculpt ? 0.50 : 0.28), -Math.abs(lu) * sR * 0.1 - P.jaw * sR * 0.1));
     }
     // scapulae (gait reach)
     for (const s of ['L', 'R']) {
@@ -112,6 +115,7 @@ export class Rig {
       bs[E.brow].position.copy(rp[E.brow]).add(_t.set(0, bu * this.L.re * 0.32, 0));
       bs[E.brow].quaternion.setFromAxisAngle(_y.fromArray(e.f), -side * P.browIn * 0.42);
     }
+    if (this.L.sculpt) this.applyLids(P);
     // ears
     this.applyEars(P, S);
     // tail
@@ -122,9 +126,33 @@ export class Rig {
     this.fk(); // leg bones changed: keep model matrices current (ground contact, anchors)
   }
 
+  // Sculpted dogs have real eyelids: shells that turn about the line through the corners of the eye.
+  // up 0 open .. 1 shut, down 0 .. 1 raised (a happy squint); returns the two turns in radians
+  lidTurn(up, down) {
+    const off = (1 - (this.L.lidOpen ?? 1)) * 0.5, lo = -0.80 + off + 0.78 * clamp01(down), hi = 1.0 - off;
+    return [hi + (lo - 0.05 - hi) * Math.max(-0.12, Math.min(1, up)) - 1.0, lo + 0.80];
+  }
+  lidEdge(up, down) { return Math.sin(1.0 + this.lidTurn(up, down)[0]); }
+  applyLids(P) {
+    for (const [k, E] of this.eyes.entries()) {
+      const [u, d] = this.lidTurn((k ? P.lidUR : P.lidUL) - 0.14 * clamp01(P.browIn), k ? P.lidDR : P.lidDL);
+      _x.fromArray(E.e.x);
+      this.bones[E.up].quaternion.setFromAxisAngle(_x, -u); this.bones[E.dn].quaternion.setFromAxisAngle(_x, -d);
+      // worried or sad: the lid slopes down toward the outer corner
+      _q3.setFromAxisAngle(_y.fromArray(E.e.f), (k ? 1 : -1) * 0.62 * P.browIn); this.bones[E.up].quaternion.premultiply(_q3); this.bones[E.mid].quaternion.setFromAxisAngle(_x, -u * 0.5);
+      _e.set(-P.eyeP, P.eyeY, 0, 'YXZ'); this.bones[E.eye].quaternion.setFromEuler(_e);
+      // a shut eye lies a little flatter in the face
+      const s = clamp01(((k ? P.lidUR : P.lidUL) - 0.25) / 0.5), shut = s * s * (3 - 2 * s), flat = -0.08 - 0.34 * shut;
+      for (const i of [E.up, E.mid, E.dn, E.eye]) this.bones[i].position.copy(this.restPos[i]).addScaledVector(_y.fromArray(E.e.f), i === E.eye ? -this.L.re * 0.17 * clamp01((k ? P.lidUR : P.lidUL) / 0.3) : 0);
+      // ball and lids are pressed flat toward the face (a stretch along the way the eye looks, on top of each bone's turn)
+      const f = E.e.f; _m2.set(1 + flat * f[0] * f[0], flat * f[0] * f[1], flat * f[0] * f[2], 0, flat * f[1] * f[0], 1 + flat * f[1] * f[1], flat * f[1] * f[2], 0, flat * f[2] * f[0], flat * f[2] * f[1], 1 + flat * f[2] * f[2], 0, 0, 0, 0, 1);
+      for (const i of [E.up, E.mid, E.dn, E.eye]) { const b = this.bones[i]; b.matrixAutoUpdate = false; b.matrix.makeRotationFromQuaternion(b.quaternion).premultiply(_m2).setPosition(b.position); b.matrixWorldNeedsUpdate = true; }
+    }
+  }
+
   applyEars(P, S) {
     const bs = this.bones, t = this.L.earType;
-    const hang = !(t === 'prick' || t === 'tipped');
+    const hang = !(t === 'prick' || t === 'tipped'), hk = this.L.sculpt ? 0.6 : 1;
     for (let k = 0; k < 2; k++) {
       const E = this.ear[k], s = E.side;
       const up = P.earUp + (k ? P.earR : P.earL);
@@ -132,8 +160,8 @@ export class Rig {
       let rx, rz, fold;
       if (hang) {
         // perk: lift outward/up + forward; down/back: tuck back against the head
-        rx = (up > 0 ? -up * 0.35 : -up * 0.55) + sx;
-        rz = s * (up > 0 ? up * 0.55 : up * 0.12) + sz * s;
+        rx = (up > 0 ? -up * 0.35 * hk : -up * (this.L.sculpt ? 0.08 : 0.55)) + sx;
+        rz = s * (up > 0 ? up * 0.55 : up * 0.12) * hk + sz * s;
         fold = 0;
       } else {
         rx = (up > 0 ? up * 0.25 : up * 0.9) + sx;   // forward / pinned back

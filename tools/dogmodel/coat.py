@@ -1,0 +1,133 @@
+"""Everything painted or grown on the skin, per vertex: which parts are nose, lips, mouth or paw pad, where the pale and
+dark parts of each coat pattern lie, how long the fur is and which way it lies."""
+import numpy as np
+from shape import A, JAW_OPEN, eye_frame
+
+unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(x, float) - a) / (b - a), 0, 1))
+ramp = lambda d, w: np.clip(.5 + d / w, 0, 1)                         # 1 inside, 0 outside, .5 on the edge; d in units of p
+
+HEAD = ('head', 'brow', 'cheek', 'muzzle', 'lip', 'nose', 'nostril', 'socket', 'chin', 'gum')
+LEGS = ('legF', 'legH', 'paw')
+
+
+def _dist(S, p, tags):
+    d = np.full(len(p), 9.)
+    for q in S.prims:
+        if q.tag in tags:
+            e = q.dist(p)[0]; d = np.minimum(d, np.abs(e) if q.sub else e)
+    return d
+
+
+def skin(S, P, L, po, pc, n, tag, wj):
+    """po / pc: points with the mouth open (as sculpted) / closed; returns dict of 0..1 masks"""
+    HL = P['HL']; hp = L['hp']; q = (pc - L['C']) / HL
+    m = {}
+    dn = _dist(S, po, ('nose', 'nostril')); do = _dist(S, po, ('muzzle', 'lip'))
+    m['nose'] = sm(-.003, .003, do - dn) * (dn < .012)
+    mouth = _dist(S, po, ('gum',))
+    front = sm(L['zcorner'] - .07 * HL, L['zcorner'] - .01 * HL, po[:, 2])
+    # everything between the open jaws, inside the lips, is mouth lining: found by the angle about the hinge
+    J, op = L['J'], L['op']; z = lambda t: L['zs'] + (P['mL'] - .035) * t; ang = lambda v: np.arctan2(v[..., 1] - J[1], v[..., 2] - J[2])
+    hi = ang(hp(0, P['mTop'] - .02 - P['mD'] * 1.78, z(.5))); w = np.interp(q[:, 2], [z(-.3), z(.0), z(1)], [P['mW0'] * .50, P['mW0'] * .74, P['mW1'] * .70])
+    lo = hi - JAW_OPEN + .02; a = ang(po); xa = np.abs(q[:, 0])
+    hi = hi + .45 * sm(z(.22), z(.02), q[:, 2])                                                   # the back of the palate arches up
+    inside = sm(hi + .03, hi - .03, a) * sm(lo - .03, lo + .03, a) * sm(w * 1.08, w * .92, xa) * sm(z(-1.0), z(-.7), q[:, 2])
+    inside = inside * (1 - wj * (1 - sm(.05, .5, n[:, 1])))                                         # on the lower jaw only what faces up
+    m['gum'] = np.maximum(sm(.011, .003, mouth) * front, inside)
+    edge = np.maximum(sm(.70, .95, xa / w) * .6, np.where(wj > .5, sm(z(.44), z(.60), q[:, 2]), sm(z(.74), z(.90), q[:, 2]))) * (m['gum'] > 0); m['gum'] = m['gum'] * (1 - .85 * edge)    # dark along the lips, rose inside
+    m['lip'] = np.clip(np.maximum(sm(.026, .010, mouth) * front, edge) - m['gum'], 0, 1) * (1 - m['nose'])
+    e = eye_frame(P, L); s = np.sign(pc[:, 0]) + (pc[:, 0] == 0); pl = pc * np.stack([s, s * s, s * s], 1)
+    m['rim'] = .7 * sm(1.10, .98, np.linalg.norm((pl - e['c']) @ e['M'] * [1, 1.12, .8], axis=1) / e['r'])
+    pad = np.zeros(len(pc))                                                                        # one big pad and four toe pads
+    for J, pw in ((L['front'], L['pw']), (L['hind'], L['pw'] * .94)):
+        for dx, dz, r in [(0, -.12, .52), (-.62, .34, .25), (-.235, .80, .27), (.235, .80, .27), (.62, .34, .25)]:
+            c = J['Pc'] + A([dx, 0, dz]) * pw; pad = np.maximum(pad, sm(r * 1.25, r * .85, np.hypot(pl[:, 0] - c[0], pl[:, 2] - c[2]) / pw))
+    m['pad'] = np.isin(tag, ['paw']) * pad * sm(-.25, -.60, n[:, 1])
+    return m
+
+
+def face_mask(P, q):
+    """husky face: white cheeks, muzzle and brow spots, a dark cap that runs down between the eyes"""
+    x, y, z = np.abs(q[:, 0]), q[:, 1], q[:, 2]
+    ex, ey = P['eyeX'], P['eyeY']
+    line = ey - .015 + .10 * np.clip((x - ex) / .12, 0, 1.2) - .55 * np.clip(.02 - z, 0, .3)          # the cap's lower edge rises over the cheek
+    white = line - y
+    stripe = (.020 + .62 * np.clip(y - ey + .10, 0, .2)) * np.clip((.50 - z) / .22, 0, 1.2) - x       # the dark blaze between the eyes, thinning toward the nose
+    white = np.where(z > .10, np.maximum(white, np.where(z > .24, .05, -.2)), white)
+    white = np.minimum(white, np.where(z > .08, -stripe, .2))
+    white = white - 1.2 * np.clip(-.06 - z, 0, .3) * (y > -.12)
+    spot = (.039 if P['age'] != 'puppy' else .034) - np.sqrt(((x - ex * .74) / 1.0) ** 2 + ((y - ey - .100 + .22 * (x - ex * .74)) / .66) ** 2)
+    gog = .080 - np.sqrt((x - ex) ** 2 + (y - ey + .015) ** 2)                                      # pale round the eye
+    white = np.maximum(white, (-.16 - y) * 1.0)                                                     # throat and under the jaw
+    return np.maximum(np.maximum(white, np.where(z > .05, spot * .8, -.2)), np.where(y < ey + .02, gog, -.2) * (z > .08) - .2 * (z <= .08))
+
+
+def patterns(S, P, L, p, n, tag, head, part=None, along=None, under=None):
+    """fields: a > .5 shows the second coat colour; 'light': gentle paler parts of a plain coat, 'dark': deeper parts"""
+    q = (p - L['C']) / P['HL']
+    y, z, ax = p[:, 1], p[:, 2], np.abs(p[:, 0])
+    zF, zH = L['zF'], L['zH']
+    out = {}
+    legs = np.isin(tag, LEGS)
+    if part == 'tail':
+        out['mask'] = np.maximum(ramp(under - .25, .9), ramp(along - .86, .12))
+        out['light'] = np.clip(under * .7 + .2, 0, 1); out['dark'] = .25 * (1 - np.clip(under + .5, 0, 1))
+        return out
+    if part == 'ear':
+        out['mask'] = np.zeros(len(p)); out['light'] = np.zeros(len(p)); out['dark'] = np.full(len(p), .55 if P['ear'] != 'prick' else .25)
+        return out
+    # body: pale underneath; the edge runs along the lower flank and climbs over the shoulder to the throat
+    t = np.clip((z - zH) / (zF - zH), 0, 1.4)
+    edge = P['tuck'] - .035 + .05 * np.sin(t * 9) * .5 + .20 * sm(.72, 1.15, t)
+    b = edge - y
+    neck = sm(zF - .03, zF + .05, z)
+    N0, N1 = L['N0'], L['N1']; ax_n = unit(N1 - N0); fr = np.cross(A([1., 0, 0]), ax_n); fr = fr * np.sign(fr[2])
+    b = np.maximum(b, ((p - N0) @ fr - .045) * neck + (neck - 1) * .3)
+    thigh = np.isin(tag, ['thigh', 'legH', 'feather'])
+    b = np.where(thigh, np.maximum(P['hockY'] + .10 + .5 * np.clip(z - zH - .03, 0, .2) - y, np.minimum((-n[:, 0] * np.sign(p[:, 0]) - .35) * .2, .52 - y)), b)
+    b = np.where(tag == 'shoulder', np.maximum(b, P['elbow'] + .10 - y), b)
+    b = np.where(np.isin(tag, ['legF', 'paw']), np.maximum(P['elbow'] + .12 - y, .0 + (-n[:, 0] * np.sign(p[:, 0]) - .45) * .2), b)
+    b = np.where((np.linalg.norm(q, axis=1) < .75) & (q[:, 1] > -.05), -.2, b)  # the nape stays dark
+    f = face_mask(P, q)
+    a_b, a_h = ramp(b, .075), ramp(f, .045)
+    out['mask'] = a_b * (1 - head) + a_h * head
+    l = np.where(legs | thigh, .25, .75 * ramp(b, .30))
+    out['light'] = l * (1 - head) + head * np.clip(.55 * sm(.18, .32, q[:, 2]) + .45 * sm(-.02, -.16, q[:, 1]), 0, 1)
+    out['dark'] = (1 - head) * .35 * sm(.80, .97, y)
+    return out
+
+
+def fur(P, L, p, n, tag, head, m, part=None, along=None, dirs=None):
+    """fur length (withers units) and the way it lies (unit, in the skin's plane)"""
+    thick = P['ruff'] > 0 or P['bodyFur'] > .010
+    k = 1.0 if thick else .0
+    puppy = P['age'] == 'puppy'
+    if part == 'tail':
+        ln = (.012 + .043 * k * np.sin(np.clip(along, 0, 1) ** .8 * np.pi * .93 + .1)) * np.ones(len(p)); d = dirs
+    elif part == 'ear':
+        ln = np.full(len(p), .006 + .004 * k); d = dirs
+    else:
+        q = (p - L['C']) / P['HL']
+        LN = {'neck': (.013, .040), 'ruff': (.013, .046), 'brisket': (.012, .034), 'ribs': (.011, .030), 'back': (.012, .031), 'waist': (.011, .027), 'rump': (.012, .032),
+              'shoulder': (.010, .024), 'thigh': (.011, .028), 'feather': (.014, .044), 'legF': (.007, .010), 'legH': (.007, .011), 'paw': (.005, .007)}
+        ln = np.full(len(p), .006)
+        for t, (a, b) in LN.items(): ln[tag == t] = a + (b - a) * k
+        hl = .0035 + (.0045 + .012 * k) * sm(.26, -.04, q[:, 2]) + .012 * k * sm(.10, .24, np.abs(q[:, 0])) * sm(.05, -.10, q[:, 1]) * sm(.20, .02, q[:, 2])
+        ln = ln * (1 - head) + hl * head
+        fl = np.zeros_like(p); fl[:] = (0, -.45, -1.)
+        legs = np.isin(tag, LEGS); fl[legs] = (0, -1, -.25); th = np.isin(tag, ['thigh', 'feather', 'shoulder']); fl[th] = (0, -1, -.75)
+        nk = np.isin(tag, ['neck', 'ruff']); fl[nk] = (0, -1, -.45); fl[tag == 'brisket'] = (0, -1, -.3)
+        h = q - [0, -.02, .62]; h[:, 1] = np.where(q[:, 1] > 0, h[:, 1] * .5, h[:, 1] * 1.3); h[:, 0] *= 1.4
+        d = fl * (1 - head[:, None]) + unit(h) * head[:, None]
+    if puppy: ln = ln * .80 + .004 * (1 if part != 'ear' else 0)
+    for a in ('nose', 'gum', 'pad'): ln = ln * (1 - m.get(a, 0))
+    ln = ln * (1 - .85 * np.clip(m.get('rim', 0) + m.get('lip', 0), 0, 1))
+    d = d - (d * n).sum(1, keepdims=True) * n
+    return ln, unit(d)
+
+
+def occlusion(S, p, n):
+    o = np.zeros(len(p))
+    for d, w in ((.012, .30), (.03, .30), (.065, .28), (.13, .22)): o += w * np.clip(1 - S.eval(p + n * d) / d, 0, 1.4)
+    return np.clip(1 - .72 * o, .25, 1)
