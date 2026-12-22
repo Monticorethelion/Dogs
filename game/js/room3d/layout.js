@@ -11,12 +11,12 @@ export const ROOM = {
   food: { x: -HX + 0.3, z: 0.1, r: 0.13 },           // dining mat along the left wall, room for two dogs side by side
   water: { x: -HX + 0.3, z: 0.7, r: 0.13 },
   basket: { x: 1.88, z: -1.74, r: 0.24 },            // toy basket, back-right corner
-  plant: { x: 1.14, z: -1.9, r: 0.2 },
+  plant: { x: 1.12, z: -1.86, r: 0.24 },
   lamp: { x: -2.07, z: -1.94, r: 0.16 },
   window: { x: -0.2, y: 1.5, w: 1.5, h: 1.15 },       // on the back wall
   rug: { x: 0.12, z: 0.3 },
-  table: { x: HX - 0.3, z: 0.62, r: 0.3, h: 0.5 },  // skirted side table on the right wall: a hidey hole underneath
-  cushions: [{ x: 1.82, z: -0.45, r: 0.21 }, { x: -1.72, z: 1.62, r: 0.21 }], // floor cushions: more nap spots
+  table: { x: HX - 0.36, z: 0.62, r: 0.36, h: 0.58 },  // skirted side table on the right wall: a hidey hole underneath
+  cushions: [{ x: 1.8, z: -0.5, r: 0.25 }, { x: -1.7, z: 1.6, r: 0.25 }], // floor cushions: more nap spots
   tub: { x: 0.35, z: 0.6 },                          // bath tub appears here
   tug: { x: 0.35, z: 0.3 },
   front: { x: 0.1, z: 1.4 },                          // where called dogs line up
@@ -28,7 +28,7 @@ export const onStage = (x, z) => { const s = ROOM.stage; return { x: Math.max(s.
 let _furn = null;
 export function furniture() {
   if (!_furn) {
-    const R = ROOM, hs = { bed: 0.24, food: 0.08, water: 0.08, basket: 0.24, plant: 1.1, lamp: 1.45, table: R.table.h };
+    const R = ROOM, hs = { bed: 0.24, food: 0.08, water: 0.08, basket: 0.24, plant: 1.3, lamp: 1.45, table: R.table.h };
     _furn = ['bed', 'food', 'water', 'basket', 'plant', 'lamp', 'table'].map(k => ({ k, x: R[k].x, z: R[k].z, r: R[k].r, h: hs[k] }));
   }
   return _furn;

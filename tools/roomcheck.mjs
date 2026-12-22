@@ -127,9 +127,9 @@ async function care(id) {
   report(id, 'naps', nap, nap.every(n => n.pose === 'sleep'));
   const hide = await page.evaluate(() => {
     const h = window.__game.scene, g = window.__game; g.state.home.food = { item: null, amount: 0, happy: 0 }; g.state.home.water = 0; h.list.forEach(a => { a.release(); a.noFloorClamp = false; a.baseT = 0; a.dog.needs.energy = 90; a.dog.hiding = { at: g.now(), coax: 0 }; a.dog.needs.hunger = a.dog.needs.thirst = 5; });
-    window.__step(20); return h.list.map(a => { const s = B.hideSpot(a, h.list); return { id: s.id, off: +Math.hypot(a.x - s.x, a.z - s.z).toFixed(2) }; });
+    window.__step(40); return h.list.map(a => { const s = B.hideSpot(a, h.list); return { id: s.id, off: +Math.hypot(a.x - s.x, a.z - s.z).toFixed(2) }; });
   });
-  await shot(page, id + '_hide'); report(id, 'hiding places', hide, hide.every(x => x.off < 0.3) && new Set(hide.map(x => x.id)).size === hide.length);
+  await shot(page, id + '_hide'); report(id, 'hiding places', hide, hide.every(x => x.off < 0.4) && new Set(hide.map(x => x.id)).size === hide.length);
   const old = await page.evaluate(() => { // messes saved before the furniture moved must never end up under it
     const g = window.__game, R = L.ROOM; g.state.dogs.forEach(d => { d.hiding = null; });
     g.state.home.poops = [R.table, R.plant, R.bed].map(p => ({ x: p.x, z: p.z, w: 1, at: g.now(), seed: 0.4 })); g.go('home'); window.__step(0.5);

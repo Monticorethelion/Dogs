@@ -77,7 +77,7 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
     if (mounted) mounted(trim, upper);
     const trimM = trim.mesh(shared, { cast: false }); upper.add(trimM);
     group.add(g);
-    const w = { name, g, upper, stub: stubM, normal: new THREE.Vector3(...normal), point: new THREE.Vector3(pos[0], 0, pos[2]), k: 1, kids: upper.children.filter(c => c !== paper && c !== trimM) };
+    const w = { name, g, upper, trim: trimM, stub: stubM, normal: new THREE.Vector3(...normal), point: new THREE.Vector3(pos[0], 0, pos[2]), k: 1, kids: upper.children.filter(c => c !== paper && c !== trimM) };
     room.walls.push(w);
     return w;
   }
@@ -186,14 +186,16 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
     f.add(cyl(0.015, 0.015, 1.2, 8), '#b57d4a', { p: [L.x, 0.62, L.z] });
     f.add(blob(0.03, 0.03, 0.03, 8, 6), '#e6c27a', { p: [L.x, 1.22, L.z] }); }
   // big leafy plant by the window
-  { const P = ROOM.plant;
+  { const P = ROOM.plant, first = f.parts.length, S = P.r / 0.2; // modelled at r = 0.2, scaled to its floor spot
     f.add(lathe([[0, 0], [0.13, 0], [0.17, 0.3], [0.19, 0.32], [0.18, 0.34], [0, 0.34]], 18), '#e08a5f', { p: [P.x, 0, P.z] });
     f.add(cyl(0.16, 0.16, 0.02, 16), '#6a4630', { p: [P.x, 0.33, P.z] });
     for (let i = 0; i < 9; i++) {
       const a = i / 9 * TAU + 0.3, up = 0.55 + (i % 3) * 0.17, out = 0.12 + (i % 2) * 0.06;
       f.add(cyl(0.008, 0.01, up, 5), '#5f9a6a', { p: [P.x + Math.cos(a) * out * 0.4, 0.34 + up / 2, P.z + Math.sin(a) * out * 0.4], r: [Math.sin(a) * 0.25, 0, -Math.cos(a) * 0.25] });
       f.add(blob(0.15, 0.022, 0.09, 12, 6), i % 2 ? '#6fae6a' : '#5f9a6a', { p: [P.x + Math.cos(a) * (out + 0.1), 0.34 + up, P.z + Math.sin(a) * (out + 0.1)], r: [0, -a, 0.45], order: 'YXZ', vary: 0.05 });
-    } }
+    }
+    const grow = new THREE.Matrix4().makeTranslation(P.x, 0, P.z).scale(new THREE.Vector3(S, S, S)).multiply(new THREE.Matrix4().makeTranslation(-P.x, 0, -P.z));
+    for (const g of f.parts.slice(first)) g.applyMatrix4(grow); }
   // dining mat + bowls (contents are separate meshes)
   { const fo = ROOM.food, wa = ROOM.water, mx = (fo.x + wa.x) / 2, mz = (fo.z + wa.z) / 2, ml = Math.abs(wa.z - fo.z) + 0.42;
     f.add(roundedBox(0.42, 0.012, ml, 0.006), '#9cc5a1', { p: [mx, 0.006, mz] });
@@ -349,7 +351,8 @@ export function buildRoom(decor = {}, { toys = [] } = {}) {
         if (Math.abs(w.k - up) < 0.002) w.k = up;
         w.upper.scale.y = Math.max(0.001, w.k);
         w.upper.visible = w.k > 0.02;
-        for (const c of w.kids) c.visible = w.k > 0.75;
+        const mountedOn = w.k > 0.97; w.trim.visible = mountedOn; // pictures, shelf and rails never hang in mid-air while a wall folds
+        for (const c of w.kids) c.visible = mountedOn;
         w.stub.visible = !(closeup && up === 0); // close-ups: no grey stub slab across the foreground
       }
     }

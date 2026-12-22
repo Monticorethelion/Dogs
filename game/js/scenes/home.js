@@ -18,7 +18,7 @@
 // shot and fade if they still overlap it. Slow frames are caught up in sub-steps, so the room runs in real time.
 import { game } from '../game.js';
 import { W, H, MAX_DOGS_AT_HOME } from '../config.js';
-import { ui, PAL, text, panel, roundRect, icon, wrapText } from '../ui.js';
+import { ui, PAL, font, text, panel, roundRect, icon, wrapText } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { audio } from '../audio.js';
 import { activeDog, clamp, useItem, hasItem, simHooks } from '../state.js';
@@ -47,7 +47,7 @@ const HIDE_AFTER_H = 10;
 const FOV = 40;
 // Fit the whole room across the (portrait) screen width, whatever the phone's aspect.
 const OVERVIEW = { target: [0.0, 0.1, 0.02], yaw: 0.42, pitch: 0.62, dist: 6 };
-const fitDist = (halfW = 1.78) => { const hf = Math.atan(Math.tan(FOV * Math.PI / 360) * (gfx.aspect || 0.45)); return clamp(halfW / Math.tan(hf), 0.6, 13); };
+const fitDist = (halfW = 1.78) => { const hf = Math.atan(Math.tan(FOV * Math.PI / 360) * (gfx.aspect || 0.45)); return clamp(halfW / Math.tan(hf), 0.6, 16); };
 const overviewSpec = () => ({ ...OVERVIEW, dist: fitDist(1.68) }); // the floor fills the screen down to the action bar (the sides crop a little; drag to look around)
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _inv = new THREE.Matrix4();
 const CUSHIONS = ROOM.cushions.map(c => ({ x: c.x, z: c.z, r: c.r }));
@@ -91,7 +91,7 @@ export const home = {
     this.world3 = new THREE.Group(); scene.add(this.world3);
     this.room = buildRoom(st.decor, { toys: this.ownedToys() });
     scene.add(this.room.group);
-    this.rig = createCameraRig({ ...overviewSpec(), fov: FOV, minPitch: 0.1, maxPitch: 1.25, minDist: 0.5, maxDist: 13, yawLimit: [-1.1, 1.1], bounds: { minX: -ROOM.HX + 0.15, maxX: ROOM.HX - 0.15, minZ: -ROOM.HZ + 0.15, maxZ: ROOM.HZ - 0.05 } });
+    this.rig = createCameraRig({ ...overviewSpec(), fov: FOV, minPitch: 0.1, maxPitch: 1.25, minDist: 0.5, maxDist: 16, yawLimit: [-1.1, 1.1], bounds: { minX: -ROOM.HX + 0.15, maxX: ROOM.HX - 0.15, minZ: -ROOM.HZ + 0.15, maxZ: ROOM.HZ - 0.05 } });
     this.glow = glowSprite('rgba(255,236,190,1)', 0.1); this.glow.visible = false; scene.add(this.glow);
     this.selRing = ringMesh(0.3); this.selRing.visible = false; scene.add(this.selRing);
     this.poopMeshes = new Map(); this.gloom = new Map(); this.ripples = [];
@@ -222,7 +222,7 @@ export const home = {
   setFocus(kind, a = null, at = null) {
     const rig = this.rig; if (!rig) return;
     this.focusK = { kind, actor: a };
-    if (kind === 'overview') { rig.focus(overviewSpec(), 0.9); return; }
+    if (kind === 'overview') { rig.focus({ ...overviewSpec(), target: this.overviewTarget() }, 0.9); return; }
     if (!a) return;
     a.chest(_v);
     const yaw = clamp(rig.state.yaw, -0.95, 0.95);
@@ -279,12 +279,19 @@ export const home = {
     }
     return best;
   },
+  // The overview leans toward wherever the dogs are, so nobody is left off the edge of a tall phone screen.
+  overviewTarget() {
+    const T = OVERVIEW.target, n = this.list.length; if (!n) return [...T];
+    let x = 0, z = 0; for (const a of this.list) { x += a.x / n; z += a.z / n; }
+    return [clamp(x * 0.6, -0.75, 0.75), T[1], clamp(z * 0.4, -0.35, 0.35)];
+  },
   overview() { this.dismissNear(true); this.setFocus('overview'); },
   playView() { if (this.mode !== 'throw') return; this.shot = null; this.focusK = { kind: 'play', actor: null }; this.rig.focus({ target: [0.05, 0.22, 0.05], dist: fitDist(1.85), pitch: 0.55, yaw: clamp(this.rig.goal.yaw, -0.6, 0.6) }, 0.8); },
   mealDist(a, sep) { const tanV = Math.tan(FOV * Math.PI / 360), tanH = tanV * (gfx.aspect || 0.45); return clamp(Math.max((a.len + 0.25 + sep * 0.5) / (0.85 * 2 * tanH), (a.h * 1.3 + 0.1) / (0.5 * 2 * tanV)), 0.8, 4.5); },
   updateCam(dt) {
     const rig = this.rig, f = this.focusK, a = f.actor;
     if (rig.gesture.active && this.press && this.press.kind === 'camera') return;
+    if (f.kind === 'overview') { rig.goal.target.lerp(_v.fromArray(this.overviewTarget()), Math.min(1, dt * 0.5)); return; }
     if (!a || !this.list.includes(a)) return;
     if (f.kind === 'shot') { this.updateShot(dt); return; }
     a.chest(_v);
@@ -367,6 +374,8 @@ export const home = {
     const put = (x, y, z) => { if (n >= P.length) P.push(new THREE.Vector3()); P[n++].set(x, y, z); };
     a.mouth(_v); put(_v.x, _v.y, _v.z);
     if (s.body !== 'head') { a.chest(_v); put(_v.x, a.base + 0.005, _v.z); }
+    // still crossing the room to its bowl: stay with the dog, the bowl joins the shot as it gets close
+    if (s.bowl && Math.hypot(a.x - s.bowl.x, a.z - s.bowl.z) > 0.9 + a.len) return P.slice(0, n);
     if (s.bowl) { const B = s.bowl; put(B.x - B.r, 0.02, B.z); put(B.x + B.r, 0.02, B.z); put(B.x, 0.08, B.z - B.r); put(B.x, 0.08, B.z + B.r); }
     if (s.item) for (const q of s.item(a) || []) if (q) put(q.x, q.y, q.z);
     return P.slice(0, n);
@@ -1026,7 +1035,7 @@ export const home = {
   // keep the 3D props in step with the save state
   sync3(dt) {
     const st = game.state, room = this.room, t = game.time;
-    room.setBedScale(clamp(Math.max(0.3, ...this.list.map(a => a.h)) / 0.45, 0.85, 1.25));
+    room.setBedScale(clamp(Math.max(0.3, ...this.list.map(a => a.h)) / 0.42, 1, 1.35));
     room.setDecor(st.decor);
     const f = st.home.food || {};
     room.setBowls(clamp((f.amount || 0) / 60, 0, 1), clamp(st.home.water / 100, 0, 1), foodColor(f.item));
@@ -1292,6 +1301,7 @@ export const home = {
     for (const a of this.list) if (a.dog.hiding && !a.memo.near) drawRainCloud(ctx, a, t, this.hidingReady(a.dog));
     const intimate = this.pet.active || (this.near && this.near.phase === 'close') || ['brush', 'bath', 'tug'].includes(this.mode) || (this.treat && !this.treat.done);
     if (intimate) drawSoftVignette(ctx, HUD_H, bottomY(), this.pet.active ? 1 : 0.6);
+    if (this.focusK.kind === 'overview' && this.mode === 'room') this.drawNames(ctx);
     this.fx.draw(ctx);
     // thought bubbles never cover a care moment: the dog you are busy with keeps its face clear of them
     const quiet = this.pet.active || ['brush', 'bath', 'tug'].includes(this.mode) || (this.treat && !this.treat.done) || (this.spot && this.spot.kind === 'meal');
@@ -1315,6 +1325,20 @@ export const home = {
     this.drawBar(ctx, t);
     if (this.menu) this.drawMenu(ctx, t);
     drawNav(ctx, 'home');
+  },
+  // Seen from across the room a puppy is tiny: a little name tag over each small dog (and the chosen one) finds it.
+  drawNames(ctx) {
+    for (const a of this.list) {
+      if (a.bubble || a.dog.hiding || a.fade < 0.5) continue;
+      a.head(_v); _v.y += a.h * 0.45; const q = gfx.toLogical(_v); if (q.behind) continue;
+      _v.y = a.base; const foot = gfx.toLogical(_v), sel = a === this.activeActor() && this.list.length > 1;
+      if (!sel && Math.abs(foot.y - q.y) > 70) continue;
+      ctx.font = font(15, 800); const w = ctx.measureText(a.dog.name).width + 20, x = clamp(q.x, w / 2 + 6, W - w / 2 - 6), y = q.y - 20;
+      if (y < HUD_H + 14 || y > bottomY() - 14) continue;
+      ctx.fillStyle = sel ? PAL.butter : 'rgba(255,246,234,0.92)'; roundRect(ctx, x - w / 2, y - 13, w, 26, 13); ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
+      text(ctx, a.dog.name, x, y + 1, { size: 15, color: PAL.cocoa, weight: 800 });
+    }
   },
   drawTrail(ctx, t) {
     const tr = this.trail, pts = tr.pts; if (pts.length < 2) return;
