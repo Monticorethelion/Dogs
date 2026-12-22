@@ -124,7 +124,7 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
     const pat = it.pattern && it.pattern !== 'solid' ? patternTex(it.pattern, it.color, it.color2) : null;
     if (pat) texs.push(pat);
     let g = null;
-    if (it.style === 'bow') { g = bowGroup(it, hR * 0.42, mat, geo, pat); g.position.y += hR * 0.04; g.rotation.x = -0.4; g.position.x = hR * 0.28; g.rotation.z = -0.3; }
+    if (it.style === 'bow') { g = new THREE.Group(); const b = bowGroup(it, hR * 0.56, mat, geo, pat); b.position.set(hR * 0.16, hR * 0.2, hR * 0.3); b.rotation.set(-0.3, 0, -0.2); g.add(b); } // (sits up in front of the ears: lower down it sinks into the fur)
     else if (it.style === 'hat') g = hatGroup(it, hR, mat, geo, pat);
     if (!g) continue;
     at('head', g, top.toArray());
