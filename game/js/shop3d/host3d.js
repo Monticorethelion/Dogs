@@ -14,7 +14,7 @@ import { itemMesh, itemView, disposeItem } from './items3d.js';
 import { plankMesh } from './counter3d.js';
 import { createStreet } from './street3d.js';
 
-const SP = 256, BUDGET = 9;                                   // item picture size; milliseconds a frame may spend taking them
+const SP = 256, BUDGET = 9, EXPO = 1;                                   // item picture size; milliseconds a frame may spend taking them
 const items = new Map();                                      // id -> { c, x, y, w, h, grey, black } ; kept between visits
 let board = null;
 const FILTER = { grey: 'grayscale(1) brightness(0.86) contrast(0.8) opacity(0.8)', black: 'brightness(0)' };
@@ -93,6 +93,10 @@ export function createShopHost(now = Date.now) {
     update(dt) { frame++; if (onStreet()) st.update(dt); for (const o of wins.values()) if (o.pic && frame - o.seen < 3) o.pic.update(dt); },
     render(r) {
       if (dead) return;
+      const tone = r.toneMapping, expo = r.toneMappingExposure; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = EXPO; // (keeps whites white and paint colours clear)
+      try { host.paint(r); } finally { r.toneMapping = tone; r.toneMappingExposure = expo; }
+    },
+    paint(r) {
       const k = gfx._css ? gfx._css.cssW / W : 1, auto = r.info.autoReset; r.info.autoReset = false; r.setScissorTest(true);
       const t0 = performance.now(), left = () => performance.now() - t0 < BUDGET; let first = true;
       if (!board) { takePlank(r); first = false; }

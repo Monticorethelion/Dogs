@@ -136,10 +136,10 @@ export function composeTryOn({ dog, itemId, now, aspect = 1 }) {
       let pts;
       if (knit) pts = P.body.concat(P.worn);
       else {
-        const low = col.y - Ht * 0.5; // head, chest and the tops of the paws
+        const low = col.y - Ht * 0.7; // head, chest and the tops of the paws
         pts = P.body.filter(p => p.y > low && p.z > col.z - Ht * 0.5).concat(P.worn.filter(p => p.y > col.y - Ht * 0.5));
       }
-      F = fit(cam, pts, pitch, knit ? { l: 0.62, r: 0.62, t: 0.84, b: 0.86 } : { l: 0.66, r: 0.66, t: 0.84, b: 0.8 });
+      F = fit(cam, pts, pitch, knit ? { l: 0.62, r: 0.62, t: 0.84, b: 0.86 } : { l: 0.6, r: 0.6, t: 0.8, b: 0.86 });
       eye = eyeLine(cam, d3.anchor('head', V()), drop); d3.lookAt(eye); settle(pass ? 4 : 24);
     }
     shine = gildMetal(d3);
@@ -243,16 +243,16 @@ export function composeRoom({ dog, itemId, now, aspect = 1, home = null }) {
       const m = new THREE.Box3().setFromPoints(dogPoints(d3).body).getCenter(V()); d3.root.position.x += B.x - m.x; d3.root.position.z += B.z - m.z; settle(2); }
     room.group.updateMatrixWorld(true);
     const pts = []; room.bed.traverse(o => { if (o.isMesh) skinPoints(o, 5, pts); }); if (d3) pts.push(...dogPoints(d3).body);
-    fit(cam, pts, tent ? 0.3 : 0.5, { l: 0.84, r: 0.84, t: 0.84, b: 0.72 }, yaw);
+    fit(cam, pts, tent ? 0.3 : 0.42, { l: 0.7, r: 0.62, t: 0.42, b: 0.8 }, yaw);
     spots = [[-0.5, 0.45, 0.2], [0.45, 0.55, -0.1], [0.6, 0.3, -0.15], [-0.35, 0.6, -0.2], [0.05, 0.75, 0]].map(([x, y, z]) => V(B.x + x, y, B.z + z));
   } else if (slot === 'rug') {
     const R = ROOM.rug;
     if (d3) { const z = R.z + (decor.rug === 'paw' ? 0.3 : -0.1); d3.root.position.set(R.x, 0.01, z); d3.root.rotation.y = 0.75; d3.setAction('lie'); d3.setExpression('happy'); d3.setWag(0.5); settle(30); pools.set(0, R.x + d3.length * 0.1, z + d3.length * 0.1, d3.length * 0.95, d3.length * 0.75); }
     room.group.updateMatrixWorld(true);
-    const pts = [], g = room.rug && room.rug.geometry.parameters, w = g ? g.width / 2 : 1, d = g ? (g.depth || g.height) / 2 : 0.8, sq = decor.rug === 'stripe' || decor.rug === 'bone', k = 0.58;
+    const pts = [], g = room.rug && room.rug.geometry.parameters, w = g ? g.width / 2 : 1, d = g ? (g.depth || g.height) / 2 : 0.8, sq = decor.rug === 'stripe' || decor.rug === 'bone', k = 0.9;
     for (let i = 0; i < 24; i++) { const a = i / 24 * TAU, c = Math.cos(a), s = Math.sin(a), u = sq ? 1 / Math.max(Math.abs(c), Math.abs(s)) : 1; pts.push(V(R.x + c * u * w * k, 0, R.z + s * u * d * k)); }
     if (d3) pts.push(...dogPoints(d3).body);
-    fit(cam, pts, 0.42, { l: 0.96, r: 0.96, t: 0.36, b: 0.86 });
+    fit(cam, pts, 0.36, { l: 0.96, r: 0.96, t: 0.3, b: 0.86 });
     spots = [[-0.8, 0.12, 0.4], [0.85, 0.15, 0.2], [0.6, 0.12, 0.7], [-0.6, 0.2, -0.5], [0.7, 0.25, -0.5]].map(([x, y, z]) => V(R.x + x, y, R.z + z));
   } else {
     const wallish = slot !== 'floor';

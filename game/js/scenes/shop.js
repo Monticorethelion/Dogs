@@ -649,7 +649,7 @@ export const shop = {
     ctx.fillStyle = s.interior; ctx.fillRect(0, hy, W, H - hy);
     ctx.fillStyle = s.interior2; for (let y = hy; y < H; y += 30) ctx.fillRect(0, y, W, 3);
     this.drawCounter(ctx, 'sell', { x: 0, y: hy, w: W, h: 213 }, ['fossil', 'sea_glass', 'acorn', 'bottle_cap', 'button']);
-    speech(ctx, this.line, 383, hy + 30, 286, 180, hy + 92, { t: this.lineT, size: 17 });
+    speech(ctx, this.line, 383, hy + 22, 286, 180, hy + 88, { t: this.lineT, size: 17 });
     // tabs
     const tabs = [['swap', 'Rare swaps'], ['found', 'Sell finds'], ['spare', 'Spares ½']];
     const tw = (W - 20 - 16) / 3;

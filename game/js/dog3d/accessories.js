@@ -29,8 +29,8 @@ function flower(x, cx, cy, c) { x.fillStyle = '#ffffff'; for (let i = 0; i < 5; 
 
 // Where each kind of headwear sits, in head radii from the top of the skull: size, place, tilt.
 const HEADWEAR = {
-  party: { s: 1.4, p: [0, -0.24, 0.12], r: [0.06, 0, -0.18] }, beanie: { s: 1.85, p: [0, -0.48, 0.05], r: [-0.12, 0, 0.06] }, straw: { s: 2.15, p: [0, -0.16, 0.12], r: [0.1, -0.2, -0.1] },
-  crown: { s: 1.15, p: [0, -0.25, 0.15], r: [0.1, 0, -0.1] }, bow: { s: 1.3, p: [0.1, -0.22, 0.42], r: [-0.2, 0, -0.14] },
+  party: { s: 1.4, p: [0, -0.13, 0.16], r: [0.16, 0, -0.1] }, beanie: { s: 1.85, p: [0, -0.48, 0.05], r: [-0.12, 0, 0.06] }, straw: { s: 2.15, p: [0, -0.16, 0.12], r: [0.1, -0.2, -0.1] },
+  crown: { s: 1.15, p: [0, -0.25, 0.15], r: [0.1, 0, -0.1] }, bow: { s: 1.12, p: [0.05, -0.16, 0.6], r: [-0.1, 0, -0.12] },
 };
 const hexN = (h) => parseInt(String(h || '#888888').replace('#', ''), 16);
 
@@ -116,6 +116,10 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
     if (it.style === 'sweater') {
       const m = sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, pat && pat.t);
       if (m) { meshes.push(m); opts.parent && opts.parent.add(m); }
+      // a thick ribbed roll collar, snug round the neck over the knit's top edge
+      const n = 44, tg = geo(new THREE.TorusGeometry(ringR * 0.99, ringR * 0.14, 9, n * 2)), tp = tg.attributes.position;
+      for (let i = 0; i < tp.count; i++) { const a = Math.atan2(tp.getY(i), tp.getX(i)), q = 1 + 0.022 * Math.cos(a * n); tp.setXY(i, tp.getX(i) * q, tp.getY(i) * q); } tg.computeVertexNormals();
+      const roll = new THREE.Mesh(tg, mat('#' + new THREE.Color(hexN(it.color)).multiplyScalar(0.8).getHexString(), { rough: 0.95 })); roll.quaternion.copy(qAxis); roll.scale.z = 1.4; at('neck1', roll, new THREE.Vector3(...C.c).addScaledVector(axis, -ringR * 0.3).toArray());
     }
     const ch = it.charm || (it.style === 'charm' ? (it.charmShape || 'shell') : null);
     if (ch) {

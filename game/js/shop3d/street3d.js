@@ -282,7 +282,7 @@ export function createStreet({ now = Date.now, dog = null, time = null } = {}) {
     if (d3) { d3.root.removeFromParent(); d3.dispose(); d3 = null; } if (!d) return;
     d3 = createDog3D(d, { ...dopt, now: clock() }); scene.add(d3.root); const tall = d3.restAnchor('head', _v).y;
     // little ones sit a bit nearer to you (and tiny puppies are drawn larger, or they would be lost on the cobbles)
-    const u = clamp((tall - 0.35) / 0.55, 0, 1); d3.root.scale.setScalar(clamp(0.48 / tall, 1, 1.8)); spot.z = 4.78 - u * 0.28; spot.x = 0.13; d3.root.position.set(spot.x, 0, spot.z); d3.root.rotation.y = 0.12; d3.setAction('sit'); d3.setExpression('happy'); d3.setWag(0.55); d3.lookAt(eye());
+    const u = clamp((tall - 0.35) / 0.55, 0, 1); d3.root.scale.setScalar(clamp(0.56 / tall, 1, 2)); spot.z = 4.78 - u * 0.28; spot.x = 0.13; d3.root.position.set(spot.x, 0, spot.z); d3.root.rotation.y = 0.12; d3.setAction('sit'); d3.setExpression('happy'); d3.setWag(0.55); d3.lookAt(eye());
   }
   // just below the lens: a chin tipped right up reads as a frown
   const eye = () => { const c = camera.position, p = d3.root.position; return lookV.set(c.x, Math.max(0.3, c.y - Math.hypot(c.x - p.x, c.z - p.z) * 0.52), c.z); };

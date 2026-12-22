@@ -221,9 +221,8 @@ export function speech(ctx, str, x, y, w, px, py, { size = 19, t = 1 } = {}) {
   const a = Math.min(1, t * 6); ctx.globalAlpha = a;
   ctx.font = font(size, 800);
   // wrap
-  const words = str.split(' '), lines = []; let line = '';
-  for (const wd of words) { const tt = line ? line + ' ' + wd : wd; if (ctx.measureText(tt).width > w - 28 && line) { lines.push(line); line = wd; } else line = tt; }
-  lines.push(line);
+  const words = str.split(' '), wrap = (max) => { const out = []; let line = ''; for (const wd of words) { const tt = line ? line + ' ' + wd : wd; if (ctx.measureText(tt).width > max && line) { out.push(line); line = wd; } else line = tt; } out.push(line); return out; };
+  let lines = wrap(w - 28); for (let m = w - 40; m > w * 0.5; m -= 12) { const l = wrap(m); if (l.length > lines.length) break; lines = l; } // even lines, no lonely last word
   const h = lines.length * size * 1.25 + 22;
   const sc = 0.85 + 0.15 * Math.min(1, t * 6);
   ctx.translate(x, y + h / 2); ctx.scale(sc, sc); ctx.translate(-x, -(y + h / 2));

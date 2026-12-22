@@ -59,7 +59,7 @@ function puppet() {
   };
 }
 
-export function makeKeeper(who = 'bramble', { detail = 1 } = {}) {
+export function makeKeeper(who = 'bramble', { detail = 1, tail = 1 } = {}) {
   Q = detail;
   const P = puppet(), B = P.bones;
   const HR = who === 'mags' ? [0.235, 0.215, 0.215] : [0.265, 0.232, 0.225], HY = 0.2;
@@ -128,7 +128,7 @@ export function makeKeeper(who = 'bramble', { detail = 1 } = {}) {
     feet(fur); torso(dress, 1.04);
     for (let j = 0; j < 5; j++) for (let i = 0; i < 9; i++) { const y = 0.12 + j * 0.072, a = (i + (j % 2) / 2 - 4) * 0.36, r = tr(y) * 1.04; P.add('body', blob(0.0105, 0.0105, 0.004, 6, 4), '#fff3f8', { p: [Math.sin(a) * r, y, Math.cos(a) * r * 0.9 + 0.001], r: [0, a, 0] }); }
     // tail: four links that curl over each other
-    let par = 'body', len = 0; for (let i = 0; i < 5; i++) { P.bone('tail' + i, par, i ? 0 : 0.17, i ? len : 0.13, i ? 0 : -0.12); par = 'tail' + i; len = 0.115; P.add(par, new THREE.CapsuleGeometry(0.041 - i * 0.002, len, 4, 9), i > 3 ? pale : fur, { p: [0, len / 2, 0] }); }
+    let par = 'body', len = 0; for (let i = 0; i < 5; i++) { P.bone('tail' + i, par, i ? 0 : 0.17 * tail, i ? len : 0.13, i ? 0 : -0.12); par = 'tail' + i; len = 0.115; P.add(par, new THREE.CapsuleGeometry(0.041 - i * 0.002, len, 4, 9), i > 3 ? pale : fur, { p: [0, len / 2, 0] }); }
     P.add('head', blob(...HR, 24, 16), fur, { p: [0, HY, 0] });
     for (const s of [-1, 1]) {
       const e = s < 0 ? 'earL' : 'earR'; P.bone(e, 'head', s * 0.15, HY + 0.145, 0.0);
@@ -236,7 +236,7 @@ export function makeKeeper(who = 'bramble', { detail = 1 } = {}) {
         B.earL.rotation.set(-sd * 0.35 * e, 0, 0.06 + Math.sin(ph * 1.7) * 0.045 * e + tw * 0.08 + sd * (who === 'hazel' ? 0.95 : 0.45) + b * 0.12 * e); B.earR.rotation.set(-sd * 0.2 * e, 0, -0.06 - Math.sin(ph * 1.3 + 1) * 0.045 * e - sd * 0.45 - b * 0.12 * e);
         if (B.earR2) B.earR2.rotation.set(0.25, 0, -2.0 + Math.sin(ph * 1.3 + 0.4) * 0.07 + b * 0.7 + w * 0.2);
       }
-      if (B.tail1) for (let i = 0; i < 5; i++) B['tail' + i].rotation.z = [-1.15, 0.5, 0.45, 0.12, -0.5][i] + Math.sin(ph * (1.6 + hp * 5) - i * 0.7) * (0.09 + hp * 0.07) * (i ? 1 : 0.5) - sd * (i ? 0.12 : 0.2);
+      if (B.tail1) for (let i = 0; i < 5; i++) B['tail' + i].rotation.z = tail * ([-1.15, 0.5, 0.45, 0.12, -0.5][i] + Math.sin(ph * (1.6 + hp * 5) - i * 0.7) * (0.09 + hp * 0.07) * (i ? 1 : 0.5) - sd * (i ? 0.12 : 0.2));
       else if (B.tail0) B.tail0.rotation.set(-0.25 + Math.sin(ph * 2) * 0.05 + hp * Math.sin(ph * 14) * 0.16 + w * 0.1, 0, Math.sin(ph * 1.1) * 0.06);
     },
     dispose() { built.dispose(); },

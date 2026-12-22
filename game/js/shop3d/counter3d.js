@@ -93,7 +93,7 @@ export function composeCounter({ shop = 'pantry', items = [], aspect = 2.7 }) {
   // goods on the shelf
   const goods = items.slice(0, 5).map((id, i, a) => { const g = itemMesh(id), v = itemView(id), sz = 0.23; g.scale.setScalar(sz); g.rotation.y = v.yaw; g.position.set(sx0 + sw * (i + 0.5) / a.length, sy + 0.023, -0.43); if (v.pitch > 0.5) { g.rotation.x = 0.75; g.position.y += 0.07; } g.traverse(o => { if (o.isMesh) o.castShadow = true; }); root.add(g); return g; });
 
-  const keeper = makeKeeper(KEEPER[shop]); keeper.root.position.set(px(112), 0, 0); keeper.root.scale.setScalar(cart ? 1 : 0.97); keeper.root.rotation.y = 0.12; scene.add(keeper.root);
+  const keeper = makeKeeper(KEEPER[shop], { tail: -1 }); keeper.root.position.set(px(112), 0, 0); keeper.root.scale.setScalar(cart ? 1 : 0.97); keeper.root.rotation.y = 0.12; scene.add(keeper.root);
   let look = 0, t = 0;
   const pic = {
     scene, cam, keeper,
@@ -134,7 +134,7 @@ export function composeStage({ itemId, color = '#ecd0a8', aspect = 1.5 }) {
 // one shelf board, 1 wide, as thick as the grid draws it
 export function plankMesh() {
   const k = kit(), g = new THREE.Group();
-  k.add(roundedBox(1, 0.022, 0.09, 0.008, 10, 6), '#cf935a', { p: [0, 0, 0] }); for (const [x, w] of [[-0.31, 0.2], [0.06, 0.3], [0.33, 0.16]]) k.add(roundedBox(w, 0.002, 0.004, 0.0008, 4, 3), '#b97c45', { p: [x, 0.0112, 0.012 + x * 0.05] });
+  k.add(roundedBox(1, 0.022, 0.09, 0.008, 10, 6), '#cf935a', { p: [0, 0, 0] });
   for (const s of [-1, 1]) { k.add(roundedBox(0.02, 0.03, 0.05, 0.007, 6, 4), '#8f5b31', { p: [s * 0.44, -0.02, 0.005] }); k.add(blob(0.0045, 0.0045, 0.003, 8, 6), '#f2c14e', { p: [s * 0.44, -0.02, 0.031] }); }
   g.add(k.mesh(vcMat({ roughness: 0.75 }))); return g;
 }
