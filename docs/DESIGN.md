@@ -47,7 +47,8 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   and Blender's `bpy`). `game/js/dog3d/sculpt.js` loads and blends the ages, `coat3d.js` draws skin, layered fur, nose, the
   husky's mask and eyes, and `contact.js` the soft shade under the dog. Change the shape files, then bake again: never
   edit the `.dog` files. `createDog3D(dog, { sculpt: true })` picks them; without it a dog looks as it always has. Shapes are our own: no
-  outside models or textures.
+  outside models or textures. When a hind leg folds (sitting, lying, sleeping), two hip muscle bones (`hipL`, `hipR`, moved in
+  `rig.js`) swell the haunch.
 - **Phone budget per 3D scene:** under 120k triangles, under 150 draw calls, one shadow light (1024 map), and no
   post-processing.
 

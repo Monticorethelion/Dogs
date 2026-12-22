@@ -91,7 +91,7 @@ def layout(P, L, S, R, names):
                 front=j(f, [('Sc', 'Sc'), ('S', 'S'), ('E', 'E'), ('W', 'W'), ('Pc', 'Pc')]), hind=j(h, [('H', 'H'), ('K', 'K'), ('Hk', 'Hk'), ('A', 'A'), ('Pc', 'Pc')]),
                 N0=E2(L['N0']), N1=E2(L['N1']), nDir=E2(nD), Hc=E2(hp(0, 0, -.03)), hR=E2(P['skW'] * HL), Mb=E2(hp(0, P['mTop'] - P['mD'], z(0))), Mt=E2(hp(0, P['mTop'] - .03 - P['mD'], z(.9))), sR=E2((P['mW0'] + P['mW1']) / 2 * HL),
                 J=E2(L['J']), chin=E2(L['chin']), chinR=E2([P['mW1'] * .6 * HL, .05 * HL, .05 * HL]), noseTip=E2(L['nose'] + [0, 0, .035 * HL]), headTop=E2(ray(hp(0, 0, -.03), [0, 1, 0], .6)), chestFront=E2(ray([0, L['cy'], L['zF']], [0, 0, 1], .6)),
-                collar=dict(c=E2(c), axis=E2(nD), front=E2(fr), r=E2(max(rs)), ravg=E2(np.mean(rs))), Tb=E2(L['Tb']), tLen=P['tailL'], tailRad=E2(L['tailRad']),
+                collar=dict(c=E2(c), axis=E2(nD), front=E2(fr), r=E2(max(rs)), ravg=E2(np.mean(rs))), Tb=E2(L['Tb']), tailDir=E2(L['tailDir']), tLen=P['tailL'], tailRad=E2(L['tailRad']),
                 tongue=dict(tl=E2(T['len']), tw=E2(T['w']), tt=E2(T['t'])), ears=E2(L['earPts']), eye=dict(c=E2(e['c']), r=E2(e['r']), M=E2(e['M']), open=P['eyeOpen']), head=E2([HL, L['C'][1], L['C'][2]]), eyeP=E2([P['eyeX'], P['eyeY'], P['browY']]), phil=E2([.0075 * HL, hp(0, P['mTop'] - .030 - P['mD'] * 1.72, 0)[1], L['nose'][1] - .012 * HL, hp(0, 0, z(.85) + .050)[2]]), smile=E2(L['smile']), nose=E2([L['nose'][1], L['nose'][2] - .034 * HL, HL * P['noseS']]), legR=E2(.048 * P['legF']), paw=E2(L['pw']), rest={b[0]: E2(b[2]) for b in R['sk']})
 
 

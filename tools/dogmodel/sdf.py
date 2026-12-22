@@ -30,6 +30,13 @@ class Prim:
             k0 = np.linalg.norm(q / s.r, axis=1)
             k1 = np.linalg.norm(q / (s.r * s.r), axis=1)
             return np.where(k1 > 1e-9, k0 * (k0 - 1) / np.maximum(k1, 1e-9), -s.r.min()), np.zeros(len(p))
+        if s.kind == 'tube':                                                  # a chain of points, t = share of the way along it
+            q = p * s.sx
+            a, ba = s.pts[:-1] * s.sx, (s.pts[1:] - s.pts[:-1]) * s.sx
+            t = np.clip(np.einsum('nmk,mk->nm', q[:, None] - a[None], ba) / (ba * ba).sum(1), 0, 1)
+            d = np.linalg.norm(q[:, None] - a[None] - t[..., None] * ba[None], axis=2) - (s.rr[:-1] + (s.rr[1:] - s.rr[:-1]) * t)
+            i = d.argmin(1); j = np.arange(len(p))
+            return d[j, i] , s.at[i] + (s.at[i + 1] - s.at[i]) * t[j, i]
         # tapered capsule with an elliptical section: space is squashed along the axis `sq` by factor `f`
         q = p - s.a
         ba = s.b - s.a
@@ -65,7 +72,15 @@ class Sculpt:
             s.prims.append(Prim('cap', k, tag, _side(bones, side), group, sub, a=np.array(a, float) * m, b=np.array(b, float) * m,
                                 ra=ra, rb=rb, t=t, sq=q / np.linalg.norm(q), f=f, ease=ease, bulge=bulge, **kw))
 
+    def tube(s, pts, rr, k=.05, tag='body', bones=('root',), knots=None, wide=1., group='main'):
+        """a smooth tube through many points; `bones` hand over to each other at the `knots` (shares of its length)"""
+        pts = np.array(pts, float); at = np.append(0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1)))
+        s.prims.append(Prim('tube', k, tag, tuple(bones), group, False, pts=pts, rr=np.array(rr, float), at=at / at[-1], knots=knots, sx=np.array([1 / wide, 1, 1]), wide=wide))
+
     def bounds(s, pr):
+        if pr.kind == 'tube':
+            r = pr.rr.max() * np.array([pr.wide, 1, 1])
+            return pr.pts.min(0) - r, pr.pts.max(0) + r
         if pr.kind == 'ell':
             e = np.sqrt(((pr.R * pr.r) ** 2).sum(1))
             return pr.c - e, pr.c + e

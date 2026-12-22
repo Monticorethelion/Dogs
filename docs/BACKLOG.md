@@ -59,6 +59,13 @@ perch, and the dog in the rug preview is small. The mouth on dark muzzles looks 
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
 
+**New dog models, side profiles (Dec 22, PR 21, last critic 7 against 5.5 for the second pass; pass mark 8):** the hump and
+the square puppies are fixed. By group: retriever puppy 7.5, husky puppy, adults of both breeds and moving poses 7, resting
+poses 6.5. Still marked down: hind legs that lean back too far, front legs and hind paws of sleeping dogs that look stuck on,
+a thick nape on older dogs, a thick retriever tail root, and a corner behind the skull of the retriever puppy. When
+scratching, the belly behind the raised hind leg looks torn; it did before too. That fix to the scratching leg came after the
+last round and was not rescored.
+
 **New dog models (Dec 22, second pass: critics 6.4, 6.3, then 6.5, against 5.5, 4.8 and 5 for the first version):** what
 the last critic still marked down: hind legs when sitting or lying (the thigh should be a bigger, rounder haunch), the open
 mouth (the jaw reads as a drawer, dark patches at the corners, a flat tongue), closed eyelids that look stuck on, a tall
