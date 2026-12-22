@@ -222,7 +222,7 @@ export const home = {
   setFocus(kind, a = null, at = null) {
     const rig = this.rig; if (!rig) return;
     this.focusK = { kind, actor: a };
-    if (kind === 'overview') { rig.focus({ ...overviewSpec(), target: this.overviewTarget() }, 0.9); return; }
+    if (kind === 'overview') { rig.focus(this.overviewFit(), 0.9); return; }
     if (!a) return;
     a.chest(_v);
     const yaw = clamp(rig.state.yaw, -0.95, 0.95);
@@ -279,11 +279,15 @@ export const home = {
     }
     return best;
   },
-  // The overview leans toward wherever the dogs are, so nobody is left off the edge of a tall phone screen.
-  overviewTarget() {
-    const T = OVERVIEW.target, n = this.list.length; if (!n) return [...T];
-    let x = 0, z = 0; for (const a of this.list) { x += a.x / n; z += a.z / n; }
-    return [clamp(x * 0.6, -0.75, 0.75), T[1], clamp(z * 0.4, -0.35, 0.35)];
+  // The overview slides (and backs off a little if it must) so that every dog fits across a tall phone screen.
+  overviewFit() {
+    const T = OVERVIEW.target, base = overviewSpec(), n = this.list.length; if (!n) return base;
+    const c = Math.cos(base.yaw), s = Math.sin(base.yaw); let r0 = 1e9, r1 = -1e9, f = 0, reach = 0;
+    for (const a of this.list) { const r = a.x * c - a.z * s; r0 = Math.min(r0, r - a.len * 0.5); r1 = Math.max(r1, r + a.len * 0.5); const d = a.x * s + a.z * c; f += d / n; reach = Math.max(reach, d); }
+    const near = 1 - Math.max(0, reach) * Math.cos(base.pitch) / base.dist; // a dog nearer the lens needs more room
+    const halfW = clamp((r1 - r0) / 2 / near + 0.1, 1.68, 2.35), slack = Math.max(0, halfW - (r1 - r0) / 2 / near);
+    const mid = (r0 + r1) / 2, r = clamp(mid * 0.5, mid - slack, mid + slack), d = clamp(f * 0.3, -0.35, 0.35);
+    return { ...base, target: [T[0] + r * c + d * s, T[1], T[2] - r * s + d * c], dist: fitDist(halfW) };
   },
   overview() { this.dismissNear(true); this.setFocus('overview'); },
   playView() { if (this.mode !== 'throw') return; this.shot = null; this.focusK = { kind: 'play', actor: null }; this.rig.focus({ target: [0.05, 0.22, 0.05], dist: fitDist(1.85), pitch: 0.55, yaw: clamp(this.rig.goal.yaw, -0.6, 0.6) }, 0.8); },
@@ -291,7 +295,7 @@ export const home = {
   updateCam(dt) {
     const rig = this.rig, f = this.focusK, a = f.actor;
     if (rig.gesture.active && this.press && this.press.kind === 'camera') return;
-    if (f.kind === 'overview') { rig.goal.target.lerp(_v.fromArray(this.overviewTarget()), Math.min(1, dt * 0.5)); return; }
+    if (f.kind === 'overview') { const o = this.overviewFit(), k = Math.min(1, dt * 0.9); rig.goal.target.lerp(_v.fromArray(o.target), k); rig.goal.dist += (o.dist - rig.goal.dist) * k; return; }
     if (!a || !this.list.includes(a)) return;
     if (f.kind === 'shot') { this.updateShot(dt); return; }
     a.chest(_v);
@@ -370,12 +374,20 @@ export const home = {
   },
   shotPoints(s) {
     const a = s.actor, P = this._shotP ??= [];
+    if (s.bowl) { // still crossing the room to its bowl: hold a calm view of the bowl being filled, with floor for the dog to walk in on
+      const B = s.bowl, dx = a.x - B.x, dz = a.z - B.z, d = Math.hypot(dx, dz);
+      if (d > 0.9 + a.len) {
+        const q = [], u = (0.45 + a.len) / d, add = (x, y, z) => q.push(new THREE.Vector3(x, y, z));
+        add(B.x - B.r, 0.02, B.z); add(B.x + B.r, 0.02, B.z); add(B.x, 0.08, B.z - B.r); add(B.x, 0.08, B.z + B.r);
+        add(B.x + dx * u, 0, B.z + dz * u); add(B.x + dx * u, a.h, B.z + dz * u);
+        if (s.item) for (const m of s.item(a) || []) if (m) add(m.x, m.y, m.z);
+        return q;
+      }
+    }
     let n = this.proxyPoints(a, s.body === 'whole' ? null : s.body === 'front' ? KINDS_FRONT : KINDS_HEAD, P);
     const put = (x, y, z) => { if (n >= P.length) P.push(new THREE.Vector3()); P[n++].set(x, y, z); };
     a.mouth(_v); put(_v.x, _v.y, _v.z);
     if (s.body !== 'head') { a.chest(_v); put(_v.x, a.base + 0.005, _v.z); }
-    // still crossing the room to its bowl: stay with the dog, the bowl joins the shot as it gets close
-    if (s.bowl && Math.hypot(a.x - s.bowl.x, a.z - s.bowl.z) > 0.9 + a.len) return P.slice(0, n);
     if (s.bowl) { const B = s.bowl; put(B.x - B.r, 0.02, B.z); put(B.x + B.r, 0.02, B.z); put(B.x, 0.08, B.z - B.r); put(B.x, 0.08, B.z + B.r); }
     if (s.item) for (const q of s.item(a) || []) if (q) put(q.x, q.y, q.z);
     return P.slice(0, n);
@@ -1330,7 +1342,7 @@ export const home = {
   drawNames(ctx) {
     for (const a of this.list) {
       if (a.bubble || a.dog.hiding || a.fade < 0.5) continue;
-      a.head(_v); _v.y += a.h * 0.45; const q = gfx.toLogical(_v); if (q.behind) continue;
+      a.head(_v); _v.y += a.h * 0.45; const q = gfx.toLogical(_v); if (q.behind || q.x < 8 || q.x > W - 8) continue;
       _v.y = a.base; const foot = gfx.toLogical(_v), sel = a === this.activeActor() && this.list.length > 1;
       if (!sel && Math.abs(foot.y - q.y) > 70) continue;
       ctx.font = font(15, 800); const w = ctx.measureText(a.dog.name).width + 20, x = clamp(q.x, w / 2 + 6, W - w / 2 - 6), y = q.y - 20;

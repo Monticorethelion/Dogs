@@ -58,10 +58,11 @@ function report(pack, name, value, ok = true) { if (!ok) bad++; console.log(`${o
 async function life(id) {
   const { page, errors } = await open(PACKS[id]);
   const r = await page.evaluate(mins => {
-    const h = window.__game.scene, S = { n: 0, close: 0, overlap: 0, near: 0, inFurniture: {}, outside: 0, gaveUp: 0, stuck: [] }, seen = new Set();
+    const h = window.__game.scene; h.overview(); const S = { n: 0, close: 0, overlap: 0, near: 0, inFurniture: {}, outside: 0, gaveUp: 0, stuck: [], hidden: 0 }, seen = new Set();
     window.__step(mins * 60, () => {
       S.n++;
       for (const d of h.list) { d.dog.needs.hunger = Math.max(40, d.dog.needs.hunger); d.dog.needs.thirst = Math.max(40, d.dog.needs.thirst); }
+      if (h.focusK.kind === 'overview' && h.list.some(a => { const q = window.__game.gfx.toLogical(a.chest()); return q.x < 0 || q.x > 540; })) S.hidden++;
       for (const a of h.list) {
         const c = a.cur; if (c && c.type === 'goto' && c.age > (c.giveUp || 12) - 0.06 && !seen.has(c)) { seen.add(c); S.gaveUp++; S.stuck.push({ dog: a.dog.name, tag: c.tag, at: [+a.x.toFixed(2), +a.z.toFixed(2)], to: [+c.x.toFixed(2), +c.z.toFixed(2)] }); }
         if (Math.abs(a.x) > L.HX || Math.abs(a.z) > L.HZ) S.outside++;
@@ -72,7 +73,7 @@ async function life(id) {
       S.near += m;
     });
     const w = L.ROOM.walk;
-    return { floor: +(L.HX * L.HZ * 4).toFixed(1), dogLen: +Math.max(...h.list.map(a => a.len)).toFixed(2), walkable: +((w.x1 - w.x0) * (w.z1 - w.z0)).toFixed(1), closestPairAvg: +(S.near / S.n).toFixed(2), shoulderToShoulderPct: +(S.close / S.n * 100).toFixed(1), overlapPct: +(S.overlap / S.n * 100).toFixed(1), outside: S.outside, gaveUp: S.gaveUp, stuck: S.stuck, inFurniture: S.inFurniture };
+    return { floor: +(L.HX * L.HZ * 4).toFixed(1), dogLen: +Math.max(...h.list.map(a => a.len)).toFixed(2), walkable: +((w.x1 - w.x0) * (w.z1 - w.z0)).toFixed(1), closestPairAvg: +(S.near / S.n).toFixed(2), shoulderToShoulderPct: +(S.close / S.n * 100).toFixed(1), dogOffScreenPct: +(S.hidden / S.n * 100).toFixed(1), overlapPct: +(S.overlap / S.n * 100).toFixed(1), outside: S.outside, gaveUp: S.gaveUp, stuck: S.stuck, inFurniture: S.inFurniture };
   }, mins);
   const { outside, gaveUp, stuck, inFurniture, ...info } = r;
   report(id, 'room and crowding', info);
