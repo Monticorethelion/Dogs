@@ -50,7 +50,7 @@ export function coatMaterial(u, shell) {
     diffuseColor.rgb = mix(diffuseColor.rgb, vColB.rgb, smoothstep(thr - aw, thr + aw, vColB.a));
   }
   diffuseColor.rgb *= 1.0 + hairy * ((streak - 0.5) * 0.75 + (tuft - 0.5) * 0.12);
-  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.03, 0.97, 0.90), hairy * clamp(1.1 - streak * 1.6, 0.0, 1.0));   // warm in the depth of the coat
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.02, 0.98, 0.94), hairy * clamp(1.1 - streak * 1.6, 0.0, 1.0));   // warm in the depth of the coat
   ${shell ? 'diffuseColor.rgb *= mix(0.90, 1.12, vH);' : 'diffuseColor.rgb *= 1.0 - 0.08 * hairy;'}
   float mudK = 0.0;
   if (uDirt > 0.001) {

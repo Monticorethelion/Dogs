@@ -50,7 +50,7 @@ def ear(P, L):
         vv_ = np.clip((v - .12) / .88, 0, 1); prof = (1 - vv_) * (1 + .55 * vv_) * .93 + .115 * np.sin(vv_ * np.pi) ** .8; prof = np.where(v > .86, (.115 * np.sin((.86 - .12) / .88 * np.pi) ** .8 + (1 - (.86 - .12) / .88) * (1 + .55 * (.86 - .12) / .88) * .93) * np.sqrt(np.clip(1.0 - ((v - .86) / .143) ** 2, 0, 1)), prof)
         cup = .62 * (1 - .55 * v)
     else:
-        pts = P.get('earPath') or [(-.055, -.015, -.01), (.030, .026, .006), (.080, -.005, .026), (.100, -.095, .055), (.094, -.205, .085), (.072, -.310, .110)]
+        pts = P.get('earPath') or [(-.070, -.045, -.01), (.024, .018, .006), (.080, -.005, .026), (.100, -.095, .055), (.094, -.205, .085), (.072, -.310, .110)]
         k = P['earL'] / .40
         c = base + catmull(A(pts) * [1, k, k], v) * HL
         # it hangs just clear of the cheek, whatever the head's width
@@ -59,7 +59,7 @@ def ear(P, L):
         T = np.gradient(c, axis=0)
         face = unit(np.cross(T, [0, 0, 1.])); face = face * np.sign((face * [1, .8, 0]).sum(1, keepdims=True) + 1e-9)   # the outer face
         face = unit(face + [0, 0, .10])
-        x_ = np.clip((v - .42) / .58, 0, 1); prof = np.where(v < .42, .74 + .26 * np.sin(v / .42 * np.pi / 2), np.maximum(1 - x_ ** 1.75, 0) ** .72)
+        x_ = np.clip((v - .42) / .58, 0, 1); prof = np.where(v < .42, .22 + .78 * np.sin(v / .42 * np.pi / 2) ** 1.2, np.maximum(1 - x_ ** 1.75, 0) ** .72)
         cup = -.26 * np.ones(nv)
     T = unit(np.gradient(c, axis=0))
     side = unit(np.cross(T, face)); face = np.cross(side, T)
@@ -89,24 +89,33 @@ def cap(v, q, nu, nv, tip):
 
 
 def lids(P, L):
-    """upper and lower eyelid: spherical shells hinged on the line through the eye corners. Rest = wide open; bones turn them"""
-    e = eye_frame(P, L); r = e['r']; M = e['M']
+    """eyelids: a skin that runs from the brow (or cheek) over the ball to the lash line. Rest = wide open, folded back under
+    the brow; the lid bones draw it over the eye (the upper lid travels far, so a second bone goes half way with it)"""
+    e = eye_frame(P, L); r = e['r']; M = e['M']; S = L['S']
     out = []
-    nu, nv = 13, 7
-    u = np.linspace(-1, 1, nu)
+    nu = 13; u = np.linspace(-1, 1, nu)
     for up in (1, -1):
+        margin = 57 if up > 0 else 46
+        el = [4, 0, 3, 11, 24, 40, 62] if up > 0 else [4, 0, 3, 12, 26, 44, 58]
+        rad = [1.010, 1.035, 1.075, 1.14, 1.21, 1.23, None]
+        wt = [1, 1, 1, .92, .62, .28, 0]
         rows = []
-        # first the thin inner edge, then the rolled margin, then back under the brow / cheek
-        margin = np.radians(57 if up > 0 else 46)
-        for k, (el, rad) in enumerate([(4, 1.010), (0, 1.035), (3, 1.075), (12, 1.10), (30, 1.11), (56, 1.08), (88, 1.01)]):
-            b = margin + np.radians(el)
-            th = u * np.radians(86)                                       # across, corner to corner
-            x = np.sin(th); rr = np.cos(th)
-            rows.append(np.stack([x * r * rad, up * np.sin(b) * rr * r * rad, np.cos(b) * rr * r * rad], 1))
-        R = np.array(rows) @ M.T + e['c']
+        for k in range(7):
+            b = np.radians(margin + el[k]); th = u * np.radians(86)
+            d = np.stack([np.sin(th), up * np.sin(b) * np.cos(th), np.cos(b) * np.cos(th)], 1)
+            if rad[k] is None:                                           # the outer edge lies on the skin of the face
+                x = 1.16 * np.sin(u * np.pi / 2); y = up * (1.20 if up > 0 else 1.12) * np.cos(u * np.pi / 2) + up * .02
+                t = np.linspace(2.4, -.6, 90); at = lambda z: e['c'] + (np.stack([x, y, 0 * x + z], 1) @ M.T) * r
+                f = np.array([S.eval(at(z)) for z in t]); z = np.array([t[np.flatnonzero(f[:, i] < 0)[0]] if (f[:, i] < 0).any() else .3 for i in range(nu)])
+                rows.append(e['c'] + (np.stack([x, y, z + .02], 1) @ M.T) * r)
+            else: rows.append(e['c'] + (d @ M.T) * r * rad[k])
+        R = np.array(rows)
         v, q = tube(R, wrap=False)
-        q = orient(v, q, np.tile(e['c'], (len(v), 1)))
-        out.append(dict(v=v, q=q, w={('lidU*' if up > 0 else 'lidD*'): np.ones(len(v))}, tag='lidU' if up > 0 else 'lidD', rim=np.repeat([1, 1, .8, 0, 0, 0, 0], nu)))
+        if (orient(v, q[12:48], np.tile(e['c'], (len(v), 1))) != q[12:48]).any(): q = q[:, ::-1]      # (judged on the lid itself: the rest is folded away)
+        w = np.repeat(wt, nu)
+        if up > 0: W = {'lidU*': np.clip(2 * w - 1, 0, 1), 'lidM*': 1 - np.abs(2 * w - 1), 'head': np.clip(1 - 2 * w, 0, 1)}
+        else: W = {'lidD*': w, 'head': 1 - w}
+        out.append(dict(v=v, q=q, w=W, tag='lidU' if up > 0 else 'lidD', rim=np.repeat([1, 1, .8, .1, 0, 0, 0], nu)))
     return out
 
 
@@ -145,7 +154,7 @@ def tongue_line(P, L):
     y0 = P['mTop'] - d * 1.92 + .030
     p0, p3 = hp(0, y0 + .006, z(-.42)), hp(0, y0 - .012, z(.60))
     ln = p3 - p0
-    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * .44 * HL, t=.020 * HL)
+    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * .60 * HL, t=.022 * HL)
 
 
 def tongue(P, L):

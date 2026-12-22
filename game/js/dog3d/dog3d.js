@@ -58,7 +58,7 @@
 //      sinks and hind legs coil (before a jump), tilt head tilt (rad), side body roll (rad).
 // Files: params.js (breed + age -> dimensions/palette), sdf.js (smooth body surface), model.js (geometry + skeleton),
 // rig.js (FK/IK), anim.js (actions, gaits, blending), face.js (expressions), petting.js, accessories.js, materials.js.
-import { THREE } from '../gfx/gfx.js';
+import { gfx, THREE } from '../gfx/gfx.js';
 import { params3 } from './params.js';
 import { buildModel, makeBones, TAIL_NT } from './model.js';
 import { Rig } from './rig.js';
@@ -95,6 +95,23 @@ function releaseModel(e) {
   const unused = [...cache.entries()].filter(([, v]) => v.refs <= 0).sort((a, b) => a[1].idle - b[1].idle);
   while (unused.length > 6) { const [k, v] = unused.shift(); v.m.geo.dispose(); v.m.eyeGeo.dispose(); if (v.m.hlGeo) v.m.hlGeo.dispose(); if (v.m.shell) v.m.shell.dispose(); cache.delete(k); }
 }
+
+// Sculpted dogs draw as much as their size on screen deserves: fewer triangles and fewer fur layers when small or when
+// the phone is struggling. Each dog has its own view of the shared arrays, so two dogs of one litter can differ.
+function ownGeo(g) { const o = g.isInstancedBufferGeometry ? new THREE.InstancedBufferGeometry() : new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); o.boundingSphere = g.boundingSphere; o.boundingBox = g.boundingBox; return o; }
+const _dp = new THREE.Vector3();
+function detail(body, hair, M, U, D) {
+  const thick = D.fur !== 'short', gb = body.geometry, gh = hair.geometry; let lv = 0;
+  hair.onBeforeRender = (r, s, cam) => {
+    if (!cam.isPerspectiveCamera) return;
+    const d = _dp.setFromMatrixPosition(body.matrixWorld).distanceTo(cam.getWorldPosition(_dp2)), f = M.L.withers * cam.projectionMatrix.elements[5] / Math.max(0.05, d) * 0.5;  // height on screen, 1 = full
+    const q = gfx.quality < 1 ? 0.6 : 1, n = Math.max(2, Math.round((thick ? 10 : 6) * Math.min(1, 0.12 + f * 1.6) * q));
+    gh.instanceCount = n; U.uLayers.value = n;
+    lv = D.lod ? 1 : f * q > (lv ? 0.24 : 0.20) ? 0 : 1; if (f * q < 0.07) lv = 2;
+    if (gb.index !== M.idx[lv]) { gb.setIndex(M.idx[lv]); gh.setIndex(M.furIdx[lv]); }                    // (used from the next frame on)
+  };
+}
+const _dp2 = new THREE.Vector3();
 
 let proxyGeo = null;
 function proxySphere() { if (!proxyGeo) proxyGeo = new THREE.SphereGeometry(1, 10, 8); return proxyGeo; }
@@ -363,7 +380,7 @@ export function createDog3D(dog, opts = {}) {
     const entry = getModel(D0, sculpt);
     const M = entry.m, D = M.D || D0;
     const bones = makeBones(M);
-    const body = new THREE.SkinnedMesh(M.geo, furMat);
+    const body = new THREE.SkinnedMesh(sculpt ? ownGeo(M.geo) : M.geo, furMat);
     body.add(bones[0]);
     body.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(bones);
@@ -373,7 +390,8 @@ export function createDog3D(dog, opts = {}) {
     const eyeM = sculpt ? ballMaterial(D.eyeColor, D.sen) : eyeMaterial(D.eyeColor, D.sen, eyeU);
     for (let i = 0; i < 2; i++) { eyeU.uLidUp.value[i].fromArray(M.L.lidCol[i][0]); eyeU.uLidDn.value[i].fromArray(M.L.lidCol[i][1]); }
     const eyes = new THREE.SkinnedMesh(M.eyeGeo, eyeM.material); eyes.bind(skeleton, body.bindMatrix); eyes.frustumCulled = false;
-    const hl = new THREE.SkinnedMesh(sculpt ? M.shell : M.hlGeo, sculpt ? hairMat : hlMat); hl.bind(skeleton, body.bindMatrix); hl.frustumCulled = false; // (sculpted dogs: the fur layers)
+    const hl = new THREE.SkinnedMesh(sculpt ? ownGeo(M.shell) : M.hlGeo, sculpt ? hairMat : hlMat); hl.bind(skeleton, body.bindMatrix); hl.frustumCulled = false; // (sculpted dogs: the fur layers)
+    if (sculpt) detail(body, hl, M, coatU, D);
     root.add(body, eyes, hl);
     furMat.userData.u.uScale.value = D.sc;
     if (sculpt) furMat.userData.u.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0);

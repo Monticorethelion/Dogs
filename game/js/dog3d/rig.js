@@ -35,7 +35,7 @@ export class Rig {
     this.hinge0 = X.clone();
     this.ear = ['L', 'R'].map(s => ({ i0: this.B['ear' + s + '0'], i1: this.B['ear' + s + '1'], side: s === 'L' ? 1 : -1 }));
     this.tail = []; for (let i = 0; i < model.L.NT; i++) this.tail.push(this.B['tail' + i]);
-    this.eyes = ['L', 'R'].map((s, i) => ({ eye: this.B['eye' + s], up: this.B['lidU' + s], dn: this.B['lidD' + s], brow: this.B['brow' + s], e: model.L.eyes[i] }));
+    this.eyes = ['L', 'R'].map((s, i) => ({ eye: this.B['eye' + s], up: this.B['lidU' + s], dn: this.B['lidD' + s], mid: this.B['lidM' + s], brow: this.B['brow' + s], e: model.L.eyes[i] }));
     this._qs = this.bones.map(() => new THREE.Quaternion());
   }
 
@@ -135,17 +135,17 @@ export class Rig {
     for (const [k, E] of this.eyes.entries()) {
       const [u, d] = this.lidTurn(k ? P.lidUR : P.lidUL, k ? P.lidDR : P.lidDL);
       _x.fromArray(E.e.x);
-      this.bones[E.up].quaternion.setFromAxisAngle(_x, -u); this.bones[E.dn].quaternion.setFromAxisAngle(_x, -d);
+      this.bones[E.up].quaternion.setFromAxisAngle(_x, -u); this.bones[E.dn].quaternion.setFromAxisAngle(_x, -d); this.bones[E.mid].quaternion.setFromAxisAngle(_x, -u * 0.5);
       _e.set(-P.eyeP, P.eyeY, 0, 'YXZ'); this.bones[E.eye].quaternion.setFromEuler(_e);
-      // a shut eye lies flatter in the face
-      const s = clamp01(((k ? P.lidUR : P.lidUL) - 0.45) / 0.5), in_ = this.L.re * 0.30 * s * s * (3 - 2 * s);
-      for (const i of [E.up, E.dn, E.eye]) this.bones[i].position.copy(this.restPos[i]).addScaledVector(_y.fromArray(E.e.f), -in_);
+      // a shut eye lies a little flatter in the face
+      const s = clamp01(((k ? P.lidUR : P.lidUL) - 0.25) / 0.5), in_ = this.L.re * 0.30 * s * s * (3 - 2 * s);
+      for (const i of [E.up, E.mid, E.dn, E.eye]) this.bones[i].position.copy(this.restPos[i]).addScaledVector(_y.fromArray(E.e.f), -in_);
     }
   }
 
   applyEars(P, S) {
     const bs = this.bones, t = this.L.earType;
-    const hang = !(t === 'prick' || t === 'tipped');
+    const hang = !(t === 'prick' || t === 'tipped'), hk = this.L.sculpt ? 0.6 : 1;
     for (let k = 0; k < 2; k++) {
       const E = this.ear[k], s = E.side;
       const up = P.earUp + (k ? P.earR : P.earL);
@@ -153,8 +153,8 @@ export class Rig {
       let rx, rz, fold;
       if (hang) {
         // perk: lift outward/up + forward; down/back: tuck back against the head
-        rx = (up > 0 ? -up * 0.35 : -up * 0.55) + sx;
-        rz = s * (up > 0 ? up * 0.55 : up * 0.12) + sz * s;
+        rx = (up > 0 ? -up * 0.35 * hk : -up * (this.L.sculpt ? 0.08 : 0.55)) + sx;
+        rz = s * (up > 0 ? up * 0.55 : up * 0.12) * hk + sz * s;
         fold = 0;
       } else {
         rx = (up > 0 ? up * 0.25 : up * 0.9) + sx;   // forward / pinned back

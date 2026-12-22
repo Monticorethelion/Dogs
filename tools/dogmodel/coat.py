@@ -1,7 +1,7 @@
 """Everything painted or grown on the skin, per vertex: which parts are nose, lips, mouth or paw pad, where the pale and
 dark parts of each coat pattern lie, how long the fur is and which way it lies."""
 import numpy as np
-from shape import A, eye_frame
+from shape import A, JAW_OPEN, eye_frame
 
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(x, float) - a) / (b - a), 0, 1))
@@ -27,10 +27,18 @@ def skin(S, P, L, po, pc, n, tag, wj):
     m['nose'] = sm(-.003, .003, do - dn) * (dn < .012)
     mouth = _dist(S, po, ('gum',))
     front = sm(L['zcorner'] - .07 * HL, L['zcorner'] - .01 * HL, po[:, 2])
-    m['gum'] = sm(.011, .003, mouth) * front
-    m['lip'] = np.clip(sm(.026, .010, mouth) * front - m['gum'], 0, 1) * (1 - m['nose'])
+    # everything between the open jaws, inside the lips, is mouth lining: found by the angle about the hinge
+    J, op = L['J'], L['op']; z = lambda t: L['zs'] + (P['mL'] - .035) * t; ang = lambda v: np.arctan2(v[..., 1] - J[1], v[..., 2] - J[2])
+    hi = ang(hp(0, P['mTop'] - .02 - P['mD'] * 1.78, z(.5))); w = np.interp(q[:, 2], [z(-.3), z(.0), z(1)], [P['mW0'] * .50, P['mW0'] * .74, P['mW1'] * .70])
+    lo = hi - JAW_OPEN + .02; a = ang(po); xa = np.abs(q[:, 0])
+    hi = hi + .45 * sm(z(.22), z(.02), q[:, 2])                                                   # the back of the palate arches up
+    inside = sm(hi + .03, hi - .03, a) * sm(lo - .03, lo + .03, a) * sm(w * 1.08, w * .92, xa) * sm(z(-1.0), z(-.7), q[:, 2])
+    inside = inside * (1 - wj * (1 - sm(.05, .5, n[:, 1])))                                         # on the lower jaw only what faces up
+    m['gum'] = np.maximum(sm(.011, .003, mouth) * front, inside)
+    edge = np.maximum(sm(.66, .92, xa / w), sm(z(.74), z(.90), q[:, 2])) * (m['gum'] > 0); m['gum'] = m['gum'] * (1 - .85 * edge)    # dark along the lips, rose inside
+    m['lip'] = np.clip(np.maximum(sm(.026, .010, mouth) * front, edge) - m['gum'], 0, 1) * (1 - m['nose'])
     e = eye_frame(P, L); s = np.sign(pc[:, 0]) + (pc[:, 0] == 0); pl = pc * np.stack([s, s * s, s * s], 1)
-    m['rim'] = sm(1.20, 1.04, np.linalg.norm((pl - e['c']) @ e['M'] * [1, 1.12, .8], axis=1) / e['r'])
+    m['rim'] = .7 * sm(1.10, .98, np.linalg.norm((pl - e['c']) @ e['M'] * [1, 1.12, .8], axis=1) / e['r'])
     pad = np.zeros(len(pc))                                                                        # one big pad and four toe pads
     for J, pw in ((L['front'], L['pw']), (L['hind'], L['pw'] * .94)):
         for dx, dz, r in [(0, -.12, .52), (-.62, .34, .25), (-.235, .80, .27), (.235, .80, .27), (.62, .34, .25)]:
@@ -48,10 +56,11 @@ def face_mask(P, q):
     stripe = (.020 + .62 * np.clip(y - ey + .10, 0, .2)) * np.clip((.50 - z) / .22, 0, 1.2) - x       # the dark blaze between the eyes, thinning toward the nose
     white = np.where(z > .10, np.maximum(white, np.where(z > .24, .05, -.2)), white)
     white = np.minimum(white, np.where(z > .08, -stripe, .2))
+    white = white - 1.2 * np.clip(-.06 - z, 0, .3) * (y > -.12)
     spot = .046 - np.sqrt(((x - ex * .74) / 1.0) ** 2 + ((y - ey - .100 - .35 * (x - ex * .74)) / .60) ** 2)
     gog = .080 - np.sqrt((x - ex) ** 2 + (y - ey + .015) ** 2)                                      # pale round the eye
     white = np.maximum(white, (-.16 - y) * 1.0)                                                     # throat and under the jaw
-    return np.maximum(np.maximum(white, spot * (z > .05)), np.where(y < ey + .02, gog, -.2) * (z > .08) - .2 * (z <= .08))
+    return np.maximum(np.maximum(white, np.where(z > .05, spot, -.2)), np.where(y < ey + .02, gog, -.2) * (z > .08) - .2 * (z <= .08))
 
 
 def patterns(S, P, L, p, n, tag, head, part=None, along=None, under=None):
@@ -79,6 +88,7 @@ def patterns(S, P, L, p, n, tag, head, part=None, along=None, under=None):
     b = np.where(thigh, np.maximum(P['hockY'] + .10 + .5 * np.clip(z - zH - .03, 0, .2) - y, np.minimum((-n[:, 0] * np.sign(p[:, 0]) - .35) * .2, .52 - y)), b)
     b = np.where(tag == 'shoulder', np.maximum(b, P['elbow'] + .10 - y), b)
     b = np.where(np.isin(tag, ['legF', 'paw']), np.maximum(P['elbow'] + .12 - y, .0 + (-n[:, 0] * np.sign(p[:, 0]) - .45) * .2), b)
+    b = np.where((np.linalg.norm(q, axis=1) < .75) & (q[:, 1] > -.05), -.2, b)  # the nape stays dark
     f = face_mask(P, q)
     a_b, a_h = ramp(b, .075), ramp(f, .045)
     out['mask'] = a_b * (1 - head) + a_h * head

@@ -19,7 +19,7 @@ def skeleton(P, L):
     for s, n in ((1, 'L'), (-1, 'R')):
         m = np.array([s, 1, 1])
         add('lip' + n, 'head', hp(P['mW0'] * .7 * s, P['mTop'] - P['mD'] * 1.6, L['zs'] + .10 * P['mL']))
-        for q in ('eye', 'lidU', 'lidD'): add(q + n, 'head', e['c'] * m)
+        for q in ('eye', 'lidU', 'lidM', 'lidD'): add(q + n, 'head', e['c'] * m)
         add('brow' + n, 'head', hp(P['eyeX'] * .75 * s, P['eyeY'] + .085, .14))
         f, h = L['front'], L['hind']
         add('scap' + n, 'spine3', f['Sc'] * m); add('arm' + n, 'scap' + n, f['S'] * m); add('fore' + n, 'arm' + n, f['E'] * m); add('carp' + n, 'fore' + n, f['Cp'] * m); add('paw' + n, 'carp' + n, f['W'] * m); add('toe' + n, 'paw' + n, f['Pc'] * m)

@@ -54,7 +54,7 @@ export function buildSculpt(D0) {
   Object.assign(L, { H: h, earType: D.earType, NT: 8, tailDir: [0, 0.45 / Math.hypot(0.45, 1), -1 / Math.hypot(0.45, 1)], nDir: U.nDir, jawK: 0.62, tailCurly: false, sculpt: true });
   L.collar.axis = U.collar.axis; L.collar.front = U.collar.front;
   L.tailR = { r: U.tailRad, rMax: U.tailRad }; delete L.tailRad;
-  L.tongue.ty = 0; L.tongue.tz0 = 0; L.tongue.slide = L.tongue.tl * 0.42; L.tongue.lift = L.tongue.tt * 0.9;
+  L.tongue.ty = 0; L.tongue.tz0 = 0; L.tongue.slide = L.tongue.tl * 0.42; L.tongue.lift = L.tongue.tt * 2.6;
   L.front = [L.front, mirrorAll(L.front)]; L.hind = [L.hind, mirrorAll(L.hind)];
   const ep = L.ears; L.ears = ['L', 'R'].map((s, i) => ({ n: s, s: i ? -1 : 1, base: i ? mirror(ep[0]) : ep[0], pts: i ? ep.map(mirror) : ep, wAx: [0, 0, 1] }));
   const m = U.eye.M, col = (j) => [m[0][j], m[1][j], m[2][j]], ex = col(0), ey = col(1), ef = col(2);
@@ -81,13 +81,13 @@ export function buildSculpt(D0) {
   const color = new Float32Array(n * 3), colB = new Float32Array(n * 4), aux = new Float32Array(n);
   const M = {}; for (const k in a) if (k[1] === '_' && k[0] === 'm') M[k.slice(2)] = a[k];
   const plain = D.pattern === 'solid', dark = pal.dark, tags = H.tags, MZ = tags.indexOf('muzzle'), CH = tags.indexOf('chin'), HD = tags.indexOf('head'), CK = tags.indexOf('cheek');
-  const light = plain ? mixc(pal.base, dark ? [0.36, 0.29, 0.25] : [1, 0.965, 0.9], dark ? 0.35 : 0.42) : mixc(pal.base, [1, 1, 1], 0.12), deep = mixc(pal.base, dark ? [0.05, 0.035, 0.03] : [0.35, 0.2, 0.1], plain ? 0.3 : 0.42);
-  const PARTS = [['inner', mixc([0.90, 0.74, 0.68], plain ? pal.base : pal.acc, dark ? 0.55 : 0.45), 0], ['pad', dark ? [0.16, 0.12, 0.115] : D0.g < 0.4 ? [0.55, 0.36, 0.35] : [0.27, 0.20, 0.195], 0.15], ['lip', dark ? [0.1, 0.075, 0.07] : [0.17, 0.115, 0.105], 0.25], ['rim', [0.085, 0.06, 0.055], 0.35], ['nose', [0.075, 0.062, 0.064], 0.62], ['gum', [0.62, 0.27, 0.29], 0.7],
+  const light = plain ? mixc(pal.base, dark ? [0.36, 0.29, 0.25] : [1, 0.965, 0.9], dark ? 0.35 : 0.42) : mixc(pal.base, [1, 1, 1], 0.12), deep = mixc(pal.base, dark ? [0.05, 0.035, 0.03] : [0.35, 0.2, 0.1], plain ? 0.3 : 0.28);
+  const PARTS = [['inner', mixc([0.90, 0.74, 0.68], plain ? pal.base : pal.acc, dark ? 0.55 : 0.45), 0], ['pad', dark ? [0.16, 0.12, 0.115] : D0.g < 0.4 ? [0.55, 0.36, 0.35] : [0.27, 0.20, 0.195], 0.15], ['lip', dark ? [0.1, 0.075, 0.07] : [0.17, 0.115, 0.105], 0.25], ['rim', dark ? [0.085, 0.06, 0.055] : [0.16, 0.115, 0.10], 0.3], ['nose', [0.075, 0.062, 0.064], 0.62], ['gum', [0.62, 0.27, 0.29], 0.7],
     ['tongue', [0.88, 0.45, 0.48], 0.72], ['tooth', [0.96, 0.94, 0.87], 0.7], ['claw', [0.16, 0.13, 0.12], 0.4]];
   for (let i = 0; i < n; i++) {
     let c = mixc(pal.base, light, M.light[i] / 255); c = mixc(c, deep, M.dark[i] / 255);
     let b = pal.acc, g = 0; const t = a.tag[i];
-    if (D.sen > 0) { const gr = (t === MZ || t === CH ? 0.95 : t === HD || t === CK ? 0.4 : 0) * D.sen; if (gr) { c = mixc(c, pal.grey, gr); b = mixc(b, pal.grey, gr); } }
+    if (D.sen > 0) { const gr = (t === MZ || t === CH || t === HD || t === CK ? 0.3 + 0.65 * M.light[i] / 255 : 0) * D.sen; if (gr) { c = mixc(c, pal.grey, gr); b = mixc(b, pal.grey, gr); } }
     for (const [k, col2, gl] of PARTS) { const w = M[k][i] / 255; if (w) { c = mixc(c, col2, w); b = mixc(b, col2, w); g += (gl - g) * w; } }
     const o = 0.42 + 0.58 * ao[i];
     for (let k = 0; k < 3; k++) { color[i * 3 + k] = lin(c[k]) * o; colB[i * 4 + k] = lin(b[k]) * o; }
@@ -97,34 +97,36 @@ export function buildSculpt(D0) {
   const geo = new THREE.BufferGeometry(), at = (k, arr, s, norm) => geo.setAttribute(k, new THREE.BufferAttribute(arr, s, !!norm));
   at('position', pos, 3); at('normal', nrm, 3); at('color', color, 3); at('colB', colB, 4); at('aux', aux, 1); at('furD', furD, 4); at('skinIndex', a.skinIndex, 4);
   const sw = new Float32Array(n * 4); for (let i = 0; i < n * 4; i++) sw[i] = a.skinWeight[i] / 255; at('skinWeight', sw, 4);
-  geo.setIndex(new THREE.BufferAttribute(a.index, 1)); geo.computeBoundingSphere(); geo.computeBoundingBox();
+  const idx = [a.index, a.index1, a.index2].map(x => new THREE.BufferAttribute(x, 1));
+  geo.setIndex(idx[D.lod ? 1 : 0]); geo.computeBoundingSphere(); geo.computeBoundingBox();
 
   // the fur: the same skin drawn again in thin layers, only where hair grows
-  const fi = furIndex(H, a, D.lod), shell = new THREE.InstancedBufferGeometry();
+  const fi = furIndex(H, a), shell = new THREE.InstancedBufferGeometry();
   for (const k in geo.attributes) shell.setAttribute(k, geo.attributes[k]);
-  shell.setIndex(new THREE.BufferAttribute(fi, 1)); shell.boundingSphere = geo.boundingSphere; shell.boundingBox = geo.boundingBox;
+  shell.setIndex(fi[D.lod ? 1 : 0]); shell.boundingSphere = geo.boundingSphere; shell.boundingBox = geo.boundingBox;
   const NS = 16, lay = new Float32Array(NS); for (let i = 0; i < NS; i++) lay[i] = i; shell.setAttribute('aShell', new THREE.InstancedBufferAttribute(lay, 1));
 
   const eyeGeo = eyeballs(L, B), hlGeo = null;
   L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
   L.body = { vcount: H.bodyVerts, icount: H.groups.body[1] * 3, vtag: a.tag, TAGS: tags };
   L.tailV = { v0: H.bodyVerts, tf: 0.12, t: Array.from({ length: 21 * 14 + 1 }, (_, i) => Math.min(1, -0.1 + 1.1 * Math.floor(i / 14) / 20)) };
-  L.tris = a.index.length / 3 + eyeGeo.index.count / 3; L.furTris = fi.length / 3; L.bodyTris = L.body.icount / 3; L.buildMs = performance.now() - t0;
-  return { geo, eyeGeo, hlGeo, shell, boneDefs, B, rest, L, D };
+  L.tris = a.index.length / 3 + eyeGeo.index.count / 3; L.furTris = fi[0].count / 3; L.bodyTris = L.body.icount / 3; L.buildMs = performance.now() - t0;
+  return { geo, idx, furIdx: fi, eyeGeo, hlGeo, shell, boneDefs, B, rest, L, D };
 }
 
 const mirror = (p) => [-p[0], p[1], p[2]];
 const mirrorAll = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, mirror(v)]));
 
 const furIdx = new Map();
-function furIndex(H, a) {
+function furIndex(H, a) {                                                            // for each triangle list: the part of it that grows hair
   let r = furIdx.get(H.breed); if (r) return r;
-  const src = a.index, f = a.fur_adult, out = [], hairy = new Set(['body', 'tail', 'ear']);
-  for (const [g, [t0, nt]] of Object.entries(H.groups)) if (hairy.has(g)) for (let t = t0 * 3; t < (t0 + nt) * 3; t += 3) {
-    const i = src[t], j = src[t + 1], k = src[t + 2];
-    if ((f[i * 4 + 3] + f[j * 4 + 3] + f[k * 4 + 3]) / 3 / 127 * H.furMax > 0.0022) out.push(i, j, k);
-  }
-  r = new Uint16Array(out); furIdx.set(H.breed, r); return r;
+  const f = a.fur_adult, bare = 0.0016 / H.furMax * 127;
+  r = [a.index, a.index1, a.index2].map((src) => {
+    const out = [];
+    for (let t = 0; t < src.length; t += 3) if (f[src[t] * 4 + 3] > bare && f[src[t + 1] * 4 + 3] > bare && f[src[t + 2] * 4 + 3] > bare) out.push(src[t], src[t + 1], src[t + 2]);
+    return new THREE.BufferAttribute(new Uint16Array(out), 1);
+  });
+  furIdx.set(H.breed, r); return r;
 }
 
 function eyeballs(L, B) {
@@ -133,7 +135,7 @@ function eyeballs(L, B) {
     const v0 = pos.length / 3, b = B[i ? 'eyeR' : 'eyeL'], cs = Math.cos(0.17), sn = Math.sin(0.17) * (i ? 1 : -1);  // the pupil looks a little more forward than the socket
     for (let j = 0; j <= nv; j++) for (let k = 0; k <= nu; k++) {
       const th = j / nv * 1.75, ph = k / nu * Math.PI * 2, x = Math.sin(th) * Math.cos(ph), y = Math.sin(th) * Math.sin(ph), z = Math.cos(th);
-      const d = [0, 1, 2].map(q => e.x[q] * x + e.y[q] * y + e.f[q] * z), r = L.re * (1 + 0.05 * Math.max(0, 1 - (th / 0.75) ** 2));  // (a slightly domed cornea)
+      const d = [0, 1, 2].map(q => e.x[q] * x + e.y[q] * y + e.f[q] * z), r = L.re * (1 + 0.03 * Math.max(0, 1 - (th / 0.75) ** 2));  // (a slightly domed cornea)
       pos.push(...d.map((v, q) => e.c[q] + v * r)); nrm.push(...d); el.push(x * cs - z * sn, y, x * sn + z * cs, i); si.push(b, 0, 0, 0); sw.push(1, 0, 0, 0);
     }
     for (let j = 0; j < nv; j++) for (let k = 0; k < nu; k++) { const p = v0 + j * (nu + 1) + k, q = p + nu + 1; if (j) idx.push(p, q, p + 1); idx.push(p + 1, q, q + 1); }

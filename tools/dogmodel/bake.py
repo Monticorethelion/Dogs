@@ -2,7 +2,7 @@
 One file per breed: a JSON header, then plain arrays. All ages share vertices, triangles and weights."""
 import json, os, struct, sys, time
 import numpy as np
-import coat, master, parts, skin
+import coat, lod, master, parts, skin
 from shape import params, eye_frame
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'game', 'models', 'dogs')
@@ -43,7 +43,7 @@ def one(breed, age, V, T, A, src):
         elif tg == 'ear':
             pt = coat.patterns(S, P, L, v, n, None, z, 'ear'); mm['inner'] = q['inner']; lf, cd = coat.fur(P, L, v, n, None, z, {}, 'ear', q['along'], q['dir']); lf = lf * (1 - .8 * q['inner'])
             o = np.clip(.66 + .34 * coat.sm(0, .3, q['along']) - .25 * q['inner'] * coat.sm(.7, .0, q['along']), 0, 1)
-        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .003) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, .9); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k))
+        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .003) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, .82); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k))
         elif tg in mm: mm[tg][:] = 1
         if tg == 'tongue': o = .55 + .45 * coat.sm(.1, .6, q['along'])
         if tg == 'tooth': o = np.full(k, .85)
@@ -85,7 +85,9 @@ def pack(breed, G):
     W = sum(g['W'] for g in G) / len(G)
     o = np.argsort(-W, axis=1)[:, :4]; w = np.take_along_axis(W, o, 1); w[w < .02] = 0; w /= w.sum(1, keepdims=True)
     wi = np.round(w * 255).astype(int); wi[:, 0] += 255 - wi.sum(1); o = np.where(wi > 0, o, 0)
-    arrays = [('index', R0['T'].astype('<u2')), ('skinIndex', o.astype('u1')), ('skinWeight', wi.astype('u1')), ('tag', R0['tag'].astype('u1'))]
+    A2, A0 = G[2]['p'], G[0]['p']; face = np.maximum.reduce([R0['M'][k] for k in ('nose', 'gum', 'lip', 'rim', 'tongue')])
+    L1, L2 = lod.simplify([A2, A0], R0['T'], [5200, 2300], face)
+    arrays = [('index', R0['T'].astype('<u2')), ('index1', L1.astype('<u2')), ('index2', L2.astype('<u2')), ('skinIndex', o.astype('u1')), ('skinWeight', wi.astype('u1')), ('tag', R0['tag'].astype('u1'))]
     lo = min(g['p'].min() for g in G); hi = max(g['p'].max() for g in G); mid, half = (lo + hi) / 2, (hi - lo) / 2
     u8 = lambda a: np.round(np.clip(a, 0, 1) * 255).astype('u1'); i8 = lambda a: np.round(np.clip(a, -1, 1) * 127).astype('i1')
     furMax = max(g['ln'].max() for g in G)
