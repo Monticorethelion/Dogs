@@ -181,7 +181,7 @@ const POSES = {
     for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + (sc ? -0.02 : 0.06) * c.h; }
     for (const i of [2, 3]) {
       const l = P.legs[i]; const r = restLeg(c, i);
-      l.z = r[2] + (sc ? 0.60 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.45 : 1.25); l.hk = sc ? 1.2 : 1.3; if (sc) l.y = r[1] * 0.8; l.pt = sc ? 0 : 0.1;
+      l.z = r[2] + (sc ? 0.69 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.45 : 1.25); l.hk = sc ? 1.47 - th : 1.3; if (sc) l.y = r[1] * 0.8; l.pt = sc ? 0 : 0.1;
     }
   },
   lie(c, P) {
@@ -196,7 +196,7 @@ const POSES = {
     for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + c.lgF * 0.95; l.x *= 1.05; l.y = restLeg(c, i)[1] * 0.9; l.pt = 0.15; }
     for (const i of [2, 3]) {
       const l = P.legs[i], r = restLeg(c, i);
-      l.z = r[2] + (L.sculpt ? 0.55 : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.45 + 0.25 * c.D.pp : 1.75); l.hk = L.sculpt ? 1.25 : 1.45; l.y = r[1] * (L.sculpt ? 0.8 : 1.1); l.pt = L.sculpt ? 0 : 0.3;
+      l.z = r[2] + (L.sculpt ? 0.41 : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.45 + 0.25 * c.D.pp : 1.75); l.hk = L.sculpt ? 1.35 - th : 1.45; l.y = r[1] * (L.sculpt ? 0.8 : 1.1); l.pt = L.sculpt ? 0 : 0.3;
     }
     P.neckP = -th * 0.4 + 0.08; P.headP = -0.05;
     P.tailUp += th - 0.35; P.tailSide += 0.5;
@@ -477,7 +477,7 @@ const POSES = {
     P.neckP = -0.85; P.headP = -0.4; P.pitch = -0.05;
     if (c.L.sculpt) { // the whole front leans down: back, withers and neck make one long slope to the nose
       const L = c.L, up = Math.atan2(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]);
-      P.pitch = -0.27; P.arch = -0.02; P.neckX = 0.40; P.py -= 0.08 * c.h; P.pz += 0.05 * c.h; P.neckP = (-0.62 - up - P.pitch + P.arch) / 0.75; P.headP = -0.80 - (P.pitch - P.arch + P.neckP);
+      P.pitch = -0.20; P.arch = 0.04; P.neckX = 0.52; P.py -= 0.05 * c.h; P.pz += 0.03 * c.h; P.neckP = (-0.70 - up - P.pitch + P.arch) / 0.75; P.headP = -1.05 - (P.pitch - P.arch + P.neckP);
     }
     P.headY = 0.35 * Math.sin(T * 1.2) + 0.1 * Math.sin(T * 3.1); P.neckY = 0.2 * Math.sin(T * 1.2);
     const burst = Math.max(0, Math.sin(T * 1.7));
