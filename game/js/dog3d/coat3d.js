@@ -19,13 +19,13 @@ export function coatUniforms() {
 
 const COMMON = `
 uniform float uDirt, uScale, uSheen, uCell, uLayers; uniform vec4 uMud, uPhil; uniform vec4 uSmile; uniform float uSmileB; uniform vec3 uNose, uNoseC, uEyeP; uniform vec4 uHead; uniform float uGrin; uniform mediump sampler3D uStrand;
-varying float vAux; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid;
+varying float vAux; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid, vShut;
 float n3(vec3 p) { return texture(uStrand, p / 48.0).r; }
 // the masked face (husky): a dark cap that comes to a point between the eyes, white cheeks and muzzle, two pale brows.
 // Worked out per pixel, so the edges stay clean on any mesh. f > 0 is the pale side; q in head lengths from the skull.
 float faceMask(vec3 q) {
   float x = abs(q.x), ex = uEyeP.x, ey = uEyeP.y;
-  float edge = ey - 0.012 + 0.095 * clamp((x - ex) / 0.12, 0.0, 1.3) - 0.55 * clamp(0.02 - q.z, 0.0, 0.3);
+  float edge = ey - 0.012 + 0.055 * smoothstep(-0.01, 0.05, x - ex) - 0.70 * max(0.0, x - ex - 0.045 - 0.25 * max(0.0, 0.10 - q.z)) - 0.55 * clamp(0.02 - q.z, 0.0, 0.3);
   float white = edge - q.y;
   float f = smoothstep(0.06, 0.14, q.z), stripe = (0.012 + 0.70 * clamp(q.y - ey + 0.085, 0.0, 0.2)) * clamp((0.46 - q.z) / 0.20, 0.0, 1.2) - x;
   white = mix(white, max(white, mix(-0.2, 0.05, smoothstep(0.20, 0.26, q.z))), f);
@@ -37,7 +37,7 @@ float faceMask(vec3 q) {
   return max(max(white, mix(-0.2, brow, f)), mix(-0.2, q.y < ey + 0.01 ? gog : -0.2, f));
 }
 `;
-const VARY = 'attribute float aux; attribute vec4 colB; attribute vec4 furD;\nvarying float vAux; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid; uniform float uJaw; uniform vec4 uLidB, uEyeF;\n';
+const VARY = 'attribute float aux; attribute vec4 colB; attribute vec4 furD;\nvarying float vAux; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid, vShut; uniform float uJaw; uniform vec4 uLidB, uEyeF;\n';
 
 export function coatMaterial(u, shell) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
@@ -47,7 +47,7 @@ export function coatMaterial(u, shell) {
   { // a shut lid is pressed level with the face: it should catch the light like the face too, not like a ball
     vec4 si = skinIndex; vec2 lw = vec2(dot(skinWeight, step(uLidB.x - 0.5, si) * step(si, vec4(uLidB.x + 2.5))), dot(skinWeight, step(uLidB.y - 0.5, si) * step(si, vec4(uLidB.y + 2.5))));
     vLid = dot(skinWeight, step(uLidB.x - 0.5, si) * step(si, vec4(uLidB.x + 1.5))) + dot(skinWeight, step(uLidB.y - 0.5, si) * step(si, vec4(uLidB.y + 1.5)));
-    float shut = lw.x * uLidB.z + lw.y * uLidB.w;
+    float shut = lw.x * uLidB.z + lw.y * uLidB.w; vShut = shut * smoothstep(0.5, 1.0, vLid);
     if (shut > 0.01) objectNormal = normalize(mix(normalize(objectNormal), normalize((bindMatrixInverse * getBoneMatrix(uEyeF.w) * bindMatrix * vec4(uEyeF.x * (lw.x > lw.y ? 1.0 : -1.0), uEyeF.y + 0.5, uEyeF.z, 0.0)).xyz), shut * 0.72));
   }`).replace('#include <begin_vertex>', `#include <begin_vertex>
   vRest = position; vAux = aux; vColB = colB; vFur = furD; vH = 0.0; vJaw = dot(skinWeight, vec4(equal(skinIndex, vec4(uJaw))));` + (shell ? `
@@ -73,7 +73,9 @@ export function coatMaterial(u, shell) {
     if (uHead.w > 0.5) { vec3 hq = vec3(rp.x, rp.y - uHead.y, rp.z - uHead.z) / uHead.x;
       float up = smoothstep(0.02, 0.2, vLid), on = smoothstep(-0.10, -0.02, hq.z) * smoothstep(-0.42, -0.34, hq.y) * smoothstep(0.42, 0.36, hq.y) * (1.0 - vJaw);
       if (on > 0.0) { float fm = faceMask(hq); pal = mix(pal, clamp(0.5 + fm / 0.05, 0.0, 1.0), on); aw = mix(aw, min(fwidth(fm) * 14.0, 0.2) + 0.12, on); thr = mix(thr, 0.5 + (streak - 0.5) * 0.7 * hairy, on); } pal *= 1.0 - up; }
+    vec3 capC = diffuseColor.rgb;
     diffuseColor.rgb = mix(diffuseColor.rgb, vColB.rgb, smoothstep(thr - aw, thr + aw, pal));
+    if (uHead.w > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, mix(capC, vColB.rgb, 0.02 + 0.14 * smoothstep(0.35, 1.0, vShut)), smoothstep(0.0, 0.5, vShut) * (1.0 - vAux));   // a shut lid pales toward the lashes, like the cheek below it
   }
   diffuseColor.rgb *= 1.0 + hairy * ((streak - 0.5) * 0.80 + (tuft - 0.5) * 0.05);
   diffuseColor.rgb *= mix(vec3(1.0), vec3(1.02, 0.98, 0.94), hairy * clamp(1.1 - streak * 1.6, 0.0, 1.0));   // warm in the depth of the coat
@@ -84,16 +86,16 @@ export function coatMaterial(u, shell) {
   float nd = min(n1, n2) - nh * nh * 0.175, na = fwidth(nd) + 0.05;
   float leather = (1.0 - smoothstep(-na, na, nd)) * smoothstep(uNose.y - 0.006, uNose.y, rp.z);
   // nostrils: a round opening that trails off in a slit toward the side
-  float ns = length((nq - vec2(0.030, -0.004)) / vec2(0.0135, 0.0105)) - 1.0, nt = length((mat2(0.90, 0.44, -0.44, 0.90) * (nq - vec2(0.047, -0.013))) / vec2(0.017, 0.0050)) - 1.0;
+  float ns = length((nq - vec2(0.029, -0.005)) / vec2(0.0155, 0.0125)) - 1.0, nt = length((mat2(0.90, 0.44, -0.44, 0.90) * (nq - vec2(0.047, -0.015))) / vec2(0.019, 0.0062)) - 1.0;
   float hole = (1.0 - smoothstep(-0.35, 0.25, min(ns, nt))) * leather;
-  diffuseColor.rgb = mix(diffuseColor.rgb, uNoseC * (0.85 + 0.35 * n3(rp * 520.0)) * mix(1.0, 0.10, hole) * (1.0 - 0.35 * (1.0 - smoothstep(0.001, 0.0035, nq.x)) * (1.0 - smoothstep(-0.012, 0.0, nq.y))), leather);
+  diffuseColor.rgb = mix(diffuseColor.rgb, uNoseC * (0.85 + 0.35 * n3(rp * 520.0)) * mix(1.0 + 0.9 * (1.0 - smoothstep(0.05, 0.45, abs(min(ns, nt) - 0.35))), 0.06, hole) * (1.0 - 0.35 * (1.0 - smoothstep(0.001, 0.0035, nq.x)) * (1.0 - smoothstep(-0.012, 0.0, nq.y))), leather);
   // the fine line from the nose down to the mouth
   { float ph = (1.0 - smoothstep(uPhil.x * 0.45, uPhil.x, abs(rp.x))) * smoothstep(uPhil.y, mix(uPhil.y, uPhil.z, 0.7), rp.y) * (1.0 - smoothstep(uPhil.z - uPhil.x, uPhil.z, rp.y)) * smoothstep(uPhil.w - 0.01, uPhil.w, rp.z) * (1.0 - smoothstep(0.2, 0.5, vJaw));
     diffuseColor.rgb *= 1.0 - 0.55 * ph * (1.0 - vAux); }
   // the mouth line: along the lower edge of the upper lip, ending in a small upward curl on the cheek
   { float t = (rp.z - uSmile.x) / uSmile.z, y = t > 0.0 ? uSmile.y + uSmile.w * t + uSmileB * t * t : uSmile.y + uPhil.x * 60.0 * t * t;
-    float w = uPhil.x * mix(0.5, 1.15, smoothstep(-0.32, 0.1, t)), sl = (1.0 - smoothstep(w * 0.5, w, abs(rp.y - y - w * 0.6))) * smoothstep(mix(-0.17, -0.40, uGrin), mix(-0.05, -0.26, uGrin), t) * (1.0 - smoothstep(0.75, 1.0, t)) * step(uPhil.x * 4.0, abs(rp.x)) * (1.0 - smoothstep(0.35, 0.6, vJaw) * smoothstep(-0.05, 0.08, t));
-    ${shell ? 'if (sl > 0.2 && vH > 0.2) discard;' : ''}                                                               // (no hair over the line, or it frays)
+    float w = uPhil.x * mix(0.5, 1.15, smoothstep(-0.32, 0.1, t)), sl = (1.0 - smoothstep(w * 0.5, w, abs(rp.y - y - w * 0.6))) * smoothstep(mix(-0.17, -0.34, uGrin), mix(-0.05, -0.24, uGrin), t) * (1.0 - smoothstep(0.75, 1.0, t)) * step(uPhil.x * 4.0, abs(rp.x)) * (1.0 - smoothstep(0.35, 0.6, vJaw) * smoothstep(-0.05, 0.08, t));
+    ${shell ? 'if (sl > 0.2) discard;' : ''}                                                               // (no hair over the line, or it frays)
     diffuseColor.rgb = mix(diffuseColor.rgb, uNoseC * 1.6, 0.85 * sl * (1.0 - smoothstep(0.22, 0.4, vAux))); }
   diffuseColor.rgb *= 1.0 + 0.20 * smoothstep(0.1, 0.6, vLid) * (1.0 - vAux);
   float mudK = 0.0;
@@ -116,7 +118,7 @@ export function coatMaterial(u, shell) {
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-10';
+  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-12';
   return m;
 }
 

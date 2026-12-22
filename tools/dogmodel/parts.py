@@ -59,7 +59,7 @@ def ear(P, L):
         T = np.gradient(c, axis=0)
         face = -unit(np.cross(T, [0, 0, 1.]))                                  # the outer face (a quarter turn from the way the ear runs)
         face = unit(face + [0, 0, .42])
-        x_ = np.clip((v - .48) / .52, 0, 1); prof = np.where(v < .48, .14 + .86 * np.sin(v / .48 * np.pi / 2) ** 1.2, np.maximum(1 - x_ ** 2.3, 0) ** .62)
+        x_ = np.clip((v - .34) / .66, 0, 1); prof = np.where(v < .34, .34 + .66 * np.sin(v / .34 * np.pi / 2) ** 1.2, (1 - .36 * x_) * np.maximum(1 - x_ ** 3.0, 0) ** .55)
         cup = -.26 - .24 * (1 - sm(.25, .62, v))                                  # (at the root its edges wrap down onto the skull)
     T = unit(np.gradient(c, axis=0))
     side = unit(np.cross(T, face)); face = np.cross(side, T)

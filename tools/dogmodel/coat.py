@@ -37,6 +37,9 @@ def skin(S, P, L, po, pc, n, tag, wj):
     m['gum'] = np.maximum(sm(.011, .003, mouth) * front, inside)
     edge = np.maximum(sm(.70, .95, xa / w) * .6, np.where(wj > .5, sm(z(.44), z(.60), q[:, 2]), sm(z(.74), z(.90), q[:, 2]))) * (m['gum'] > 0); edge = np.maximum(edge, sm(L['zcorner'] + .10 * HL, L['zcorner'] + .02 * HL, po[:, 2]) * sm(.45, .75, xa / w) * (m['gum'] > 0)); edge = edge * (1 - .6 * sm(.4, .6, wj)); m['gum'] = m['gum'] * (1 - .85 * edge)    # dark along the lips, rose inside
     m['lip'] = np.clip(np.maximum(sm(.016 + .010 * sm(z(.35), z(.7), q[:, 2]), .006, mouth) * front, edge) - m['gum'], 0, 1) * (1 - m['nose'])
+    # the lips' own dark edge: what lies between the jaws beside the lining, all the way round the mouth
+    between = sm(hi + .01, hi - .05, a) * sm(lo - .035, lo + .015, a) * sm(L['zcorner'] - .02 * HL, L['zcorner'] + .05 * HL, po[:, 2]) * np.isin(tag, ['chin', 'gum', 'muzzle', 'lip', 'cheek'])
+    m['lip'] = np.maximum(m['lip'], .85 * between * (1 - wj * (1 - sm(.35, .75, n[:, 1]))) * (1 - m['gum']) * (1 - m['nose']))
     e = eye_frame(P, L); s = np.sign(pc[:, 0]) + (pc[:, 0] == 0); pl = pc * np.stack([s, s * s, s * s], 1)
     m['rim'] = .7 * sm(1.10, .98, np.linalg.norm((pl - e['c']) @ e['M'] * [1, 1.12, .8], axis=1) / e['r'])
     pad = np.zeros(len(pc))                                                                        # one big pad and four toe pads
@@ -85,7 +88,7 @@ def patterns(S, P, L, p, n, tag, head, part=None, along=None, under=None):
     N0, N1 = L['N0'], L['N1']; ax_n = unit(N1 - N0); fr = np.cross(A([1., 0, 0]), ax_n); fr = fr * np.sign(fr[2])
     b = np.maximum(b, ((p - N0) @ fr - .045) * neck + (neck - 1) * .3)
     thigh = np.isin(tag, ['thigh', 'legH', 'feather'])
-    b = np.where(thigh, np.maximum(P['hockY'] + .10 + .5 * np.clip(z - zH - .03, 0, .2) - y, np.minimum((-n[:, 0] * np.sign(p[:, 0]) - .35) * .2, .52 - y)), b)
+    b = np.where(thigh, np.maximum(P['hockY'] + .035 + .5 * np.clip(z - zH - .03, 0, .2) - y, np.minimum((-n[:, 0] * np.sign(p[:, 0]) - .35) * .2, .52 - y)), b)
     b = np.where(tag == 'shoulder', np.maximum(b, P['elbow'] + .10 - y), b)
     b = np.where(np.isin(tag, ['legF', 'paw']), np.maximum(P['elbow'] + .12 - y, .0 + (-n[:, 0] * np.sign(p[:, 0]) - .45) * .2), b)
     b = np.where((np.linalg.norm(q, axis=1) < .75) & (q[:, 1] > -.05), -.2, b)  # the nape stays dark
