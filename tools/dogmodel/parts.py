@@ -58,8 +58,8 @@ def ear(P, L):
         c[1:-1] = (c[:-2] + 2 * c[1:-1] + c[2:]) / 4
         T = np.gradient(c, axis=0)
         face = unit(np.cross(T, [0, 0, 1.])); face = face * np.sign((face * [1, .8, 0]).sum(1, keepdims=True) + 1e-9)   # the outer face
-        face = unit(face + [0, 0, .10])
-        x_ = np.clip((v - .42) / .58, 0, 1); prof = np.where(v < .42, .22 + .78 * np.sin(v / .42 * np.pi / 2) ** 1.2, np.maximum(1 - x_ ** 1.75, 0) ** .72)
+        face = unit(face + [0, 0, .42])
+        x_ = np.clip((v - .56) / .44, 0, 1); prof = np.where(v < .56, .20 + .80 * np.sin(v / .56 * np.pi / 2) ** 1.35, np.maximum(1 - x_ ** 1.75, 0) ** .72)
         cup = -.26 * np.ones(nv)
     T = unit(np.gradient(c, axis=0))
     side = unit(np.cross(T, face)); face = np.cross(side, T)
@@ -190,8 +190,8 @@ def teeth(P, L):
     z = lambda t: L['zs'] + (mL - .035) * t
     yu = P['mTop'] - .030 - d * 1.30; yl = P['mTop'] - .030 - d * 1.80
     out = []
-    spec = [('head', .40, .80, -.058, .0155), ('head', .24, .885, -.026, .0105), ('head', .085, .905, -.026, .0110)]
-    spec += [('jaw', .34, .74, .050, .0140), ('jaw', .20, .79, .022, .0095), ('jaw', .07, .80, .022, .0095)]
+    spec = [('head', .40, .80, -.040, .0130), ('head', .24, .885, -.017, .0090), ('head', .085, .905, -.017, .0095)]
+    spec += [('jaw', .30, .66, .030, .0115), ('jaw', .17, .70, .012, .0080), ('jaw', .06, .71, .012, .0080)]
     for b, x, t, ln, r in spec:
         y = yu if b == 'head' else yl
         p = hp(w1 * x * 1.05, y, z(t))

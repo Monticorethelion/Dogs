@@ -28,6 +28,9 @@ def one(breed, age, V, T, A, src):
     hb = [i for i, q in enumerate(names) if q in ('head', 'jaw', 'nose', 'browL', 'browR', 'lipL', 'lipR')]
     head = np.clip(W[:, hb].sum(1), 0, 1); head = coat.sm(.15, .85, head)
     m = coat.skin(S, P, L, X, pc, n, tag, wj)
+    for k in ('gum', 'lip'):                                                    # the lip line follows the mouth, not the mesh
+        for _ in range(2): m[k] = m[k] + (.5 * (A @ m[k]) - .5 * m[k]) * coat.sm(.2, .6, wj)
+    m['gum'] = np.clip(m['gum'] * 1.7 - .7, 0, 1) * coat.sm(.2, .6, wj) + m['gum'] * (1 - coat.sm(.2, .6, wj)); m['lip'] = np.minimum(np.clip(m['lip'] * 1.5 - .45 * coat.sm(.2, .6, wj), 0, 1) * (1 - coat.sm(.2, .6, wj) * (1 - coat.sm(.15, .65, n[:, 1]))), 1 - m['gum'])
     pat = coat.patterns(S, P, L, pc, n, tag, head)
     ln, cb = coat.fur(P, L, pc, n, tag, head, m)
     R = dict(p=[pc], n=[n], W=[W], ao=[ao], ln=[ln], cb=[cb], mask=[pat['mask']], tag=[np.array([TAGS.index(TAGMAP[t]) for t in tag])], M={k: [m.get(k, pat.get(k, np.zeros(len(pc))))] for k in MASKS})
@@ -43,7 +46,7 @@ def one(breed, age, V, T, A, src):
         elif tg == 'ear':
             pt = coat.patterns(S, P, L, v, n, None, z, 'ear'); mm['inner'] = q['inner']; lf, cd = coat.fur(P, L, v, n, None, z, {}, 'ear', q['along'], q['dir']); lf = lf * (1 - .8 * q['inner'])
             o = np.clip(.66 + .34 * coat.sm(0, .3, q['along']) - .25 * q['inner'] * coat.sm(.7, .0, q['along']), 0, 1)
-        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .003) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, .82); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k))
+        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .003) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, .82); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k)); pt['mask'] = pt['mask'] * (tg == 'lidD')
         elif tg in mm: mm[tg][:] = 1
         if tg == 'tongue': o = .55 + .45 * coat.sm(.1, .6, q['along'])
         if tg == 'tooth': o = np.full(k, .85)

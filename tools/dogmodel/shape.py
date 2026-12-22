@@ -21,13 +21,13 @@ BASE = dict(
 BREEDS = {
     'neutral': {'adult': {}},
     'husky': {
-        'adult': dict(H=.55, HL=.49, headY=1.215, headZ=.64, skW=.268, skH=.222, mL=.430, mW0=.142, mW1=.092, mD=.098, eyeSlant=.30, eyeR=.056, eyeOpen=.72,
-                      BL=1.04, neck0=.185, neck1=.150, chestW=.180, brisket=.440, elbow=.475, loinW=.140, tuck=.61, rumpW=.152, ruff=1., ruffLow=.6, britch=1., cheekFur=1., bodyFur=.016, legFur=.4,
+        'adult': dict(H=.55, HL=.535, headY=1.165, headZ=.655, skW=.268, skH=.222, mL=.430, mW0=.142, mW1=.092, mD=.098, eyeSlant=.08, eyeR=.063, eyeOpen=.92,
+                      BL=1.04, neck0=.185, neck1=.150, chestW=.202, brisket=.420, elbow=.455, loinW=.140, tuck=.61, rumpW=.152, ruff=1., ruffLow=.6, britch=1., cheekFur=1., bodyFur=.016, legFur=.4,
                       legF=1.34, legH=1.30, paw=1.26, ear='prick', earL=.31, earW=.26, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70),
     },
     'lab': {
-        'adult': dict(H=.575, HL=.525, headY=1.225, headZ=.615, skW=.270, skH=.215, mL=.430, mW0=.160, mW1=.116, mD=.116, stop=1.05, brow=.066, lip=1.2, eyeSlant=.12, eyeR=.058, eyeOpen=.80,
-                      BL=1.05, neck0=.180, neck1=.134, chestW=.195, brisket=.430, elbow=.465, loinW=.158, loinD=.155, tuck=.575, rumpW=.166, legF=1.42, legH=1.36, paw=1.28,
+        'adult': dict(H=.575, HL=.56, headY=1.195, headZ=.635, skW=.270, skH=.215, mL=.430, mW0=.160, mW1=.116, mD=.116, stop=1.05, brow=.066, lip=1.2, eyeSlant=-.06, eyeR=.064, eyeOpen=.98,
+                      BL=1.05, neck0=.180, neck1=.134, chestW=.206, brisket=.415, elbow=.45, loinW=.158, loinD=.155, tuck=.575, rumpW=.166, legF=1.42, legH=1.36, paw=1.28,
                       ear='flop', earL=.46, earW=.34, earX=.185, earY=.140, earZ=-.040, noseS=1.18, tail='otter', tailL=.62, tailR0=.074, tailR1=.020, tailFluff=0., cheek=1.05),
     },
 }
@@ -46,10 +46,10 @@ def age_of(P, age):
     """default growth stages, relative to the breed's adult"""
     m = lambda k, f: P[k] * f
     if age == 'puppy':
-        return dict(H=m('H', .40), HL=.66, headY=1.17, headZ=.60, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .62, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .98),
-                    mTop=-.055, brow=m('brow', .7), stop=1.15, eyeX=.150, eyeY=.012, eyeZ=.212, eyeR=m('eyeR', 1.22), eyeOpen=.95, eyeSlant=P['eyeSlant'] * .5, noseS=.95,
-                    neck0=.195, neck1=.158, chestW=.222, brisket=.40, BL=.98, loinW=.200, loinD=.195, tuck=.50, rumpW=.205, rumpD=.190, belly=1., elbow=.42, stance=.150, stanceH=.140,
-                    legF=m('legF', 1.32), legH=m('legH', 1.24), paw=m('paw', 1.32), thigh=1.12, hockY=.235, cheek=1.0,
+        return dict(H=m('H', .505), HL=.95, headY=1.19, headZ=.50, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .56, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .98),
+                    mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.158, eyeY=.000, eyeZ=.208, eyeR=m('eyeR', 1.34), eyeOpen=1.08, eyeSlant=P['eyeSlant'] - .16, noseS=.95,
+                    neck0=.215, neck1=.200, chestW=.222, brisket=.345, BL=.84, loinW=.200, loinD=.195, tuck=.42, rumpW=.205, rumpD=.190, belly=1., elbow=.375, stance=.150, stanceH=.140,
+                    legF=m('legF', 1.42), legH=m('legH', 1.32), paw=m('paw', 1.38), thigh=1.12, hockY=.215, cheek=1.0,
                     earL=m('earL', .88 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.2), tailR1=m('tailR1', 1.15),
                     ruff=P['ruff'] * .7, britch=P['britch'] * .7, bodyFur=P['bodyFur'] + .012, legFur=.3, cheekFur=P['cheekFur'] * .9)
     if age == 'young':
@@ -91,8 +91,8 @@ def landmarks(P):
     L['front'] = dict(Sc=A([.075, .93, zF - .07]), S=A([sx * .98, .655 + (eY - .5), zF + .085]), E=A([sx * 1.03, eY, zF - .045]), Cp=A([sx * 1.0, cy, zF - .012]), W=A([sx * 1.02, pw * 1.35, zF + .012]),
                       Pc=A([sx * 1.05, pw * .62, zF + .012 + pw * .75]), T=A([sx * 1.05, pw * .5, zF + .012 + pw * 1.2]))
     hy = P['hockY']
-    L['hind'] = dict(H=A([hx * .85, .765, zH + .01]), K=A([hx * 1.12, .515 * (.55 + .45 * eY / .5), zH + .120]), Hk=A([hx * 1.05, hy, zH - .112]), A=A([hx * 1.08, pw * 1.35, zH - .090]),
-                     Pc=A([hx * 1.10, pw * .60, zH - .090 + pw * .75]), T=A([hx * 1.10, pw * .5, zH - .090 + pw * 1.2]))
+    L['hind'] = dict(H=A([hx * .85, .765, zH + .01]), K=A([hx * 1.12, .515 * (.55 + .45 * eY / .5), zH + .105]), Hk=A([hx * 1.05, hy, zH - .098]), A=A([hx * 1.08, pw * 1.35, zH - .078]),
+                     Pc=A([hx * 1.10, pw * .60, zH - .078 + pw * .75]), T=A([hx * 1.10, pw * .5, zH - .078 + pw * 1.2]))
     L['Tb'] = A([0, L['yR'] + P['rumpD'] * .62 + P['tailY'], zH - .135])
     L['tailDir'] = A([0, .45, -1.]) / np.linalg.norm([0, .45, -1.])
     return L

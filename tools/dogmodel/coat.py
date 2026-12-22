@@ -35,7 +35,7 @@ def skin(S, P, L, po, pc, n, tag, wj):
     inside = sm(hi + .03, hi - .03, a) * sm(lo - .03, lo + .03, a) * sm(w * 1.08, w * .92, xa) * sm(z(-1.0), z(-.7), q[:, 2])
     inside = inside * (1 - wj * (1 - sm(.05, .5, n[:, 1])))                                         # on the lower jaw only what faces up
     m['gum'] = np.maximum(sm(.011, .003, mouth) * front, inside)
-    edge = np.maximum(sm(.66, .92, xa / w), sm(z(.74), z(.90), q[:, 2])) * (m['gum'] > 0); m['gum'] = m['gum'] * (1 - .85 * edge)    # dark along the lips, rose inside
+    edge = np.maximum(sm(.70, .95, xa / w) * .6, np.where(wj > .5, sm(z(.44), z(.60), q[:, 2]), sm(z(.74), z(.90), q[:, 2]))) * (m['gum'] > 0); m['gum'] = m['gum'] * (1 - .85 * edge)    # dark along the lips, rose inside
     m['lip'] = np.clip(np.maximum(sm(.026, .010, mouth) * front, edge) - m['gum'], 0, 1) * (1 - m['nose'])
     e = eye_frame(P, L); s = np.sign(pc[:, 0]) + (pc[:, 0] == 0); pl = pc * np.stack([s, s * s, s * s], 1)
     m['rim'] = .7 * sm(1.10, .98, np.linalg.norm((pl - e['c']) @ e['M'] * [1, 1.12, .8], axis=1) / e['r'])
@@ -57,7 +57,7 @@ def face_mask(P, q):
     white = np.where(z > .10, np.maximum(white, np.where(z > .24, .05, -.2)), white)
     white = np.minimum(white, np.where(z > .08, -stripe, .2))
     white = white - 1.2 * np.clip(-.06 - z, 0, .3) * (y > -.12)
-    spot = .046 - np.sqrt(((x - ex * .74) / 1.0) ** 2 + ((y - ey - .100 - .35 * (x - ex * .74)) / .60) ** 2)
+    spot = .046 - np.sqrt(((x - ex * .74) / 1.0) ** 2 + ((y - ey - .100 + .22 * (x - ex * .74)) / .66) ** 2)
     gog = .080 - np.sqrt((x - ex) ** 2 + (y - ey + .015) ** 2)                                      # pale round the eye
     white = np.maximum(white, (-.16 - y) * 1.0)                                                     # throat and under the jaw
     return np.maximum(np.maximum(white, np.where(z > .05, spot, -.2)), np.where(y < ey + .02, gog, -.2) * (z > .08) - .2 * (z <= .08))
