@@ -26,7 +26,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _o = new THREE.Object3
 const LIGHT = {
   morning: { sky: ['#8fd0f2', '#fbeedd'], hemi: ['#fff3e0', '#dcc2a8', 2.2], sun: ['#ffe9c8', 2.9, [-4.2, 5.2, 5.5]], glow: 0.05, lamp: 0, cloud: '#ffffff', far: 1, orb: '#ffe08a' },
   afternoon: { sky: ['#7cc6f0', '#fdf3df'], hemi: ['#fff8ea', '#dcc8b2', 2.35], sun: ['#fff4dd', 3.0, [-2.6, 7, 5.2]], glow: 0.05, lamp: 0, cloud: '#ffffff', far: 1, orb: '#ffd95e' },
-  evening: { sky: ['#8d86c9', '#ffc79a'], hemi: ['#ffd2b0', '#a67c78', 1.2], sun: ['#ffa868', 1.9, [-5.2, 3.6, 5]], glow: 0.5, lamp: 0.75, cloud: '#ffd9c4', far: 0.8, orb: '#ffb35a' },
+  evening: { sky: ['#8d86c9', '#ffc79a'], hemi: ['#ffe3d2', '#b39aa0', 1.5], sun: ['#ffc79c', 1.8, [-5.2, 3.6, 5]], glow: 0.5, lamp: 0.75, cloud: '#ffd9c4', far: 0.8, orb: '#ffb35a' },
   night: { sky: ['#1d2653', '#5d5f9e'], hemi: ['#8e9ede', '#5a5072', 1.15], sun: ['#a9bcff', 0.85, [3.6, 6, 4.5]], glow: 0.85, lamp: 1, cloud: '#5f679c', far: 0.36, orb: '#fff6d8' },
 };
 
@@ -169,7 +169,7 @@ function makeCart(signs) {
   // wheels
   for (const s of [-1, 1]) { const x = s * 0.47; k.add(new THREE.TorusGeometry(0.165, 0.032, 8, 22), dark, { p: [x, 0.195, 0.36] }); for (let i = 0; i < 4; i++) k.add(cyl(0.013, 0.013, 0.31, 6), '#a86c3e', { p: [x, 0.195, 0.36], r: [0, 0, i * PI / 4 + 0.2] }); k.add(blob(0.045, 0.045, 0.035, 10, 7), '#eda93c', { p: [x, 0.195, 0.38] }); k.add(new THREE.TorusGeometry(0.165, 0.032, 6, 16), dark, { p: [x, 0.195, -0.36] }); }
   // parasol: eight soft segments with a scalloped hem
-  const px = -0.08, py = 1.56, n = 10; k.add(cyl(0.022, 0.026, 1.1, 10), dark, { p: [px, 1.3, -0.4] });
+  const px = -0.08, py = 1.56, n = 10; k.add(cyl(0.022, 0.026, 1.1, 10), dark, { p: [px + 0.36, 1.3, -0.62] });
   for (let i = 0; i < n; i++) { const a = i / n * PI * 2, pts = [[0.02, 0.27], [0.22, 0.23], [0.43, 0.12], [0.59, -0.04]].map(p => new THREE.Vector2(...p)); const s = new THREE.LatheGeometry(pts, 3, a, PI * 2 / n); k.add(s, cols[i % 2], { p: [px, py, -0.38], s: [1, 1, 0.8] }); const hem = new THREE.CylinderGeometry(0.595, 0.6, 0.1, 8, 3, true, a, PI * 2 / n), hp = hem.attributes.position; for (let q = 0; q < hp.count; q++) { const v = (0.05 - hp.getY(q)) / 0.1, u = (q % 9) / 8; hp.setY(q, 0.05 - v * (0.025 + 0.075 * Math.sin(u * PI))); } k.add(hem, cols[i % 2], { p: [px, py - 0.085, -0.38], s: [1, 1, 0.8] }); }
   k.add(blob(0.04, 0.05, 0.04, 10, 7), '#e07a4a', { p: [px, py + 0.3, -0.38] });
   // odd finds on the counter: shell, coin, feather, marble, key tin
@@ -179,7 +179,8 @@ function makeCart(signs) {
   k.add(cyl(0.17, 0.19, 0.05, 22), '#8c3f78', { p: [0.46, cy + 0.025, 0.02] }); k.add(new THREE.TorusGeometry(0.178, 0.014, 6, 24).rotateX(PI / 2), '#f2c14e', { p: [0.46, cy + 0.045, 0.02] });
   const body = k.mesh(vcMat({ roughness: 0.82, side: THREE.DoubleSide })); g.add(body);
   const s3 = kit(); s3.add(cell('sell', 0.97, 0.29), '#ffffff', { p: [0, 0.5, 0.343] }); g.add(s3.mesh(signs, { cast: false, receive: false }));
-  const keeper = makeKeeper('mags', { detail: 0.5 }); keeper.root.scale.setScalar(0.86); keeper.root.position.set(-0.2, 0.47, -0.02); keeper.root.traverse(o => { if (o.isMesh) o.castShadow = false; }); g.add(keeper.root);
+  const keeper = makeKeeper('mags', { detail: 0.5 }); keeper.root.scale.setScalar(0.9); keeper.root.position.set(-0.24, 0.42, -0.44); // (behind the cart: the table hides the feet)
+  keeper.root.traverse(o => { if (o.isMesh) o.castShadow = false; }); g.add(keeper.root);
   return { key: 'sell', g, keeper, setGlow(v) { keeper.setGlow(v * 0.3); }, sign: [0, 0.5, 0.35], rare: [0.46, 1.17, 0.02], span: [[-0.74, 0, 0.3], [0.74, 1.85, -0.3]] };
 }
 // the A-frame chalkboard: its face is left empty for the 2D words

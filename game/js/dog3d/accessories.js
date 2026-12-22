@@ -117,9 +117,13 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
       const m = sweaterMesh(it, model, skeleton, bindMatrix, geo, mat, pat && pat.t);
       if (m) { meshes.push(m); opts.parent && opts.parent.add(m); }
       // a thick ribbed roll collar, snug round the neck over the knit's top edge
-      const n = 44, tg = geo(new THREE.TorusGeometry(ringR * 0.99, ringR * 0.14, 9, n * 2)), tp = tg.attributes.position;
+      // (as wide as this breed's coat really is there: the collar line sits deep in some coats and loose on others)
+      const cp = new THREE.Vector3(...C.c).addScaledVector(axis, -ringR * 0.12), q0 = model.geo.attributes.position, v = new THREE.Vector3(); let far = 0, cnt = 0; const mid = new THREE.Vector3(), near = [];
+      for (let i = 0; i < L.body.vcount; i++) { v.fromBufferAttribute(q0, i).sub(cp); const d = v.dot(axis); if (Math.abs(d) > ringR * 0.16) continue; v.addScaledVector(axis, -d); if (v.length() < ringR * 1.9) { near.push(v.clone()); mid.add(v); cnt++; } }
+      if (cnt) mid.multiplyScalar(1 / cnt); for (const p of near) far += p.distanceTo(mid) / cnt;
+      const R = cnt ? far + L.withers * 0.022 : ringR, n = 44, tg = geo(new THREE.TorusGeometry(R, R * 0.13, 9, n * 2)), tp = tg.attributes.position;
       for (let i = 0; i < tp.count; i++) { const a = Math.atan2(tp.getY(i), tp.getX(i)), q = 1 + 0.022 * Math.cos(a * n); tp.setXY(i, tp.getX(i) * q, tp.getY(i) * q); } tg.computeVertexNormals();
-      const roll = new THREE.Mesh(tg, mat('#' + new THREE.Color(hexN(it.color)).multiplyScalar(0.8).getHexString(), { rough: 0.95 })); roll.quaternion.copy(qAxis); roll.scale.z = 1.4; at('neck1', roll, new THREE.Vector3(...C.c).addScaledVector(axis, -ringR * 0.3).toArray());
+      const roll = new THREE.Mesh(tg, mat('#' + new THREE.Color(hexN(it.color)).multiplyScalar(0.8).getHexString(), { rough: 0.95 })); roll.quaternion.copy(qAxis); roll.scale.z = 1.4; at('neck1', roll, cp.add(mid).toArray());
     }
     const ch = it.charm || (it.style === 'charm' ? (it.charmShape || 'shell') : null);
     if (ch) {
