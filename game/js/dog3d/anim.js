@@ -194,7 +194,7 @@ const POSES = {
     if (L.sculpt) { P.py += L.cRy * 1.02 - bodyPt(c, P, C)[1]; P.arch = 0.12; } // the chest on the floor, the back level, the hips up on the folded thighs
     const S = L.front[0].S;
     const sz = zAfter(c, S, th);
-    for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + c.lgF * 0.95; l.x *= 1.05; l.y = restLeg(c, i)[1] * 0.9; l.pt = 0.15; }
+    for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + c.lgF * (L.sculpt ? 0.90 : 0.95); l.x *= 1.05; l.y = restLeg(c, i)[1] * (L.sculpt ? 0.72 : 0.9); l.pt = L.sculpt ? 0 : 0.15; }
     for (const i of [2, 3]) {
       const l = P.legs[i], r = restLeg(c, i);
       l.z = r[2] + (L.sculpt ? 0.46 : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 2.00 + 0.25 * c.D.pp : 1.75); l.hk = L.sculpt ? 1.45 - th : 1.45; l.y = r[1] * (L.sculpt ? 0.8 : 1.1); l.pt = L.sculpt ? 0 : 0.3;
