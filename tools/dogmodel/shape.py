@@ -13,7 +13,7 @@ BASE = dict(
     neck0=.165, neck1=.128, neckF=.92, chestW=.165, brisket=.485, BL=1.0, loinW=.128, loinD=.142, tuck=.655, rumpW=.142, rumpD=.150, croup=.035,
     belly=0., legF=1., legH=1., paw=1., stance=.122, stanceH=.118, elbow=.50, thigh=1., hockY=.265, toes=1.,
     ruff=0., ruffLow=0., britch=0., cheekFur=0., bodyFur=0., legFur=0., throat=0.,
-    smile=.072,
+    smile=.072, browY=.105, jawW=1., jawL=1.,
     ear='prick', earL=.40, earW=.27, earX=.165, earY=.165, earZ=-.075, earOut=.30, earBack=.10, earThick=.050,
     tail='sickle', tailL=.62, tailR0=.055, tailR1=.045, tailFluff=1.0, tailY=.0,
 )
@@ -21,14 +21,14 @@ BASE = dict(
 BREEDS = {
     'neutral': {'adult': {}},
     'husky': {
-        'adult': dict(H=.55, HL=.555, headY=1.135, headZ=.655, skW=.268, skH=.222, mL=.360, mW0=.150, mW1=.092, mD=.098, eyeSlant=.08, eyeR=.063, eyeOpen=.92,
+        'adult': dict(H=.55, HL=.555, headY=1.135, headZ=.655, skW=.268, skH=.230, dome=.25, mL=.360, mW0=.150, mW1=.092, mD=.098, eyeSlant=.03, eyeR=.070, eyeOpen=.97,
                       BL=.98, neck0=.185, neck1=.150, chestW=.202, brisket=.450, elbow=.49, loinW=.140, tuck=.61, rumpW=.152, ruff=1., ruffLow=.6, britch=1., cheekFur=1., bodyFur=.016, legFur=.4,
-                      legF=1.34, legH=1.30, paw=1.26, ear='prick', brow=.050, earL=.27, earW=.26, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70),
+                      legF=1.34, legH=1.30, paw=1.26, ear='prick', noseS=.90, brow=.044, earL=.27, earW=.26, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70),
     },
     'lab': {
-        'adult': dict(H=.575, HL=.635, headY=1.145, headZ=.635, skW=.284, skH=.218, mL=.395, mW0=.168, mW1=.126, mD=.116, stop=1.05, brow=.066, lip=1.2, eyeSlant=-.06, eyeR=.064, eyeOpen=.98,
+        'adult': dict(H=.575, HL=.635, headY=1.145, headZ=.635, skW=.284, skH=.232, dome=.30, mL=.390, mW0=.168, mW1=.126, mD=.116, stop=1.05, brow=.054, lip=1.2, eyeSlant=-.12, eyeR=.071, eyeOpen=1.0,
                       BL=1.0, neck0=.200, neck1=.152, stance=.134, chestW=.228, brisket=.445, elbow=.485, loinW=.158, loinD=.155, tuck=.575, rumpW=.166, legF=1.42, legH=1.36, paw=1.28,
-                      ear='flop', earL=.50, earW=.35, earX=.185, earY=.140, earZ=-.040, noseS=1.18, tail='otter', tailL=.62, tailR0=.088, tailR1=.034, tailFluff=.22, cheek=1.05),
+                      ear='flop', earL=.50, earW=.35, earX=.185, earY=.140, earZ=-.040, noseS=1.02, tail='otter', tailL=.62, tailR0=.088, tailR1=.034, tailFluff=.22, cheek=1.05),
     },
 }
 
@@ -47,7 +47,7 @@ def age_of(P, age):
     m = lambda k, f: P[k] * f
     if age == 'puppy':
         return dict(H=m('H', .505), HL=.95, headY=1.13, headZ=.52, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .56, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .98),
-                    mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.16), eyeOpen=1.08, eyeSlant=P['eyeSlant'] - .16, noseS=.95,
+                    mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.07), eyeOpen=1.06, eyeSlant=P['eyeSlant'] - .12, noseS=.86, browY=.112, jawW=.96, jawL=.86,
                     neck0=.215, neck1=.200, chestW=.245, brisket=.335, BL=.84, loinW=.215, loinD=.195, tuck=.42, rumpW=.205, rumpD=.190, belly=1., elbow=.375, stance=.150, stanceH=.140,
                     legF=m('legF', 1.42), legH=m('legH', 1.32), paw=m('paw', 1.48), thigh=1.12, hockY=.215, cheek=1.0,
                     earL=m('earL', .76 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.2), tailR1=m('tailR1', 1.15),
@@ -151,6 +151,9 @@ def sculpt(P, L=None):
     S.cap(n0 + [0, -.075, -.01], nm + [0, -.012, .0], P['neck0'] + fur, (P['neck0'] + P['neck1']) / 2 + fur, k=.10, tag='neck', bones=('spine3', 'neck1'), t=(-.2, .7), f=P['neckF'], ease=True)
     S.cap(nm + [0, -.012, .0], n1 + [0, -.03 * HL, .05 * HL], (P['neck0'] + P['neck1']) / 2 + fur, P['neck1'] + fur * .6, k=.08, tag='neck', bones=('neck1', 'neck2'), t=(-.1, .75), f=P['neckF'])
 
+    # the crest: neck and withers flow into the back in one line
+    S.cap([0, .905, zc + .02], n1 + [0, -.10 * HL, -.12 * HL], .085 + fur * .5, P['neck1'] * .70, k=.13, tag='neck', bones=('spine3', 'neck1'), t=(.15, .85), sq=(1, 0, 0), f=1.1)
+
     # ---- coat volumes (thick coats only)
     r = P['ruff']
     if r > 0:
@@ -191,7 +194,7 @@ def _head(S, P, L):
     S.ell(hp(0, .0, -.045), h(sw * .93, sh * 1.0, P['skL'] * .92), k=.05 * K, tag='head', bones=hb)
     S.ell(hp(0, .055 + .035 * P['dome'], .045), h(sw * .80, sh * (.80 + .10 * P['dome']), .185), k=.045 * K, tag='head', bones=hb)
     S.ell(hp(sw * .44, .060 + .02 * P['dome'], .095), h(.088, .085, .10), k=.05 * K, tag='head', bones=hb, sym=True)      # forehead halves (a soft furrow between)
-    S.ell(hp(P['eyeX'] * .80, P['eyeY'] + .088, .150), h(P['brow'] * 1.35, P['brow'] * .80, P['brow'] * 1.05), k=.035 * K, tag='brow', bones=('brow*',), sym=True)
+    S.ell(hp(P['eyeX'] * .84, P['eyeY'] + .100, .146), h(P['brow'] * 1.40, P['brow'] * .72, P['brow'] * .95), k=.035 * K, tag='brow', bones=('brow*',), sym=True)
     ch = P['cheek']
     S.ell(hp(sw * .66, -.085, .010), h(.098 * ch, .120 * ch, .165), k=.055 * K, tag='cheek', bones=hb, sym=True)           # jaw muscle
     S.cap(hp(sw * .70, -.035, .085), hp(P['eyeX'] * .92, -.050, .205), .052 * HL, .040 * HL, k=.045 * K, tag='cheek', bones=hb, sym=True)  # cheekbone, under the eye
@@ -208,20 +211,19 @@ def _head(S, P, L):
     lip, sml = P['lip'], P['smile']                       # the mouth line climbs toward the corners
     # flews: hang from the cheek to just behind the nose, lowest two thirds of the way forward
     S.cap(hp(w0 * .64, yb0 + sml - d * 1.18, z(.06)), hp(w1 * .52, yb1 - d * (1.12 + .10 * lip), z(.78)), .056 * HL, .060 * HL * (.75 + .25 * lip), k=.030 * K, tag='lip', bones=('lip*', 'head'), t=(-.1, .55), sym=True)
-    S.ell(hp(w1 * .42, yb1 - d * 1.16, z(.90)), h(.050, .050, .048), k=.018 * K, tag='lip', bones=hb, sym=True)               # whisker pads
+    S.ell(hp(w1 * .47, yb1 - d * 1.27, z(.88)), h(.050, .050, .050), k=.020 * K, tag='lip', bones=hb, sym=True)               # whisker pads
     # inside of the upper jaw: an arched palate the lower jaw closes into
     S.cap(hp(0, yb0 + sml * 1.15 - d * 2.05, z(-.02)), hp(0, yb1 - d * 1.90, z(.70)), w0 * HL * .60, w1 * HL * .56, k=.010 * K, tag='gum', bones=hb, sub=True, sq=(0, 1, 0), f=.86)
     # eye sockets: a soft hollow; the eyeball and lids fill it
     e = eye_frame(P, L)
-    S.ell(e['c'] + e['f'] * .62 * e['r'], [e['r'] * 1.02, e['r'] * .86, e['r'] * .72], k=.016 * K, tag='socket', bones=hb, sub=True, sym=True, R=e['R'])
+    S.ell(e['c'] + e['f'] * 1.12 * e['r'], [e['r'] * 1.14, e['r'] * 1.05, e['r'] * 1.32], k=.016 * K, tag='socket', bones=hb, sub=True, sym=True, R=e['R'])
     # nose leather
     ns = P['noseS']
     nz = hp(0, yb1 - .016, zn - .014)
     L['nose'] = nz
     S.ell(nz, h(.064 * ns, .046 * ns, .040 * ns), k=.006 * K, tag='nose', bones=('nose',))
-    S.ell(nz + h(0, -.032 * ns, -.004), h(.028 * ns, .034 * ns, .030 * ns), k=.008 * K, tag='nose', bones=('nose',))
-    S.ell(nz + h(.028 * ns, -.004, .030 * ns), h(.0125 * ns, .0105 * ns, .016 * ns), k=.006 * K, tag='nostril', bones=('nose',), sub=True, sym=True, R=(0, .5, .35))
-    S.ell(nz + h(.052 * ns, -.018, .010 * ns), h(.016 * ns, .006 * ns, .020 * ns), k=.005 * K, tag='nostril', bones=('nose',), sub=True, sym=True, R=(0, .9, -.35))
+    S.ell(nz + h(0, -.028 * ns, -.004), h(.030 * ns, .034 * ns, .031 * ns), k=.016 * K, tag='nose', bones=('nose',))
+    # (nostrils are painted by the coat shader: at this size a mesh can only show them as creases)
 
     # lower jaw, sculpted open: each point is turned about the hinge
     J = L['J']
@@ -230,13 +232,14 @@ def _head(S, P, L):
     def op(p):
         q = np.asarray(p, float) - J
         return J + A([q[0], q[1] * c - q[2] * s, q[1] * s + q[2] * c])
-    jw0, jw1, jd = w0 * .58, w1 * .76, .033 * P['jawD']
+    jw0, jw1, jd = w0 * .58, w1 * .68 * P['jawW'], .031 * P['jawD']
+    jl = P['jawL']
     yj0, yj1 = yb0 + sml * 1.1 - d * 1.86, yb1 - d * 1.62
     L['op'], L['chin'] = op, hp(0, yj1 - jd * .6, z(.66))
     jb = ('jaw',)
-    S.cap(op(hp(jw0 * .95, yj0 + .012, z(-.42))), op(hp(jw1 * .58, yj1, z(.70))), jd * 1.12 * HL, jd * .92 * HL, k=.035 * K, tag='chin', bones=('head', 'jaw'), t=(-.35, .15), group='jaw', sym=True)
-    S.cap(op(hp(0, yj0 - .010, z(-.30))), op(hp(0, yj1 - .006, z(.72))), jw0 * .72 * HL, jd * .92 * HL, k=.03 * K, tag='chin', bones=('head', 'jaw'), t=(-.35, .15), group='jaw', sq=(0, 1, 0), f=.72)
-    S.ell(op(hp(0, yj1 + .002, z(.76))), h(jw1 * .98, jd * .86, .050), k=.03 * K, tag='chin', bones=jb, group='jaw')
+    S.cap(op(hp(jw0 * .95, yj0 + .012, z(-.42))), op(hp(jw1 * .56, yj1 + .004, z(.66 * jl))), jd * 1.10 * HL, jd * .72 * HL, k=.035 * K, tag='chin', bones=('head', 'jaw'), t=(-.35, .15), group='jaw', sym=True)
+    S.cap(op(hp(0, yj0 - .010, z(-.30))), op(hp(0, yj1 - .002, z(.68 * jl))), jw0 * .72 * HL, jd * .72 * HL, k=.03 * K, tag='chin', bones=('head', 'jaw'), t=(-.35, .15), group='jaw', sq=(0, 1, 0), f=.72)
+    S.ell(op(hp(0, yj1 + .006, z(.70 * jl))), h(jw1 * .84, jd * .58, .048), k=.03 * K, tag='chin', bones=jb, group='jaw')
     # the floor of the mouth, between the lower gums
     S.cap(op(hp(0, yj0 + .055, z(-.05))), op(hp(0, yj1 + .050, z(.55))), jw0 * .62 * HL, jw1 * .62 * HL, k=.008 * K, tag='gum', bones=jb, group='jaw', sub=True, sq=(0, 1, 0), f=.62)
 

@@ -50,28 +50,32 @@ def ear(P, L):
         vv_ = np.clip((v - .12) / .88, 0, 1); prof = (1 - vv_) * (1 + .55 * vv_) * .93 + .115 * np.sin(vv_ * np.pi) ** .8; prof = np.where(v > .86, (.115 * np.sin((.86 - .12) / .88 * np.pi) ** .8 + (1 - (.86 - .12) / .88) * (1 + .55 * (.86 - .12) / .88) * .93) * np.sqrt(np.clip(1.0 - ((v - .86) / .143) ** 2, 0, 1)), prof)
         cup = .62 * (1 - .55 * v)
     else:
-        pts = P.get('earPath') or [(-.070, -.045, -.01), (.024, .018, .006), (.080, -.005, .026), (.100, -.095, .055), (.094, -.205, .085), (.072, -.310, .110)]
+        pts = P.get('earPath') or [(-.100, -.110, .0), (-.018, -.042, .010), (.044, -.050, .026), (.080, -.115, .050), (.090, -.205, .078), (.074, -.305, .102)]
         k = P['earL'] / .40
         c = base + catmull(A(pts) * [1, k, k], v) * HL
         # it hangs just clear of the cheek, whatever the head's width
-        d, g = L['S'].grad(c); g[:, 1] = 0; c = c + np.maximum(0, sm(.12, .34, v) * (.012 * HL + .004) - d)[:, None] * unit(g + [.3, 0, 0])
+        d, g = L['S'].grad(c); g[:, 1] = 0; c = c + np.maximum(0, sm(.24, .46, v) * (.012 * HL + .004) - d)[:, None] * unit(g + [.3, 0, 0])
         c[1:-1] = (c[:-2] + 2 * c[1:-1] + c[2:]) / 4
         T = np.gradient(c, axis=0)
-        face = unit(np.cross(T, [0, 0, 1.])); face = face * np.sign((face * [1, .8, 0]).sum(1, keepdims=True) + 1e-9)   # the outer face
+        face = -unit(np.cross(T, [0, 0, 1.]))                                  # the outer face (a quarter turn from the way the ear runs)
         face = unit(face + [0, 0, .42])
-        x_ = np.clip((v - .48) / .52, 0, 1); prof = np.where(v < .48, .22 + .78 * np.sin(v / .48 * np.pi / 2) ** 1.3, np.maximum(1 - x_ ** 1.45, 0) ** .80)
-        cup = -.26 * np.ones(nv)
+        x_ = np.clip((v - .48) / .52, 0, 1); prof = np.where(v < .48, .14 + .86 * np.sin(v / .48 * np.pi / 2) ** 1.2, np.maximum(1 - x_ ** 2.3, 0) ** .62)
+        cup = -.26 - .24 * (1 - sm(.25, .62, v))                                  # (at the root its edges wrap down onto the skull)
     T = unit(np.gradient(c, axis=0))
     side = unit(np.cross(T, face)); face = np.cross(side, T)
     th = P['earThick'] * HL * (1 - .55 * v) * np.minimum(1, prof * 2)
     a = np.linspace(0, 2 * np.pi, nu, endpoint=False)
     ca, sa = np.cos(a), np.sin(a)
-    ca = np.sign(ca) * np.abs(ca) ** .85
+    ca = np.sign(ca) * np.abs(ca) ** (.85 if P['ear'] == 'prick' else 1)
     R = np.zeros((nv, nu, 3)); mid = np.zeros_like(R)
     for j in range(nv):
         hw = w * .5 * max(prof[j], .02)
         m = c[j] + np.outer(ca * hw, side[j]) + np.outer(-(1 - ca ** 2) * cup[j] * hw, face[j])
         R[j] = m + np.outer(sa * th[j] * .5, face[j]); mid[j] = m
+    if P['ear'] != 'prick':                                                   # the root grows out of the skull: its edges lie in the coat, nothing stands off
+        n = int((v < .5).sum()); p = R[:n].reshape(-1, 3); V, C = np.repeat(v[:n], nu), np.tile(1 - ca ** 2, n) * (1 + .5 * np.tile(sa, n))
+        d, g = L['S'].grad(p); most = HL * (-.03 + .22 * sm(.12, .5, V) + .07 * C * sm(.0, .22, V))
+        R[:n] = (p - np.maximum(0, d - most)[:, None] * g * (1 - sm(.36, .5, V))[:, None]).reshape(n, nu, 3)
     vv, q = tube(R)
     inner = np.tile(np.clip(sa, 0, 1), nv) * np.repeat(sm(1.0, .80, v) * sm(.03, .2, v), nu) * (1 - np.tile(np.abs(ca), nv) ** 4)
     vv, q = cap(vv, q, nu, nv, c[-1] + T[-1] * .004); mid = np.concatenate([mid.reshape(-1, 3), c[-1:] - T[-1] * .02])
@@ -98,17 +102,19 @@ def lids(P, L):
         margin = 57 if up > 0 else 46
         el = [4, 0, 3, 11, 24, 40, 62] if up > 0 else [4, 0, 3, 12, 26, 44, 58]
         rad = [1.010, 1.03, 1.07, 1.14, 1.20, 1.22, None] if up > 0 else [1.010, 1.03, 1.055, 1.08, 1.10, 1.10, None]
-        wt = [1, 1, 1, .92, .62, .28, 0]
+        wt = [1, 1, 1, .92, .60, .10, 0]
         rows = []
         for k in range(7):
             b = np.radians(margin + el[k]); th = u * np.radians(86)
             d = np.stack([np.sin(th), up * np.sin(b) * np.cos(th), np.cos(b) * np.cos(th)], 1)
             if rad[k] is None:                                           # the outer edge lies on the skin of the face
-                x = 1.16 * np.sin(u * np.pi / 2); y = up * (1.20 if up > 0 else 1.12) * np.cos(u * np.pi / 2) + up * .02
+                x = 1.30 * np.sin(u * np.pi / 2); y = up * (1.28 if up > 0 else 1.26) * np.cos(u * np.pi / 2) + up * .02
                 t = np.linspace(2.4, -.6, 90); at = lambda z: e['c'] + (np.stack([x, y, 0 * x + z], 1) @ M.T) * r
                 f = np.array([S.eval(at(z)) for z in t]); z = np.array([t[np.flatnonzero(f[:, i] < 0)[0]] if (f[:, i] < 0).any() else .3 for i in range(nu)])
-                rows.append(e['c'] + (np.stack([x, y, z - .012 - .30 * np.abs(u) ** 3], 1) @ M.T) * r)
+                rows.append(e['c'] + (np.stack([x, y, z - .04 - .30 * np.abs(u) ** 3], 1) @ M.T) * r)
+            elif k == 5: rows.append(None)
             else: rows.append(e['c'] + (d @ M.T) * r * (1 + (rad[k] - 1) * (1 - u ** 6) - .07 * u ** 6 * (k > 1))[:, None])    # (tucked in at both corners)
+        rows[5] = rows[6] * .72 + (e['c'] + (np.stack([1.02 * np.sin(u * np.pi / 2), up * .98 * np.cos(u * np.pi / 2), 0 * u + .42], 1) @ M.T) * r) * .28     # (just inside the edge of the socket)
         R = np.array(rows)
         v, q = tube(R, wrap=False)
         if (orient(v, q[12:48], np.tile(e['c'], (len(v), 1))) != q[12:48]).any(): q = q[:, ::-1]      # (judged on the lid itself: the rest is folded away)
@@ -154,12 +160,12 @@ def tongue_line(P, L):
     y0 = P['mTop'] - d * 1.92 + .030
     p0, p3 = hp(0, y0 + .006, z(-.42)), hp(0, y0 - .012, z(.60))
     ln = p3 - p0
-    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * .52 * HL, t=.022 * HL)
+    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * .52 * HL, t=.018 * HL)
 
 
 def tongue(P, L):
     T = L['tongue']; nu, nv = 12, 13
-    t = np.linspace(0, 1, nv)
+    t = 1 - (1 - np.linspace(0, 1, nv)) ** 1.55                            # (rings crowd toward the tip, so it is round)
     p0 = T['p0']; ln = (T['p2'] - p0) / .82
     D = unit(ln); up = np.cross(D, [1., 0, 0]); up *= np.sign(up[1])
     w = T['w'] * np.where(t < .15, .7 + .3 * t / .15, 1) * np.where(t > .72, np.sqrt(np.maximum(0, 1 - ((t - .72) / .285) ** 2)), 1)
@@ -206,7 +212,7 @@ def claws(P, L):
         c = J['Pc']
         for dx, dz, r in [(-.66, .30, .35), (-.235, .74, .385), (.235, .74, .385), (.66, .30, .35)]:
             q0 = c + A([dx, -.06, dz + r * .78]) * pw
-            v, q = cone(q0, q0 + A([0, -.20, .15]) * pw, pw * (.105 if P['age'] != 'puppy' else .085), 5)
+            v, q = cone(q0 - A([0, 0, .03]) * pw, q0 + A([0, -.15, .10]) * pw, pw * (.085 if P['age'] != 'puppy' else .072), 5)
             out.append(dict(v=v, q=q, w={b: np.ones(len(v))}, tag='claw'))
     return out
 

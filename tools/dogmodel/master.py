@@ -59,9 +59,9 @@ def head_marks(P, L):
     w0, w1, d, sw, sh, y0, y1 = P['mW0'], P['mW1'], P['mD'], P['skW'], P['skH'], P['mTop'], P['mTop'] - .03
     s = P['smile']; n = P['noseS']; ex, ey, ez, er = P['eyeX'], P['eyeY'], P['eyeZ'], P['eyeR']
     mid = [hp(0, sh, -.05), hp(0, sh * .85, .10), hp(0, .02, .20), hp(0, y0, z(.05)), hp(0, y1 + .0, z(.5)), hp(0, y1, z(.88)), L['nose'], L['nose'] + np.array([0, .046, .0]) * n * P['HL'], L['nose'] + np.array([0, -.066, 0]) * n * P['HL'],
-           L['nose'] + np.array([0, 0, .04]) * n * P['HL'], hp(0, y1 - d * 1.75, z(.95)), hp(0, y0 - d * 1.0, z(0)), hp(0, y1 - d * 1.45, z(.5)), hp(0, 0, -.32), hp(0, -sh * .9, -.05), op(hp(0, y1 - d * 1.84 - .05, z(.72))), op(hp(0, y1 - d * 1.70, z(.74))), op(hp(0, y0 - d * 2.3, z(.2))), op(hp(0, y0 - d * 1.75 + s, z(.1)))]
+           L['nose'] + np.array([0, 0, .04]) * n * P['HL'], hp(0, y1 - d * 1.75, z(.95)), hp(0, y0 - d * 1.0, z(0)), hp(0, y1 - d * 1.45, z(.5)), hp(0, 0, -.32), hp(0, -sh * .9, -.05), op(hp(0, y1 - d * 1.84 - .05, z(.72 * P['jawL']))), op(hp(0, y1 - d * 1.70, z(.74 * P['jawL']))), op(hp(0, y0 - d * 2.3, z(.2))), op(hp(0, y0 - d * 1.75 + s, z(.1)))]
     side = [hp(sw, 0, -.05), hp(sw * .8, sh * .7, .02), hp(sw * .85, -.12, .05), hp(ex, ey, ez + er), hp(ex, ey + er * 1.2, ez), hp(ex, ey - er * 1.2, ez), hp(ex + er * 1.2, ey, ez - er * .4), hp(ex - er * 1.2, ey, ez + er * .5), hp(w0, y0 - d, z(.1)), hp(w0 * .9, y0 + s - d * 1.85, L['zcorner'] and (L['zcorner'] - L['C'][2]) / P['HL']),
-            hp((w0 + w1) / 2, y1 - d, z(.5)), hp((w0 + w1) / 2 * .9, y1 - d * 1.75, z(.5)), hp(w1, y1 - d, z(.85)), hp(w1 * .75, y1 - d * 1.75, z(.85)), L['nose'] + np.array([.064, 0, 0]) * n * P['HL'], op(hp(w1 * .6, y1 - d * 1.8, z(.6))), op(hp(w0 * .7, y0 - d * 1.8 + s, z(.2)))]
+            hp((w0 + w1) / 2, y1 - d, z(.5)), hp((w0 + w1) / 2 * .9, y1 - d * 1.75, z(.5)), hp(w1, y1 - d, z(.85)), hp(w1 * .75, y1 - d * 1.75, z(.85)), L['nose'] + np.array([.064, 0, 0]) * n * P['HL'], op(hp(w1 * .6 * P['jawW'], y1 - d * 1.8, z(.6 * P['jawL']))), op(hp(w0 * .7, y0 - d * 1.8 + s, z(.2)))]
     side = np.array(side); return np.concatenate([np.array(mid), side, side * [-1, 1, 1]])
 
 

@@ -16,6 +16,8 @@ export const EXPR = {
   curious:  { lidU: -0.08, lidD: 0, brow: 0.75, browIn: 0, jaw: 0, tongue: 0, ear: 0.9, wag: 0.35, tail: 0.25, tilt: -0.36, headP: 0.06, asym: 1, lip: 0.1, neck: 0.1 },
   blissful: { lidU: 0.98, lidD: 0.75, brow: 0.3, browIn: 0, jaw: 0.06, tongue: 0.5, ear: -0.35, wag: 0.9, tail: 0.25, tilt: 0.08, headP: 0, lip: 1, neck: 0 },
 };
+// the sculpted dogs have a mouth that can really smile: happy is a softly open mouth
+const SCULPT = { happy: { ...EXPR.happy, jaw: 0.32, tongue: 0.9, lidD: 0.36 } };
 const KEYS = ['lidU', 'lidD', 'brow', 'browIn', 'jaw', 'tongue', 'ear', 'wag', 'tail', 'tilt', 'headP', 'asym', 'lip', 'neck', 'bounce', 'nod'];
 
 export class Face {
@@ -35,13 +37,14 @@ export class Face {
   update(dt, P, o) {
     const s = this.s;
     // target expression, blended toward blissful while petted
-    const E = EXPR[this.expr] || EXPR.happy, Bl = EXPR.blissful;
+    const E = (this.D.sculpt && SCULPT[this.expr]) || EXPR[this.expr] || EXPR.happy, Bl = EXPR.blissful;
     const pw = o.petW || 0, quiet = P.quiet || 0;
     const k = 1 - Math.exp(-dt * 6);
     for (const key of KEYS) {
       const tv = ((E[key] || 0) * (1 - pw) + (Bl[key] || 0) * pw) * (1 - quiet);
       s[key] += (tv - s[key]) * k;
     }
+    const happyJaw = this.D.sculpt && this.expr === 'happy' ? 0.13 * this.D.pp * (1 - pw) * (1 - quiet) : 0;       // (a puppy's lips hang further over the chin)
     // personality: shy dogs keep ears a bit back and smile less; cuddly dogs wag more
     const shy = this.pers.shy ?? 0.3, cud = this.pers.cuddly ?? 0.5;
     // blinking
@@ -92,8 +95,8 @@ export class Face {
     P.lidDL = Math.max(P.lidDL, ld); P.lidDR = Math.max(P.lidDR, ld);
     P.browL += s.brow + asym * 0.35; P.browR += s.brow - asym * 0.2; P.browIn += s.browIn;
     const pantJaw = pant * (0.48 + 0.1 * Math.sin(T * TAU * 3.2));
-    P.jaw = Math.max(P.jaw, s.jaw * (1 - 0.4 * shy), pantJaw, ovJaw) + (o.chew || 0);
-    P.tongue = Math.max(P.tongue, Math.min(s.tongue, s.jaw * 1.6), pant, ovTongue);
+    P.jaw = Math.max(P.jaw, (s.jaw + happyJaw) * (1 - 0.4 * shy), pantJaw, ovJaw) + (o.chew || 0);
+    P.tongue = Math.max(P.tongue, Math.min(s.tongue, s.jaw * (this.D.sculpt ? 2.6 : 1.6)), pant, ovTongue);
     P.droop = Math.max(P.droop, pant * 0.9 + 0.1, s.tongue * 0.3);
     P.lap += ovLap;
     if (pant > 0.05) P.breath = 0.5 + 0.5 * Math.sin(T * TAU * 3.2) * (0.5 + pant);

@@ -4,7 +4,7 @@ import numpy as np
 from shape import A, JAW_OPEN, eye_frame
 
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
-sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(x, float) - a) / (b - a), 0, 1))
+sm = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(x, float) - a) / (np.asarray(b, float) - a), 0, 1))
 ramp = lambda d, w: np.clip(.5 + d / w, 0, 1)                         # 1 inside, 0 outside, .5 on the edge; d in units of p
 
 HEAD = ('head', 'brow', 'cheek', 'muzzle', 'lip', 'nose', 'nostril', 'socket', 'chin', 'gum')
@@ -26,17 +26,17 @@ def skin(S, P, L, po, pc, n, tag, wj):
     dn = _dist(S, po, ('nose', 'nostril')); do = _dist(S, po, ('muzzle', 'lip'))
     m['nose'] = sm(-.003, .003, do - dn) * (dn < .012)
     mouth = _dist(S, po, ('gum',))
-    front = sm(L['zcorner'] - .07 * HL, L['zcorner'] - .01 * HL, po[:, 2])
+    front = sm(L['zcorner'] - .01 * HL, L['zcorner'] + .06 * HL, po[:, 2])      # (the shader draws the corner itself)
     # everything between the open jaws, inside the lips, is mouth lining: found by the angle about the hinge
     J, op = L['J'], L['op']; z = lambda t: L['zs'] + (P['mL'] - .035) * t; ang = lambda v: np.arctan2(v[..., 1] - J[1], v[..., 2] - J[2])
-    hi = ang(hp(0, P['mTop'] - .02 - P['mD'] * 1.78, z(.5))); w = np.interp(q[:, 2], [z(-.3), z(.0), z(1)], [P['mW0'] * .50, P['mW0'] * .74, P['mW1'] * .70])
+    hi = ang(hp(0, P['mTop'] - .02 - P['mD'] * 1.78, z(.5))); w = np.interp(q[:, 2], [z(-.3), z(.0), z(1)], [P['mW0'] * .50, P['mW0'] * .74, P['mW1'] * .70]) * (.70 + .30 * sm(L['zcorner'] - .02 * HL, L['zcorner'] + .10 * HL, po[:, 2]))
     lo = hi - JAW_OPEN + .02; a = ang(po); xa = np.abs(q[:, 0])
     hi = hi + .45 * sm(z(.22), z(.02), q[:, 2])                                                   # the back of the palate arches up
     inside = sm(hi + .03, hi - .03, a) * sm(lo - .03, lo + .03, a) * sm(w * 1.08, w * .92, xa) * sm(z(-1.0), z(-.7), q[:, 2])
-    inside = inside * (1 - wj * (1 - sm(.05, .5, n[:, 1])))                                         # on the lower jaw only what faces up
+    inside = inside * (1 - wj * (1 - sm(.05, .5, n[:, 1]))) * (1 - sm(.4, .6, wj) * sm(z(.70), z(.80), q[:, 2]))                                         # on the lower jaw only what faces up
     m['gum'] = np.maximum(sm(.011, .003, mouth) * front, inside)
-    edge = np.maximum(sm(.70, .95, xa / w) * .6, np.where(wj > .5, sm(z(.44), z(.60), q[:, 2]), sm(z(.74), z(.90), q[:, 2]))) * (m['gum'] > 0); m['gum'] = m['gum'] * (1 - .85 * edge)    # dark along the lips, rose inside
-    m['lip'] = np.clip(np.maximum(sm(.026, .010, mouth) * front, edge) - m['gum'], 0, 1) * (1 - m['nose'])
+    edge = np.maximum(sm(.70, .95, xa / w) * .6, np.where(wj > .5, sm(z(.44), z(.60), q[:, 2]), sm(z(.74), z(.90), q[:, 2]))) * (m['gum'] > 0); edge = np.maximum(edge, sm(L['zcorner'] + .10 * HL, L['zcorner'] + .02 * HL, po[:, 2]) * sm(.45, .75, xa / w) * (m['gum'] > 0)); edge = edge * (1 - .6 * sm(.4, .6, wj)); m['gum'] = m['gum'] * (1 - .85 * edge)    # dark along the lips, rose inside
+    m['lip'] = np.clip(np.maximum(sm(.016 + .010 * sm(z(.35), z(.7), q[:, 2]), .006, mouth) * front, edge) - m['gum'], 0, 1) * (1 - m['nose'])
     e = eye_frame(P, L); s = np.sign(pc[:, 0]) + (pc[:, 0] == 0); pl = pc * np.stack([s, s * s, s * s], 1)
     m['rim'] = .7 * sm(1.10, .98, np.linalg.norm((pl - e['c']) @ e['M'] * [1, 1.12, .8], axis=1) / e['r'])
     pad = np.zeros(len(pc))                                                                        # one big pad and four toe pads

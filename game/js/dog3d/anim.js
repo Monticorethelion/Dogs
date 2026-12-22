@@ -174,8 +174,9 @@ const POSES = {
     P.neckP = -th * 0.45 + 0.05; P.headP = -th * 0.45 + 0.08;
     P.tailUp += th * 0.85 - 0.25;
     const sc = L.sculpt ? 1 : 0;
+    if (sc) { P.arch = 0.30; P.neckP += 0.22; }                         // (a rounded back, so the chest does not jut out)
     const sz = zAfter(c, S, th, P.pz);
-    for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + 0.06 * c.h; }
+    for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + (sc ? -0.07 : 0.06) * c.h; }
     for (const i of [2, 3]) {
       const l = P.legs[i]; const r = restLeg(c, i);
       l.z = r[2] + (sc ? 0.42 : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.45 : 1.25); l.hk = 1.3; l.pt = 0.1;
@@ -210,7 +211,7 @@ const POSES = {
     for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.03 : 0.12) * c.h; }
     P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
     P.tailSide = 1.3; P.tailUp -= 0.25;
-    if (c.L.sculpt) { P.tailUp = -0.55; P.tailCurl *= 0.45; P.roll += 0.12; }
+    if (c.L.sculpt) { P.tailUp = -0.75; P.tailCurl = 1.0; P.roll = 0.10; P.py -= 0.05 * c.h; P.pitch -= 0.10; P.arch = 0.06; P.neckY = 0.5; P.headY = 0.25; P.headR = -0.1; P.bend = 0.25; P.legs[0].x -= 0.02 * c.h; for (const i of [0, 1]) P.legs[i].z -= 0.16 * c.lgF; }
     P.lidUL = P.lidUR = 1; P.earUp = -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;
