@@ -536,6 +536,8 @@ export function createDog3D(dog, opts = {}) {
       this._smoothBody(dt, P);
       // secondary motion
       this._secondary(dt, P, amp);
+      for (let i = 0; i < 4; i++) { const g = (i < 2 ? L.front[i].W : L.hind[i - 2].A)[1] * 0.8, l = P.legs[i]; if (l.y < g) l.y = g; } // paws stay on top of the floor
+      rig.frame(dt);
       rig.apply(P, sec);
       this._ground(P, rig, dt);
       if (!this._noTailSolve) tailSolve(inst);
@@ -655,7 +657,7 @@ export function createDog3D(dog, opts = {}) {
       }
       // lift out of the floor; in floor poses also settle down onto it (but never push the head through)
       const torso = Math.min(m.front, m.rear);
-      const dy = ease('y', fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all), 18);
+      const dy = ease('y', fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all), -m.all > G.y ? 34 : 16); // up out of the floor quickly, down onto it softly
       if (Math.abs(dy) < 1e-5) return;
       P.py += dy;
       for (const l of P.legs) if ((l.flat ?? 1) < 0.5) l.y += dy;

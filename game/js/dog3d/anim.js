@@ -102,7 +102,7 @@ export function gait(c, P, dt, w = 1) {
   const vn = v / Math.sqrt(9.8 * lg);
   const gt = sm((vn - 0.42) / 0.3), gg = sm((vn - 1.15) / 0.35); // walk->trot, trot->gallop
   const duty = lerp(lerp(0.64, 0.44, gt), 0.32, gg);
-  let sw = lg * clamp(0.5 + 0.28 * vn, 0.45, 0.78) * (1 - 0.15 * c.D.pp) * (1 - 0.25 * c.D.sen); // seniors: short, stiff steps
+  let sw = lg * clamp(0.5 + 0.28 * vn + 0.14 * gt, 0.45, 0.78 + 0.14 * gt) * (1 - 0.15 * c.D.pp) * (1 - 0.25 * c.D.sen); // seniors: short, stiff steps
   const fmin = 0.75 * Math.sqrt(0.32 / lg) * c.D.walkHz;
   const vt = Math.min(Math.abs(c.turn || 0) * w, 5) * lg * 0.22; // turning on the spot: small steps, so the feet do not swivel on the floor
   let f = v > 1e-4 ? v * duty / sw : 0;

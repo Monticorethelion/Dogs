@@ -43,9 +43,14 @@ async function open(dogs) {
     // follows one dog: feed it once per frame, read the worst sudden changes back
     window.Track = class {
       constructor(d3) { this.d3 = d3; this.p = {}; this.v = {}; this.reset(); }
-      reset() { this.pop = 0; this.where = null; this.skate = 0; this.planted = 0; this.pops = 0; this.jolts = 0; this.n = 0; }
+      reset() { this.pop = 0; this.where = null; this.skate = 0; this.planted = 0; this.pops = 0; this.jolts = 0; this.flips = 0; this.sunk = 0; this.n = 0; }
       frame(dt = 1 / 60) {
         const { d3 } = this, h = d3.height; d3.root.updateWorldMatrix(true, true); this.n++;
+        for (const b of d3.meshes[0].skeleton.bones) { // a leg bone that turns more than 35 degrees in one frame has flipped over
+          if (!/^(arm|fore|shin|thigh|meta|hock)/.test(b.name)) continue;
+          const q = this.q ??= {}, w = b.getWorldQuaternion(new THREE_.Quaternion()); if (q[b.name] && q[b.name].angleTo(w) > 0.6) this.flips++; q[b.name] = w;
+        }
+        this.sunk = Math.max(this.sunk, -d3.anchor('head', new THREE_.Vector3()).y / h, -d3.anchor('nose', new THREE_.Vector3()).y / h);
         for (const k of ['head', 'rump', 'chest', 'tail', 'pawL', 'pawR', 'pawHL', 'pawHR']) {
           const p = d3.anchor(k, new THREE_.Vector3()), q = this.p[k]; this.p[k] = p; if (!q) continue;
           const v = p.clone().sub(q).divideScalar(dt * h), u = this.v[k]; this.v[k] = v;
@@ -72,12 +77,12 @@ async function poses(id, dog) {
     for (let i = 1; i < seq.length; i++) {
       T.reset(); d3.setAction(seq[i], { loop: !one[seq[i]] }); const n = Math.round((one[seq[i]] ? one[seq[i]] + 0.6 : 1.3) * 60);
       for (let k = 0; k < n; k++) { d3.update(1 / 60); T.frame(); }
-      out.push({ move: seq[i - 1] + ' > ' + seq[i], pop: +T.pop.toFixed(2), at: T.where, pops: T.pops, skate: +(T.skate / 60).toFixed(2) });
+      out.push({ move: seq[i - 1] + ' > ' + seq[i], pop: +T.pop.toFixed(2), at: T.where, pops: T.pops, flips: T.flips, sunk: +Math.max(0, T.sunk).toFixed(2), skate: +(T.skate / 60).toFixed(2) });
     }
     return out;
   }, dog);
   r.sort((a, b) => b.pop - a.pop); const show = args.all ? r : r.slice(0, 10);
-  report(true, id + ' pose changes', { popFrames: r.reduce((s, x) => s + x.pops, 0), worst: r[0].pop, skateSecs: +r.reduce((s, x) => s + x.skate, 0).toFixed(1) });
+  report(true, id + ' pose changes', { popFrames: r.reduce((s, x) => s + x.pops, 0), legFlips: r.reduce((s, x) => s + x.flips, 0), flipping: r.filter(x => x.flips).map(x => x.move + ' ' + x.flips).join(', '), headUnderFloor: r.filter(x => x.sunk > 0.04).map(x => x.move + ' ' + x.sunk).join(', '), worst: r[0].pop, skateSecs: +r.reduce((s, x) => s + x.skate, 0).toFixed(1) });
   for (const x of show) console.log('        ' + `${x.move}`.padEnd(20) + ` pop ${x.pop} (${x.at}), ${x.pops} pop frames, skating ${x.skate}s`);
   await page.close();
 }
@@ -102,9 +107,9 @@ async function life(id, dogs) {
   const r = await page.evaluate(secs => {
     const h = window.__game.scene, T = h.list.map(a => new Track(a.d3)), by = {}; h.overview(); window.__step(1, () => T.forEach(x => x.frame())); T.forEach(x => x.reset());
     window.__step(secs, () => T.forEach((x, i) => { const n = x.pops; x.frame(); if (x.pops > n) { const a = h.list[i], k = `${a._lastA || ''}>${a.d3.action}${a.moving ? ' moving' : ''}`; by[k] = (by[k] || 0) + 1; } h.list[i]._lastA = h.list[i].d3.action; }));
-    return { joltsPerMin: +(T.reduce((s, x) => s + x.jolts, 0) / T.length / secs * 60).toFixed(1), popFramesPerMin: Math.round(T.reduce((s, x) => s + x.pops, 0) / T.length / secs * 60), worst: +Math.max(...T.map(x => x.pop)).toFixed(2), skatePct: Math.round(T.reduce((s, x) => s + x.skate, 0) / T.reduce((s, x) => s + x.planted, 0) * 100), by: Object.fromEntries(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 6)) };
+    return { legFlipsPerMin: +(T.reduce((s, x) => s + x.flips, 0) / T.length / secs * 60).toFixed(1), joltsPerMin: +(T.reduce((s, x) => s + x.jolts, 0) / T.length / secs * 60).toFixed(1), popFramesPerMin: Math.round(T.reduce((s, x) => s + x.pops, 0) / T.length / secs * 60), worst: +Math.max(...T.map(x => x.pop)).toFixed(2), skatePct: Math.round(T.reduce((s, x) => s + x.skate, 0) / T.reduce((s, x) => s + x.planted, 0) * 100), by: Object.fromEntries(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 6)) };
   }, Number(args.secs || 60));
-  report(!errors.length, id + ' a minute at home', r); if (errors.length) console.log(errors);
+  report(!errors.length && r.joltsPerMin < 10, id + ' a minute at home', r); // (it was about 80 to 100 before the smoothing pass) if (errors.length) console.log(errors);
   await page.close();
 }
 const job = async f => f();

@@ -48,7 +48,7 @@ export class Actor3D {
     this.lookOverride = null; this.lookOverrideT = 0;
     this.carry = null; this.carryMesh = null; this.carryLoose = false;
     this._act = null; this._expr = null; this._wag = -1; this._dirty = -1; this.lastLook = null;
-    this.noFloorClamp = false; this.swerve = 0; this.swerveT = 0; this.turnV = 0; this.coast = 0; this.upright = false; this.stuck = 0; this.yielding = false; this._px = x; this._pz = z;
+    this.noFloorClamp = false; this.swerve = 0; this.swerveT = 0; this._y1 = 0; this._y2 = 0; this.turnV = 0; this.coast = 0; this.upright = false; this.stuck = 0; this.yielding = false; this._px = x; this._pz = z;
     this.sync(0);
   }
   get h() { return this.d3.height || 0.3; }
@@ -212,7 +212,8 @@ export class Actor3D {
   // push the simulation state into the 3D dog
   sync(dt, world = {}, now) {
     const d3 = this.d3, H = this.holder;
-    H.position.set(this.x, this.base + this.y, this.z);
+    { const k = dt > 0 ? 1 - Math.exp(-dt / 0.03) : 0; this._y1 += (this.y - this._y1) * k; this._y2 += (this._y1 - this._y2) * k; } // a hop pushes off and lands over a few frames
+    H.position.set(this.x, this.base + this._y2, this.z);
     H.rotation.y = this.heading;
     // happy wiggle: a slow, small side-to-side sway (it used to buzz at ~7 Hz and read as vibrating)
     const wig = this.wiggle > 0.01 ? Math.sin(this.t * 2 * Math.PI * 1.6) * Math.min(this.wiggle, 0.25) : 0;
