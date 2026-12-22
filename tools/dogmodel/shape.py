@@ -13,9 +13,9 @@ BASE = dict(
     neck0=.165, neck1=.128, neckF=.92, chestW=.165, brisket=.485, BL=1.0, loinW=.128, loinD=.142, tuck=.655, rumpW=.142, rumpD=.150, croup=.10,
     belly=0., legF=1., legH=1., paw=1., stance=.122, stanceH=.118, elbow=.50, thigh=1., hockY=.285, toes=1.,
     ruff=0., ruffLow=0., britch=0., cheekFur=0., bodyFur=0., legFur=0., throat=0.,
-    flew=1., roach=0., withers=.15, bend=.38, crest=.014, napeY=.50, napeZ=.72, breast=.72, legBack=.085, hockZ=.015, kneeF=0., nape=1., sag=0., smile=.072, browY=.105, jawW=1., jawL=1.,
+    flew=1., roach=0., withers=.15, bend=.38, crest=.014, napeY=.50, napeZ=.72, breast=.58, legBack=.068, hockZ=.085, butt=1., kneeF=0., nape=1., sag=0., smile=.072, browY=.105, jawW=1., jawL=1.,
     ear='prick', earL=.40, earW=.27, earX=.165, earY=.165, earZ=-.075, earOut=.30, earBack=.10, earThick=.050,
-    tail='sickle', tailL=.62, tailR0=.055, tailR1=.045, tailFluff=1.0, tailY=.0, tailRise=.45,
+    tail='sickle', tailL=.62, tailR0=.055, tailR1=.045, tailFluff=1.0, tailFeather=0., tailY=.0, tailRise=.45,
 )
 
 BREEDS = {
@@ -28,7 +28,7 @@ BREEDS = {
     'lab': {
         'adult': dict(H=.575, HL=.590, headY=1.130, headZ=.605, skW=.284, skH=.232, dome=.30, mL=.390, mW0=.168, mW1=.130, mD=.132, stop=1.05, brow=.054, lip=1.2, eyeSlant=-.12, eyeR=.071, eyeOpen=1.0,
                       BL=1.0, neck0=.190, neck1=.141, neckF=.90, napeY=.47, stance=.134, chestW=.232, brisket=.425, elbow=.475, loinW=.162, loinD=.160, tuck=.505, rumpW=.170, legF=1.72, legH=1.56, paw=1.28,
-                      ear='flop', earL=.52, earW=.37, earX=.185, earY=.140, earZ=-.040, noseS=1.10, tail='otter', tailY=.004, croup=.07, tailRise=.08, tailL=.62, tailR0=.084, tailR1=.034, tailFluff=.70, cheek=1.05),
+                      ear='flop', earL=.52, earW=.37, earX=.185, earY=.140, earZ=-.040, noseS=1.10, tail='otter', tailY=.004, croup=.07, tailRise=.08, tailL=.62, tailR0=.084, tailR1=.034, tailFluff=.55, tailFeather=.050, britch=.6, cheek=1.05),
     },
 }
 
@@ -48,9 +48,9 @@ def age_of(P, age):
     if age == 'puppy':
         return dict(H=m('H', .505), HL=.88, headY=1.105, headZ=.550, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .52, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .90),
                     mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.07), eyeOpen=1.06, eyeSlant=P['eyeSlant'] - .05, noseS=.95, browY=.112, jawW=.96, jawL=.86, flew=.88,
-                    neck0=.185, neck1=.160, nape=1.05, chestW=.232, brisket=.415, BL=.89, loinW=.200, loinD=.150, tuck=.500, sag=.0, rumpW=.186, rumpD=.150, croup=.10, hockZ=-.015, roach=0., withers=.18, bend=.31, crest=.004, napeY=.44, napeZ=.80, breast=.7, legBack=.060, kneeF=.04, belly=1., elbow=.410, stance=.150, stanceH=.140,
+                    neck0=.185, neck1=.160, nape=1.05, chestW=.232, brisket=.415, BL=.89, loinW=.200, loinD=.150, tuck=.500, sag=.0, rumpW=.186, rumpD=.150, croup=.16, butt=.80, hockZ=.050, roach=0., withers=.18, bend=.31, crest=.004, napeY=.44, napeZ=.80, breast=.58, legBack=.048, kneeF=.04, belly=1., elbow=.410, stance=.150, stanceH=.140,
                     legF=m('legF', 1.30), legH=m('legH', 1.16), paw=m('paw', 1.48), thigh=1.12, hockY=.235, cheek=1.0,
-                    earL=m('earL', .94 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.02), tailR1=m('tailR1', 1.15), tailY=-.010,
+                    earL=m('earL', .94 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.02), tailR1=m('tailR1', 1.15), tailFeather=.0, tailY=-.010,
                     ruff=P['ruff'] * .7, britch=P['britch'] * .7, bodyFur=P['bodyFur'] + .012, legFur=.3, cheekFur=P['cheekFur'] * .9)
     if age == 'young':
         return dict(H=m('H', .86), HL=m('HL', 1.03), headY=P['headY'] + .025, mL=m('mL', .97), chestW=m('chestW', .84), brisket=P['brisket'] + .06, elbow=P['elbow'] + .035, loinW=m('loinW', .86), loinD=m('loinD', .88),
@@ -112,7 +112,7 @@ def topline(P, L):
     r0 = P['tailR0'] * .80
     zm = lambda t: w[2] + (zH - .02 - w[2]) * t
     pts = [o, o * .84 + c0 * .16 + A([0, P['crest'], P['crest'] * .7]), a0, ben(.35), ben(.68), w,
-           A([0, .996 - P['roach'] * .5, zm(.45)]), A([0, .982 - P['croup'] * .30, zm(1.)]),
+           A([0, 1.002 - P['roach'] * .5, zm(.45)]), A([0, .998 - P['croup'] * .30, zm(.95)]),
            tb + A([0, r0, 0]) - td * .035, tb + A([0, r0 * .92, 0]) + td * .015]
     pts = np.array(pts)[:, 1:]
     rr = np.array([.075 * P['nape'], .070 * P['nape'], .072, .074, .076, .076, .076, .076, r0 * .95, r0 * .85])
@@ -148,7 +148,7 @@ def sculpt(P, L=None):
         S.ell([0, P['tuck'] + .11, zl + .05], [P['loinW'] * .84 + fur, .11 + fur, .20 * P['BL']], k=.13, tag='waist', bones=('belly',))
     S.ell([0, yR, zH + .015], [P['rumpW'] + fur, P['rumpD'] + fur, .158], k=.11, tag='rump', bones=('pelvis',), R=(-.38, 0, 0))
     S.ell([0, L['Tb'][1] - .045, zH - .105], [P['rumpW'] * .60 + fur, .078 + fur, .066], k=.09, tag='rump', bones=('pelvis',))
-    S.ell([P['rumpW'] * .48, yR - .055, zH - .078], [P['rumpW'] * .50 + fur, .105 + fur, .074], k=.09, tag='rump', bones=('pelvis',), sym=True)   # buttocks
+    S.ell([P['rumpW'] * .48, yR - .055, zH - .078], [P['rumpW'] * .50 + fur, .105 + fur, .074 * P['butt']], k=.09, tag='rump', bones=('pelvis',), sym=True)   # buttocks
 
     # ---- shoulders and front legs
     f = L['front']
@@ -168,7 +168,7 @@ def sculpt(P, L=None):
     h = L['hind']
     lh, th = P['legH'], P['thigh']
     S.cap(h['H'] + [.005, .0, -.012], h['K'] + [-.012, .035, -.035], .128 * th + fur, .078 * th, k=.075, tag='thigh', bones=('pelvis', 'thigh*'), t=(-.35, .42), f=.62, sym=True)
-    S.cap(h['H'] + [.0, -.05, -.085], h['K'] + [-.004, -.040, -.108 - P['kneeF'] * .8], .104 * th, .068 * th, k=.09, tag='thigh', bones=('pelvis', 'thigh*'), t=(-.2, .4), f=.68, sym=True)                # hamstring
+    S.cap(h['H'] + [.0, -.05, -.085], h['K'] + [-.004, -.040, -.128 - P['kneeF'] * .8], .104 * th, .072 * th, k=.09, tag='thigh', bones=('pelvis', 'thigh*'), t=(-.2, .4), f=.68, sym=True)                # hamstring
     S.ell(h['K'] + [0, .005, .004], [.050 * lh, .060 * lh, .050 * lh], k=.04, tag='thigh', bones=('shin*',), sym=True)
     S.cap(h['K'] + [0, -.01, -.012], h['Hk'] + [0, .02, .022], .070 * lh + lfur, .034 * lh + lfur, k=.050, tag='legH', bones=('thigh*', 'shin*'), t=(-.3, .22), f=.8, sym=True)
     S.cap(h['K'] + [0, -.05, -.075], h['Hk'] + [0, .015, -.012], .050 * lh, .029 * lh + lfur, k=.07, tag='legH', bones=('shin*',), f=.7, sym=True)                                  # achilles

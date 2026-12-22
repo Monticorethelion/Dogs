@@ -139,6 +139,7 @@ def tail(P, L):
     a = np.linspace(0, 2 * np.pi, nu, endpoint=False)
     c = L['Tb'] + np.outer(t * l, T)
     R = c[:, None] + r[:, None, None] * (np.cos(a)[None, :, None] * side + (np.sin(a) * np.where(np.sin(a) < 0, 1 + .25 * fl, 1.))[None, :, None] * up)
+    R -= (P['tailFeather'] * np.sin(np.clip((tc - .04) / .90, 0, 1) ** .8 * np.pi))[:, None, None] * np.clip(-np.sin(a), 0, 1)[None, :, None] * up      # longer hair hanging from the underside
     v, q = tube(R); v, q = cap(v, q, nu, nv, c[-1] + T * .006)
     q = orient(v, q, np.concatenate([np.repeat(c, nu, 0), c[-1:] - T * .02]))
     W = {}
