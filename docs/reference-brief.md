@@ -40,7 +40,7 @@ music; suits all ages; satisfying short daily sessions.
 - Sparse backdrops; limited options.
 
 ## Our design differences (required)
-- **Growth**: dogs grow puppy, young dog, adult (room for more stages such as senior),
+- **Growth**: dogs grow puppy, young dog, adult and senior (from 96 months),
   with visible changes in size, proportions and behaviour.
 - **Fostering**: dogs arrive as fosters. The player cares for them and chooses when each one
   moves to a forever home (matched to a family, with a farewell and updates/letters later)
