@@ -23,6 +23,7 @@ def skeleton(P, L):
         add('brow' + n, 'head', hp(P['eyeX'] * .75 * s, P['eyeY'] + .085, .14))
         f, h = L['front'], L['hind']
         add('scap' + n, 'spine3', f['Sc'] * m); add('arm' + n, 'scap' + n, f['S'] * m); add('fore' + n, 'arm' + n, f['E'] * m); add('carp' + n, 'fore' + n, f['Cp'] * m); add('paw' + n, 'carp' + n, f['W'] * m); add('toe' + n, 'paw' + n, f['Pc'] * m)
+        add('hip' + n, 'pelvis', h['H'] * m)                                    # the muscle over the hip: goes along when the leg folds
         add('thigh' + n, 'pelvis', h['H'] * m); add('shin' + n, 'thigh' + n, h['K'] * m); add('meta' + n, 'shin' + n, h['Hk'] * m); add('pawH' + n, 'meta' + n, h['A'] * m); add('toeH' + n, 'pawH' + n, h['Pc'] * m)
         b = L['earBase'] * m
         add('ear' + n + '0', 'head', b); add('ear' + n + '1', 'ear' + n + '0', L['earMid'] * m)
