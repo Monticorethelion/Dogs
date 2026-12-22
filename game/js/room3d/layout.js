@@ -112,7 +112,8 @@ export function wayRound(x, z, tx, tz, len, memo, { skip = null, extra = null } 
     const { f, d, keep, a } = hit, open = Math.asin(Math.min(1, keep / d)), run = Math.sqrt(Math.max(0.0025, d * d - keep * keep));
     const side = sd => {
       const an = a + sd * (open + 0.03), px = x + Math.sin(an) * run, pz = z + Math.cos(an) * run;
-      const out = Math.max(0, Math.abs(px) - HX + edge) + Math.max(0, Math.abs(pz) - HZ + edge); // no way through between it and the wall
+      const by = skirt(f) + edge, qx = f.x + Math.sin(a + sd * Math.PI / 2) * by, qz = f.z + Math.cos(a + sd * Math.PI / 2) * by, over = (u, v) => Math.max(0, Math.abs(u) - HX + edge) + Math.max(0, Math.abs(v) - HZ + edge);
+      const out = over(px, pz) + over(qx, qz); // no way through between it and the wall
       return { px, pz, cost: run + Math.hypot(tx - px, tz - pz) + out * 50 + (memo.key === f.k && memo.side === sd ? -0.4 : 0) };
     };
     const l = side(-1), r = side(1), sd = l.cost < r.cost ? -1 : 1, best = sd < 0 ? l : r;
@@ -125,12 +126,14 @@ export function wayRound(x, z, tx, tz, len, memo, { skip = null, extra = null } 
 }
 // Where a dog this long should stand to pick something up at x, z: nose on it, body clear of everything, not far from fx, fz.
 export function reachSpot(x, z, fx, fz, len) {
-  let best = null, bs = 1e9; const nose = len * 0.52, a0 = Math.atan2(x - fx, z - fz);
+  let best = null, bs = 1e9; const nose = len * 0.52, a0 = Math.atan2(x - fx, z - fz), off = (px, pz, h) => { const p = bodyPush(px, pz, h, len); return Math.hypot(p.x, p.z); };
   for (let i = 0; i < 24; i++) {
-    const off = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12, h = a0 + off, sx = x - Math.sin(h) * nose, sz = z - Math.cos(h) * nose, p = bodyPush(sx, sz, h, len);
-    const sc = Math.hypot(p.x, p.z) * 12 + Math.abs(off) * 0.25;
-    if (sc < bs) { bs = sc; best = { x: sx + p.x, z: sz + p.z, face: h, miss: Math.hypot(p.x, p.z) }; // miss: how far the nose stays from it }
+    const turn = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12, h = a0 + turn, s = Math.sin(h), c = Math.cos(h), sx = x - s * nose, sz = z - c * nose, p = bodyPush(sx, sz, h, len);
+    // how far the nose stays from it, and whether the dog could walk in and back out of there at all
+    const miss = Math.hypot(p.x, p.z) + off(sx + p.x, sz + p.z, h) * 4 + off(sx + p.x - s * len * 0.5, sz + p.z - c * len * 0.5, h), sc = miss * 12 + Math.abs(turn) * 0.25;
+    if (sc < bs) { bs = sc; best = { x: sx + p.x, z: sz + p.z, face: h, miss }; }
   }
+  if (best.miss > 0.1) { const p = standSpot(x, z, len); return { ...p, face: Math.atan2(x - p.x, z - p.z), miss: best.miss }; } // out of reach: wait beside it
   return best;
 }
 // Lying down at x, z: the heading nearest `want` that keeps the whole body off the furniture and walls.

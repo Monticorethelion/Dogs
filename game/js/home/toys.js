@@ -192,23 +192,24 @@ export function createThrow(env, id) {
         lim(0, -HX + 0.08, HX - 0.08, 'x'); lim(0, -HZ + 0.1, HZ - 0.06, 'z');
         for (const f of solids()) { // toys bounce off the furniture too
           const dx = this.pos.x - f.x, dz = this.pos.z - f.z, d = Math.hypot(dx, dz) || 1e-4, need = f.r + r;
-          if (d >= need || this.pos.y > f.h) continue;
+          if (this.over || d >= need || this.pos.y > f.h) continue;
           const nx = dx / d, nz = dz / d, vn = this.vel.x * nx + this.vel.z * nz;
           this.pos.x = f.x + nx * need; this.pos.z = f.z + nz * need;
           if (vn < 0) { this.vel.x -= 1.5 * vn * nx; this.vel.z -= 1.5 * vn * nz; if (vn < -0.3) this.bounced(); }
         }
         if (this.pos.y <= r) {
-          this.pos.y = r;
+          this.pos.y = r; this.over = false;
           if (this.vel.y < -0.8) { this.vel.y = -this.vel.y * ph.bounce; this.bounced(true); }
           else { this.vel.y = 0; this.state = 'ground'; }
         }
         if (this.state === 'ground') {
           this.groundT += dt; const f = Math.exp(-ph.fric * dt); this.vel.x *= f; this.vel.z *= f; this.spin *= f;
           // tucked in where no dog of this size can get at it: the first one there paws it back out into the room
-          const by = this.groundT > 0.2 && this.chasers().find(a => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) < a.len + 0.25);
+          const by = this.groundT > 0.2 && this.chasers().find(a => Math.hypot(a.x - this.pos.x, a.z - this.pos.z) < a.len + 0.7);
           if (by && reachSpot(this.pos.x, this.pos.z, by.x, by.z, by.len).miss > 0.1) {
             const dx = ROOM.center.x - this.pos.x, dz = ROOM.center.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
-            this.vel.set(dx / d * 1.1, 2.3, dz / d * 1.1); this.state = 'air'; this.groundT = 0; by.hop(60); this.bounced();
+            const v = 1.15 * ph.g / 5; // far enough to clear the furniture
+            this.vel.set(dx / d * v, 2.5, dz / d * v); this.state = 'air'; this.over = true; this.groundT = 0; by.hop(60); this.bounced();
           }
           if (this.groundT > 2.5 && !this.reChased && !this.chasers().length) { this.reChased = true; this.startChase(); }
         }
