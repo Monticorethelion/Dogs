@@ -10,15 +10,14 @@ import { params3 } from '../dog3d/params.js';
 import { BREEDS } from '../data/breeds.js';
 import { FAMILY_BY_ID, HOMES, kidsOf } from '../data/families.js';
 import { RESCUE, NEED_INFO } from '../data/names.js';
-import { drawDog, dogHitTest, dogAnchors, dogBounds } from '../dog/render.js';
 import { audio } from '../audio.js';
-import { drawFamily, drawHome, drawPet, drawCoordinator, drawPerson, drawHead, HOME_HALF_W } from '../foster/people.js';
-import { softArm, drawHand } from '../foster/hands.js';
-import { sceneBg, polaroid, dogPhoto, ring, chip, tick, letterPaper, envelope, Particles, CONFETTI, drawDogFit, fitScale, fitPlace, moodFace, DOG_PER_PERSON, drawDogG, beforeTime } from '../foster/art.js';
+import { drawHome } from '../foster/people.js';
+import { softArm } from '../foster/hands.js';
+import { polaroid, dogPhoto, ring, chip, tick, letterPaper, envelope, Particles, CONFETTI, moodFace, beforeTime } from '../foster/art.js';
 import { gfx } from '../gfx/gfx.js';
 import { createStudio } from '../foster3d/studio3d.js';
-import { ensureFoster, ensureDog, readiness, matchFor, rewardsFor, sendToFamily, adoptSelf, acceptOffer, dogFromSeed, starLevel, TITLES, UNLOCKS,
-  unreadCount, findDog, findAlum, hasRoom, pickApplicants, pruneMail, DAY, HOUR } from '../foster/logic.js';
+import { createCuddle, createArrive, createAdopt, createGoHome } from '../foster3d/stages3d.js';
+import { ensureFoster, ensureDog, readiness, matchFor, rewardsFor, sendToFamily, adoptSelf, acceptOffer, dogFromSeed, starLevel, TITLES, UNLOCKS, unreadCount, findDog, findAlum, hasRoom, pickApplicants, pruneMail, DAY, HOUR } from '../foster/logic.js';
 
 const TABS = [
   { id: 'dogs', label: 'My dogs', ic: 'paw' },
@@ -82,9 +81,9 @@ export const foster = {
     this.busy = false;
     S.st = createStudio(() => game.now()); gfx.use(S.st);
   },
-  exit() { this.busy = false; if (S && S.st) { S.st.dispose(); S.st = null; } gfx.use(null); },
+  exit() { this.busy = false; this.endStage(); if (S && S.st) { S.st.dispose(); S.st = null; } gfx.use(null); },
   update(dt) {
-    if (!S) return; S.t += dt; S.viewT += dt; S.fx.update(dt);
+    if (!S) return; S.t += dt; S.fdt = dt; S.viewT += dt; S.fx.update(dt);
     const fw = S.fw;
     if (fw && S.view === 'farewell') {
       fw.phaseT += dt;
@@ -102,7 +101,17 @@ export const foster = {
       ad.lean += ((ad.petting ? ad.leanTarget * 1.15 : nz ? Math.sin(S.t * 1.7) * 0.6 : 0) - ad.lean) * Math.min(1, dt * 6);
     }
   },
-  setView(v, extra = {}) { Object.assign(S, extra); S.view = v; S.viewT = 0; ui.resetButtons(); this.busy = v === 'farewell' || v === 'adopt'; },
+  // The big moments (arrival, cuddle, going home, adoption) are full-screen 3D stages; the cards share the little studio.
+  // sync(stage) poses the actors for this frame. A new stage is drawn at once, so the swap never shows an empty frame.
+  onStage(kind, make, sync) {
+    const fresh = S.stage?.kind !== kind;
+    if (fresh) { this.endStage(); S.stage = { kind, v: make(() => game.now()) }; gfx.use(S.stage.v); }
+    const v = S.stage.v; sync(v, fresh ? 0 : S.fdt || 0);
+    if (fresh) gfx.render(0);
+    return v;
+  },
+  endStage() { if (!S?.stage) return; S.stage.v.dispose(); S.stage = null; gfx.use(S.st); },
+  setView(v, extra = {}) { this.endStage(); Object.assign(S, extra); S.view = v; S.viewT = 0; ui.resetButtons(); this.busy = v === 'farewell' || v === 'adopt'; },
   onBack() {
     if (!S) return false;
     if (S.view === 'farewell' || S.view === 'adopt') {
@@ -413,36 +422,29 @@ export const foster = {
   // ---------- a new foster arrives. The carrier wobbles, the gate drops open like a ramp, a nose appears...
   // and YOU coax the dog out: hold a treat by the door (or tap gently). Shy dogs need longer and flinch at rushing.
   // Then it steps out, takes the treat, its tail starts wagging and it sits for its welcome card. ----------
-  arriveGeo(d) {
-    const now = game.now(), fy = Math.round(H * 0.52), gy = Math.min(H - 330, fy + 250);
-    const k = Math.min(3.4, fitScale(d, now, W * 0.6, H * 0.3, 'stand'));
-    const b = dogBounds(d, { x: 0, y: 0, scale: k, now, pose: 'stand', facing: 1, t: 0, blend: false });
-    const cw = b.w * 1.05 + 24, chh = b.h * 1.08 + 18, cx0 = 12, cx1 = cx0 + cw;
-    const xIn = cx1 - 18 - (b.x + b.w), xPeek = cx1 + b.w * 0.34 - (b.x + b.w), xOut = W * 0.6 - (b.x + b.w / 2) * 1.3;
-    const mouth = { x: cx1 + 30, y: gy - chh * 0.45 };
-    return { fy, gy, k, b, cw, chh, cx0, cx1, xIn, xPeek, xOut, mouth };
-  },
   arriveDown(p) {
     const d = st().dogs.find(x => x.id === S.dogId); if (!d) return;
-    const A = S.arr, G = this.arriveGeo(d);
+    const A = S.arr, v = S.stage?.v; if (!v) return;
     if (A.outT == null) {
       if (S.viewT < 1.1) return;
-      if (Math.hypot(p.x - G.mouth.x, p.y - G.mouth.y) < 230) {
+      if (this.nearDoor(p)) {
         A.hold = true; A.ptr = { x: p.x, y: p.y, at: S.t }; A.downT = S.t;
         if (!A.treatOut) { A.treatOut = true; sfx('pop', { vol: 0.5 }); }
       }
       return;
     }
-    if (A.opts && dogHitTest(d, A.opts, p)) { A.petT = S.t; S.fx.burst(p.x, p.y - 10, 3, 'heart', { size: 22 }); sfx('heart', { vol: 0.5 }); }
+    if (v.hit(p)) { A.petT = S.t; S.fx.burst(p.x, p.y - 10, 3, 'heart', { size: 22 }); sfx('heart', { vol: 0.5 }); }
   },
+  // is a finger close enough to the carrier's door for the dog to smell the treat?
+  nearDoor(p) { const m = S.stage?.v.mouth?.(); return !!m && Math.hypot(p.x - m.x, p.y - m.y) < 230; },
   arriveMove(p) {
     const A = S.arr; if (!A || !A.hold) return;
     const d = st().dogs.find(x => x.id === S.dogId); if (!d) return;
-    const G = this.arriveGeo(d), shy = d.personality?.shy > 0.6;
+    const shy = d.personality?.shy > 0.6;
     const dist = A.ptr ? Math.hypot(p.x - A.ptr.x, p.y - A.ptr.y) : 0;
     A.ptr = { x: p.x, y: p.y, at: S.t };
     // a slow wiggle of the treat by the door works; waving it about wildly doesn't
-    if (Math.hypot(p.x - G.mouth.x, p.y - G.mouth.y) < 230) this.addLure(Math.min(dist, 40) * (shy ? 0.0011 : 0.0018));
+    if (this.nearDoor(p)) this.addLure(Math.min(dist, 40) * (shy ? 0.0011 : 0.0018));
   },
   arriveUp(p) {
     const A = S.arr; if (!A) return;
@@ -464,94 +466,50 @@ export const foster = {
     const s = st(), now = game.now(), d = s.dogs.find(x => x.id === S.dogId);
     if (!d) return this.setView('hub');
     const A = S.arr, t = S.viewT, shy = d.personality?.shy > 0.6;
-    const G = this.arriveGeo(d), { fy, gy, k, b, cw, chh, cx0, cx1 } = G;
-    sceneBg(ctx, 'sofa', 0, 0, W, fy / 0.8, S.t);
-    ctx.fillStyle = '#d6a878'; ctx.fillRect(0, fy / 0.8 - 1, W, H);
-    ctx.strokeStyle = 'rgba(90,61,49,0.13)'; ctx.lineWidth = 2; for (let yy = fy / 0.8 + 14; yy < H; yy += 30) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W, yy); ctx.stroke(); }
-    // a new bed and a full bowl waiting on the floor
-    const bwY = fy / 0.8 + 30;
-    ctx.fillStyle = 'rgba(59,42,34,0.15)'; ctx.beginPath(); ctx.ellipse(W - 70, bwY + 20, 52, 12, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#9fc5e8'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(W - 116, bwY); ctx.lineTo(W - 24, bwY); ctx.lineTo(W - 34, bwY + 22); ctx.lineTo(W - 106, bwY + 22); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#b5824f'; ctx.beginPath(); ctx.ellipse(W - 70, bwY, 44, 8, 0, 0, 7); ctx.fill(); ctx.stroke();
-    for (let i = 0; i < 6; i++) { ctx.fillStyle = '#8a5a34'; ctx.beginPath(); ctx.arc(W - 96 + i * 10, bwY - 3 + (i % 2) * 3, 4, 0, 7); ctx.fill(); }
     // idle time: after a while a scared dog gets brave on its own (never a dead end)
     if (A.outT == null && t > 1.3) {
       const idle = S.t - Math.max(A.lastLureT || 0, S.t - t + 1.3);
-      if (A.hold && A.ptr && Math.hypot(A.ptr.x - G.mouth.x, A.ptr.y - G.mouth.y) < 230) this.addLure((shy ? 0.22 : 0.4) * Math.min(0.05, S.dt || 1 / 60));
+      if (A.hold && A.ptr && this.nearDoor(A.ptr)) this.addLure((shy ? 0.22 : 0.4) * Math.min(0.05, S.dt || 1 / 60));
       else if (idle > 10) this.addLure(0.025 * (1 / 60));
     }
     S.dt = Math.min(0.05, S.t - (A.lastT ?? S.t)); A.lastT = S.t;
     const lure = A.lure || 0, out = A.outT != null ? t - A.outT : -1;
     const u = (a, z, v = t) => clamp01((v - a) / (z - a));
     // dog state
-    let x = G.xIn, pose = 'stand', exp = 'curious', wag = 0, look = null, facing = 1;
+    let exp = 'curious', wag = 0, look = null, peek = 0;
     const treat = A.hold && A.ptr ? A.ptr : null;
     if (out < 0) {
       const nose = t < 1.4 ? 0 : 0.18 + 0.82 * ease(lure);
       const flinch = A.flinchT && S.t - A.flinchT < 0.6 ? (1 - (S.t - A.flinchT) / 0.6) * 0.25 : 0;
-      x = lerp(G.xIn, G.xPeek, Math.max(0, nose - flinch) * (0.94 + Math.sin(S.t * 2.4) * 0.03));
+      peek = Math.max(0, nose - flinch) * (0.97 + Math.sin(S.t * 2.4) * 0.02);
       exp = flinch > 0 ? 'sad' : lure > 0.6 ? 'happy' : shy ? 'neutral' : 'curious';
       wag = lure > 0.5 ? (lure - 0.5) * 1.2 : 0;
-      look = treat ? { x: treat.x, y: treat.y } : { x: cx1 + 120 + Math.sin(S.t * 1.3) * 60, y: gy - 30 + Math.sin(S.t * 2.1) * 30 };
+      look = treat;
     } else {
-      // it trots out towards you: closer to the camera, so bigger in frame
-      const tx = G.xOut, ue = ease(out / 1.1);
-      x = lerp(G.xPeek, tx, ue); A.near = ue; pose = out < 1.05 ? 'walk' : out < 1.9 ? 'eat' : out < 2.5 ? 'stand' : 'sit';
-      exp = out < 1.1 ? 'happy' : out < 1.9 ? 'happy' : S.t - (A.petT || -9) < 0.5 ? 'blissful' : shy ? 'happy' : 'excited';
-      wag = out < 1.9 ? 0.5 : 1; look = out > 2.5 ? (A.ptr && S.t - A.ptr.at < 1 ? A.ptr : null) : null;
-      if (out > 1.1 && !A.ate) { A.ate = true; sfx('crunch', { vol: 0.6 }); const an = dogAnchors(d, { x, y: gy, scale: k, now, pose: 'eat', facing: 1, t: S.t }); S.fx.burst(an.mouth.x, an.mouth.y, 6, 'sparkle', { size: 12, speed: 120 }); }
-      if (out > 1.9 && !A.hearts) { A.hearts = true; S.fx.burst(x + b.x + b.w * 0.15, gy - b.h * 0.6, 5, 'heart', { size: 22, speed: 140 }); }
-      if (out > 2.5 && !A.barked) { A.barked = true; sfx('bark', { size: 0.5, variant: shy ? 'yip' : 'arf' }); S.fx.burst(x + b.x + b.w / 2, gy - b.h, 12, 'heart', { size: 24 }); }
+      exp = out < 1.9 ? 'happy' : S.t - (A.petT || -9) < 0.5 ? 'blissful' : shy ? 'happy' : 'excited';
+      wag = out < 1.9 ? 0.5 : 1; look = out > 2.5 && A.ptr && S.t - A.ptr.at < 1 ? A.ptr : null;
     }
     if (treat) A.lastTreat = { x: treat.x, y: treat.y };
-    // carrier shadow + dark interior
-    const wob = t < 0.9 ? Math.sin(t * 22) * 0.035 * (1 - t / 0.9) : 0;
-    const rot = () => { ctx.translate(cx0 + cw / 2, gy); ctx.rotate(wob); ctx.translate(-(cx0 + cw / 2), -gy); };
-    ctx.fillStyle = 'rgba(59,42,34,0.18)'; ctx.beginPath(); ctx.ellipse(cx0 + cw / 2, gy + 4, cw * 0.58, 12, 0, 0, 7); ctx.fill();
-    ctx.save(); rot(); ctx.fillStyle = '#3d2c24'; roundRect(ctx, cx0 + 8, gy - chh + 8, cw - 8, chh - 10, 18); ctx.fill(); ctx.restore();
-    const near = out >= 0 ? (A.near ?? 0) : 0;
-    A.opts = { x, y: gy + near * 22, scale: k * (1 + 0.3 * near), now, pose, t: S.t, expression: exp, tailWag: wag, facing, lookAt: look, key: 'arrive' };
-    const dogOut = out >= 0.5;
-    if (t >= 1.3 && !dogOut) drawDogG(ctx, d, A.opts);
-    // eyes glinting in the dark before the door opens
-    if (t < 1.3 && Math.sin(S.t * 3) > -0.7) { ctx.fillStyle = 'rgba(255,240,200,0.9)'; for (const ex of [-14, 14]) { ctx.beginPath(); ctx.arc(cx1 - 60 + ex, gy - chh * 0.55, 4, 0, 7); ctx.fill(); } }
-    // carrier wall (over the dog's body), vents, handle, name tag
-    ctx.save(); rot();
-    ctx.lineJoin = 'round'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3.5;
-    ctx.fillStyle = '#8fc0d8';
-    ctx.beginPath(); ctx.moveTo(cx1, gy - chh + 22); ctx.lineTo(cx1, gy - chh); ctx.lineTo(cx0 + 22, gy - chh); ctx.quadraticCurveTo(cx0, gy - chh, cx0, gy - chh + 22);
-    ctx.lineTo(cx0, gy - 22); ctx.quadraticCurveTo(cx0, gy, cx0 + 22, gy); ctx.lineTo(cx1, gy); ctx.lineTo(cx1, gy - 14); ctx.lineTo(cx1 - 14, gy - 14); ctx.lineTo(cx1 - 14, gy - chh + 14); ctx.lineTo(cx1, gy - chh + 14); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#8fc0d8'; roundRect(ctx, cx0, gy - chh, cw - 14, chh, 22); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.25)'; roundRect(ctx, cx0 + 10, gy - chh + 8, cw - 44, chh * 0.2, 12); ctx.fill();
-    ctx.fillStyle = '#6aa3bf'; roundRect(ctx, cx0, gy - chh * 0.45, cw - 14, chh * 0.1, 4); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#2f4f5f'; for (let i = 0; i < 4; i++) { roundRect(ctx, cx0 + 24 + i * (cw - 74) / 3, gy - chh * 0.78, 12, chh * 0.2, 6); ctx.fill(); }
-    ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(cx0 + cw * 0.3, gy - chh); ctx.quadraticCurveTo(cx0 + cw * 0.5, gy - chh - 40, cx0 + cw * 0.7, gy - chh); ctx.stroke();
-    ctx.lineWidth = 3.5; ctx.fillStyle = '#ffffff'; roundRect(ctx, cx0 + 20, gy - chh * 0.3, 104, 30, 8); ctx.fill(); ctx.stroke();
-    text(ctx, d.name.toUpperCase(), cx0 + 72, gy - chh * 0.3 + 16, { size: 15, color: PAL.terracotta, maxWidth: 94 });
-    // the opening's rim
-    ctx.fillStyle = '#6aa3bf'; roundRect(ctx, cx1 - 18, gy - chh, 18, chh, 6); ctx.fill(); ctx.stroke();
-    ctx.restore();
-    // the wire gate: hinged at the bottom, it drops forward onto the floor like a little ramp (never over the dog)
-    const open = ease(u(0.9, 1.3));
-    {
-      const dh = chh - 20, th = open * Math.PI * 0.47, hx0 = cx1 - 6, top = { x: hx0 + Math.sin(th) * dh * 0.5, y: gy - Math.cos(th) * dh };
-      ctx.save(); ctx.lineJoin = 'round'; ctx.strokeStyle = '#5b6b7a'; ctx.lineWidth = 4; ctx.fillStyle = 'rgba(200,210,220,0.35)';
-      ctx.beginPath(); ctx.moveTo(hx0, gy - 2); ctx.lineTo(hx0 + 16, gy + 6); ctx.lineTo(top.x + 16, top.y + 6); ctx.lineTo(top.x, top.y); ctx.closePath(); ctx.fill(); ctx.stroke();
-      for (let i = 1; i < 6; i++) { const f = i / 6; ctx.beginPath(); ctx.moveTo(lerp(hx0, top.x, f), lerp(gy - 2, top.y, f)); ctx.lineTo(lerp(hx0 + 16, top.x + 16, f), lerp(gy + 6, top.y + 6, f)); ctx.stroke(); }
-      ctx.restore();
-    }
-    if (dogOut) drawDogG(ctx, d, A.opts);
+    const v = this.onStage('arrive', nw => createArrive(d, nw), (q, dt) => q.sync({ t, gate: ease(u(0.9, 1.3)), wob: t < 0.9 ? Math.sin(t * 22) * 0.035 * (1 - t / 0.9) : 0, peek, out, crouch: shy && lure < 0.6, expression: exp, wag, look }, dt));
+    if (out > 1.25 && !A.ate) { A.ate = true; sfx('crunch', { vol: 0.6 }); const m = v.at('mouth'); S.fx.burst(m.x, m.y, 6, 'sparkle', { size: 12, speed: 120 }); }
+    if (out > 1.95 && !A.hearts) { A.hearts = true; const h = v.at('head'); S.fx.burst(h.x, h.y - 60, 5, 'heart', { size: 22, speed: 140 }); }
+    if (out > 2.5 && !A.barked) { A.barked = true; const h = v.at('head'); sfx('bark', { size: 0.5, variant: shy ? 'yip' : 'arf' }); S.fx.burst(h.x, h.y - 40, 12, 'heart', { size: 24 }); }
+    const door = v.mouth();
     if (t < 0.9 && Math.floor(t * 6) % 3 === 0 && !A['r' + Math.floor(t * 2)]) { A['r' + Math.floor(t * 2)] = true; sfx('tap', { vol: 0.4 }); }
+    // the name tag on the carrier
+    if (out < 0.4) {
+      const L = v.label(); ctx.save(); ctx.globalAlpha = clamp01(1 - out * 4); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.fillStyle = '#ffffff';
+      roundRect(ctx, L.x - 62, L.y - 92, 124, 36, 10); ctx.fill(); ctx.stroke(); text(ctx, d.name.toUpperCase(), L.x, L.y - 73, { size: 18, color: PAL.terracotta, maxWidth: 110 }); ctx.restore();
+    }
     // sniff sniff while being coaxed
     if (out < 0 && t > 1.6) {
-      const an = dogAnchors(d, A.opts), a = Math.min(1, (t - 1.6) * 3);
-      ctx.save(); ctx.globalAlpha = a * (treat ? 1 : 0.7); ctx.translate(an.mouth.x + 30, an.mouth.y - 44 - (S.t * 14 % 14)); ctx.rotate(-0.12);
+      const m = v.at('head'), a = Math.min(1, (t - 1.6) * 3);
+      ctx.save(); ctx.globalAlpha = a * (treat ? 1 : 0.7); ctx.translate(Math.min(W - 90, m.x + 90), m.y - 60 - (S.t * 14 % 14)); ctx.rotate(-0.12);
       text(ctx, A.flinchT && S.t - A.flinchT < 0.8 ? 'eep!' : 'sniff sniff', 0, 0, { size: 20, color: PAL.cocoa, stroke: { color: PAL.white, width: 5 } }); ctx.restore();
     }
     if (out > 1.9 && out < 3.0) {
-      const an = dogAnchors(d, A.opts), a = Math.min(1, (out - 1.9) * 3);
-      ctx.save(); ctx.globalAlpha = a; ctx.translate(an.tail.x - 34, an.tail.y - 40); ctx.rotate(-0.2 + Math.sin(S.t * 14) * 0.08);
+      const h = v.at('head'), a = Math.min(1, (out - 1.9) * 3);
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(Math.max(80, h.x - 150), h.y - 30); ctx.rotate(-0.2 + Math.sin(S.t * 14) * 0.08);
       text(ctx, 'wag wag!', 0, 0, { size: 19, color: PAL.coral, stroke: { color: PAL.white, width: 5 } }); ctx.restore();
     }
     // your hand holding out a treat
@@ -565,14 +523,14 @@ export const foster = {
       } else if (t > 1.6 && out < 0) {
         // hint: a pulsing treat by the door
         const pz = 1 + Math.sin(S.t * 5) * 0.12;
-        ctx.save(); ctx.globalAlpha = 0.85; ctx.translate(G.mouth.x + 70, G.mouth.y + 10); ctx.scale(pz, pz);
+        ctx.save(); ctx.globalAlpha = 0.85; ctx.translate(door.x + 70, door.y + 10); ctx.scale(pz, pz);
         ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(0, 0, 40, 0, 7); ctx.fill(); ctx.strokeStyle = PAL.coral; ctx.lineWidth = 3; ctx.setLineDash([6, 6]); ctx.stroke(); ctx.setLineDash([]);
         icon(ctx, 'treat', 0, 0, 44); ctx.restore();
       }
     }
     // coax meter: a row of paw prints toward the door
     if (out < 0 && t > 1.3) {
-      const mx = W / 2, my = gy + 70;
+      const mx = W / 2, my = H - 210;
       panel(ctx, mx - 170, my - 26, 340, 52, { fill: 'rgba(255,250,240,0.92)', r: 26 });
       for (let i = 0; i < 6; i++) { const f = clamp01(lure * 6 - i); icon(ctx, 'paw', mx - 130 + i * 52, my, 30, f > 0.5 ? PAL.coral : 'rgba(90,61,49,0.2)'); }
     }
@@ -730,11 +688,11 @@ export const foster = {
   },
 
   // Shared petting for the two big moments (farewell cuddle + adoption hug).
-  petStroke(o, p, dog, opts, base) {
+  petStroke(o, p) {
     const d = o.ptr ? Math.hypot(p.x - o.ptr.x, p.y - o.ptr.y) : 0;
     o.ptr = { x: p.x, y: p.y, at: S.t };
     o.dist += d; o.petT = S.t;
-    o.leanTarget = Math.max(-1, Math.min(1, (p.x - base.x) / 140));
+    o.leanTarget = Math.max(-1, Math.min(1, (p.x - S.stage.v.at('head').x) / 140));
     if (o.dist > 90) {
       o.dist = 0;
       S.fx.burst(p.x, p.y - 12, 1, 'heart', { size: 22, speed: 90, gravity: -40, life: 1.1 });
@@ -748,24 +706,15 @@ export const foster = {
   },
 
   // --- 1. one last cuddle ---
-  cuddleLayout(dog) {
-    const fw = S.fw, now = game.now();
-    if (!fw.base) {
-      const footY = H - 250;
-      fw.base = fitPlace(dog, now, 50, 168, W - 100, footY - 168, { pose: 'sit', view: 'front', fill: 0.86 });
-    }
-    return fw.base;
-  },
   fwDown(p) {
-    const fw = S.fw, dog = S.result.dog;
-    if (fw.phase !== 'cuddle' || !fw.opts) return;
-    const reg = dogHitTest(dog, fw.opts, p);
-    if (reg) { fw.petting = true; fw.region = reg; fw.ptr = { x: p.x, y: p.y, at: S.t }; fw.dist = 0; }
+    const fw = S.fw, v = S.stage?.v;
+    if (fw.phase !== 'cuddle' || !v) return;
+    if (v.hit(p)) { fw.petting = true; fw.ptr = { x: p.x, y: p.y, at: S.t }; fw.dist = 0; }
   },
   fwMove(p) {
-    const fw = S.fw, dog = S.result.dog;
+    const fw = S.fw;
     if (!fw.petting) { fw.ptr = { x: p.x, y: p.y, at: S.t }; return; }
-    const d = this.petStroke(fw, p, dog, fw.opts, fw.base);
+    const d = this.petStroke(fw, p);
     this.addLove(fw, d / 1500);
   },
   fwTap(p) {
@@ -776,7 +725,7 @@ export const foster = {
   addLove(fw, v) {
     const before = fw.love;
     fw.love = Math.min(1, fw.love + v);
-    for (const th of [0.3, 0.65]) if (before < th && fw.love >= th) { const a = dogAnchors(S.result.dog, fw.opts); this.lick(fw, a.mouth.x, a.mouth.y); }
+    for (const th of [0.3, 0.65]) if (before < th && fw.love >= th) { const m = S.stage.v.at('mouth'); this.lick(fw, m.x, m.y); }
     if (!fw.full && fw.love >= 1) {
       fw.full = true; fw.fullT = S.t;
       S.fx.burst(W / 2, H * 0.4, 26, 'heart', { size: 30, speed: 380, spread: Math.PI * 2 });
@@ -803,12 +752,6 @@ export const foster = {
   },
   drawCuddle(ctx, res) {
     const { dog, family: fam } = res, fw = S.fw, now = game.now(), t = S.t;
-    // golden-hour garden at your place
-    sceneBg(ctx, 'garden', 0, 0, W, H * 0.9, t);
-    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(255,150,90,0.35)'); g.addColorStop(0.5, 'rgba(255,190,120,0.12)'); g.addColorStop(1, 'rgba(255,200,150,0)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#9fd08a'; ctx.fillRect(0, H * 0.9 - 2, W, H);
-    const base = this.cuddleLayout(dog);
     const pet = S.t - fw.petT < 0.45, licking = S.t - fw.lickT < 0.7;
     const ptr = fw.ptr && S.t - fw.ptr.at < 1.5 ? { x: fw.ptr.x, y: fw.ptr.y } : null;
     const warm = this.warmth(fw), shy = warm < 1 || (dog.personality?.shy > 0.6);
@@ -816,26 +759,19 @@ export const foster = {
     const exp = licking ? 'excited' : pet ? (warm < 0.3 ? 'neutral' : 'blissful') : nuzzle ? (Math.sin(S.t * 1.7) > -0.2 ? 'blissful' : 'happy')
       : warm < 0.3 ? 'neutral' : warm < 0.65 ? 'curious' : 'happy';
     // trust moment for shy dogs
-    if (shy && warm >= 0.65 && !fw.warmed) { fw.warmed = true; fw.warmT = S.t; S.fx.burst(base.x, base.y - base.scale * 150, 14, 'heart', { size: 26, speed: 260 }); sfx('whimper', { vol: 0.6 }); }
-    // the dog leans into your hand (rotate around the feet) and wags harder as love fills
-    ctx.save(); ctx.translate(base.x, base.y); ctx.rotate(fw.lean * 0.12); ctx.translate(-base.x, -base.y);
+    // golden-hour garden at your place: it leans into your hand and wags harder as the love fills up
     const lastHand = fw.ptr ? { x: fw.ptr.x, y: fw.ptr.y } : null;
-    fw.opts = { x: base.x + fw.lean * 20, y: base.y, scale: base.scale, now, view: 'front', pose: 'sit', t, expression: exp,
-      tailWag: fw.petting && warm > 0.3 ? 1 : (0.1 + 0.9 * warm) * (0.6 + fw.love * 0.4), lookAt: ptr || (nuzzle ? lastHand : null), key: 'cuddle',
-      petting: fw.petting && fw.ptr ? { x: fw.ptr.x, y: fw.ptr.y, region: fw.region || 'head' } : null };
-    // soft glow behind the dog
-    const glow = ctx.createRadialGradient(base.x, base.y - base.scale * 70, 10, base.x, base.y - base.scale * 70, base.scale * 160);
-    glow.addColorStop(0, `rgba(255,240,200,${0.35 + fw.love * 0.4})`); glow.addColorStop(1, 'rgba(255,240,200,0)');
-    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
-    drawDogG(ctx, dog, fw.opts);
-    ctx.restore();
+    const v = this.onStage('cuddle', nw => createCuddle(dog, nw), q => q.sync({ petting: fw.petting, ptr: fw.ptr, expression: exp,
+      wag: fw.petting && warm > 0.3 ? 1 : (0.1 + 0.9 * warm) * (0.6 + fw.love * 0.4), look: ptr || (nuzzle ? lastHand : null), lean: fw.lean }));
+    const head = v.at('head');
+    if (shy && warm >= 0.65 && !fw.warmed) { fw.warmed = true; fw.warmT = S.t; S.fx.burst(head.x, head.y, 14, 'heart', { size: 26, speed: 260 }); sfx('whimper', { vol: 0.6 }); }
     this.drawPetHand(ctx, fw);
     if (fw.warmT && S.t - fw.warmT < 2) {
       const u = S.t - fw.warmT; ctx.save(); ctx.globalAlpha = clamp01((2 - u) * 2); ctx.translate(W / 2, 170 - u * 20); ctx.scale(1 + Math.max(0, 0.3 - u) , 1 + Math.max(0, 0.3 - u));
       text(ctx, `${dog.name} trusts you!`, 0, 0, { size: 30, color: PAL.coral, stroke: { color: PAL.white, width: 7 } }); ctx.restore();
     }
     if (nuzzle && Math.sin(S.t * 1.7) > 0.9 && !fw.nzT) fw.nzT = S.t;
-    if (fw.nzT && S.t - fw.nzT < 1.1) { const u = S.t - fw.nzT; ctx.save(); ctx.globalAlpha = clamp01((1.1 - u) * 3); ctx.translate(base.x + 110, base.y - base.scale * 120 - u * 16); ctx.rotate(0.12);
+    if (fw.nzT && S.t - fw.nzT < 1.1) { const u = S.t - fw.nzT; ctx.save(); ctx.globalAlpha = clamp01((1.1 - u) * 3); ctx.translate(Math.min(W - 70, head.x + 150), head.y - 40 - u * 16); ctx.rotate(0.12);
       text(ctx, 'nuzzle', 0, 0, { size: 24, color: PAL.terracotta, stroke: { color: PAL.white, width: 6 } }); ctx.restore(); } else if (fw.nzT && S.t - fw.nzT > 3.5) fw.nzT = 0;
     if (licking) {
       const a = Math.min(1, (0.7 - (S.t - fw.lickT)) * 3);
@@ -863,210 +799,21 @@ export const foster = {
   // --- 2. the walk home. The named kid hugs the dog; the family goes in one at a time (at the right size for
   // the doorway); the dog stops on the doorstep and looks back at you until you wave; then it trots in, the
   // lights come on, and when you wave at the window its face pops up behind the glass. ---
-  goHomeLayout(fam, dog) {
-    const now = game.now(), gy = Math.round(H * 0.66), n = fam.members.length;
-    const half = (HOME_HALF_W[fam.home] || 16) + 4;
-    const hs = Math.max(6, Math.min(13, (gy - 330) / 29, (W * 0.8) / (2 * half)));
-    const hx = W - half * hs * 0.78, hbase = gy - 104, hy = hbase - 12 * hs;
-    const boat = fam.home === 'boat', flat = fam.home === 'flat' || fam.home === 'loft';
-    const door = boat ? { x: hx - 2 * hs, y: hy - 11 * hs, w: 5 * hs, h: 8 * hs } : { x: hx - 3 * hs, y: hy + 3 * hs, w: 6 * hs, h: 9 * hs };
-    const win = boat ? { x: hx + 3.5 * hs, y: hy - 9.5 * hs, w: 4 * hs, h: 3.6 * hs } : flat ? { x: hx - 8 * hs, y: hy - 4 * hs, w: 6 * hs, h: 5 * hs }
-      : { x: hx - (fam.home === 'bungalow' || fam.home === 'farm' ? 12 : 10) * hs, y: hy - 1 * hs, w: 4 * hs, h: 3.4 * hs };
-    const doorB = door.y + door.h, dcx = door.x + door.w / 2;
-    const yF = gy + 26;
-    const ps = Math.min(1.22, 330 / ((n - 1) * 56 + 84));
-    const sDoor = Math.min(ps * 0.9, door.h * 0.8 / 160);
-    const sAt = y => lerp(ps, sDoor, clamp01((yF - y) / Math.max(1, yF - doorB)));
-    const DK = DOG_PER_PERSON * 1.55; // dog scale per person scale (a touch bigger than life: the star of the scene)
-    const gap = 56 * ps, cxF = Math.max(46 + (n - 1) * gap / 2, Math.min(W * 0.34, door.x - 70 - (n - 1) * gap / 2));
-    const spots = fam.members.map((m, i) => ({ x: cxF - (n - 1) * gap / 2 + i * gap, y: yF + (m.age === 'kid' ? 6 : 0) }));
-    let hi = fam.members.findIndex(m => m.age === 'kid'); if (hi < 0) hi = 0;
-    const kF = ps * DK;
-    const bF = dogBounds(dog, { x: 0, y: 0, scale: kF, now, pose: 'stand', facing: 1, t: 0, blend: false });
-    const greet = { x: Math.max(20 - bF.x, spots[hi].x - (bF.x + bF.w * 0.6)), y: yF + 60 };
-    // where the hugger stands: just behind the dog's shoulders, cheek to cheek with its head (never covering it)
-    const aG = dogAnchors(dog, { x: greet.x, y: greet.y, scale: kF, now, pose: 'stand', facing: 1, t: 0, blend: false });
-    const RG = Math.max(6, (aG.mouth.y - aG.head.y) / 1.35), rK = (fam.members[hi].age === 'kid' ? 21 : 24) * ps;
-    const kidAt = { x: aG.head.x - RG * 1.15 - rK * 1.05, y: greet.y - 14 };
-    const order = fam.members.map((m, i) => i).filter(i => i !== hi); order.push(hi);
-    const T_HUG = 1.8, T_IN = 3.7, STEP = 0.8, DUR = 1.7;
-    const starts = {}; order.forEach((i, j) => { starts[i] = T_IN + j * STEP; });
-    const dogStart = starts[hi] + 0.15, DOGDUR = 1.9, tDogAt = dogStart + DOGDUR;
-    const kD = sAt(doorB + 6) * DK * 1.25; // on the step, nearer the camera than the doorway
-    const bD = dogBounds(dog, { x: 0, y: 0, scale: kD, now, pose: 'sit', view: 'front', t: 0, blend: false });
-    const step = { x: dcx - (bD.x + bD.w / 2), y: doorB + 6 };
-    return { kidAt, gy, hs, hx, hy, door, win, doorB, dcx, yF, ps, sAt, DK, spots, hi, greet, order, starts, T_HUG, T_IN, DUR, dogStart, DOGDUR, tDogAt, step, kF, kD, boat, flat };
-  },
   drawGoHome(ctx, res) {
-    const { dog, family: fam } = res, fw = S.fw, now = game.now(), t = fw.tl;
-    const L = this.goHomeLayout(fam, dog), { gy, hs, hx, hy, door, win, doorB, dcx, sAt, DK, spots, hi } = L;
-    const hugger = fam.members[hi], hugName = hugger.n || 'everyone';
-    // ---- camera: wide for the hug, close on the doorstep for the look-back, on the window for the face ----
-    let cz = 1, ctx0 = W / 2, cty = H / 2;
-    if (fw.winAt != null) { cz = 2.0; ctx0 = win.x + win.w / 2; cty = win.y + win.h / 2 + 40; }
-    else if (fw.closedAt != null && t > fw.closedAt + 0.5) { cz = 1.25; ctx0 = hx - 20; cty = hy + 40; }
-    else if (t > L.tDogAt - 0.9) { cz = 2.7; ctx0 = dcx; cty = doorB - door.h * 0.2; }
-    fw.cam ??= { x: W / 2, y: H / 2, z: 1 };
-    const cdt = Math.min(0.1, Math.max(0, S.t - (fw.camLast ?? S.t))); fw.camLast = S.t;
-    const cam = fw.cam, kk = Math.min(1, cdt * 2.6);
-    cam.z += (cz - cam.z) * kk; cam.x += (ctx0 - cam.x) * kk; cam.y += (cty - cam.y) * kk;
-    const z = cam.z, vx = Math.max(W / 2 / z, Math.min(W - W / 2 / z, cam.x)), vy = Math.max(H / 2 / z, Math.min(H - H / 2 / z, cam.y));
-    const scr = (x, y) => ({ x: (x - vx) * z + W / 2, y: (y - vy) * z + H / 2 });
-    ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-vx, -vy);
-    // ---- world: golden-hour sky, hills, trees ----
-    const g = ctx.createLinearGradient(0, 0, 0, gy); g.addColorStop(0, '#ffc796'); g.addColorStop(0.6, '#ffe3bd'); g.addColorStop(1, '#fff2dc');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, gy);
-    ctx.fillStyle = 'rgba(255,240,200,0.85)'; ctx.beginPath(); ctx.arc(W * 0.2, gy * 0.3, 44, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    for (const [cx, cy, r] of [[0.55, 0.12, 30], [0.63, 0.1, 40], [0.71, 0.13, 28], [0.1, 0.44, 22], [0.17, 0.42, 30]]) { ctx.beginPath(); ctx.arc(W * cx + Math.sin(S.t * 0.3 + cx * 9) * 8, gy * cy + 40, r, 0, 7); ctx.fill(); }
-    ctx.fillStyle = '#bcd897'; ctx.beginPath(); ctx.moveTo(0, gy - 40);
-    for (let x = 0; x <= W; x += 30) ctx.lineTo(x, gy - 190 - Math.sin(x / W * Math.PI * 2.2 + 0.6) * 46 - Math.sin(x / 61) * 8);
-    ctx.lineTo(W, gy); ctx.lineTo(0, gy); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#a9cf86'; ctx.beginPath(); ctx.moveTo(0, gy - 40);
-    for (let x = 0; x <= W; x += 30) ctx.lineTo(x, gy - 140 - Math.sin(x / W * Math.PI * 1.4 + 2) * 30);
-    ctx.lineTo(W, gy); ctx.lineTo(0, gy); ctx.closePath(); ctx.fill();
-    for (const [tx, th] of [[34, 1.0], [92, 0.75], [146, 0.88]]) {
-      const ty = gy - 120;
-      ctx.fillStyle = '#7a5a3a'; ctx.fillRect(tx - 6, ty - 70 * th, 12, 80 * th);
-      ctx.fillStyle = '#6aa863'; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.lineWidth = 2;
-      for (const [ox, oy, r] of [[0, -110, 42], [-26, -84, 32], [26, -86, 34]]) { ctx.beginPath(); ctx.arc(tx + ox * th, ty + 10 + oy * th, r * th, 0, 7); ctx.fill(); ctx.stroke(); }
+    const { dog, family: fam } = res, fw = S.fw, t = fw.tl;
+    const v = this.onStage('home', nw => createGoHome(dog, fam, nw), (q, dt) => q.sync({ t, waveAt: fw.waveAt, closedAt: fw.closedAt, winAt: fw.winAt, lookBack: S.t - fw.lookBackT < 1.1 }, dt));
+    const T = v.T, hugName = fam.members[v.hi].n || 'everyone', allIn = fw.closedAt != null, head = v.at('head');
+    if (v.dogIn && !fw.dogIn) { fw.dogIn = true; fw.closedAt = t + 0.1; sfx('bark', { size: 0.4, vol: 0.35 }); }
+    if (t >= T.dogAt && !fw.whined) { fw.whined = true; sfx('whine', { vol: 0.5, size: 0.5 }); }
+    if (t >= T.HUG && !S.hearted) { S.hearted = true; S.fx.burst(head.x, head.y - 30, 16, 'heart', { size: 26 }); sfx('bark', { size: 0.5, variant: 'arf', count: 2 }); }
+    if (t > T.HUG && t < T.dogStart && Math.random() < 0.05) S.fx.burst(head.x + (Math.random() - 0.5) * 80, head.y - 30, 1, 'heart', { size: 18, speed: 80 });
+    if (fw.winAt != null) { // its face pops up at the lit window
+      const p = t - fw.winAt;
+      if (p > 0.8 && !fw.winPop) { fw.winPop = true; S.fx.burst(head.x, head.y - 60, 14, 'heart', { size: 26, speed: 220 }); sfx('bark', { size: 0.5, variant: 'arf', count: 2 }); }
+      if (p > 0.8 && p < 2.8) { const q = v.win(); ctx.save(); ctx.globalAlpha = clamp01((2.8 - p) * 2); ctx.translate(Math.min(W - 110, q.x - 20), q.y - 26); ctx.rotate(-0.15); text(ctx, 'woof!', 0, 0, { size: 34, color: PAL.coral, align: 'left', stroke: { color: PAL.white, width: 8 } }); ctx.restore(); }
     }
-    // lawn + a path that narrows up to the door
-    ctx.fillStyle = '#a7d38f'; ctx.fillRect(0, gy - 124, W, H);
-    ctx.fillStyle = '#93c47c'; for (let i = 0; i < 46; i++) { const x = (i * 97) % W, y = gy - 110 + ((i * 53) % (H - gy + 110)); ctx.fillRect(x, y, 3, 8); }
-    ctx.fillStyle = '#ecd6b0';
-    ctx.beginPath(); ctx.moveTo(W * 0.18, H); ctx.lineTo(W * 0.62, H); ctx.quadraticCurveTo(dcx + door.w * 0.2, gy + 40, dcx + door.w * 0.55, doorB + 2);
-    ctx.lineTo(dcx - door.w * 0.55, doorB + 2); ctx.quadraticCurveTo(dcx - 40, gy + 60, W * 0.18, H); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = 'rgba(200,170,130,0.35)'; for (let i = 0; i < 7; i++) { const u = i / 7, yy = lerp(doorB + 10, H - 40, u * u); ctx.beginPath(); ctx.ellipse(lerp(dcx, W * 0.4, u * u), yy, lerp(10, 34, u), lerp(3, 9, u), 0, 0, 7); ctx.fill(); }
-    drawHome(ctx, fam.home, hx, hy, hs, { noBush: true });
-    // windows (always there; they light up once everyone is home)
-    const allIn = fw.closedAt != null;
-    const lit = allIn ? clamp01((t - fw.closedAt) / 0.6) : 0;
-    const wins = L.boat ? [win] : L.flat ? [0, 1, 2, 3].map(i => ({ x: hx + (-8 + (i % 2) * 10) * hs, y: hy + (-13 + Math.floor(i / 2) * 9) * hs, w: 6 * hs, h: 5 * hs }))
-      : [win, { x: hx + (fam.home === 'bungalow' || fam.home === 'farm' ? 8 : 6) * hs, y: win.y, w: win.w, h: win.h }];
-    for (const r of wins) {
-      ctx.fillStyle = '#5a6f8f'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; roundRect(ctx, r.x, r.y, r.w, r.h, 3); ctx.fill();
-      if (lit > 0) { ctx.fillStyle = `rgba(255,214,120,${lit})`; roundRect(ctx, r.x, r.y, r.w, r.h, 3); ctx.fill(); const gl = ctx.createRadialGradient(r.x + r.w / 2, r.y + r.h / 2, 2, r.x + r.w / 2, r.y + r.h / 2, r.w * 1.4); gl.addColorStop(0, `rgba(255,220,140,${0.4 * lit})`); gl.addColorStop(1, 'rgba(255,220,140,0)'); ctx.fillStyle = gl; ctx.fillRect(r.x - r.w, r.y - r.h, r.w * 3, r.h * 3); }
-      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(r.x + 3, r.y + 3, r.w * 0.3, r.h * 0.35);
-      ctx.lineWidth = 2.5; roundRect(ctx, r.x, r.y, r.w, r.h, 3); ctx.stroke();
-      if (r !== win || fw.winAt == null) { ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(r.x + r.w / 2, r.y); ctx.lineTo(r.x + r.w / 2, r.y + r.h); ctx.moveTo(r.x, r.y + r.h / 2); ctx.lineTo(r.x + r.w, r.y + r.h / 2); ctx.stroke(); }
-      ctx.fillStyle = '#c99a6b'; ctx.fillRect(r.x - 4, r.y + r.h - 1, r.w + 8, 5); ctx.strokeRect(r.x - 4, r.y + r.h - 1, r.w + 8, 5);
-    }
-    // the door: opens as the first person reaches it, closes once the dog is in
-    const firstAt = L.starts[L.order[0]] + L.DUR - 0.35;
-    const open = allIn ? clamp01(1 - (t - fw.closedAt) / 0.4) : clamp01((t - firstAt) / 0.4);
-    ctx.fillStyle = '#ffd98a'; ctx.fillRect(door.x, door.y, door.w, door.h);
-    const ig = ctx.createLinearGradient(0, door.y, 0, door.y + door.h); ig.addColorStop(0, '#f5b866'); ig.addColorStop(1, '#ffe2a0');
-    ctx.fillStyle = ig; ctx.fillRect(door.x + 2, door.y + 2, door.w - 4, door.h - 2);
-    ctx.fillStyle = 'rgba(160,90,50,0.35)'; ctx.fillRect(door.x + door.w * 0.15, door.y + door.h * 0.25, door.w * 0.3, door.h * 0.4); // a hallway picture
-    ctx.fillStyle = PAL.cocoa; ctx.fillRect(door.x, door.y, door.w * (1 - open) + 3, door.h);
-    if (open < 0.95) { ctx.fillStyle = '#f2c14e'; ctx.beginPath(); ctx.arc(door.x + door.w * (1 - open) - 6, door.y + door.h * 0.55, Math.max(2, hs * 0.35), 0, 7); ctx.fill(); }
-    ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; ctx.strokeRect(door.x, door.y, door.w, door.h);
-    ctx.fillStyle = '#c99a6b'; ctx.fillRect(door.x - 6, doorB - 2, door.w + 12, 6); ctx.strokeRect(door.x - 6, doorB - 2, door.w + 12, 6);
-    // bunting + welcome sign over the house
-    const bY = hy - 22 * hs + 30;
-    if (bY > 110) {
-      ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(hx - 150, bY); ctx.quadraticCurveTo(hx, bY + 40, hx + 150, bY); ctx.stroke();
-      for (let i = 0; i < 9; i++) { const u = (i + 0.5) / 9, bx = hx - 150 + u * 300, by = bY + Math.sin(u * Math.PI) * 20;
-        ctx.fillStyle = [PAL.coral, PAL.butter, PAL.sky, PAL.sage][i % 4]; ctx.beginPath(); ctx.moveTo(bx - 11, by); ctx.lineTo(bx + 11, by); ctx.lineTo(bx, by + 22 + Math.sin(S.t * 3 + i) * 2); ctx.closePath(); ctx.fill(); ctx.stroke(); }
-    }
-    // ---- the family ----
-    const kidAt = L.kidAt;
-    const people = [];
-    let lastIn = 0;
-    fam.members.forEach((m, i) => {
-      const st0 = L.starts[i];
-      const from = i === hi ? kidAt : spots[i];
-      const hugging = i === hi && t > L.T_HUG - 0.15 && t < st0;
-      const stepUp = i === hi ? clamp01((t - (L.T_HUG - 0.5)) / 0.4) : 1;
-      const base = i === hi ? { x: lerp(spots[i].x, kidAt.x, stepUp), y: lerp(spots[i].y, kidAt.y, stepUp) } : from;
-      const u = clamp01((t - st0) / L.DUR), uu = u * u * (3 - 2 * u);
-      lastIn = Math.max(lastIn, st0 + L.DUR + 0.45);
-      const e = clamp01((t - st0 - L.DUR) / 0.45); // stepping inside
-      if (e >= 1) return;
-      const x = lerp(base.x, dcx, uu), y = lerp(base.y, doorB, uu) - e * door.h * 0.06;
-      const sc = sAt(y) * (1 - 0.1 * e);
-      const walking = u > 0 && u < 1, hop = walking ? Math.abs(Math.sin((t - st0) * 9)) * 3 * sc : 0;
-      people.push({ i, m, x, y: y - hop, sc, e, inDoor: u >= 1, hugging, wave: !walking && !hugging && u === 0 && t > 0.6 && i % 2 === 0 });
-    });
-    people.sort((a, b) => a.y - b.y);
-    const drawP = p => {
-      if (p.inDoor) { ctx.save(); ctx.beginPath(); ctx.rect(door.x + 2, door.y + 2, door.w - 4, door.h); ctx.clip(); ctx.globalAlpha = 1 - p.e; }
-      const r = drawPerson(ctx, p.m, p.x, p.y, p.sc, S.t + p.i * 0.7, { wave: p.wave, waveSide: 1, hug: p.hugging });
-      if (p.inDoor) ctx.restore();
-      return r;
-    };
-    let hugP = null;
-    for (const p of people) { const r = drawP(p); if (p.hugging) hugP = { ...p, headY: r.headY }; }
-    // ---- the dog (always drawn in front of the family) ----
-    const k0 = L.kF;
-    let dx, dy, pose = 'stand', facing = 1, sc = k0, exp = 'excited', view = 'side', look = null, wag = 1, clip = false;
-    const lookingBack = S.t - fw.lookBackT < 1.1 && t < L.dogStart;
-    if (t < L.T_HUG) {
-      const u = ease(t / L.T_HUG); dx = lerp(-80, L.greet.x, u); dy = lerp(H - 230, L.greet.y, u); sc = k0 * lerp(1.15, 1, u); pose = t < L.T_HUG - 0.12 ? 'run' : 'stand';
-    } else if (t < L.dogStart) {
-      dx = L.greet.x; dy = L.greet.y; pose = 'stand'; exp = 'blissful'; look = hugP ? { x: hugP.x, y: hugP.headY } : null;
-    } else if (t < L.tDogAt) {
-      const u = clamp01((t - L.dogStart) / L.DOGDUR), uu = u * u * (3 - 2 * u);
-      const bD = dogBounds(dog, { x: 0, y: 0, scale: L.kD, now, pose: 'stand', facing: 1, t: 0, blend: false });
-      const tx = dcx - (bD.x + bD.w / 2);
-      dx = lerp(L.greet.x, tx, uu); dy = lerp(L.greet.y, L.step.y, uu); sc = sAt(dy) * DK; pose = u < 0.97 ? 'walk' : 'stand'; facing = 1;
-    } else if (fw.waveAt == null) {
-      // the look back: sits on the doorstep, faces you, head tilted, waiting
-      dx = L.step.x; dy = L.step.y; sc = L.kD; view = 'front'; pose = 'sit'; exp = (t - L.tDogAt) % 4 < 2.6 ? 'curious' : 'happy'; wag = 0.55;
-      look = { x: 60, y: H + 200 };
-      if (!fw.whined) { fw.whined = true; sfx('whine', { vol: 0.5, size: 0.5 }); }
-    } else {
-      const w = t - fw.waveAt;
-      if (w < 1.6) { dx = L.step.x; dy = L.step.y; sc = L.kD; view = 'front'; pose = w > 0.25 && w < 1.3 ? 'beg' : 'sit'; exp = 'excited'; wag = 1; look = { x: 60, y: H + 200 }; }
-      else {
-        const u = clamp01((w - 1.6) / 1.0);
-        const bD = dogBounds(dog, { x: 0, y: 0, scale: L.kD, now, pose: 'walk', facing: 1, t: 0, blend: false });
-        const x0 = dcx - (bD.x + bD.w / 2), x1 = door.x + door.w + 6 - bD.x;
-        dx = lerp(x0, x1, u); dy = lerp(L.step.y, doorB - 1, Math.min(1, u * 3)); sc = L.kD * (1 - 0.05 * u); pose = 'walk'; facing = 1; clip = true;
-        if (u >= 1 && !fw.dogIn) { fw.dogIn = true; fw.closedAt = t + 0.1; sfx('bark', { size: 0.4, vol: 0.35 }); }
-      }
-    }
-    if (lookingBack && t < L.dogStart) { look = { x: 60, y: H + 200 }; exp = 'excited'; }
-    if (t >= L.T_HUG && !S.hearted) { S.hearted = true; const q = scr(L.greet.x + k0 * 40, L.greet.y - 90 * k0); S.fx.burst(q.x, q.y, 16, 'heart', { size: 26 }); sfx('bark', { size: 0.5, variant: 'arf', count: 2 }); }
-    if (t > L.T_HUG && t < L.dogStart && Math.random() < 0.05) { const q = scr(L.greet.x + (Math.random() - 0.3) * 80, L.greet.y - 90 * k0); S.fx.burst(q.x, q.y, 1, 'heart', { size: 18, speed: 80 }); }
-    const dOpts = { x: dx, y: dy, scale: sc, now, pose, t: S.t, expression: exp, tailWag: wag, facing, view, lookAt: look, key: 'gohome' };
-    if (!fw.dogIn) {
-      if (clip) { ctx.save(); ctx.beginPath(); ctx.rect(-W, -H, door.x + door.w + W, H * 3); ctx.rect(door.x + door.w, doorB, W * 2, H * 2); ctx.clip(); }
-      drawDogG(ctx, dog, dOpts);
-      if (clip) ctx.restore();
-    }
-    fw.dogPos = (() => { const a = dogAnchors(dog, dOpts); return scr(a.head.x, a.head.y); })();
-    // the hug: the kid's arms wrap round the dog's neck and their cheek presses against its head
-    if (hugP && !fw.dogIn) {
-      const a = dogAnchors(dog, dOpts), s = hugP.sc, m = hugP.m;
-      const torsoW = (m.age === 'kid' ? 34 : 46) * s, legH = (m.age === 'kid' ? 30 : 48) * s, torsoH = (m.age === 'kid' ? 34 : m.age === 'elder' ? 50 : 54) * s;
-      const sh = hugP.y - legH - torsoH + 8 * s;
-      const nx = lerp(a.back.x, a.head.x, 0.72), ny = lerp(a.back.y, a.head.y, 0.35) + 10 * s;
-      const sq = 1 + Math.sin(S.t * 3) * 0.02;
-      softArm(ctx, hugP.x - torsoW * 0.42, sh, hugP.x - torsoW * 0.7, ny + 10 * s, nx - 12 * s * sq, ny + 14 * s, 13 * s, 11 * s, { color: m.top, t: S.t, hand: { pose: 'cup', side: 1, size: 17 * s } });
-      softArm(ctx, hugP.x + torsoW * 0.42, sh, hugP.x + torsoW * 0.75, sh + 10 * s, nx + 16 * s * sq, ny + 6 * s, 13 * s, 11 * s, { color: m.top, t: S.t, hand: { pose: 'cup', side: -1, size: 17 * s, ang: Math.PI * 0.75 } });
-      const r = (m.age === 'kid' ? 21 : 24) * s;
-      ctx.save(); ctx.translate(hugP.x, hugP.headY + r * 0.2); ctx.rotate(0.3); drawHead(ctx, r * 0.25, 0, r, m, S.t, {}); ctx.restore();
-    }
-    // the dog's face at the lit window
-    if (fw.winAt != null) {
-      const p = t - fw.winAt, rise = ease(p / 0.45);
-      const a1 = dogAnchors(dog, { x: 0, y: 0, scale: 1, now, view: 'front', pose: 'sit', t: S.t, blend: false });
-      const R1 = Math.max(1, (a1.mouth.y - a1.head.y) / 1.15), kw = win.w * 0.62 / (2 * R1);
-      const ty = win.y + win.h * 0.58 + (1 - rise) * win.h * 1.3 + Math.sin(S.t * 6) * win.h * 0.03;
-      ctx.save(); ctx.beginPath(); ctx.rect(win.x, win.y, win.w, win.h); ctx.clip();
-      drawDogG(ctx, dog, { x: win.x + win.w / 2 - a1.head.x * kw, y: ty - (a1.head.y + 0.6 * R1) * kw, scale: kw, now, view: 'front', pose: 'sit', t: S.t, expression: p < 0.5 ? 'happy' : 'excited', tailWag: 1, lookAt: { x: 60, y: H + 200 }, key: 'window', blend: false, shadow: false });
-      ctx.restore();
-      ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5; roundRect(ctx, win.x, win.y, win.w, win.h, 3); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(win.x + 3, win.y + 3, win.w * 0.18, win.h * 0.3);
-      ctx.fillStyle = '#c99a6b'; ctx.fillRect(win.x - 4, win.y + win.h - 1, win.w + 8, 5); ctx.strokeRect(win.x - 4, win.y + win.h - 1, win.w + 8, 5);
-      if (p > 0.35 && !fw.winPop) { fw.winPop = true; const q = scr(win.x + win.w / 2, win.y); S.fx.burst(q.x, q.y, 14, 'heart', { size: 26, speed: 220 }); sfx('bark', { size: 0.5, variant: 'arf', count: 2 }); }
-      if (p > 0.35 && p < 2.2) { ctx.save(); ctx.globalAlpha = clamp01((2.2 - p) * 2); ctx.translate(win.x + win.w + 6, win.y - 6); ctx.rotate(-0.15); text(ctx, 'woof!', 0, 0, { size: 13, color: PAL.coral, align: 'left', stroke: { color: PAL.white, width: 4 } }); ctx.restore(); }
-    }
-    ctx.restore(); // camera
-    if (fw.closedAt != null && t > fw.closedAt + 0.2 && !fw.closePop) { fw.closePop = true; sfx('pop'); }
-    if (allIn && t - fw.closedAt > 0.5 && !fw.homeHeart) { fw.homeHeart = true; const q = scr(hx, hy - 14 * hs); S.fx.burst(q.x, q.y, 10, 'heart', { size: 28, speed: 160 }); sfx('heart'); }
+    if (allIn && t > fw.closedAt + 0.4 && !fw.closePop) { fw.closePop = true; sfx('pop'); }
+    if (allIn && t - fw.closedAt > 0.6 && !fw.homeHeart) { fw.homeHeart = true; const q = v.roof(); S.fx.burst(q.x, q.y, 10, 'heart', { size: 28, speed: 160 }); sfx('heart'); }
     // ---- your arm waving from the bottom of the screen ----
     const wt = S.t - fw.waveT;
     if (wt < 1.5) {
@@ -1077,7 +824,7 @@ export const foster = {
     }
     // ---- banner + caption ----
     const pop = Math.min(1, fw.phaseT * 3);
-    const atDoor = t >= L.tDogAt && !fw.dogIn;
+    const atDoor = t >= T.dogAt && !fw.dogIn;
     ctx.save(); ctx.translate(W / 2, 66); ctx.scale(pop, pop);
     panel(ctx, -205, -36, 410, 72, { fill: allIn ? PAL.sage : PAL.coral, r: 36 });
     text(ctx, allIn ? `${dog.name} is home.` : `Goodbye, ${dog.name}!`, 0, 2, { size: 32, color: PAL.white, stroke: { color: PAL.cocoa, width: 5 }, maxWidth: 380 });
@@ -1087,24 +834,24 @@ export const foster = {
       : allIn ? `The door closes and the lights come on. Wave at the window!`
       : fw.waveAt != null ? `${dog.name} waves back with a paw... and trots inside.`
       : atDoor ? `${dog.name} stops at the door and looks back at you.`
-      : t < L.T_HUG ? `${dog.name} runs to ${fam.name}...`
-      : t < L.T_IN ? `...and ${hugName} gets the first hug.`
-      : `${fam.name} head inside, one by one. ${dog.name} follows ${hugName}...`;
+      : t < T.HUG ? `${dog.name} runs to ${fam.name}...`
+      : t < T.IN ? `...and ${hugName} gets the first hug.`
+      : fam.members.length > 1 ? `${fam.name} head inside, one by one. ${dog.name} follows ${hugName}...` : `${fam.name} heads inside. ${dog.name} follows...`;
     const cy = H - 190;
     panel(ctx, 30, cy, W - 60, 74, { fill: 'rgba(255,250,240,0.95)', r: 24 });
     wrapText(ctx, cap, W / 2, cy + (cap.length > 46 ? 12 : 24), W - 110, { size: 18, align: 'center', lineH: 1.3 });
     // ---- buttons ----
     const bob = Math.sin(S.t * 4) * 3;
     if (fw.winAt != null) {
-      if (t - fw.winAt > 1.1) ui.button(ctx, { id: 'farewell_next', x: W / 2 - 150, y: H - 92, w: 300, h: 70, icon: 'heart', label: 'Continue', onTap: () => { fw.phase = 'thanks'; fw.phaseT = 0; sfx('mail'); ui.resetButtons(); } });
+      if (t - fw.winAt > 1.1) ui.button(ctx, { id: 'farewell_next', x: W / 2 - 150, y: H - 92, w: 300, h: 70, icon: 'heart', label: 'Continue', onTap: () => { fw.phase = 'thanks'; fw.phaseT = 0; this.endStage(); sfx('mail'); ui.resetButtons(); } });
     } else if (allIn) {
-      if (t - fw.closedAt > 0.7) ui.button(ctx, { id: 'farewell_window', x: W / 2 - 150, y: H - 92 - bob, w: 300, h: 70, icon: 'heart', label: 'Wave at the window', color: PAL.butter, onTap: () => { fw.waveT = S.t; fw.winAt = t; sfx('tap'); } });
+      if (t - fw.closedAt > 1.1) ui.button(ctx, { id: 'farewell_window', x: W / 2 - 150, y: H - 92 - bob, w: 300, h: 70, icon: 'heart', label: 'Wave at the window', color: PAL.butter, onTap: () => { fw.waveT = S.t; fw.winAt = t; sfx('tap'); } });
     } else if (atDoor && fw.waveAt == null) {
       ui.button(ctx, { id: 'farewell_wave2', x: W / 2 - 150, y: H - 92 - bob, w: 300, h: 70, icon: 'heart', label: `Wave goodbye`, color: PAL.coral, onTap: () => {
-        fw.waveT = S.t; fw.waveAt = fw.tl; sfx('bark', { size: 0.5, variant: 'arf' }); S.fx.burst(fw.dogPos.x, fw.dogPos.y, 10, 'heart', { size: 24, speed: 200 }); } });
+        fw.waveT = S.t; fw.waveAt = fw.tl; sfx('bark', { size: 0.5, variant: 'arf' }); S.fx.burst(head.x, head.y, 10, 'heart', { size: 24, speed: 200 }); } });
     } else if (fw.waveAt == null) {
       ui.button(ctx, { id: 'farewell_wave2', x: W / 2 - 150, y: H - 92, w: 300, h: 70, icon: 'heart', label: `Wave to ${dog.name}`, style: 'secondary', color: PAL.butter, onTap: () => {
-        fw.waveT = S.t; fw.lookBackT = S.t; sfx('bark', { size: 0.5, variant: 'woof' }); S.fx.burst(fw.dogPos.x, fw.dogPos.y, 6, 'heart', { size: 22 }); } });
+        fw.waveT = S.t; fw.lookBackT = S.t; sfx('bark', { size: 0.5, variant: 'woof' }); S.fx.burst(head.x, head.y, 6, 'heart', { size: 22 }); } });
     }
   },
 
@@ -1117,7 +864,7 @@ export const foster = {
     ctx.save(); ctx.globalAlpha = pop; ctx.translate(0, (1 - pop) * 30);
     // a first family photo
     ctx.translate(0, off);
-    polaroid(ctx, W / 2, 34 + phh / 2, Math.min(W - 70, phh * 1.08), phh, -0.035, (c, x, y, w, h) => dogPhoto(c, dog, now, 'garden', 'sit', x, y, w, h, S.t, { fam, members: 'all', key: 'thx', dogScale: 1.35 }),
+    polaroid(ctx, W / 2, 34 + phh / 2, Math.min(W - 70, phh * 1.08), phh, -0.035, (c, x, y, w, h) => S.st.photo(c, 'thx' + dog.id, x, y, w, h, photoSpec(dog, now, 'garden', 'sit', fam)),
       `${dog.name} & ${fam.name}`, { pin: PAL.coral, captionSize: 16 });
     const cy = phh + 62;
     letterPaper(ctx, 30, cy, W - 60, 370);
@@ -1149,26 +896,21 @@ export const foster = {
   },
 
   // ---------- adopt-myself: call the dog, it leaps into your arms, you put on its collar ----------
-  adLayout(dog) {
-    const ad = S.ad, now = game.now();
-    if (!ad.base) ad.base = fitPlace(dog, now, 60, 210, W - 120, H - 300 - 210, { pose: 'sit', view: 'front', fill: 0.9 });
-    return ad.base;
-  },
   adDown(p) {
-    const ad = S.ad, dog = S.result.dog;
+    const ad = S.ad, v = S.stage?.v; if (!v) return;
     if (ad.phase === 'call') { ad.phase = 'run'; ad.pt = 0; sfx('bark', { size: 0.5, variant: 'arf', count: 2 }); return; }
     if (ad.phase === 'arms' && ad.collarBox && p.x > ad.collarBox.x && p.x < ad.collarBox.x + ad.collarBox.w && p.y > ad.collarBox.y && p.y < ad.collarBox.y + ad.collarBox.h) return this.placeCollar();
-    if ((ad.phase === 'arms' || ad.phase === 'cert') && ad.opts && dogHitTest(dog, ad.opts, p)) {
+    if ((ad.phase === 'arms' || ad.phase === 'cert') && v.hit(p)) {
       if (ad.phase === 'arms' && !ad.collarT && ad.neck && Math.hypot(p.x - ad.neck.x, p.y - ad.neck.y) < 70) return this.placeCollar();
-      ad.petting = true; ad.region = dogHitTest(dog, ad.opts, p); ad.ptr = { x: p.x, y: p.y, at: S.t }; ad.dist = 0;
+      ad.petting = true; ad.ptr = { x: p.x, y: p.y, at: S.t }; ad.dist = 0;
     }
   },
   adMove(p) {
-    const ad = S.ad, dog = S.result.dog;
+    const ad = S.ad;
     if (!ad.petting) return;
     const before = ad.stroke || 0;
-    ad.stroke = before + this.petStroke(ad, p, dog, ad.opts, ad.base);
-    if (Math.floor(ad.stroke / 600) > Math.floor(before / 600)) { const a = dogAnchors(dog, ad.opts); this.lick(ad, a.mouth.x, a.mouth.y); }
+    ad.stroke = before + this.petStroke(ad, p);
+    if (Math.floor(ad.stroke / 600) > Math.floor(before / 600)) { const m = S.stage.v.at('mouth'); this.lick(ad, m.x, m.y); }
   },
   adTap(p) { S.fx.burst(p.x, p.y - 10, 4, 'heart', { size: 22 }); S.ad.petT = S.t; sfx('heart', { vol: 0.5 }); },
   placeCollar() {
@@ -1177,73 +919,42 @@ export const foster = {
   },
   drawAdopt(ctx) {
     const res = S.result; if (!res || !S.ad) return this.setView('hub');
-    const dog = res.dog, ad = S.ad, now = game.now(), t = S.t;
-    ctx.fillStyle = '#ffe3ea'; ctx.fillRect(0, 0, W, H);
-    ctx.save(); ctx.translate(W / 2, H * 0.4); ctx.rotate(t * 0.12);
-    for (let i = 0; i < 20; i++) { ctx.fillStyle = i % 2 ? 'rgba(255,217,122,0.35)' : 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, H, i * Math.PI / 10, (i + 1) * Math.PI / 10); ctx.fill(); }
-    ctx.restore();
-    // your living room floor
-    const fy = H * 0.62;
-    ctx.fillStyle = '#e2b98a'; ctx.fillRect(0, fy, W, H); ctx.fillStyle = '#c99a6b'; ctx.fillRect(0, fy - 6, W, 8);
-    ctx.strokeStyle = 'rgba(90,61,49,0.15)'; ctx.lineWidth = 2; for (let yy = fy + 30; yy < H; yy += 38) { ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W, yy); ctx.stroke(); }
-    // a round rug (where the dog waits)
-    ctx.save(); ctx.translate(W / 2, fy + 90); ctx.scale(1, 0.28);
-    for (const [r, c] of [[200, '#e98f7a'], [160, '#f6c36a'], [118, '#e98f7a'], [76, '#fbe3c6']]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill(); }
-    ctx.restore();
-    const base = this.adLayout(dog);
-    const p = ad.phase, u = ad.pt;
+    const dog = res.dog, ad = S.ad, t = S.t;
+    if (ad.phase === 'run' && ad.pt > 0.95) { ad.phase = 'arms'; ad.pt = 0; ad.landed = true; }
+    const p = ad.phase, u = ad.pt, held = p === 'arms' || p === 'cert';
     const certUp = p === 'cert' ? ease(u / 0.6) : 0;
-    // everything shifts up and shrinks a little when the certificate slides in
-    ctx.save(); ctx.translate(W / 2, 140); ctx.scale(1 - 0.3 * certUp, 1 - 0.3 * certUp); ctx.translate(-W / 2, -140);
-    if (p === 'call' || p === 'run') {
-      const far = { x: W / 2, y: fy + 96, scale: base.scale * 0.42 };
-      let x = far.x, y = far.y, sc = far.scale, pose = 'sit', exp = 'happy';
-      if (p === 'run') {
-        const v = ease(u / 0.85);
-        sc = lerp(far.scale, base.scale, v); y = lerp(far.y, base.y, v) - Math.abs(Math.sin(u * 16)) * 26 * (1 - v * 0.6); pose = 'stand'; exp = 'excited';
-        if (u > 0.85) { ad.phase = 'arms'; ad.pt = 0; S.fx.burst(W / 2, base.y - base.scale * 120, 40, 'confetti', { colors: CONFETTI, speed: 480, spread: Math.PI * 1.8, size: 18, life: 2.4 }); S.fx.burst(W / 2, base.y - base.scale * 100, 14, 'heart', { size: 28, speed: 300 }); sfx('success'); }
-      }
-      drawDogG(ctx, dog, { x, y, scale: sc, now, pose, t, expression: exp, tailWag: 1, view: "front", key: "adopt" });
-      if (p === 'call') {
-        const b = 1 + Math.sin(t * 5) * 0.06;
-        ctx.save(); ctx.translate(W / 2, far.y + 50); ctx.scale(b, b);
-        chip(ctx, `Tap to call ${dog.name}!`, 0, -18, { align: 'center', color: PAL.white, size: 20, h: 40, ic: 'heart' });
-        ctx.restore();
-      }
-    } else {
-      // in your arms
-      const pet = S.t - ad.petT < 0.45, licking = S.t - ad.lickT < 0.7;
-      const ptr = ad.ptr && S.t - ad.ptr.at < 1.5 ? { x: ad.ptr.x, y: ad.ptr.y } : null;
-      const hop = p === 'arms' && u < 0.35 ? Math.sin(u / 0.35 * Math.PI) * 50 : 0;
-      const collarOn = ad.collarT != null && S.t - ad.collarT > 0.5;
-      ctx.save(); ctx.translate(base.x, base.y); ctx.rotate(ad.lean * 0.1); ctx.translate(-base.x, -base.y);
-      // the collar is drawn here (on the neck, below the chin), so the renderer's own neck item is switched off
-      const nzB = ad.nuzzle && Math.sin(S.t * 1.7) > -0.2;
-      ad.opts = { x: base.x + ad.lean * 18, y: base.y - hop, scale: base.scale, now, view: 'front', pose: 'sit', t, expression: licking ? 'excited' : pet || nzB ? 'blissful' : 'happy', tailWag: 1,
-        lookAt: ptr || (ad.nuzzle && ad.ptr ? { x: ad.ptr.x, y: ad.ptr.y } : null), key: 'adopt', accessory: null,
-        petting: ad.petting && ad.ptr ? { x: ad.ptr.x, y: ad.ptr.y, region: ad.region || 'head' } : null };
-      drawDogG(ctx, dog, ad.opts);
-      const an = dogAnchors(dog, ad.opts);
-      const bb = dogBounds(dog, ad.opts);
-      const R = (an.mouth.y - an.head.y) / 1.15, chin = an.head.y + 0.6 * R + R * 1.12;
-      ad.neck = { x: an.head.x, y: chin + R * 0.42, rx: R * 0.62 };
-      if (collarOn) this.drawCollar(ctx, ad.neck.x, ad.neck.y, ad.neck.rx, t);
+    const pet = S.t - ad.petT < 0.45, licking = S.t - ad.lickT < 0.7, nzB = ad.nuzzle && Math.sin(S.t * 1.7) > -0.2;
+    const ptr = held && ad.ptr && S.t - ad.ptr.at < 1.5 ? ad.ptr : null;
+    const v = this.onStage('adopt', nw => createAdopt(dog, nw), (q, dt) => q.sync({ phase: p, pt: u, petting: ad.petting, ptr: ad.ptr, lean: ad.lean, cert: certUp, wag: 1,
+      expression: held && !licking && (pet || nzB) ? 'blissful' : 'excited', look: ptr || (ad.nuzzle ? ad.ptr : null) }, dt));
+    const head = v.at('head');
+    if (ad.landed) { ad.landed = false; S.fx.burst(W / 2, head.y, 40, 'confetti', { colors: CONFETTI, speed: 480, spread: Math.PI * 1.8, size: 18, life: 2.4 }); S.fx.burst(W / 2, head.y, 14, 'heart', { size: 28, speed: 300 }); sfx('success'); }
+    if (p === 'call') {
+      const b = 1 + Math.sin(t * 5) * 0.06, f = v.at('base');
+      ctx.save(); ctx.translate(W / 2, Math.min(H - 80, f.y + 80)); ctx.scale(b, b);
+      chip(ctx, `Tap to call ${dog.name}!`, 0, -18, { align: 'center', color: PAL.white, size: 20, h: 40, ic: 'heart' });
       ctx.restore();
+    }
+    if (held) {
+      const nk = v.at('collar'), side = v.side(), collarOn = ad.collarT != null && S.t - ad.collarT > 0.5;
+      ad.neck = { x: nk.x, y: nk.y, rx: (side.r - side.l) * 0.3 };
       // your arms come up from the bottom of the screen: soft knitted sleeves, hands cupped round the dog's sides
-      const cx = base.x + ad.lean * 14, sideY = base.y - hop - bb.h * 0.3, squeeze = Math.sin(S.t * 2.2) * 4;
-      for (const sx of [-1, 1]) {
-        const x0 = cx + sx * W * 0.5, y0 = H + 70, wx = cx + sx * (bb.w * 0.5 + 24 - squeeze), wy = sideY + 40;
-        softArm(ctx, x0, y0, cx + sx * (bb.w * 0.62 + 50), base.y + 10, wx, wy, 96, 72,
-          { color: sx < 0 ? '#86b8de' : '#7aaed6', cuff: '#cfe3f3', t: S.t, hand: { pose: 'cup', side: -sx, size: 104, ang: sx < 0 ? -0.3 : Math.PI + 0.3 } });
+      if (certUp < 1) {
+        const squeeze = Math.sin(S.t * 2.2) * 4, drop = certUp * 260;
+        for (const sx of [-1, 1]) {
+          const wx = (sx < 0 ? side.l - 14 : side.r + 14) - sx * squeeze, wy = side.y + drop;
+          softArm(ctx, W / 2 + sx * W * 0.5, H + 70 + drop, wx + sx * 46, wy + 130, wx, wy, 96, 72,
+            { color: sx < 0 ? '#86b8de' : '#7aaed6', cuff: '#cfe3f3', t: S.t, hand: { pose: 'cup', side: -sx, size: 104, ang: sx < 0 ? -0.3 : Math.PI + 0.3 } });
+        }
       }
       this.drawPetHand(ctx, ad);
       if (licking) { const a = clamp01((0.7 - (S.t - ad.lickT)) * 3); ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2 + 130, 230); ctx.rotate(-0.15); text(ctx, 'lick!', 0, 0, { size: 34, color: PAL.coral, stroke: { color: PAL.white, width: 7 } }); ctx.restore(); }
-      // the collar: floats above, tap it and it settles round the neck
+      // the collar: floats above, tap it and it settles round the neck (from then on the dog really wears it)
       if (!collarOn) {
         const home = { x: W / 2, y: 196 };
         let cx = home.x, cy = home.y + Math.sin(t * 3) * 6, cs = 1;
-        if (ad.collarT != null) { const v = ease((S.t - ad.collarT) / 0.5); cx = lerp(home.x, ad.neck.x, v); cy = lerp(home.y, ad.neck.y, v); cs = lerp(1, ad.neck.rx / 58, v); }
-        this.drawCollar(ctx, cx, cy, 58 * cs, t, true);
+        if (ad.collarT != null) { const e = ease((S.t - ad.collarT) / 0.5); cx = lerp(home.x, ad.neck.x, e); cy = lerp(home.y, ad.neck.y, e); cs = lerp(1, ad.neck.rx / 58, e); }
+        this.drawCollar(ctx, cx, cy, 58 * cs, t);
         ad.collarBox = { x: home.x - 90, y: home.y - 50, w: 180, h: 110 };
         if (ad.collarT == null && p === 'arms' && u > 0.6) {
           const b = 1 + Math.sin(t * 5) * 0.05;
@@ -1253,13 +964,12 @@ export const foster = {
         }
       } else if (!ad.clicked) {
         ad.clicked = true; ad.phase = 'cert'; ad.pt = 0;
-        dog.accessory = 'collar_red'; game.save();
+        dog.accessory = 'collar_red'; v.wearCollar(); game.save();
         S.fx.burst(ad.neck.x, ad.neck.y, 12, 'sparkle', { size: 20, speed: 260, spread: Math.PI * 2 });
         S.fx.burst(W / 2, 200, 60, 'confetti', { colors: CONFETTI, speed: 520, spread: Math.PI * 1.8, size: 20, life: 2.6 });
         sfx('unlock'); sfx('bark', { size: 0.5, variant: 'arf', count: 2 });
       }
     }
-    ctx.restore();
     // title
     const tp = Math.min(1, ad.pt * 2.5), bounce = 1 + Math.sin(Math.min(1, ad.pt * 2.5) * Math.PI) * 0.15;
     const title = p === 'call' || p === 'run' ? 'Open your arms!' : p === 'arms' ? `Hello, ${dog.name}!` : 'Forever yours!';
@@ -1299,17 +1009,16 @@ export const foster = {
     }
   },
 
-  // The red collar: a band round the neck (front half shows) with a gold paw tag. rx = half width.
-  drawCollar(ctx, x, y, rx, t, whole = false) {
+  // The red collar while it floats above the dog (once on, the 3D dog wears the real one). rx = half width.
+  drawCollar(ctx, x, y, rx, t) {
     const ry = rx * 0.3, lw = Math.max(5, rx * 0.24);
     ctx.save(); ctx.lineCap = 'round';
-    ctx.beginPath(); if (whole) ctx.ellipse(x, y, rx, ry, 0, 0, 7); else ctx.ellipse(x, y - ry, rx, ry, 0, 0.08, Math.PI - 0.08);
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7);
     ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = lw + 5; ctx.stroke();
     ctx.strokeStyle = '#d84a3a'; ctx.lineWidth = lw; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = lw * 0.25; ctx.beginPath();
-    if (whole) ctx.ellipse(x, y - lw * 0.15, rx * 0.96, ry * 0.9, 0, 0.3, Math.PI - 0.3); else ctx.ellipse(x, y - ry - lw * 0.15, rx * 0.96, ry, 0, 0.35, Math.PI - 0.35); ctx.stroke();
-    const tx = x, ty = whole ? y + ry + lw * 0.9 : y + lw * 0.9, tr = Math.max(6, rx * 0.24), sw = Math.sin(t * 3) * 0.15;
-    ctx.save(); ctx.translate(tx, ty - tr * 0.6); ctx.rotate(sw); ctx.translate(0, tr * 0.6);
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = lw * 0.25; ctx.beginPath(); ctx.ellipse(x, y - lw * 0.15, rx * 0.96, ry * 0.9, 0, 0.3, Math.PI - 0.3); ctx.stroke();
+    const tr = Math.max(6, rx * 0.24);
+    ctx.save(); ctx.translate(x, y + ry + lw * 0.9 - tr * 0.6); ctx.rotate(Math.sin(t * 3) * 0.15); ctx.translate(0, tr * 0.6);
     ctx.fillStyle = '#f2c14e'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = Math.max(2, tr * 0.2); ctx.beginPath(); ctx.arc(0, 0, tr, 0, 7); ctx.fill(); ctx.stroke();
     icon(ctx, 'paw', 0, 0, tr * 1.05, PAL.cocoa); ctx.restore();
     ctx.restore();

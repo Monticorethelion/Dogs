@@ -19,22 +19,27 @@ function gable(w, rise, d, t = 0.16) { // two soft roof slabs
   return [-1, 1].map(s => ({ g: roundedBox(len + 0.12, t, d + 0.6, 0.07, 10, 6), o: { p: [s * half / 2, rise / 2, 0], r: [0, 0, -s * a] } }));
 }
 function prism(w, h, d) { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, h); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return g; }
-// a wall slab with the doorway left open: left part, right part, lintel
-function frontWall(k, w, y0, y1, z, dx, col) {
-  const l0 = -w / 2, l1 = dx - DW / 2, r0 = dx + DW / 2, r1 = w / 2, h = y1 - y0, sill = y0;
-  k.add(new THREE.BoxGeometry(l1 - l0, h, 0.14), col, { p: [(l0 + l1) / 2, y0 + h / 2, z] });
-  k.add(new THREE.BoxGeometry(r1 - r0, h, 0.14), col, { p: [(r0 + r1) / 2, y0 + h / 2, z] });
-  if (y1 > sill + DH) k.add(new THREE.BoxGeometry(DW, y1 - sill - DH, 0.14), col, { p: [dx, (y1 + sill + DH) / 2, z] });
+// a front wall with real openings (the doorway, and the one window a dog can look out of)
+function frontWall(k, w, y0, y1, z, holes, col) {
+  const cut = (a, b, vs) => [...new Set([a, b, ...vs.filter(v => v > a && v < b)])].sort((p, q) => p - q);
+  const xs = cut(-w / 2, w / 2, holes.flatMap(h => [h.x0, h.x1])), ys = cut(y0, y1, holes.flatMap(h => [h.y0, h.y1]));
+  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
+    const cx = (xs[i] + xs[i + 1]) / 2, cy = (ys[j] + ys[j + 1]) / 2;
+    if (!holes.some(h => cx > h.x0 && cx < h.x1 && cy > h.y0 && cy < h.y1)) k.add(new THREE.BoxGeometry(xs[i + 1] - xs[i], ys[j + 1] - ys[j], 0.14), col, { p: [cx, cy, z] });
+  }
 }
 
 export function makeHome(kind = 'house', { live = true } = {}) {
   const L = LOOK[kind] || LOOK.house, boat = kind === 'boat', tall = !!L.floors;
   const group = new THREE.Group(), k = kit(), glass = kit();
-  const y0 = boat ? 0.42 : 0.14, dx = boat ? -1.0 : 0, w = L.w, zf = D / 2, wins = [];
+  const y0 = boat ? 0.42 : 0.14, dx = boat ? -1.0 : 0, w = L.w, zf = D / 2;
+  // the window the dog's face pops up in after a farewell: a real opening with a lit room behind it
+  const key = boat ? { x: 2.15, y: y0 + 1.35, w: 0.8, h: 0.85 } : tall ? { x: -1.65, y: y0 + 1.45, w: 1.15, h: 1.1 } : { x: -(w / 2 - 1.05), y: y0 + 1.45, w: 0.95, h: 0.85 };
+  const holes = [{ x0: dx - DW / 2, x1: dx + DW / 2, y0: y0 - 0.01, y1: y0 + DH }, { x0: key.x - key.w / 2, x1: key.x + key.w / 2, y0: key.y - key.h / 2, y1: key.y + key.h / 2 }];
   const window3 = (x, y, ww = 0.95, hh = 0.85) => {
-    wins.push({ x, y, w: ww, h: hh, z: zf + 0.09 });
-    glass.add(new THREE.PlaneGeometry(ww, hh), '#ffffff', { p: [x, y, zf + 0.085] });
-    for (const [px, py, sx, sy] of [[0, hh / 2, ww + 0.16, 0.09], [0, -hh / 2, ww + 0.16, 0.09], [-ww / 2, 0, 0.09, hh], [ww / 2, 0, 0.09, hh], [0, 0, 0.045, hh], [0, 0, ww, 0.045]]) k.add(new THREE.BoxGeometry(sx, sy, 0.08), TRIM, { p: [x + px, y + py, zf + 0.12] });
+    const isKey = Math.abs(x - key.x) < 0.01 && Math.abs(y - key.y) < 0.01;
+    if (!isKey) glass.add(new THREE.PlaneGeometry(ww, hh), '#ffffff', { p: [x, y, zf + 0.085] });
+    for (const [px, py, sx, sy] of [[0, hh / 2, ww + 0.16, 0.09], [0, -hh / 2, ww + 0.16, 0.09], [-ww / 2, 0, 0.09, hh], [ww / 2, 0, 0.09, hh], ...(isKey ? [] : [[0, 0, 0.045, hh], [0, 0, ww, 0.045]])]) k.add(new THREE.BoxGeometry(sx, sy, 0.08), TRIM, { p: [x + px, y + py, zf + 0.12] });
     k.add(roundedBox(ww + 0.3, 0.16, 0.24, 0.05, 8, 6), WOOD, { p: [x, y - hh / 2 - 0.13, zf + 0.2] }); // flower box
     for (let i = 0; i < 5; i++) { const fx = x - ww / 2 + 0.08 + i * (ww - 0.16) / 4; k.add(blob(0.11, 0.1, 0.1, 8, 6), '#7cb27a', { p: [fx, y - hh / 2, zf + 0.2] }); k.add(blob(0.055, 0.055, 0.055, 7, 5), ['#f4a3a8', '#ffd97a', '#ffffff', '#ef8a6a', '#c7b6e8'][i], { p: [fx, y - hh / 2 + 0.1, zf + 0.24] }); }
   };
@@ -43,7 +48,7 @@ export function makeHome(kind = 'house', { live = true } = {}) {
     k.add(new THREE.BoxGeometry(16, 0.04, 7), '#7cc3e6', { p: [0, 0.02, -1.2] });               // canal
     k.add(roundedBox(w + 1.4, 0.75, D, 0.3, 14, 8), L.wall, { p: [0, 0.2, 0] });               // hull
     k.add(roundedBox(w + 1.45, 0.12, D + 0.06, 0.05, 10, 5), '#f6ead6', { p: [0, 0.44, 0] });
-    frontWall(k, w - 0.8, y0, y0 + 2.35, zf - 0.02, dx, '#e8f0f6');
+    frontWall(k, w - 0.8, y0, y0 + 2.35, zf - 0.02, holes, '#e8f0f6');
     for (const s of [-1, 1]) k.add(new THREE.BoxGeometry(0.14, 2.35, D - 0.3), '#e8f0f6', { p: [s * (w / 2 - 0.4), y0 + 1.17, 0] });
     k.add(roundedBox(w - 0.3, 0.24, D + 0.3, 0.1, 12, 6), L.roof, { p: [0, y0 + 2.42, 0] });
     k.add(cyl(0.13, 0.15, 0.7, 10), '#4a4f5a', { p: [w * 0.3, y0 + 2.8, -0.4] });
@@ -53,7 +58,7 @@ export function makeHome(kind = 'house', { live = true } = {}) {
   } else {
     const H = tall ? L.floors * 2.6 : WH;
     k.add(roundedBox(w + 0.3, 0.22, D + 0.3, 0.06, 10, 5), '#cdbfae', { p: [0, 0.05, 0] });    // plinth
-    frontWall(k, w, y0, y0 + H, zf, dx, L.wall);
+    frontWall(k, w, y0, y0 + H, zf, holes, L.wall);
     for (const s of [-1, 1]) k.add(new THREE.BoxGeometry(0.14, H, D), L.wall, { p: [s * (w / 2 - 0.07), y0 + H / 2, 0] });
     k.add(new THREE.BoxGeometry(w, H, 0.14), L.wall, { p: [0, y0 + H / 2, -zf] });
     if (tall) {
@@ -81,20 +86,25 @@ export function makeHome(kind = 'house', { live = true } = {}) {
   hall.add(new THREE.PlaneGeometry(DW + 0.6, DH + 0.3), '#ffdf9e', { p: [dx, y0 + DH / 2, zf - 1.65] });
   for (const s of [-1, 1]) hall.add(new THREE.PlaneGeometry(1.7, DH + 0.3), '#f7c97f', { p: [dx + s * (DW / 2 + 0.24), y0 + DH / 2, zf - 0.85], r: [0, -s * Math.PI / 2, 0] });
   hall.add(new THREE.BoxGeometry(0.46, 0.36, 0.03), '#b5653f', { p: [dx - 0.1, y0 + 1.4, zf - 1.62] }); hall.add(new THREE.BoxGeometry(0.36, 0.26, 0.03), '#a9d6f0', { p: [dx - 0.1, y0 + 1.4, zf - 1.6] });
+  // the lit room behind the key window
+  hall.add(new THREE.PlaneGeometry(key.w + 1.4, key.h + 1.2), '#ffc976', { p: [key.x, key.y, zf - 1.3] });
+  hall.add(new THREE.BoxGeometry(0.4, 0.3, 0.03), '#e58f6a', { p: [key.x + 0.12, key.y + 0.22, zf - 1.27] });
   const shell = k.mesh(vcMat({ roughness: 0.9 })); shell.name = 'home'; group.add(shell);
   const hallMesh = hall.mesh(new THREE.MeshBasicMaterial({ vertexColors: true }), { cast: false, receive: false }); group.add(hallMesh);
   const glassMat = new THREE.MeshStandardMaterial({ color: '#7f9cc0', roughness: 0.25, emissive: new THREE.Color('#ffc766'), emissiveIntensity: 0 });
   const panes = new THREE.Mesh(glass.geometry(), glassMat); panes.geometry.deleteAttribute('color'); group.add(panes);
+  const paneMat = glassMat.clone(); paneMat.transparent = true;
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(key.w, key.h), paneMat); pane.position.set(key.x, key.y, zf + 0.06); group.add(pane);
   // the door: hinged on its left edge, swings inwards
   const dk = kit(); dk.add(roundedBox(DW - 0.02, DH, 0.09, 0.03, 8, 6), L.door, { p: [DW / 2, DH / 2, 0] });
   for (const yy of [0.55, 1.4]) dk.add(roundedBox(DW * 0.62, 0.6, 0.03, 0.02, 6, 4), new THREE.Color(L.door).offsetHSL(0, 0, -0.07), { p: [DW / 2, yy, 0.045] });
   dk.add(blob(0.05, 0.05, 0.05, 10, 8), '#f2c14e', { p: [DW - 0.14, 0.98, 0.09] });
   const hinge = new THREE.Group(); hinge.position.set(dx - DW / 2, y0, zf); hinge.add(dk.mesh(vcMat({ roughness: 0.7 }))); group.add(hinge);
-  const front = [...wins].filter(q => q.y < y0 + 2.4).sort((a, b) => Math.abs(b.x - dx) - Math.abs(a.x - dx))[0];
   const out = {
-    group, kind, door: { x: dx, y: y0, w: DW, h: DH, z: zf }, win: front, width: w, height: top, panes, glassMat,
+    group, kind, door: { x: dx, y: y0, w: DW, h: DH, z: zf }, win: { ...key, z: zf }, width: w, height: top, panes, glassMat,
     setDoor(u) { hinge.rotation.y = u * 1.75; }, // inwards, against the hallway wall
-    setLit(u) { glassMat.emissiveIntensity = u * 1.1; glassMat.color.set('#7f9cc0').lerp(new THREE.Color('#ffe2a0'), u); },
+    setLit(u) { glassMat.emissiveIntensity = u * 1.1; glassMat.color.set('#7f9cc0').lerp(new THREE.Color('#ffe2a0'), u);
+      paneMat.color.copy(glassMat.color); paneMat.emissiveIntensity = u * 0.4; paneMat.opacity = 1 - 0.8 * u; },
     dispose() { group.removeFromParent(); disposeTree(group); },
   };
   if (!live) out.setDoor(0);

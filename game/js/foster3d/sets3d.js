@@ -1,5 +1,5 @@
 // Little 3D sets for the foster centre: where portraits, family photos and ceremonies happen.
-//   const set = makeSet(kind, { home, shadows })  kind: garden park field beach canal snow (outdoors) | kennel sofa (indoors)
+//   const set = makeSet(kind, { home, shadows, warm, fence })  kind: garden park field beach canal snow (outdoors) | kennel sofa (indoors)
 //     -> { scene, indoor, sun, update(dt), dispose() }     the actors stand round the origin, the camera looks along -Z
 //   home: a family home kind; outdoors it stands in the background, indoors it picks the wallpaper and sofa colours
 import { THREE } from '../gfx/gfx.js';
@@ -44,7 +44,7 @@ function treeInto(k, x, z, s, snow) {
   for (const [ox, oy, oz, r] of [[0, 1.75, 0, 0.72], [-0.45, 1.35, 0.1, 0.52], [0.46, 1.38, 0, 0.54], [0.05, 1.2, 0.35, 0.46]]) k.add(blob(r * s, r * s * 0.92, r * s, 12, 8), snow ? '#e9f1f7' : ox ? '#86bb84' : '#79b077', { p: [x + ox * s, oy * s, z + oz * s], vary: 0.05 });
 }
 
-export function makeSet(kind = 'garden', { home = null, shadows = false, warm = false } = {}) {
+export function makeSet(kind = 'garden', { home = null, shadows = false, warm = false, fence = true } = {}) {
   const scene = new THREE.Scene(), root = new THREE.Group(); scene.add(root);
   const indoor = kind === 'sofa' || kind === 'kennel', owned = [], anim = [], k = kit(), R = rng(kind.length * 31 + 7);
   const hemi = new THREE.HemisphereLight(warm ? '#ffe2c0' : '#fff4e2', indoor ? '#b98a68' : kind === 'snow' ? '#dfeaf6' : '#8fb872', indoor ? 1.8 : 1.75);
@@ -91,8 +91,8 @@ export function makeSet(kind = 'garden', { home = null, shadows = false, warm = 
       for (const [x, z, s] of kind === 'field' ? [[-5.4, -11, 1.4], [6.5, -13, 1.6]] : [[-3.6, -6.5, 1.25], [-5.7, -8.4, 1.6], [4.6, -8.8, 1.5], [7.2, -7, 1.3]]) treeInto(k, x, z, s, snow);
     }
     if (kind === 'canal') { k.add(new THREE.BoxGeometry(60, 0.05, 2.6), '#6fb8dc', { p: [0, 0.03, -4.4] }); k.add(new THREE.BoxGeometry(60, 0.14, 0.22), '#cdbfae', { p: [0, 0.07, -3.0] }); }
-    if (kind === 'garden') for (let i = -16; i <= 16; i++) k.add(roundedBox(0.26, 0.95, 0.06, 0.03, 6, 4), '#fff3df', { p: [i * 0.31, 0.47, -4.6 - Math.abs(i % 2) * 0.01] });
-    if (kind === 'garden') for (const y of [0.3, 0.68]) k.add(new THREE.BoxGeometry(10.2, 0.08, 0.05), '#f0dfc4', { p: [0, y, -4.66] });
+    if (kind === 'garden' && fence) for (let i = -16; i <= 16; i++) k.add(roundedBox(0.26, 0.95, 0.06, 0.03, 6, 4), '#fff3df', { p: [i * 0.31, 0.47, -4.6 - Math.abs(i % 2) * 0.01] });
+    if (kind === 'garden' && fence) for (const y of [0.3, 0.68]) k.add(new THREE.BoxGeometry(10.2, 0.08, 0.05), '#f0dfc4', { p: [0, y, -4.66] });
     if (kind === 'field') for (const x of [-3.2, 3.6]) k.add(cyl(0.5, 0.5, 0.9, 18).rotateZ(Math.PI / 2), '#e8c76a', { p: [x, 0.5, -5.2], r: [0, 0.3 * x, 0], vary: 0.06 });
     if (!sandy && !snow) for (let i = 0; i < 26; i++) { const a = R() * TAU, d = 1.2 + R() * 3.4, x = Math.cos(a) * d, z = -Math.abs(Math.sin(a)) * d - 0.2; k.add(blob(0.04, 0.025, 0.04, 6, 4), ['#ffffff', '#ffd97a', '#f4a3a8', '#c7b6e8'][i % 4], { p: [x, 0.05, z] }); }
     // half size and near, so a whole house shows even in a narrow card
