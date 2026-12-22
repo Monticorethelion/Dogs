@@ -13,9 +13,11 @@ art, music or look.
 - **Also Dec 22:** a bigger home room (PR 11), dogs walk around furniture and each other (PR 12),
   the dog hops out of the tub after the rinse (PR 13), and smoother animations (PR 14). Monti's phone checks
   are pending.
-- **New dog models, on trial (PR 19, second pass after it):** a sculpted husky and retriever at every age, seen only in
+- **New dog models, on trial (PR 19, second pass PR 20, side profiles after it):** a sculpted husky and retriever at every age, seen only in
   Settings, "Try the new dogs (test)". The rest of the game still uses today's dogs. The second pass scored 6.4, 6.3 and
   6.5 from three fresh critics, who gave the first version 5.5, 4.8 and 5 beside it (pass mark 8, not reached).
+  Monti then checked them on a phone: puppies square from the side, a neck hump on the rest. The outlines were reshaped;
+  three fresh critics scored the side profiles 5.5, 6 and 6, against 3.5, 4 and 3.5 before.
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Earlier:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A
@@ -31,7 +33,7 @@ art, music or look.
 
 1. Monti checks the Dec 22 builds on a phone (room, furniture, animation, bath, fostering, shop, title and intro).
 2. Monti switches GitHub's default branch to main in GitHub's settings (confirmed Dec 22; Claude can't change it).
-3. Monti checks the new dogs on a phone (Settings, "Try the new dogs (test)"), then says yes or no to the other eight
+3. Monti checks the new dogs' side profiles on a phone (Settings, "Try the new dogs (test)"), then says yes or no to the other eight
    breeds. See [BACKLOG](BACKLOG.md).
 
 ## Links

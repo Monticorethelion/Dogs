@@ -10,10 +10,10 @@ JAW_OPEN = .42   # the jaw is sculpted open by this angle, then closed again on 
 BASE = dict(
     H=.56, HL=.45, headY=1.17, headZ=.655, skW=.262, skH=.222, skL=.30, dome=0., mL=.45, mW0=.150, mW1=.100, mD=.104, mTop=-.035, noseS=1.,
     brow=.062, cheek=1., lip=1., stop=1., eyeX=.124, eyeY=.040, eyeZ=.172, eyeR=.056, eyeSlant=.12, eyeOpen=1., jawD=1.,
-    neck0=.165, neck1=.128, neckF=.92, chestW=.165, brisket=.485, BL=1.0, loinW=.128, loinD=.142, tuck=.655, rumpW=.142, rumpD=.150, croup=.035,
+    neck0=.165, neck1=.128, neckF=.92, chestW=.165, brisket=.485, BL=1.0, loinW=.128, loinD=.142, tuck=.655, rumpW=.142, rumpD=.150, croup=.10,
     belly=0., legF=1., legH=1., paw=1., stance=.122, stanceH=.118, elbow=.50, thigh=1., hockY=.265, toes=1.,
     ruff=0., ruffLow=0., britch=0., cheekFur=0., bodyFur=0., legFur=0., throat=0.,
-    flew=1., smile=.072, browY=.105, jawW=1., jawL=1.,
+    flew=1., roach=0., breast=.75, legBack=.065, kneeF=0., nape=1., sag=0., smile=.072, browY=.105, jawW=1., jawL=1.,
     ear='prick', earL=.40, earW=.27, earX=.165, earY=.165, earZ=-.075, earOut=.30, earBack=.10, earThick=.050,
     tail='sickle', tailL=.62, tailR0=.055, tailR1=.045, tailFluff=1.0, tailY=.0,
 )
@@ -21,14 +21,14 @@ BASE = dict(
 BREEDS = {
     'neutral': {'adult': {}},
     'husky': {
-        'adult': dict(H=.55, HL=.555, headY=1.135, headZ=.655, skW=.268, skH=.230, dome=.25, mL=.360, mW0=.150, mW1=.092, mD=.098, eyeSlant=.03, eyeR=.070, eyeOpen=.97,
-                      BL=.98, neck0=.185, neck1=.150, chestW=.202, brisket=.450, elbow=.49, loinW=.140, tuck=.61, rumpW=.152, ruff=1., ruffLow=.6, britch=1., cheekFur=1., bodyFur=.016, legFur=.4,
+        'adult': dict(H=.55, HL=.580, headY=1.250, headZ=.695, skW=.268, skH=.230, dome=.25, mL=.342, mW0=.150, mW1=.092, mD=.098, eyeSlant=.03, eyeR=.070, eyeOpen=.97,
+                      BL=.98, neck0=.182, neck1=.134, chestW=.202, brisket=.450, elbow=.49, loinW=.140, tuck=.61, rumpW=.152, ruff=1., ruffLow=.6, britch=1., cheekFur=1., bodyFur=.016, legFur=.4,
                       legF=1.34, legH=1.30, paw=1.26, ear='prick', noseS=.94, brow=.044, earL=.27, earW=.26, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70),
     },
     'lab': {
-        'adult': dict(H=.575, HL=.660, headY=1.145, headZ=.635, skW=.284, skH=.232, dome=.30, mL=.390, mW0=.168, mW1=.126, mD=.116, stop=1.05, brow=.054, lip=1.2, eyeSlant=-.12, eyeR=.071, eyeOpen=1.0,
-                      BL=1.0, neck0=.200, neck1=.152, stance=.134, chestW=.228, brisket=.445, elbow=.485, loinW=.158, loinD=.155, tuck=.575, rumpW=.166, legF=1.42, legH=1.36, paw=1.28,
-                      ear='flop', earL=.52, earW=.37, earX=.185, earY=.140, earZ=-.040, noseS=1.10, tail='otter', tailL=.62, tailR0=.090, tailR1=.052, tailFluff=.22, cheek=1.05),
+        'adult': dict(H=.575, HL=.660, headY=1.245, headZ=.690, skW=.284, skH=.232, dome=.30, mL=.390, mW0=.168, mW1=.130, mD=.132, stop=1.05, brow=.054, lip=1.2, eyeSlant=-.12, eyeR=.071, eyeOpen=1.0,
+                      BL=1.0, neck0=.192, neck1=.146, stance=.134, chestW=.232, brisket=.425, elbow=.475, loinW=.162, loinD=.160, tuck=.505, rumpW=.170, legF=1.72, legH=1.56, paw=1.28,
+                      ear='flop', earL=.52, earW=.37, earX=.185, earY=.140, earZ=-.040, noseS=1.10, tail='otter', tailY=-.035, tailL=.62, tailR0=.110, tailR1=.054, tailFluff=.22, cheek=1.05),
     },
 }
 
@@ -46,14 +46,14 @@ def age_of(P, age):
     """default growth stages, relative to the breed's adult"""
     m = lambda k, f: P[k] * f
     if age == 'puppy':
-        return dict(H=m('H', .505), HL=.95, headY=1.13, headZ=.52, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .52, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .90),
+        return dict(H=m('H', .505), HL=.95, headY=1.215, headZ=.605, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .52, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .90),
                     mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.07), eyeOpen=1.06, eyeSlant=P['eyeSlant'] - .05, noseS=.95, browY=.112, jawW=.96, jawL=.86, flew=.88,
-                    neck0=.215, neck1=.200, chestW=.245, brisket=.335, BL=.84, loinW=.215, loinD=.195, tuck=.42, rumpW=.205, rumpD=.190, belly=1., elbow=.375, stance=.150, stanceH=.140,
-                    legF=m('legF', 1.42), legH=m('legH', 1.32), paw=m('paw', 1.48), thigh=1.12, hockY=.215, cheek=1.0,
-                    earL=m('earL', .94 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.2), tailR1=m('tailR1', 1.15),
+                    neck0=.165, neck1=.132, nape=.65, chestW=.232, brisket=.440, BL=.93, loinW=.200, loinD=.150, tuck=.505, sag=.055, rumpW=.186, rumpD=.150, croup=-.03, roach=-.02, breast=.45, legBack=.045, kneeF=.04, belly=1., elbow=.425, stance=.150, stanceH=.140,
+                    legF=m('legF', 1.42), legH=m('legH', 1.16), paw=m('paw', 1.48), thigh=1.12, hockY=.215, cheek=1.0,
+                    earL=m('earL', .94 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.02), tailR1=m('tailR1', 1.15), tailY=-.034,
                     ruff=P['ruff'] * .7, britch=P['britch'] * .7, bodyFur=P['bodyFur'] + .012, legFur=.3, cheekFur=P['cheekFur'] * .9)
     if age == 'young':
-        return dict(H=m('H', .86), HL=m('HL', 1.03), headY=P['headY'] + .02, mL=m('mL', .97), chestW=m('chestW', .84), brisket=P['brisket'] + .06, elbow=P['elbow'] + .035, loinW=m('loinW', .86), loinD=m('loinD', .88),
+        return dict(H=m('H', .86), HL=m('HL', 1.03), headY=P['headY'] + .03, mL=m('mL', .97), chestW=m('chestW', .84), brisket=P['brisket'] + .06, elbow=P['elbow'] + .035, loinW=m('loinW', .86), loinD=m('loinD', .88),
                     tuck=P['tuck'] + .035, rumpW=m('rumpW', .88), neck0=m('neck0', .86), neck1=m('neck1', .9), legF=m('legF', .96), legH=m('legH', .95), paw=m('paw', 1.16), stance=m('stance', .9), thigh=.9,
                     earL=m('earL', 1.10), eyeR=m('eyeR', 1.05), ruff=P['ruff'] * .45, britch=P['britch'] * .5, cheekFur=P['cheekFur'] * .6, bodyFur=P['bodyFur'] * .6)
     if age == 'senior':
@@ -88,10 +88,11 @@ def landmarks(P):
     pw = .052 * P['paw']
     L['pw'] = pw
     cy = .195 * (eY / .5)
-    L['front'] = dict(Sc=A([.075, .93, zF - .07]), S=A([sx * .98, .655 + (eY - .5), zF + .085]), E=A([sx * 1.03, eY, zF - .045]), Cp=A([sx * 1.0, cy, zF - .012]), W=A([sx * 1.02, pw * 1.35, zF + .012]),
-                      Pc=A([sx * 1.05, pw * .62, zF + .012 + pw * .75]), T=A([sx * 1.05, pw * .5, zF + .012 + pw * 1.2]))
+    b = P['legBack']
+    L['front'] = dict(Sc=A([.075, .93, zF - .07]), S=A([sx * .98, .655 + (eY - .5), zF + .085 - b * .5]), E=A([sx * 1.03, eY, zF - .045 - b]), Cp=A([sx * 1.0, cy, zF - .012 - b]), W=A([sx * 1.02, pw * 1.35, zF + .012 - b]),
+                      Pc=A([sx * 1.05, pw * .62, zF + .012 - b + pw * .75]), T=A([sx * 1.05, pw * .5, zF + .012 - b + pw * 1.2]))
     hy = P['hockY']
-    L['hind'] = dict(H=A([hx * .85, .765, zH + .01]), K=A([hx * 1.12, .515 * (.55 + .45 * eY / .5), zH + .105]), Hk=A([hx * 1.05, hy, zH - .098]), A=A([hx * 1.08, pw * 1.35, zH - .078]),
+    L['hind'] = dict(H=A([hx * .85, .765, zH + .01]), K=A([hx * 1.12, .515 * (.55 + .45 * eY / .5), zH + .105 + P['kneeF']]), Hk=A([hx * 1.05, hy, zH - .098]), A=A([hx * 1.08, pw * 1.35, zH - .078]),
                      Pc=A([hx * 1.10, pw * .60, zH - .078 + pw * .75]), T=A([hx * 1.10, pw * .5, zH - .078 + pw * 1.2]))
     L['Tb'] = A([0, L['yR'] + P['rumpD'] * .62 + P['tailY'], zH - .135])
     L['tailDir'] = A([0, .45, -1.]) / np.linalg.norm([0, .45, -1.])
@@ -109,16 +110,17 @@ def sculpt(P, L=None):
     # ---- trunk: an egg-shaped ribcage, a flat topline, a tucked loin and a sloping croup
     S.ell([0, cy, zc + .02], [cw + fur, cry + fur, .315 * P['BL']], k=.10, tag='ribs', bones=('ribs',))
     S.ell([0, cy - .035, zF - .055], [cw * .93 + fur, cry * .86 + fur, .175], k=.11, tag='ribs', bones=('spine3',))
-    S.ell([0, cy - cry * .28, zF + .07], [cw * .66 + fur, cry * .60 + fur, .105], k=.07, tag='brisket', bones=('spine3',))   # breastbone
+    S.ell([0, cy - cry * .28, zF + .07 * P['breast']], [cw * .66 + fur, cry * .60 + fur, .105], k=.07, tag='brisket', bones=('spine3',))   # breastbone
     zl = (zc + zH) / 2 - .015
     S.ell([0, .945 - P['loinD'], zl], [P['loinW'] + fur, P['loinD'] + fur, .24 * P['BL']], k=.13, tag='waist', bones=('belly',))
-    S.cap([0, top - .085, zF - .10], [0, .910, zH + .03], .072 + fur * .6, .070 + fur * .6, k=.08, tag='back', bones=('spine2', 'spine1'), t=(.25, .8), sq=(1, 0, 0), f=1.35)
+    S.cap([0, top - .080, zF - .12], [0, .888 - P['roach'], zH + .07], .074 + fur * .6, .072 + fur * .6, k=.10, tag='back', bones=('spine2', 'spine1'), t=(.25, .8), sq=(1, 0, 0), f=1.35)
     if P['belly'] > 0:
-        S.ell([0, P['tuck'] + .10 - .03 * P['belly'], (zc + zH) / 2 - .01], [P['loinW'] * (1 + .10 * P['belly']) + fur, .155 + fur, .23 * P['BL']], k=.13, tag='waist', bones=('belly',))
+        S.ell([0, P['tuck'] + .10 - .03 * P['belly'] - P['sag'], (zc + zH) / 2 + .02], [P['loinW'] * (1 + .10 * P['belly']) + fur, .155 + fur, .23 * P['BL']], k=.13, tag='waist', bones=('belly',))
     else:
         S.ell([0, P['tuck'] + .11, zl + .05], [P['loinW'] * .84 + fur, .11 + fur, .20 * P['BL']], k=.13, tag='waist', bones=('belly',))
-    S.ell([0, yR, zH - .005], [P['rumpW'] + fur, P['rumpD'] + fur, .165], k=.11, tag='rump', bones=('pelvis',), R=(-.18, 0, 0))
-    S.ell([0, L['Tb'][1] - .055, zH - .105], [P['rumpW'] * .55 + fur, .075 + fur, .07], k=.07, tag='rump', bones=('pelvis',))
+    S.ell([0, yR, zH + .015], [P['rumpW'] + fur, P['rumpD'] + fur, .158], k=.11, tag='rump', bones=('pelvis',), R=(-.38, 0, 0))
+    S.ell([0, L['Tb'][1] - .045, zH - .105], [P['rumpW'] * .60 + fur, .078 + fur, .066], k=.09, tag='rump', bones=('pelvis',))
+    S.ell([P['rumpW'] * .48, yR - .075, zH - .068], [P['rumpW'] * .50 + fur, .115 + fur, .080], k=.09, tag='rump', bones=('pelvis',), sym=True)   # buttocks
 
     # ---- shoulders and front legs
     f = L['front']
@@ -138,26 +140,32 @@ def sculpt(P, L=None):
     h = L['hind']
     lh, th = P['legH'], P['thigh']
     S.cap(h['H'] + [.005, .0, -.012], h['K'] + [-.012, .035, -.035], .128 * th + fur, .078 * th, k=.075, tag='thigh', bones=('pelvis', 'thigh*'), t=(-.35, .42), f=.62, sym=True)
-    S.cap(h['H'] + [.0, -.03, -.085], h['K'] + [-.004, .0, -.085], .085 * th, .058 * th, k=.06, tag='thigh', bones=('pelvis', 'thigh*'), t=(-.2, .4), f=.68, sym=True)                # hamstring
+    S.cap(h['H'] + [.0, -.05, -.085], h['K'] + [-.004, -.045, -.130 - P['kneeF']], .104 * th, .072 * th, k=.09, tag='thigh', bones=('pelvis', 'thigh*'), t=(-.2, .4), f=.68, sym=True)                # hamstring
     S.ell(h['K'] + [0, .005, .004], [.050 * lh, .060 * lh, .050 * lh], k=.04, tag='thigh', bones=('shin*',), sym=True)
     S.cap(h['K'] + [0, -.01, -.012], h['Hk'] + [0, .02, .022], .068 * lh + lfur, .033 * lh + lfur, k=.050, tag='legH', bones=('thigh*', 'shin*'), t=(-.3, .22), f=.8, sym=True)
-    S.cap(h['K'] + [0, -.05, -.075], h['Hk'] + [0, .015, -.012], .034 * lh, .020 * lh + lfur, k=.06, tag='legH', bones=('shin*',), f=.7, sym=True)                                  # achilles
+    S.cap(h['K'] + [0, -.05, -.075], h['Hk'] + [0, .015, -.012], .038 * lh, .024 * lh + lfur, k=.07, tag='legH', bones=('shin*',), f=.7, sym=True)                                  # achilles
     S.ell(h['Hk'] + [0, .006, -.012], [.0285 * lh + lfur, .038 * lh, .0325 * lh + lfur], k=.03, tag='legH', bones=('meta*',), sym=True)                                          # hock
     S.cap(h['Hk'], h['A'], .0315 * lh + lfur, .0325 * lh + lfur, k=.028, tag='legH', bones=('shin*', 'meta*'), t=(-.3, .28), f=.92, sym=True)
     _paw(S, h, L['pw'] * .94, P, 'meta*', 'pawH*', 'toeH*')
 
+    # the skin fold of the flank, from the belly down to the knee
+    S.cap(A([h['K'][0] * .72, h['K'][1] + .17, h['K'][2] + .10]), h['K'] + [-.018, .060, .004], .072 + fur, .050 * lh ** .5, k=.075, tag='thigh', bones=('belly', 'thigh*'), t=(.1, .9), sq=(1, 0, 0), f=.62, sym=True)
+
     # ---- neck
     n0, nm, n1 = L['N0'], L['Nm'], L['N1']
-    S.cap(n0 + [0, -.075, -.01], nm + [0, -.012, .0], P['neck0'] + fur, (P['neck0'] + P['neck1']) / 2 + fur, k=.10, tag='neck', bones=('spine3', 'neck1'), t=(-.2, .7), f=P['neckF'], ease=True)
-    S.cap(nm + [0, -.012, .0], n1 + [0, -.03 * HL, .05 * HL], (P['neck0'] + P['neck1']) / 2 + fur, P['neck1'] + fur * .6, k=.08, tag='neck', bones=('neck1', 'neck2'), t=(-.1, .75), f=P['neckF'])
+    S.cap(n0 + [0, -.090, .015], nm + [0, -.022, .012], P['neck0'] + fur, (P['neck0'] + P['neck1']) / 2 + fur, k=.10, tag='neck', bones=('spine3', 'neck1'), t=(-.2, .7), f=P['neckF'], ease=True)
+    S.cap(nm + [0, -.022, .012], n1 + [0, -.03 * HL, .05 * HL], (P['neck0'] + P['neck1']) / 2 + fur, P['neck1'] + fur * .6, k=.08, tag='neck', bones=('neck1', 'neck2'), t=(-.1, .75), f=P['neckF'])
 
-    # the crest: neck and withers flow into the back in one line
-    S.cap([0, .905, zc + .02], n1 + [0, -.10 * HL, -.12 * HL], .085 + fur * .5, P['neck1'] * .70, k=.13, tag='neck', bones=('spine3', 'neck1'), t=(.15, .85), sq=(1, 0, 0), f=1.1)
+    # the nape: a slim line from the withers up to the back of the skull; it hangs a little, so neck and back stay two shapes
+    w0_, w1_ = A([0, .918, zF - .10]), n1 + [0, -.05 * HL, -.06 * HL]; wm = (w0_ + w1_) / 2 + A([0, -.055, .03])
+    S.cap(w0_, wm, .075 + fur * .5, .070 * P['nape'] + fur * .5, k=.13, tag='neck', bones=('spine3', 'neck1'), t=(.1, .9), sq=(1, 0, 0), f=1.1)
+    S.cap([0, .928, zF - .32], w0_ * .62 + wm * .38, .068 + fur * .6, .066 + fur * .5, k=.12, tag='neck', bones=('spine2', 'spine3'), t=(.1, .9), sq=(1, 0, 0), f=1.1)   # withers
+    S.cap(wm, w1_, .070 * P['nape'] + fur * .5, .062 * P['nape'] + fur * .5, k=.075, tag='neck', bones=('neck1', 'neck2'), t=(.0, .8), sq=(1, 0, 0), f=1.1)
 
     # ---- coat volumes (thick coats only)
     r = P['ruff']
     if r > 0:
-        S.ell(nm + [0, -.055, .035], [P['neck1'] * 1.22 + .035 * r, .165 + .02 * r, .125 + .025 * r], k=.07, tag='ruff', bones=('neck1',), R=(-.55, 0, 0))
+        S.cap(n0 + [0, -.075, .055], n1 + [0, -.17 * HL, -.02 * HL], P['neck0'] + .020 * r, P['neck1'] * .86 + .012 * r, k=.09, tag='ruff', bones=('neck1', 'neck2'), t=(.1, .8), sq=(1, 0, 0), f=1.12)
         S.ell(n0 + [0, -.10, .075], [cw * .92 + .012 * r, .185, .115 + .02 * r], k=.08, tag='ruff', bones=('spine3',), R=(-.25, 0, 0))
         S.cap(hp(.17, -.06, -.13), hp(.13, -.30, -.12), .085 * HL * 1.5, .10 * HL, k=.06, tag='ruff', bones=('head',), sym=True)
     b = P['britch']

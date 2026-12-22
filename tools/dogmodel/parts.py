@@ -135,7 +135,7 @@ def tail(P, L):
     r = P['tailR0'] * (1 - tc) + P['tailR1'] * tc
     r = r * (1 + fl * .75 * np.sin(np.clip((tc + .02) / 1.02, 0, 1) ** .85 * np.pi) ** .9) + P['bodyFur'] * .5
     r = r * np.where(tc > .72, np.sqrt(np.maximum(.0, 1 - (np.maximum(tc - .72, 0) / .285) ** 2.4)), 1)
-    r = r * (1 + .30 * (1 - sm(0, .16, t)) ** 2)
+    r = r * np.interp(t, [-.10, -.04, .03, .20], [.66, 1.08, 1.20, 1.])                 # widest where it leaves the croup; the open end dives inside, so no edge shows
     a = np.linspace(0, 2 * np.pi, nu, endpoint=False)
     c = L['Tb'] + np.outer(t * l, T)
     R = c[:, None] + r[:, None, None] * (np.cos(a)[None, :, None] * side + (np.sin(a) * np.where(np.sin(a) < 0, 1 + .25 * fl, 1.))[None, :, None] * up)
