@@ -8,6 +8,7 @@ const Q = () => new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 const _q = Q(), _q2 = Q(), _q3 = Q();
+const _bw = V(), _bx = V(), _bq = Q();
 const _a = V(), _b = V(), _c = V(), _d = V(), _t = V(), _h = V(), _p = V(), _x = V(), _y = V();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
@@ -181,6 +182,12 @@ export class Rig {
     }
   }
 
+  // once per frame, before the first apply(): how far a knee or an elbow may swing round in this frame
+  frame(dt) { this.bendStep = dt > 0 ? 9 * dt : 0; for (const R of this.legs) if (R.bendNow) {
+    (R.bend || (R.bend = V())).copy(R.bendNow);
+    const t = R.turn || (R.turn = R.idx.map(Q)); for (let k = 0; k < t.length; k++) t[k].copy(R.turnNow[k]);
+  } }
+
   // Analytic IK. target = wrist / ankle position in dog space. Front: arm->fore (elbow points back);
   // hind: thigh->shin to the hock (knee points forward), metatarsal set by leg.hk.
   solveLeg(i, leg, P) {
@@ -213,14 +220,23 @@ export class Rig {
     const pperp = pole.clone().addScaledVector(dir, -pole.dot(dir));
     if (pperp.lengthSq() < 1e-8) pperp.set(0, 0, R.front ? -1 : 1);
     pperp.normalize();
+    // knees and elbows swing round, they never flip: when the leg passes close to the line it bends along, the bend
+    // direction could jump by half a turn from one frame to the next, so it only turns at a limited speed
+    if (this.bendStep && R.bend) {
+      const was = _bw.copy(R.bend).applyQuaternion(pq); was.addScaledVector(dir, -was.dot(dir));
+      if (was.lengthSq() > 1e-4) {
+        was.normalize(); const an = Math.atan2(_bx.crossVectors(was, pperp).dot(dir), was.dot(pperp));
+        if (Math.abs(an) > this.bendStep) pperp.copy(was).applyAxisAngle(dir, Math.sign(an) * this.bendStep);
+      }
+    }
+    (R.bendNow || (R.bendNow = V())).copy(pperp).applyQuaternion(_bq.copy(pq).invert());
     const K = A.clone().addScaledVector(dir, l1 * ca).addScaledVector(pperp, l1 * sa);
     const G = A.clone().add(AT);
     R.err = G.distanceTo(goal);
     const d1 = K.clone().sub(A).normalize(), d2 = G.clone().sub(K).normalize();
     // hinge: perpendicular to the leg plane, oriented like the body x axis
     const hinge = _h.crossVectors(pperp, dir).normalize();
-    const bodyX = _x.set(1, 0, 0).applyQuaternion(pq);
-    if (hinge.dot(bodyX) < 0) hinge.negate();
+    if (R.front) hinge.negate(); // (elbows point back, knees forward)
     // segment rotations in model space -> local
     const segQ = (k, d) => basisRot(R.d0[k], X, d, hinge, Q());
     const q1 = segQ(0, d1), q2 = segQ(1, d2);
@@ -241,6 +257,16 @@ export class Rig {
     _q2.setFromAxisAngle(X, leg.pt || 0);
     _q.multiply(_q2);
     pawB.quaternion.copy(qlast).invert().multiply(_q);
+    // on its side or its back the legs are carried, not stood on: no joint may snap round faster than a limb can move
+    const n = R.idx.length, now = R.turnNow || (R.turnNow = R.idx.map(Q));
+    for (let k = 0; k < n; k++) {
+      const q = bs[R.idx[k]].quaternion, last = k === n - 1;
+      if (this.bendStep && R.turn && (last || Math.cos(P.roll) < 0.9)) {
+        const lim = this.bendStep * (last ? 2.2 : 1.8), an = R.turn[k].angleTo(q);
+        if (an > lim) { _q2.copy(q); q.copy(R.turn[k]).slerp(_q2, lim / an); }
+      }
+      now[k].copy(q);
+    }
   }
 }
 

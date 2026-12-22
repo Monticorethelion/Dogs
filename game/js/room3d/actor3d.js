@@ -48,7 +48,7 @@ export class Actor3D {
     this.lookOverride = null; this.lookOverrideT = 0;
     this.carry = null; this.carryMesh = null; this.carryLoose = false;
     this._act = null; this._expr = null; this._wag = -1; this._dirty = -1; this.lastLook = null;
-    this.noFloorClamp = false; this.swerve = 0; this.swerveT = 0; this.turnV = 0; this.stuck = 0; this.yielding = false; this._px = x; this._pz = z;
+    this.noFloorClamp = false; this.swerve = 0; this.swerveT = 0; this._y1 = 0; this._y2 = 0; this.turnV = 0; this.coast = 0; this.upright = false; this.stuck = 0; this.yielding = false; this._px = x; this._pz = z;
     this.sync(0);
   }
   get h() { return this.d3.height || 0.3; }
@@ -103,7 +103,7 @@ export class Actor3D {
       if (!this.tasks.length) { const more = this.brain(this, world); if (more && more.length) this.tasks.push(...more); }
       if (this.tasks.length) { this.cur = this.tasks.shift(); this._start(this.cur); }
     }
-    this.moving = false;
+    this.moving = false; this._turned = false; this.upright = false;
     const mood = moodOf(this.dog), n = this.dog.needs;
     let expression = n.energy < 22 ? 'sleepy' : mood < 32 ? 'sad' : mood > 70 ? 'happy' : 'neutral';
     let tailWag = clamp(mood / 100, 0.05, 1) * (mood < 32 ? 0.3 : 1);
@@ -134,8 +134,7 @@ export class Actor3D {
         if (d > stop) {
           this.swerve += ((d > 0.25 ? this.swerveT : 0) - this.swerve) * Math.min(1, dt * 6); // bending round another dog (home.js steer)
           const want = Math.atan2(dx, dz) + this.swerve, diff = wrap(want - this.heading);
-          this.turnV += (clamp(diff * 9, -7, 7) - this.turnV) * Math.min(1, dt * 14); // eases into and out of a turn
-          this.heading += this.turnV * dt;
+          this._turn(diff, run ? 6 : 4.5, dt);
           // it goes where it is facing: turning round first, then curving in, instead of sliding sideways
           const left = wrap(want - this.heading), align = d < 0.12 ? Math.max(0.3, Math.cos(left)) : Math.max(0, Math.cos(left)) ** 2;
           const dir = d < 0.12 ? want : this.heading + clamp(left, -0.2, 0.2);
@@ -149,7 +148,7 @@ export class Actor3D {
           if (this.stuck > 1 && !t.noAvoid && (!t.tag || t.tag === 'play' || t.tag === 'park')) t.done = true;
           if (t.type === 'goto' && t.age > (t.giveUp ??= Math.max(12, d / sp * 1.8 + 4))) t.done = true; // stuck: long enough for a slow puppy to cross the whole room
         } else {
-          this.speed = 0; this.stuck = 0; this.turnV = 0;
+          this.speed = 0; this.stuck = 0;
           if (t.type === 'goto') t.done = true;
           else pose = t.waitPose || 'stand';
           if (t.face != null) faceT = this.faceAngle(t.face, world);
@@ -176,7 +175,10 @@ export class Actor3D {
     }
     if (faceT == null && !this.moving && this.memo.faceAfter != null) faceT = this.memo.faceAfter;
     if (this.moving) this.memo.faceAfter = null;
-    if (faceT != null && pose !== 'sleep') this.heading += clamp(wrap(faceT - this.heading), -5 * dt, 5 * dt);
+    if (faceT != null && pose !== 'sleep' && !this._turned) {
+      const df = wrap(faceT - this.heading); this._turn(df, 5, dt);
+      if (Math.abs(df) > 0.7 && (pose === 'sit' || pose === 'lie' || pose === 'bow')) this.upright = true; // gets up to turn round, then sits
+    }
     if (this.memo.faceAfter != null && Math.abs(wrap(this.memo.faceAfter - this.heading)) < 0.03) this.memo.faceAfter = null;
     if (pose !== 'sleep') {
       if (this.lookOverride) lookAt = this.lookOverride;
@@ -185,9 +187,16 @@ export class Actor3D {
       // turn round to face something behind us when standing still
       if (lookAt && !this.moving && faceT == null && (pose === 'stand' || pose === 'sit') && !(t && t.noTurn)) {
         const L = this.resolveLook(lookAt, world);
-        if (L) { const fa = Math.atan2(L.x - this.x, L.z - this.z), df = wrap(fa - this.heading); if (Math.abs(df) > 1.5 && Math.hypot(L.x - this.x, L.z - this.z) > this.rad) this.heading += clamp(df, -4 * dt, 4 * dt); }
+        if (L) { const fa = Math.atan2(L.x - this.x, L.z - this.z), df = wrap(fa - this.heading); if (Math.abs(df) > 1.5 && Math.hypot(L.x - this.x, L.z - this.z) > this.rad) this._turn(df, 4, dt); }
       }
     } else { expression = 'sleepy'; lookAt = null; tailWag = 0; }
+    if (!this._turned) { this.turnV *= Math.exp(-dt * 14); if (pose !== 'sleep' && !(t && SCRIPTED.has(t.tag))) this.heading += this.turnV * dt; }
+    // stopping from a walk or a run takes a step or two, it does not freeze mid-stride
+    if (this.moving) { this.coast = this.speed; }
+    else if (this.coast > 0.02 && dt > 0) {
+      this.coast *= Math.exp(-dt / 0.09);
+      if (!this.noFloorClamp && pose !== 'sleep' && !(t && SCRIPTED.has(t.tag))) { this.x += Math.sin(this.heading) * this.coast * dt; this.z += Math.cos(this.heading) * this.coast * dt; } else this.coast = 0;
+    } else this.coast = 0;
     this.heading = wrap(this.heading);
     this.turnRate = dt > 0 ? wrap(this.heading - h0) / dt : 0;
     if (pose !== this.pose) { if (['sit', 'lie', 'sleep', 'beg', 'bow', 'belly', 'roll'].includes(pose)) this.squashImpulse(0.15); this.pose = pose; }
@@ -197,10 +206,14 @@ export class Actor3D {
     this.sync(dt, world, now);
   }
 
+  // turn by `diff` at up to `max` rad/s, easing into it and out of it
+  _turn(diff, max, dt) { this._turned = true; const v = Math.sign(diff) * Math.min(max, Math.abs(diff) * 9, Math.sqrt(50 * Math.abs(diff))); this.turnV += clamp((v - this.turnV) * Math.min(1, dt * 18), -32 * dt, 32 * dt); this.heading += this.turnV * dt; }
+
   // push the simulation state into the 3D dog
   sync(dt, world = {}, now) {
     const d3 = this.d3, H = this.holder;
-    H.position.set(this.x, this.base + this.y, this.z);
+    { const k = dt > 0 ? 1 - Math.exp(-dt / 0.03) : 0; this._y1 += (this.y - this._y1) * k; this._y2 += (this._y1 - this._y2) * k; } // a hop pushes off and lands over a few frames
+    H.position.set(this.x, this.base + this._y2, this.z);
     H.rotation.y = this.heading;
     // happy wiggle: a slow, small side-to-side sway (it used to buzz at ~7 Hz and read as vibrating)
     const wig = this.wiggle > 0.01 ? Math.sin(this.t * 2 * Math.PI * 1.6) * Math.min(this.wiggle, 0.25) : 0;
@@ -208,9 +221,9 @@ export class Actor3D {
     const sq = clamp(this.sq, -0.5, 0.5);
     H.scale.set(1 + sq * 0.12, 1 - sq * 0.18, 1 + sq * 0.12);
     if (!dt && dt !== 0) return;
-    const act = this.moving ? 'stand' : this.pose;
+    const act = this.moving || this.upright ? 'stand' : this.pose;
     if (act !== this._act) { this._act = act; d3.setAction(act, { loop: !ONESHOT.has(act) }); }
-    d3.setSpeed(this.moving && this.stuck < 0.3 ? this.speed : 0); // no running on the spot
+    d3.setSpeed(this.moving ? (this.stuck < 0.3 ? this.speed : 0) : this.coast); // no running on the spot
     { // no idle fidgets (sitting / lying down by itself) while it is being groomed, bathed, held or played with
       const tg = this.cur && this.cur.tag, idle = !(tg && SCRIPTED.has(tg));
       if (idle !== this._idleOn) { this._idleOn = idle; if (d3.setIdle) d3.setIdle(idle); }

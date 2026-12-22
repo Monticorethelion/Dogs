@@ -28,6 +28,13 @@ export function newPose() {
   return P;
 }
 export function copyPose(a, b) { for (const k of CH) b[k] = a[k]; for (let i = 0; i < 4; i++) for (const k of LCH) b.legs[i][k] = a.legs[i][k]; return b; }
+// out = (b - a) / dt, and a += v * dt: a pose's speed, and a pose carried on at that speed
+export function poseSpeed(a, b, dt, out) {
+  for (const k of CH) out[k] = (ANGLES[k] ? wrapA(b[k] - a[k]) : b[k] - a[k]) / dt;
+  for (let i = 0; i < 4; i++) for (const k of LCH) out.legs[i][k] = (b.legs[i][k] - a.legs[i][k]) / dt;
+  return out;
+}
+export function driftPose(a, v, dt) { for (const k of CH) a[k] += v[k] * dt; for (let i = 0; i < 4; i++) for (const k of LCH) a.legs[i][k] += v.legs[i][k] * dt; }
 export function blendPose(a, b, t, out) {
   for (const k of CH) out[k] = ANGLES[k] ? a[k] + wrapA(b[k] - a[k]) * t : a[k] + (b[k] - a[k]) * t;
   for (let i = 0; i < 4; i++) { const A = a.legs[i], B = b.legs[i], O = out.legs[i]; for (const k of LCH) O[k] = A[k] + (B[k] - A[k]) * t; }
@@ -97,10 +104,11 @@ export function gait(c, P, dt, w = 1) {
   const duty = lerp(lerp(0.64, 0.44, gt), 0.32, gg);
   let sw = lg * clamp(0.5 + 0.28 * vn, 0.45, 0.78) * (1 - 0.15 * c.D.pp) * (1 - 0.25 * c.D.sen); // seniors: short, stiff steps
   const fmin = 0.75 * Math.sqrt(0.32 / lg) * c.D.walkHz;
+  const vt = Math.min(Math.abs(c.turn || 0) * w, 5) * lg * 0.22; // turning on the spot: small steps, so the feet do not swivel on the floor
   let f = v > 1e-4 ? v * duty / sw : 0;
   if (f < fmin) { f = fmin; sw = v * duty / f; }
   st.gph = fract((st.gph || 0) + f * dt);
-  const gw = sm(v / (lg * 0.35)); // 0 = standing still
+  const gw = sm(Math.max(v, vt) / (lg * 0.35)); // 0 = standing still
   st.gw = gw;
   const ph = st.gph;
   const lift = lg * (0.17 + 0.08 * gt + 0.12 * gg) * gw * (1 + 0.25 * c.D.pp) * (1 - 0.4 * c.D.sen); // seniors shuffle
@@ -125,12 +133,13 @@ export function gait(c, P, dt, w = 1) {
     if (front) { const sc = -0.32 * (dz / Math.max(sw, 1e-4)) * gw * (0.5 + gg); if (i === 0) P.scapL += sc; else P.scapR += sc; }
   }
   // body motion
-  const bob = lg * (0.022 * (1 - gg) + 0.012 * c.D.pp) * gw * Math.min(1, vn * 2);
+  // (small dogs take quick steps: the bounce shrinks with the step rate, so a puppy trots along instead of buzzing)
+  const calm = Math.min(1, (2.1 / f) ** 2), bob = lg * (0.022 * (1 - gg) + 0.012 * c.D.pp) * gw * Math.min(1, vn * 2) * calm;
   P.py += -bob * Math.cos(ph * TAU * 2) - 0.03 * lg * gg * gw;
   P.roll += (0.035 + 0.04 * c.D.sen) * (1 - gt) * gw * Math.sin(ph * TAU);
-  P.neckP -= 0.07 * c.D.sen * gw * Math.abs(Math.sin(ph * TAU * 2)); // old dogs nod with each step
+  P.neckP -= 0.07 * c.D.sen * gw * (0.5 - 0.5 * Math.cos(ph * TAU * 2)); // old dogs nod with each step
   P.headY += 0.05 * (1 - gt) * gw * Math.sin(ph * TAU);
-  P.neckP += 0.06 * gw * Math.cos(ph * TAU * 2) * (1 - gg) - 0.12 * gt * gw - 0.1 * gg * gw;
+  P.neckP += 0.06 * calm * gw * Math.cos(ph * TAU * 2) * (1 - gg) - 0.12 * gt * gw - 0.1 * gg * gw;
   if (gg > 0) {
     P.arch += 0.5 * gg * Math.sin(ph * TAU + 0.6) * gw;
     P.pitch += 0.1 * gg * Math.sin(ph * TAU - 0.4) * gw - 0.06 * gg;
@@ -502,7 +511,8 @@ export class Animator {
     this.D = D; this.L = L; this.rest = rest;
     this.pers = { energy: 0.5, cuddly: 0.5, shy: 0.3, smart: 0.5, ...(pers || {}) };
     this.st = {};
-    this.out = newPose(); this.live = newPose(); this.snap = newPose(); this.tmp = newPose();
+    this.out = newPose(); this.live = newPose(); this.snap = newPose(); this.tmp = newPose(); this.prev = newPose(); this.vel = newPose(); this.drift = newPose(); this.driftK = 0; this.turnS = 0;
+    this.clean = newPose(); // the blended pose alone: the dog adds looks, breathing room and floor contact to `out` afterwards
     this.action = 'stand'; this.base = 'stand'; this.eff = 'stand';
     this.t = 0; this.T = Math.random() * 10; this.blendK = 1; this.blendDur = 0.5;
     this.speed = 1; this.loop = true; this.hold = false; this.done = true;
@@ -530,9 +540,9 @@ export class Animator {
   }
   _go(name, dur) {
     if (this.eff === name && !(name in ONE_SHOTS)) return;
-    copyPose(this.out, this.snap);
+    copyPose(this.clean, this.snap); copyPose(this.vel, this.drift); this.driftK = 1; // the old pose keeps its momentum for a moment
     this.eff = name; this.t = 0; this.blendK = 0;
-    this.blendDur = dur ?? (name in ONE_SHOTS ? 0.25 : name === 'belly' || this.prevEff === 'belly' || name === 'playdead' ? 0.75 : 0.5);
+    this.blendDur = dur ?? (name === 'roll' ? 0.45 : name in ONE_SHOTS ? 0.3 : name === 'belly' || this.prevEff === 'belly' || name === 'playdead' ? 0.75 : 0.5);
     this.prevEff = name;
   }
   setOverride(name, dur) { // internal behaviour (idle sit, belly while petted); null to clear
@@ -543,7 +553,7 @@ export class Animator {
   update(dt, sp, turn) {
     const c = this.ctx;
     this.T += dt; this.t += dt * this.speed;
-    c.T = this.T; c.t = this.t; c.sp = sp; c.turn = turn;
+    c.T = this.T; c.t = this.t; c.sp = sp; c.turn = this.turnS += (turn - this.turnS) * (1 - Math.exp(-dt / 0.12)); // the spine follows a turn, it does not snap into it
     // one-shot completion
     const cur = this.override ? this.override.name : this.eff;
     if (!this.override && cur in ONE_SHOTS && this.t >= ONE_SHOTS[cur]) {
@@ -576,9 +586,14 @@ export class Animator {
       blendPose(P, Q, clamp(mx.u, 0, 1), P);
     }
     // blend from snapshot
-    if (this.first) { copyPose(P, this.snap); this.first = false; this.blendK = 1; }
+    const first = this.first;
+    if (first) { copyPose(P, this.snap); this.first = false; this.blendK = 1; }
+    if (this.blendK < 1 && this.driftK > 0.01) { driftPose(this.snap, this.drift, dt * this.driftK); this.driftK *= Math.exp(-dt / 0.1); }
+    if (dt > 0) copyPose(this.clean, this.prev);
     this.blendK = Math.min(1, this.blendK + dt / this.blendDur);
-    blendPose(this.snap, P, sm(this.blendK), this.out);
+    blendPose(this.snap, P, sm(this.blendK), this.clean);
+    if (dt > 0 && !first) poseSpeed(this.prev, this.clean, dt, this.vel);
+    copyPose(this.clean, this.out);
     return this.out;
   }
 }
