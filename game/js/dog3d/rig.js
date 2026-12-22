@@ -74,7 +74,9 @@ export class Rig {
     bs[B.head].position.copy(rp[B.head]).addScaledVector(_t.set(0, 0, 1), P.headPush || 0);
     _e.set(-P.headP, P.headY, P.headR, 'YXZ'); bs[B.head].quaternion.setFromEuler(_e);
     // jaw + tongue + nose
-    _e.set(P.jaw * (this.L.jawK || 0.62), 0, 0, 'YXZ'); bs[B.jaw].quaternion.setFromEuler(_e);
+    // (sculpted dogs smile with parted lips)
+    const smile = this.L.sculpt ? 0.06 * clamp01(P.lipUp || 0) * (1 - clamp01((P.jaw || 0) * 2)) : 0;
+    _e.set((P.jaw + smile) * (this.L.jawK || 0.62), 0, 0, 'YXZ'); bs[B.jaw].quaternion.setFromEuler(_e);
     // The tongue lies on the jaw floor and rides with the jaw. It only slides out over the lower lip once the mouth
     // is open enough to let it through (a smile or a barely parted mouth keeps it inside: never poking through the
     // chin), and it only droops once it is past the lip.
@@ -98,7 +100,7 @@ export class Rig {
     // (a frown only droops the corners a little: the lips are split from the jaw there and must stay closed)
     const sR = this.L.sR, lu0 = (P.lipUp || 0), lu = (lu0 < 0 ? lu0 * 0.35 : lu0) - P.jaw * 0.25;
     for (const [s, k] of [[1, 'lipL'], [-1, 'lipR']]) {
-      bs[B[k]].position.copy(rp[B[k]]).add(_t.set(s * (P.lipW || 0) * sR * 0.12, lu * sR * 0.28, -Math.abs(lu) * sR * 0.1 - P.jaw * sR * 0.1));
+      bs[B[k]].position.copy(rp[B[k]]).add(_t.set(s * ((P.lipW || 0) * 0.12 + (this.L.sculpt ? 0.10 * Math.max(0, lu) : 0)) * sR, lu * sR * (this.L.sculpt ? 0.50 : 0.28), -Math.abs(lu) * sR * 0.1 - P.jaw * sR * 0.1));
     }
     // scapulae (gait reach)
     for (const s of ['L', 'R']) {
@@ -127,13 +129,13 @@ export class Rig {
   // Sculpted dogs have real eyelids: shells that turn about the line through the corners of the eye.
   // up 0 open .. 1 shut, down 0 .. 1 raised (a happy squint); returns the two turns in radians
   lidTurn(up, down) {
-    const off = (1 - (this.L.lidOpen ?? 1)) * 0.5, lo = -0.80 + off + 0.60 * clamp01(down), hi = 1.0 - off;
+    const off = (1 - (this.L.lidOpen ?? 1)) * 0.5, lo = -0.80 + off + 0.78 * clamp01(down), hi = 1.0 - off;
     return [hi + (lo - 0.05 - hi) * Math.max(-0.12, Math.min(1, up)) - 1.0, lo + 0.80];
   }
   lidEdge(up, down) { return Math.sin(1.0 + this.lidTurn(up, down)[0]); }
   applyLids(P) {
     for (const [k, E] of this.eyes.entries()) {
-      const [u, d] = this.lidTurn((k ? P.lidUR : P.lidUL) - 0.28 * clamp01(P.browIn), k ? P.lidDR : P.lidDL);
+      const [u, d] = this.lidTurn((k ? P.lidUR : P.lidUL) - 0.14 * clamp01(P.browIn), k ? P.lidDR : P.lidDL);
       _x.fromArray(E.e.x);
       this.bones[E.up].quaternion.setFromAxisAngle(_x, -u); this.bones[E.dn].quaternion.setFromAxisAngle(_x, -d);
       // worried or sad: the lid slopes down toward the outer corner

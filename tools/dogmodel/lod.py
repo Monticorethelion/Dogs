@@ -3,8 +3,9 @@ import heapq
 import numpy as np
 
 
-def simplify(shapes, T, targets, keep=None):
-    """shapes: list of (n,3) positions that must all stay close; targets: descending triangle counts -> list of index arrays"""
+def simplify(shapes, T, targets, keep=None, paint=None):
+    """shapes: list of (n,3) positions that must all stay close; targets: descending triangle counts -> list of index arrays.
+    keep: 0..1, detail worth holding on to; paint: a field (coat markings) whose edges should stay where they are"""
     n = len(shapes[0]); T = [tuple(t) for t in T.tolist()]; keep = np.zeros(n) if keep is None else keep
     Q = np.zeros((len(shapes), n, 4, 4)); TA = np.array(T)
     for s, V in enumerate(shapes):
@@ -26,7 +27,7 @@ def simplify(shapes, T, targets, keep=None):
         e = 0.
         for s in range(len(shapes)):
             h = H[s][b]; e += h @ (Q[s][a] + Q[s][b]) @ h + 2e-7 * ((shapes[s][a] - shapes[s][b]) ** 2).sum()
-        return e * (1 + 40 * keep[a]) + 1e-9 * keep[a]
+        return e * (1 + 40 * keep[a]) + 1e-9 * keep[a] + (2e-7 * (paint[a] - paint[b]) ** 2 if paint is not None else 0.)
     heap = []; ver = [0] * n; alive = np.ones(n, bool)
 
     def push(a):

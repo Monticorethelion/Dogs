@@ -210,6 +210,7 @@ const POSES = {
     for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.03 : 0.12) * c.h; }
     P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
     P.tailSide = 1.3; P.tailUp -= 0.25;
+    if (c.L.sculpt) { P.tailUp = -0.55; P.tailCurl *= 0.45; P.roll += 0.12; }
     P.lidUL = P.lidUR = 1; P.earUp = -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;

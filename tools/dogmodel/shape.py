@@ -9,7 +9,7 @@ JAW_OPEN = .42   # the jaw is sculpted open by this angle, then closed again on 
 
 BASE = dict(
     H=.56, HL=.45, headY=1.17, headZ=.655, skW=.262, skH=.222, skL=.30, dome=0., mL=.45, mW0=.150, mW1=.100, mD=.104, mTop=-.035, noseS=1.,
-    brow=.062, cheek=1., lip=1., stop=1., eyeX=.138, eyeY=.040, eyeZ=.172, eyeR=.056, eyeSlant=.12, eyeOpen=1., jawD=1.,
+    brow=.062, cheek=1., lip=1., stop=1., eyeX=.124, eyeY=.040, eyeZ=.172, eyeR=.056, eyeSlant=.12, eyeOpen=1., jawD=1.,
     neck0=.165, neck1=.128, neckF=.92, chestW=.165, brisket=.485, BL=1.0, loinW=.128, loinD=.142, tuck=.655, rumpW=.142, rumpD=.150, croup=.035,
     belly=0., legF=1., legH=1., paw=1., stance=.122, stanceH=.118, elbow=.50, thigh=1., hockY=.265, toes=1.,
     ruff=0., ruffLow=0., britch=0., cheekFur=0., bodyFur=0., legFur=0., throat=0.,
@@ -21,14 +21,14 @@ BASE = dict(
 BREEDS = {
     'neutral': {'adult': {}},
     'husky': {
-        'adult': dict(H=.55, HL=.535, headY=1.165, headZ=.655, skW=.268, skH=.222, mL=.395, mW0=.146, mW1=.092, mD=.098, eyeSlant=.08, eyeR=.063, eyeOpen=.92,
+        'adult': dict(H=.55, HL=.555, headY=1.135, headZ=.655, skW=.268, skH=.222, mL=.360, mW0=.150, mW1=.092, mD=.098, eyeSlant=.08, eyeR=.063, eyeOpen=.92,
                       BL=1.04, neck0=.185, neck1=.150, chestW=.202, brisket=.420, elbow=.455, loinW=.140, tuck=.61, rumpW=.152, ruff=1., ruffLow=.6, britch=1., cheekFur=1., bodyFur=.016, legFur=.4,
                       legF=1.34, legH=1.30, paw=1.26, ear='prick', earL=.31, earW=.26, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70),
     },
     'lab': {
-        'adult': dict(H=.575, HL=.56, headY=1.195, headZ=.635, skW=.284, skH=.218, mL=.395, mW0=.168, mW1=.126, mD=.116, stop=1.05, brow=.066, lip=1.2, eyeSlant=-.06, eyeR=.064, eyeOpen=.98,
-                      BL=1.05, neck0=.200, neck1=.156, chestW=.206, brisket=.415, elbow=.45, loinW=.158, loinD=.155, tuck=.575, rumpW=.166, legF=1.42, legH=1.36, paw=1.28,
-                      ear='flop', earL=.46, earW=.34, earX=.185, earY=.140, earZ=-.040, noseS=1.18, tail='otter', tailL=.62, tailR0=.088, tailR1=.034, tailFluff=.22, cheek=1.05),
+        'adult': dict(H=.575, HL=.60, headY=1.145, headZ=.635, skW=.284, skH=.218, mL=.395, mW0=.168, mW1=.126, mD=.116, stop=1.05, brow=.066, lip=1.2, eyeSlant=-.06, eyeR=.064, eyeOpen=.98,
+                      BL=1.05, neck0=.200, neck1=.152, stance=.134, chestW=.228, brisket=.415, elbow=.45, loinW=.158, loinD=.155, tuck=.575, rumpW=.166, legF=1.42, legH=1.36, paw=1.28,
+                      ear='flop', earL=.50, earW=.35, earX=.185, earY=.140, earZ=-.040, noseS=1.18, tail='otter', tailL=.62, tailR0=.088, tailR1=.034, tailFluff=.22, cheek=1.05),
     },
 }
 
@@ -47,7 +47,7 @@ def age_of(P, age):
     m = lambda k, f: P[k] * f
     if age == 'puppy':
         return dict(H=m('H', .505), HL=.95, headY=1.13, headZ=.52, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .56, mW0=m('mW0', 1.06), mW1=m('mW1', 1.04), mD=m('mD', .98),
-                    mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.146, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.16), eyeOpen=1.08, eyeSlant=P['eyeSlant'] - .16, noseS=.95,
+                    mTop=-.055, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.16), eyeOpen=1.08, eyeSlant=P['eyeSlant'] - .16, noseS=.95,
                     neck0=.215, neck1=.200, chestW=.245, brisket=.335, BL=.84, loinW=.215, loinD=.195, tuck=.42, rumpW=.205, rumpD=.190, belly=1., elbow=.375, stance=.150, stanceH=.140,
                     legF=m('legF', 1.42), legH=m('legH', 1.32), paw=m('paw', 1.48), thigh=1.12, hockY=.215, cheek=1.0,
                     earL=m('earL', .76 if P['ear'] == 'prick' else .92), earW=m('earW', .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] == 'prick' else .9), tailL=m('tailL', .72), tailR0=m('tailR0', 1.2), tailR1=m('tailR1', 1.15),
@@ -230,13 +230,13 @@ def _head(S, P, L):
     def op(p):
         q = np.asarray(p, float) - J
         return J + A([q[0], q[1] * c - q[2] * s, q[1] * s + q[2] * c])
-    jw0, jw1, jd = w0 * .58, w1 * .50, .038 * P['jawD']
-    yj0, yj1 = yb0 + sml * 1.1 - d * 1.86, yb1 - d * 1.72
+    jw0, jw1, jd = w0 * .58, w1 * .66, .033 * P['jawD']
+    yj0, yj1 = yb0 + sml * 1.1 - d * 1.86, yb1 - d * 1.62
     L['op'], L['chin'] = op, hp(0, yj1 - jd * .6, z(.66))
     jb = ('jaw',)
-    S.cap(op(hp(jw0 * .95, yj0 + .012, z(-.42))), op(hp(jw1 * .46, yj1, z(.70))), jd * 1.12 * HL, jd * .92 * HL, k=.035 * K, tag='chin', bones=('head', 'jaw'), t=(-.35, .15), group='jaw', sym=True)
+    S.cap(op(hp(jw0 * .95, yj0 + .012, z(-.42))), op(hp(jw1 * .58, yj1, z(.70))), jd * 1.12 * HL, jd * .92 * HL, k=.035 * K, tag='chin', bones=('head', 'jaw'), t=(-.35, .15), group='jaw', sym=True)
     S.cap(op(hp(0, yj0 - .010, z(-.30))), op(hp(0, yj1 - .006, z(.72))), jw0 * .72 * HL, jd * .92 * HL, k=.03 * K, tag='chin', bones=('head', 'jaw'), t=(-.35, .15), group='jaw', sq=(0, 1, 0), f=.72)
-    S.ell(op(hp(0, yj1 + .002, z(.79))), h(jw1 * .78, jd * .92, .045), k=.03 * K, tag='chin', bones=jb, group='jaw')
+    S.ell(op(hp(0, yj1 + .002, z(.76))), h(jw1 * .98, jd * .86, .050), k=.03 * K, tag='chin', bones=jb, group='jaw')
     # the floor of the mouth, between the lower gums
     S.cap(op(hp(0, yj0 + .055, z(-.05))), op(hp(0, yj1 + .050, z(.55))), jw0 * .62 * HL, jw1 * .62 * HL, k=.008 * K, tag='gum', bones=jb, group='jaw', sub=True, sq=(0, 1, 0), f=.62)
 

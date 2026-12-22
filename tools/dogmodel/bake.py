@@ -10,6 +10,7 @@ AGES = ['puppy', 'young', 'adult', 'senior']
 MASKS = ['nose', 'gum', 'lip', 'rim', 'pad', 'inner', 'tongue', 'tooth', 'claw', 'light', 'dark']
 TAGMAP = dict(ribs='chest', back='waist', rump='rump', waist='waist', brisket='brisket', shoulder='shoulder', legF='legF', legH='legH', paw='paw', thigh='thigh', feather='feather', neck='neck', ruff='ruff',
               head='head', brow='head', socket='head', cheek='cheek', muzzle='muzzle', lip='muzzle', nose='nose', nostril='nose', chin='chin', gum='gum')
+tg0 = lambda q: q['tag'] in ('ear', 'tail')
 TAGS = ['body', 'rump', 'waist', 'chest', 'brisket', 'neck', 'ruff', 'head', 'cheek', 'muzzle', 'shoulder', 'legF', 'paw', 'feather', 'thigh', 'legH', 'chin', 'nose', 'gum']
 E2 = lambda a: np.round(np.asarray(a, float), 5).tolist()
 
@@ -34,10 +35,11 @@ def one(breed, age, V, T, A, src):
     pat = coat.patterns(S, P, L, pc, n, tag, head)
     ln, cb = coat.fur(P, L, pc, n, tag, head, m)
     R = dict(p=[pc], n=[n], W=[W], ao=[ao], ln=[ln], cb=[cb], mask=[pat['mask']], tag=[np.array([TAGS.index(TAGMAP[t]) for t in tag])], M={k: [m.get(k, pat.get(k, np.zeros(len(pc))))] for k in MASKS})
+    L['smile'] = smile_line(P, L, T, pc, wj, tag)
     tris = [T]; base = len(pc); groups = {'body': [0, len(T)]}
     for q in parts.all_parts(P, L):
         v = q['v']; f = q['q']; t = np.concatenate([f[:, [0, 1, 2]], f[f[:, 2] != f[:, 3]][:, [0, 2, 3]]]); k = len(v)
-        n = master.normals(v, t); w = np.zeros((k, len(names)))
+        n = master.normals(v, t); n[-1] = coat.unit(v[-1] - v[-15:-1].mean(0)) if tg0(q) else n[-1]; w = np.zeros((k, len(names)))
         for b, x in q['w'].items(): w[:, names.index(b)] = x
         mm = {a: np.zeros(k) for a in MASKS}; tg = q['tag']; z = np.zeros(k); pt = dict(mask=z, light=z, dark=z); lf, cd = z, np.tile([0., 0, -1], (k, 1)); o = np.ones(k)
         if tg == 'tail':
@@ -46,7 +48,7 @@ def one(breed, age, V, T, A, src):
         elif tg == 'ear':
             pt = coat.patterns(S, P, L, v, n, None, z, 'ear'); mm['inner'] = q['inner']; lf, cd = coat.fur(P, L, v, n, None, z, {}, 'ear', q['along'], q['dir']); lf = lf * (1 - .8 * q['inner'])
             o = np.clip(.66 + .34 * coat.sm(0, .3, q['along']) - .25 * q['inner'] * coat.sm(.7, .0, q['along']), 0, 1)
-        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .003) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, 1.); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k)); pt['mask'] = pt['mask'] * (tg == 'lidD'); pt['light'] = np.maximum(pt['light'], .35 * (tg == 'lidU')); pt['dark'] = pt['dark'] * 0
+        elif tg[:3] == 'lid': mm['rim'] = q['rim']; lf = np.full(k, .0042) * (1 - q['rim']); cd = np.tile([0., .3, -1], (k, 1)); o = np.full(k, 1.); s = 1 if q['side'] == 'L' else -1; pt = coat.patterns(S, P, L, v, n, np.full(k, 'head'), np.ones(k)); pt['mask'] = pt['mask'] * (tg == 'lidD'); pt['light'] = np.maximum(pt['light'], .35 * (tg == 'lidU')); pt['dark'] = pt['dark'] * 0
         elif tg in mm: mm[tg][:] = 1
         if tg == 'tongue': o = .55 + .45 * coat.sm(.1, .6, q['along'])
         if tg == 'tooth': o = np.full(k, .85)
@@ -62,6 +64,19 @@ def one(breed, age, V, T, A, src):
     return R
 
 
+def smile_line(P, L, T, p, wj, tag):
+    """the lower edge of the upper lip, seen from the side: from the corner of the mouth (zc, yc) forward to zf, y = yc + a t + b t^2"""
+    e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); e = p[e[(wj[e[:, 0]] - .5) * (wj[e[:, 1]] - .5) < 0]].mean(1)
+    e = e[np.abs(e[:, 0]) > .35 * P['mW0'] * P['HL']]; zc, yc = e[np.argsort(-e[:, 2])[:6]][:, [2, 1]].mean(0)
+    u = (wj < .3) & (tag == 'lip') & (np.abs(p[:, 0]) > .3 * P['mW1'] * P['HL']); zf = p[u, 2].max() - .03 * P['HL']
+    b = np.linspace(zc, zf, 8); t = [0.]; y = [0.]
+    for z0, z1 in zip(b[1:-1], b[2:]):
+        k = u & (p[:, 2] >= z0) & (p[:, 2] < z1)
+        if k.any(): t.append(((z0 + z1) / 2 - zc) / (zf - zc)); y.append(np.sort(p[k, 1])[:3].mean() - yc)
+    t, y = np.array(t), np.array(y); q = np.linalg.lstsq(np.stack([t, t * t], 1), y, rcond=None)[0]
+    return [zc, yc, zf, *q]
+
+
 def layout(P, L, S, R, names):
     """named measures the rig, the poses, the accessories and the collision use (withers units)"""
     hp, HL = L['hp'], P['HL']; e = eye_frame(P, L); z = lambda t: L['zs'] + (P['mL'] - .035) * t
@@ -75,7 +90,7 @@ def layout(P, L, S, R, names):
                 N0=E2(L['N0']), N1=E2(L['N1']), nDir=E2(nD), Hc=E2(hp(0, 0, -.03)), hR=E2(P['skW'] * HL), Mb=E2(hp(0, P['mTop'] - P['mD'], z(0))), Mt=E2(hp(0, P['mTop'] - .03 - P['mD'], z(.9))), sR=E2((P['mW0'] + P['mW1']) / 2 * HL),
                 J=E2(L['J']), chin=E2(L['chin']), chinR=E2([P['mW1'] * .6 * HL, .05 * HL, .05 * HL]), noseTip=E2(L['nose'] + [0, 0, .035 * HL]), headTop=E2(ray(hp(0, 0, -.03), [0, 1, 0], .6)), chestFront=E2(ray([0, L['cy'], L['zF']], [0, 0, 1], .6)),
                 collar=dict(c=E2(c), axis=E2(nD), front=E2(fr), r=E2(max(rs)), ravg=E2(np.mean(rs))), Tb=E2(L['Tb']), tLen=P['tailL'], tailRad=E2(L['tailRad']),
-                tongue=dict(tl=E2(T['len']), tw=E2(T['w']), tt=E2(T['t'])), ears=E2(L['earPts']), eye=dict(c=E2(e['c']), r=E2(e['r']), M=E2(e['M']), open=P['eyeOpen']), phil=E2([.0075 * HL, hp(0, P['mTop'] - .030 - P['mD'] * 1.72, 0)[1], L['nose'][1] - .012 * HL, hp(0, 0, z(.85) + .050)[2]]), legR=E2(.048 * P['legF']), paw=E2(L['pw']), rest={b[0]: E2(b[2]) for b in R['sk']})
+                tongue=dict(tl=E2(T['len']), tw=E2(T['w']), tt=E2(T['t'])), ears=E2(L['earPts']), eye=dict(c=E2(e['c']), r=E2(e['r']), M=E2(e['M']), open=P['eyeOpen']), phil=E2([.0075 * HL, hp(0, P['mTop'] - .030 - P['mD'] * 1.72, 0)[1], L['nose'][1] - .012 * HL, hp(0, 0, z(.85) + .050)[2]]), smile=E2(L['smile']), nose=E2([L['nose'][1], L['nose'][2] - .034 * HL, HL * P['noseS']]), legR=E2(.048 * P['legF']), paw=E2(L['pw']), rest={b[0]: E2(b[2]) for b in R['sk']})
 
 
 def _exit(S, o, d, far):
@@ -89,7 +104,8 @@ def pack(breed, G):
     o = np.argsort(-W, axis=1)[:, :4]; w = np.take_along_axis(W, o, 1); w[w < .02] = 0; w /= w.sum(1, keepdims=True)
     wi = np.round(w * 255).astype(int); wi[:, 0] += 255 - wi.sum(1); o = np.where(wi > 0, o, 0)
     A2, A0 = G[2]['p'], G[0]['p']; face = np.maximum.reduce([R0['M'][k] for k in ('nose', 'gum', 'lip', 'rim', 'tongue')])
-    L1, L2 = lod.simplify([A2, A0], R0['T'], [5200, 2300], face)
+    pt = R0['mask'] * (1 + 2 * np.isin(R0['tag'], [TAGS.index(t) for t in ('head', 'cheek', 'muzzle')])); spots = 3 * np.clip(1 - 2.2 * abs(R0['mask'] - .5), 0, 1) * (pt > R0['mask'])
+    L1, L2 = lod.simplify([A2, A0], R0['T'], [5200, 2300], np.maximum(face, spots), pt)
     arrays = [('index', R0['T'].astype('<u2')), ('index1', L1.astype('<u2')), ('index2', L2.astype('<u2')), ('skinIndex', o.astype('u1')), ('skinWeight', wi.astype('u1')), ('tag', R0['tag'].astype('u1'))]
     lo = min(g['p'].min() for g in G); hi = max(g['p'].max() for g in G); mid, half = (lo + hi) / 2, (hi - lo) / 2
     u8 = lambda a: np.round(np.clip(a, 0, 1) * 255).astype('u1'); i8 = lambda a: np.round(np.clip(a, -1, 1) * 127).astype('i1')

@@ -57,12 +57,13 @@ export const newdogs = {
     this.applyPose();
     if (aim) this.aim();
   },
-  aim() { const s = this.s, h = Math.max(...s.dogs.map(d => d.height)); s.rig.focus({ target: [0, h * 0.60, h * 0.1], yaw: 0.25, pitch: 0.16, dist: h * (s.trio ? 8.2 : 5.6) * (AGES[s.age][1] < 6 ? 1.25 : 1) }, 0); s.rig.snap(); s.face = false; },
+  aim() { const s = this.s, h = Math.max(...s.dogs.map(d => d.height)); s.rig.focus({ target: [0, h * 0.60, h * 0.1], yaw: 0.25, pitch: 0.16, dist: h * (s.trio ? 8.2 : 6.1) * (AGES[s.age][1] < 6 ? 1.25 : 1) }, 0); s.rig.snap(); s.face = false; for (const d of s.dogs) d.root.visible = true; },
   // close-up on the new dog's face and back again
   toggleFace() {
     const s = this.s; if (s.face) return this.aim();
+    if (!s.trio) s.dogs[0].root.visible = false;
     const d = s.dogs[s.dogs.length > 2 ? 0 : 1], a = d.anchor('head', new THREE.Vector3()), b = d.anchor('nose', new THREE.Vector3());
-    s.rig.focus({ target: [(a.x + b.x) / 2, (a.y + b.y) / 2 - d.height * 0.05, (a.z + b.z) / 2], yaw: 0.35, pitch: 0.08, dist: d.height * 2 }, 0.6); s.face = true;
+    s.rig.focus({ target: [(a.x + b.x) / 2, (a.y + b.y) / 2 - d.height * 0.2, (a.z + b.z) / 2], yaw: 0.35, pitch: 0.08, dist: d.height * 2 }, 0.6); s.face = true;
   },
   applyPose() { const s = this.s; for (const d of s.dogs) { d.setAction(POSES[s.pose][1]); d.setExpression(MOODS[s.mood][1]); d.setPanting(s.mood === 2 ? 0.8 : 0); } },
 

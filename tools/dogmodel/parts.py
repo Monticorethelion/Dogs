@@ -59,7 +59,7 @@ def ear(P, L):
         T = np.gradient(c, axis=0)
         face = unit(np.cross(T, [0, 0, 1.])); face = face * np.sign((face * [1, .8, 0]).sum(1, keepdims=True) + 1e-9)   # the outer face
         face = unit(face + [0, 0, .42])
-        x_ = np.clip((v - .56) / .44, 0, 1); prof = np.where(v < .56, .20 + .80 * np.sin(v / .56 * np.pi / 2) ** 1.35, np.maximum(1 - x_ ** 1.75, 0) ** .72)
+        x_ = np.clip((v - .48) / .52, 0, 1); prof = np.where(v < .48, .22 + .78 * np.sin(v / .48 * np.pi / 2) ** 1.3, np.maximum(1 - x_ ** 1.45, 0) ** .80)
         cup = -.26 * np.ones(nv)
     T = unit(np.gradient(c, axis=0))
     side = unit(np.cross(T, face)); face = np.cross(side, T)
@@ -107,8 +107,8 @@ def lids(P, L):
                 x = 1.16 * np.sin(u * np.pi / 2); y = up * (1.20 if up > 0 else 1.12) * np.cos(u * np.pi / 2) + up * .02
                 t = np.linspace(2.4, -.6, 90); at = lambda z: e['c'] + (np.stack([x, y, 0 * x + z], 1) @ M.T) * r
                 f = np.array([S.eval(at(z)) for z in t]); z = np.array([t[np.flatnonzero(f[:, i] < 0)[0]] if (f[:, i] < 0).any() else .3 for i in range(nu)])
-                rows.append(e['c'] + (np.stack([x, y, z + .02], 1) @ M.T) * r)
-            else: rows.append(e['c'] + (d @ M.T) * r * rad[k])
+                rows.append(e['c'] + (np.stack([x, y, z - .012 - .30 * np.abs(u) ** 3], 1) @ M.T) * r)
+            else: rows.append(e['c'] + (d @ M.T) * r * (1 + (rad[k] - 1) * (1 - u ** 6) - .07 * u ** 6 * (k > 1))[:, None])    # (tucked in at both corners)
         R = np.array(rows)
         v, q = tube(R, wrap=False)
         if (orient(v, q[12:48], np.tile(e['c'], (len(v), 1))) != q[12:48]).any(): q = q[:, ::-1]      # (judged on the lid itself: the rest is folded away)
