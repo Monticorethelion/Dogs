@@ -61,12 +61,13 @@ perch, and the dog in the rug preview is small. The mouth on dark muzzles looks 
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
 
-**New dogs' poses (Dec 23):** lying and sleeping were rebuilt after Monti's photos of real dogs. Two critics who saw the photos gave
-them 7 and 7, and the dogs from before all pose work 3.5 and 3 (pass mark 8, not reached). Chins were lowered after that, not rescored.
-Still marked down: the knee makes a pointed ridge seen from behind (retriever, corgi, mixed breed, pug), little of the lower hind leg
-shows on the fluffier breeds, the dachshund's ears spread like wings asleep, and rumps a little high asleep on corgi and pug.
-`posecheck.mjs` lists 57 of 1,920 looks: parts of a leg dipping into the floor for a moment while rolling over, wide hips at seven months
-(up to 1.7 times the chest; dachshund most), and the poodle's topknot belly up. The other poses were last scored one round
+**New dogs' poses (Dec 23):** lying and sleeping were rebuilt after Monti's photos of real dogs, then again after Monti's pinned comments
+(knees, haunches, shoulder bump, chin on a paw). Two blind critics gave the last version 5.5 and 6, and the one before 3.5 and 4 (pass mark 8, not
+reached); these critics were stricter than the two before, who had given that earlier version 7. Hovering heads were lowered after that, not rescored.
+Still marked down: the front leg under the chin bends like a tube, with no clear elbow or wrist; the back of the rump is cut off
+straight on corgi and pug; the pug puppy's big head still presses into its leg; the dachshund's ears lie stiff; the pug's tail stands up asleep.
+`posecheck.mjs` lists 64 of 1,920 looks: chins pressing a little into the front leg asleep, parts of a leg dipping into the floor for a moment while
+rolling over, wide hips at seven months when sitting (up to 1.75 times the chest; dachshund most), and the poodle's topknot belly up. The other poses were last scored one round
 earlier: belly up 7 against 4, begging 7 against 3, trotting 7 against 5. Still marked down there: a stiff back when begging, and the same leg layout
 belly up on every breed.
 

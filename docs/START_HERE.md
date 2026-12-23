@@ -37,8 +37,10 @@ art, music or look.
 - **New dogs' poses (Dec 23, waiting for Monti's OK to merge):** Monti's phone check found wide back ends when lying down, badly bent
   legs belly up, and parts that went missing. Lying, sleeping, belly up, begging and every lifted paw were redone for all ten breeds.
   Before merging, Monti sent photos of real dogs ("Hind legs tucked in tight to the body"), so lying and sleeping were rebuilt after them:
-  level back, thighs upright against the flank, head between the paws asleep. Two critics with the photos gave 7 (3.5 and 3 for the
-  dogs on the phone; pass mark 8, not reached).
+  level back, thighs upright against the flank, head between the paws asleep. Monti then marked up the pictures (sharp knees, a square
+  dachshund, a bump on sleeping backs, and the earlier front legs asleep were nicer), so a third pass rounded the knees, slimmed the
+  haunches, took the bump out and laid the sleeping chin on top of a paw. Two new critics gave that 5.5 and 6 (3.5 and 4 for the version
+  before; pass mark 8, not reached).
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Earlier:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A
