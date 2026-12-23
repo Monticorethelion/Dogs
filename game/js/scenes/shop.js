@@ -263,6 +263,7 @@ export const shop = {
     const cw = (W - 24) / 3;
     for (const r of rows) {
       const rh = this.rowH(r);
+      const top = y; if (!this.detail && r.type === 'items') r.ids.forEach((id, i) => ui.zone('item_' + id, 12 + i * cw, y, cw, rh, `${ITEMS[id].name}, ${mode === 'store' ? priceOf(st, id, game.now()) + ' coins' : 'you have ' + ownedCount(st, id)}`, () => this.openDetail(id), undefined, () => this.scrollTo(top, rh)));
       if (y + rh < area.y0 - 10 || y > area.y1 + 10) { y += rh; continue; }
       if (r.type === 'tier') {
         const open = (st.pawPoints || 0) >= r.unlock;
@@ -280,13 +281,17 @@ export const shop = {
         const cx = 12 + i * cw, cell = { x: cx, y, w: cw, h: rh, id };
         this.cells.push(cell);
         this.drawCell(ctx, cell, mode, t);
-        if (!this.detail) ui.zone('item_' + id, cell.x, cell.y, cw, rh, `${ITEMS[id].name}, ${mode === 'store' ? priceOf(st, id, game.now()) + ' coins' : 'you have ' + ownedCount(st, id)}`, () => this.openDetail(id));
       });
       y += rh;
     }
     if (!rows.length) text(ctx, mode === 'bag' ? 'Nothing here yet!' : 'Nothing on this shelf.', W / 2, area.y0 + 80, { size: 22, color: INK });
     ctx.restore();
     this.scrollbar(ctx, area);
+  },
+  // Bring a row (y, h as last drawn) into view: the keyboard or a screen reader moved to it.
+  scrollTo(y, h) {
+    const a = this.listArea(), d = y < a.y0 ? y - a.y0 - 8 : y + h > a.y1 ? y + h + 8 - a.y1 : 0;
+    if (d) { this.scroll = Math.max(0, Math.min(this.maxScroll, this.scroll + d)); this.scrollV = 0; }
   },
   scrollbar(ctx, area) {
     if (this.maxScroll <= 0) return;
@@ -697,18 +702,17 @@ export const shop = {
       y += extra;
     }
     for (const id of ids) {
+      const r = { x: W - 150, y: y + 16, w: 122, h: 54 }, ok = canSell(st, id); this.sellCells.push({ ...r, id, ok });
       if (y + rh >= area.y0 && y <= area.y1) {
-        const it = ITEMS[id], n = st.inventory[id], v = sellValue(id), ok = canSell(st, id);
+        const it = ITEMS[id], n = st.inventory[id], v = sellValue(id);
         ctx.fillStyle = PAL.shadow; roundRect(ctx, 14, y + 5, W - 28, rh - 10, 18); ctx.fill();
         ctx.fillStyle = PAL.cream; roundRect(ctx, 14, y, W - 28, rh - 10, 18); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
         ctx.fillStyle = '#fff'; ell(ctx, 60, y + 43, 34, 34); ctx.fill();
         drawItemArt(ctx, id, 60, y + 42, 62, { t, bob: false });
         text(ctx, it.name, 106, y + 28, { size: 20, align: 'left', maxWidth: 220 });
         text(ctx, `x${n}  ·  ${it.kind === 'found' ? 'walk find' : it.rare ? 'keepsake: finds\u2019 worth' : 'half of ' + it.price}`, 106, y + 58, { size: 15, align: 'left', color: 'rgba(59,42,34,0.7)', maxWidth: 220 });
-        const r = { x: W - 150, y: y + 16, w: 122, h: 54 };
         if (ok) { fakeButton(ctx, r, `+${v}`, { color: '#e2a33b', textColor: PAL.ink, size: 22, down: this.pressSell === id }); icon(ctx, 'coin', r.x + 24, r.y + 27, 22); }
         else { ctx.fillStyle = '#eee3d6'; roundRect(ctx, r.x, r.y, r.w, r.h, 14); ctx.fill(); text(ctx, inUse(st, id) ? 'In use' : '-', r.x + r.w / 2, r.y + r.h / 2, { size: 17, color: 'rgba(59,42,34,0.6)' }); }
-        this.sellCells.push({ ...r, id, ok });
       }
       y += rh;
     }
@@ -819,7 +823,7 @@ export const shop = {
     const nm = id => ITEMS[id].name;
     for (const c of this.sellCells || []) {
       const what = c.all ? 'Sell all finds' : c.swap ? (c.owned ? `${nm(c.swap)}, yours` : `Swap for ${nm(c.swap)}`) : c.find ? nm(c.find) : c.card ? `Look at ${nm(c.card)}` : c.id ? `Sell ${nm(c.id)}` : null;
-      if (what) ui.zone(['sell', c.swap ? 'swap' : c.card ? 'card' : c.find ? 'find' + Math.round(c.y) : 'one', c.swap || c.find || c.card || c.id || 'all'].join('_'), c.x, c.y, c.w, c.h, what, () => c.card ? this.openDetail(c.card) : this.tapSell({ x: c.x + c.w / 2, y: c.y + c.h / 2 }));
+      if (what) ui.zone(['sell', c.swap ? 'swap' : c.card ? 'card' : c.find ? 'find' + Math.round(c.y + this.scroll) : 'one', c.swap || c.find || c.card || c.id || 'all'].join('_'), c.x, c.y, c.w, c.h, what, () => c.card ? this.openDetail(c.card) : this.tapSell({ x: c.x + c.w / 2, y: c.y + c.h / 2 }), undefined, () => this.scrollTo(c.y - 16, c.h + 42));
     }
   },
   tapSell(p) {

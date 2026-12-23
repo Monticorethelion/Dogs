@@ -70,17 +70,19 @@ export function initA11y(canvas) {
     const tab = b => /^nav_/.test(b.id); // the tab bar comes last, after everything on the page
     const btns = ui.buttons.slice(from.b);
     for (const b of [...btns.filter(b => !tab(b)), ...ui.zones.slice(from.z), ...btns.filter(tab)]) {
-      if (/_track$|^detail_/.test(b.id) || seen.has(b.id) || b.y > H || b.y + b.h < 0) continue; // (volume tracks have − and + buttons; detail_* only catch stray taps)
+      if (/_track$|^detail_/.test(b.id) || seen.has(b.id) || !b.show && (b.y > H || b.y + b.h < 0)) continue; // (volume tracks have − and + buttons; detail_* only catch stray taps)
       seen.add(b.id);
       let el = els.get(b.id);
       if (!el) {
         el = document.createElement('button'); el.type = 'button'; el._id = b.id; els.set(b.id, el);
         el.addEventListener('click', () => { ui.assist = true; ui.press(b.id); });
+        el.addEventListener('focus', () => { const z = ui.zones.find(z => z.id === b.id); if (z && z.show) z.show(); });
       }
       if (at.nextSibling !== el) { const f = document.activeElement === el; box.insertBefore(el, at.nextSibling); if (f) el.focus(); }
       at = el;
       const label = nameOf(b); if (el.textContent !== label) el.textContent = label;
-      const css = `left:${Math.round(game.offX + b.x * s)}px;top:${Math.round(game.offY + b.y * s)}px;width:${Math.round(b.w * s)}px;height:${Math.round(b.h * s)}px`;
+      const y = b.show ? Math.max(0, Math.min(H - b.h, b.y)) : b.y; // (scrolled out of sight: waits at the edge of the screen)
+      const css = `left:${Math.round(game.offX + b.x * s)}px;top:${Math.round(game.offY + y * s)}px;width:${Math.round(b.w * s)}px;height:${Math.round(b.h * s)}px`;
       if (el._css !== css) { el._css = css; el.style.cssText = css; }
       if (el._on !== b.on) { el._on = b.on; if (b.on == null) el.removeAttribute('aria-pressed'); else el.setAttribute('aria-pressed', String(!!b.on)); }
       if (el._off !== !!b.disabled) { el._off = !!b.disabled; el.setAttribute('aria-disabled', String(el._off)); }
