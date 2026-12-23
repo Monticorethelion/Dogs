@@ -85,6 +85,17 @@ export function bodyPush(x, z, heading, len, { skip = null, extra = null } = {})
   }
   return { x: px, z: pz };
 }
+// The muzzle reaches past those circles and turns with the head: how far to move a nose at x, z so that it is out of
+// the walls and of furniture as tall as a face.
+export function noseOut(x, z, len, skip = null) {
+  const r = 0.05 * len; let px = Math.max(-HX + r, Math.min(HX - r, x)) - x, pz = Math.max(-HZ + r, Math.min(HZ - r, z)) - z;
+  for (const f of furniture()) {
+    if (f.h <= 0.4 || (skip && skip.includes(f.k))) continue;
+    const dx = x - f.x, dz = z - f.z, d = Math.hypot(dx, dz) || 1e-4, deep = f.r + r - d;
+    if (deep > 0) { px += dx / d * deep; pz += dz / d * deep; }
+  }
+  return { x: px, z: pz };
+}
 // The nearest place to x, z where a dog this long can stand and turn round without touching anything.
 export function standSpot(x, z, len, { skip = null, extra = null } = {}) {
   const pad = len * 0.5 + 0.03, list = extra ? solids().concat(extra) : solids();

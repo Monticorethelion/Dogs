@@ -5,7 +5,11 @@ These are ideas, open questions and unbuilt plans. Nothing here is decided until
 
 ## Open questions for Monti
 
-None right now. The four questions from the Dec 19 cleanup (fix order, room camera, the auto-walk phone check and
+- **A simpler Contests page (Remorce's PR 29)?** Words replace the entry dots, the skill icons and the row of five class
+  circles. It needs two changes first: its cards refitted to the new Contests page, and the lawn carried on below the
+  dogs (the page shows pale blue there).
+
+The four questions from the Dec 19 cleanup (fix order, room camera, the auto-walk phone check and
 the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
 
 ## Waiting to be done
@@ -14,13 +18,15 @@ the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
   change repo settings, so Monti switches it in GitHub's settings. Until then it's the old 2D branch
   `claude/project-thread-jrjd50`.
 
-- **New dog models (phone check first).** The husky and retriever are on the test screen. Waiting on Monti: the look,
-  the frame rate with three dogs, and a yes for the other eight breeds. Only then do the new dogs replace today's in the
-  game, which would also settle the parked boxy mouths.
+- **New dog models (phone check).** They are in the whole game since Dec 23. Waiting on Monti: a look on a phone, at the
+  shapes, the things dogs wear and the frame rate with several dogs.
+- **Open question for Monti: remove the comparison screen and the old dog models?** They stay until Monti is happy with
+  the new ones. The old models are also the fallback when a model file fails to load.
 
 ## Fix list still open (from Monti's Dec 5 list)
 
-- Boxy open mouths (yawn, bark): parked by Monti on Dec 6 "as a smaller fix for later".
+- Boxy open mouths (yawn, bark): parked by Monti on Dec 6 "as a smaller fix for later". The new dogs (Dec 23) have
+  new mouths, so Monti may want to close this.
 
 Done on Dec 22: bigger room (PR 11), dog vs furniture collisions (PR 12) and smoother animation (PR 14). Monti's
 phone checks of all three are pending.
@@ -58,6 +64,26 @@ The last cuddle and the foster cards scored below their 2D versions. Knit patter
 perch, and the dog in the rug preview is small. The mouth on dark muzzles looks like a thin red line. The title
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
+
+**New dogs in the whole game (Dec 23, critic 7.5 for the dogs, 7 for worn items, 6 for consistency; the old game got 4, 3
+and 4):** hats, the leash clip, muddy feet and knit hems were fixed after that score. Still open: small drawn portraits (the
+dog chips at the top, the gallery) keep the old look; the far ear can look like a thin spike; the chin covers neckwear in some
+foster cards; the husky shows thin dark slivers beside the muzzle and at the ears from some angles; the moon charm hangs at
+the bandana's edge; tangles float for a moment when the dog moves its head; the dachshund's ears are large.
+
+**New dog models, chest, front and side shapes (Dec 23, six critic rounds):** the bump in front is gone. The last critic gave
+6.4 for the side and 6.1 for the front, against 4.9 and 4.2 for the shapes before (pass mark 8, not reached): husky, mixed
+breed and beagle 7 from the side, pug 5.5. It gave the dachshund 5; its chest, and the corgi's, were rebuilt after that round
+and not rescored. Still marked down: heads carried a little too far forward, a thick back of the neck, boxy rumps with pointed
+hocks, front legs like columns, a narrow poodle, and old dogs that differ from adults mostly in face and tail.
+
+**New dog models, the other eight breeds (Dec 22, three critic rounds, new against today's):** the averages were 6.2 against
+3.6, 6.3 against 3.4 and 6.4 against 3.4 (pass mark 8, not reached). Last round: beagle 7.5, poodle 7, shiba 7, mixed breed
+6.5, sheepdog 6.5, corgi 6, pug 5.5, dachshund 5. After that round the sleeping pose, shut eyes, the dachshund's ears and
+gallop, and the pug's tail were changed; none of that was rescored. Still marked down: a visible line where the thigh meets
+the ribs when lying down, a narrow lower jaw when happy, thin far ears on corgi and shiba puppies, the beagle's zigzag
+saddle edge, a bright white patch behind the sheepdog's elbow when running, the back of its sleeping ear, and frayed fur
+edges in close-ups of the poodle and sheepdog.
 
 **New dog models, side profiles (Dec 22, PR 21, last critic 7 against 5.5 for the second pass; pass mark 8):** the hump and
 the square puppies are fixed. By group: retriever puppy 7.5, husky puppy, adults of both breeds and moving poses 7, resting

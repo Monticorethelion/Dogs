@@ -28,7 +28,7 @@ import { gfx, THREE } from '../gfx/gfx.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { ACTIONS } from '../dog3d/dog3d.js';
 import { buildRoom } from '../room3d/room.js';
-import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, nearestFree, standSpot, bodyPush, furniture, onStage } from '../room3d/layout.js';
+import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, nearestFree, standSpot, bodyPush, noseOut, furniture, onStage } from '../room3d/layout.js';
 import { Actor3D, solidSkip } from '../room3d/actor3d.js';
 import { poopMesh, animatePoop, glowSprite, ringMesh, gloomMesh } from '../room3d/props.js';
 import { disposeTree, canvasTex } from '../room3d/kit.js';
@@ -36,6 +36,7 @@ import { createFx } from '../home/fx.js';
 import { homeBrain, poopDelay, releaseLocks, goNap, spotFor, foodColor, leaveBed, parkTasks, inCorridor, hideTasks, bowlSpot, hideSpot } from '../home/brain.js';
 import { createPetting } from '../home/petting.js';
 import { drawHud, actionIcon, HUD_H } from '../home/hud.js';
+import { SHOPS } from '../shop/street.js';
 import { drawToy } from '../room.js';
 import { createThrow, createTug } from '../home/toys.js';
 import { createPour, giveTreat, createBrush, createBath } from '../home/care.js';
@@ -478,7 +479,10 @@ export const home = {
       if (!a) return;
       if (this.mode !== 'room') this.setMode('room');
       if (a.dog.hiding) { this.coaxTap(a); return; }
-      this.summon(a, { keep: true }); audio.play('pant'); return;
+      this.summon(a, { keep: true }); audio.play('pant');
+      const fl = (game.state.flags ??= {}); // the first few times, say what to do now
+      if ((fl.cuddleTip || 0) < 2) { fl.cuddleTip = (fl.cuddleTip || 0) + 1; ui.toast(`Stroke ${a.dog.name} gently with your finger`, { icon: 'heart' }); }
+      return;
     }
     if (mode !== 'room' && mode !== prev && ['throw', 'tug', 'brush', 'bath'].includes(mode) && this.hidingBlock()) return;
     if (this.pet.active) this.pet.end(true);
@@ -1041,6 +1045,8 @@ export const home = {
     if (this.pour) { this.pour.update(dt); if (this.pour.done && this.pour.t > this.pour.dur + 0.1) { this.pour.dispose(); this.pour = null; } }
     if (this.treat) { this.treat.update(dt); if (this.treat.done) { this.treat.dispose(); this.treat = null; } }
     if (this.mode === 'brush' && this.ctrl && this.ctrl.done && this.ctrl.finishT > 2.6) this.setMode('room');
+    // the shampoo goes with the first scrub: opening the tub and stopping again costs nothing
+    if (this.mode === 'bath' && this.ctrl && this.ctrl.phase === 'scrub' && this.ctrl.progress > 0 && !this.ctrl.soaped) { this.ctrl.soaped = true; useItem(game.state, 'shampoo'); game.save(); }
     if (this.mode === 'bath' && this.ctrl && this.ctrl.done) this.setMode('room');
     if (this.mode === 'tug' && this.ctrl && this.ctrl.over) { this.ctrl.overT = (this.ctrl.overT || 0) + dt; if (this.ctrl.overT > 3) this.setMode('room'); }
     if (this.trail && !this.trail.live) this.trail.t += dt;
@@ -1175,6 +1181,9 @@ export const home = {
           const against = -(p.x * Math.sin(a.heading) + p.z * Math.cos(a.heading)) / d; // running into something slows it down
           if (a.moving && against > 0.2) a.speed *= 1 - Math.min(0.8, against * d * 14);
         }
+        // the muzzle reaches past the body and turns with the head: keep it out too (a walking dog only moves aside, so it is never held back)
+        a.anchor('nose', _v); const n = noseOut(_v.x, _v.z, a.len, solidSkip(a)), s = Math.sin(a.heading), c = Math.cos(a.heading), ahead = a.moving ? n.x * s + n.z * c : 0, ease = Math.min(1, dt * 8);
+        a.x += (n.x - ahead * s) * ease; a.z += (n.z - ahead * c) * ease;
       }
       if (pinned(a)) continue;
       if (this.mode === 'bath') { const T = ROOM.tub, dx = a.x - T.x, dz = a.z - T.z, d = Math.hypot(dx, dz), need = 0.55 + a.rad; if (d < need) { a.x = T.x + dx / (d || 1) * need; a.z = T.z + dz / (d || 1) * need; } }
@@ -1297,6 +1306,16 @@ export const home = {
       if (this.isNear(a) && !pr.pendingPet) { a.hop(90); audio.play('bark'); a.emote('heart', 1.3); }
     }
   },
+  // The system took the finger away: let go gently, nothing is thrown, cast, tapped or called.
+  onCancel(p) {
+    const pr = this.press;
+    if (pr && pr.id === (p.id ?? 1)) {
+      if (pr.kind === 'toy') { if (this.ctrl && this.ctrl.state === 'held') this.ctrl.state = 'hand'; pr.kind = 'dropped'; }
+      else if (pr.kind === 'empty' && !pr.camera && !pr.following) pr.kind = 'dropped';
+      else if (pr.kind === 'dog' && !pr.petting) { pr.actor.d3.pet(null); pr.kind = 'dropped'; }
+    }
+    this.onUp(p);
+  },
   // tap the floor: the selected dog trots over to that spot
   tapFloor(p) {
     const g = gfx.groundPoint(p); if (!g) return;
@@ -1415,14 +1434,14 @@ export const home = {
         ctx.fillStyle = this.mode === 'bath' ? '#8fd0f2' : PAL.coral; roundRect(ctx, 30, y0 + h - 34, Math.max(10, (W - 230) * pg), 10, 5); ctx.fill();
       }
       if (rinseBtn) ui.button(ctx, { id: 'rinse', x: W - 300, y: y0 + 18, w: 120, h: h - 36, label: 'Rinse', color: '#8fd0f2', onTap: () => this.ctrl.rinse() });
-      ui.button(ctx, { id: 'done', x: W - 168, y: y0 + 18, w: 140, h: h - 36, label: this.mode === 'bath' && c && !['out', 'sparkle', 'towel'].includes(c.phase) ? 'Stop' : 'Done', style: 'primary', onTap: () => this.setMode('room') });
+      ui.button(ctx, { id: 'done', x: W - 168, y: y0 + 18, w: 140, h: h - 36, label: c && (this.mode === 'bath' ? !['out', 'sparkle', 'towel'].includes(c.phase) : this.mode === 'brush' && !c.done) ? 'Stop' : 'Done', style: 'primary', onTap: () => this.setMode('room') });
       return;
     }
     const acts = [
       ['feed', 'Feed', () => { this.menu = this.menu === 'food' ? null : 'food'; }, this.ownedFood().length > 0],
       ['water', 'Water', () => this.doWater(), true],
       ['brush', 'Brush', () => hasItem(st, 'brush') ? this.setMode('brush') : ui.toast('You need a brush. Find one in the Shop!'), hasItem(st, 'brush')],
-      ['bath', 'Bath', () => { if (!hasItem(st, 'shampoo')) return ui.toast('Out of shampoo! Buy some in the Shop.'); if (this.hidingBlock()) return; useItem(st, 'shampoo'); game.save(); this.setMode('bath'); }, hasItem(st, 'shampoo')],
+      ['bath', 'Bath', () => { if (!hasItem(st, 'shampoo')) return ui.dialog({ title: 'Out of shampoo', body: `${SHOPS.pantry.name} on Market Lane sells more.`, h: 1, buttons: [{ label: 'Later' }, { id: 'buy_shampoo', label: 'Buy some', icon: 'bag', onTap: () => game.go('shop', { shop: 'pantry', tab: 'grooming' }) }] }); this.setMode('bath'); }, hasItem(st, 'shampoo')],
       ['play', 'Play', () => { this.menu = this.menu === 'toys' ? null : 'toys'; }, this.ownedToys().length > 0],
       ['cuddle', 'Cuddle', () => this.setMode('closeup'), true],
       ['call', 'Call', () => this.callDogs(), true],
@@ -1436,7 +1455,7 @@ export const home = {
       ctx.save(); if (!ok) ctx.globalAlpha = 0.45;
       actionIcon(ctx, id, x + bw / 2, y + bh * 0.4 + dy, 0.9, t);
       ctx.restore();
-      text(ctx, label, x + bw / 2, y + bh - 13 + dy, { size: 13, color: ok ? PAL.cocoa : 'rgba(90,61,49,0.5)', weight: 900 });
+      text(ctx, label, x + bw / 2, y + bh - 13 + dy, { size: 16, color: ok ? PAL.cocoa : 'rgba(90,61,49,0.5)', weight: 900, maxWidth: bw - 8, oneLine: true });
       if (id === 'bath' && ok) badge(ctx, x + bw - 10, y + 8, st.inventory.shampoo);
     });
   },
@@ -1444,16 +1463,20 @@ export const home = {
   drawMenu(ctx, t) {
     const st = game.state, isFood = this.menu === 'food';
     const ids = isFood ? this.ownedFood() : this.ownedToys();
-    const rowH = 66, w = W - 40, h = Math.max(1, ids.length) * (rowH + 8) + 64;
+    const rowH = 66, w = W - 40, h = ids.length ? ids.length * (rowH + 8) + 64 : 172;
     const x = 20, y = bottomY() - h - 8;
     ui.toastY = Math.max(HUD_H + 40, y - 40); // messages float above the menu, never over it
     panel(ctx, x, y, w, h, { fill: PAL.cream, r: 22 });
     text(ctx, isFood ? 'Pick a meal' : 'Pick a toy', x + 24, y + 30, { size: 22, align: 'left', color: PAL.terracotta });
-    ui.button(ctx, { id: 'menu_close', x: x + w - 54, y: y + 10, w: 42, h: 40, label: '×', style: 'secondary', onTap: () => { this.menu = null; } });
-    if (!ids.length) { text(ctx, isFood ? 'No food left! Visit the Shop.' : 'No toys yet! Visit the Shop.', W / 2, y + 90, { size: 20 }); return; }
+    ui.button(ctx, { id: 'menu_close', x: x + w - 62, y: y + 7, w: 50, h: 42, label: '×', style: 'secondary', onTap: () => { this.menu = null; } });
+    if (!ids.length) {
+      text(ctx, isFood ? 'No food left!' : 'No toys yet!', W / 2, y + 74, { size: 20 });
+      ui.button(ctx, { id: 'menu_shop', x: W / 2 - 120, y: y + 98, w: 240, h: 56, label: isFood ? 'Buy food' : 'Buy toys', icon: 'bag', onTap: () => game.go('shop', { shop: 'pantry', tab: isFood ? 'food' : 'toy' }) });
+      return;
+    }
     ids.forEach((id, i) => {
       const it = ITEMS[id], ry = y + 54 + i * (rowH + 8);
-      ui.button(ctx, { id: (isFood ? 'food_' : 'toy_') + id, x: x + 14, y: ry, w: w - 28, h: rowH, style: 'secondary', color: PAL.white, onTap: () => {
+      ui.button(ctx, { id: (isFood ? 'food_' : 'toy_') + id, x: x + 14, y: ry, w: w - 28, h: rowH, style: 'secondary', color: PAL.white, name: it.name + (isFood ? `, ${st.inventory[id]} left` : ''), onTap: () => {
         this.menu = null;
         if (isFood) this.doFeed(id);
         else if (id === 'rope') this.setMode('tug');
@@ -1574,7 +1597,7 @@ export const home = {
 };
 
 function badge(ctx, x, y, n) {
-  ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill();
+  ctx.fillStyle = PAL.cocoa; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill(); // (how many are left: a count, not an alert)
   ctx.lineWidth = 2; ctx.strokeStyle = PAL.white; ctx.stroke();
   text(ctx, String(n), x, y + 1, { size: 13, color: PAL.white });
 }

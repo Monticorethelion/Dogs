@@ -34,6 +34,24 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 | Shop | 3D | Market Lane (code in `game/js/shop3d/`; checks in `tools/shopcheck.mjs`; hats, bows and knits a dog wears are the shop's own models): Bramble's Pantry, Velvet Ribbon, Burrow & Bloom, Mags' Swap & Sell cart for walk finds, a daily deal, and a bag. Dogs have two outfit slots, headwear and accessory. |
 | Foster centre | 3D | Your dogs and their readiness, offers, mailbox, alumni wall, family applications, farewells and adoption. |
 
+## Help, saves and access
+
+- **Dead ends have a way out.** A message that says something isn't possible has a button to the place that fixes it.
+  Tapping the coins shows how to earn more. Lessons say what to change when a gesture fails, and the first practice of
+  each contest explains the controls.
+- **Settings:** Help opens a two-page How to play guide, which also holds Replay intro (Mari's welcome only; it never
+  changes the save). Restore can load the copy of the game that a restore or reset leaves on the phone.
+- **Back** closes the open message or sheet, then goes back one page. The app closes only from the home room or the title
+  screen. Leaving a contest asks first, and the event waits.
+- **Touches the system takes away** (a call, an edge swipe) press nothing: scenes handle them in `onCancel`.
+- **Small screens:** `ui.fit` keeps text at 11 CSS pixels or more (13 with Large text; `oneLine` labels can go a little
+  under) and small buttons react to a 44 pixel area.
+- **Screen readers and keyboards** (`game/js/a11y.js`): every `ui.button` and `ui.zone` has an invisible HTML twin. Give
+  an icon-only button a `name`, and register anything a scene hit-tests itself with `ui.zone`. Bath, Brush, Play and
+  Cuddle still need a finger. `ui.reduceMotion` follows the phone's setting.
+- **Home:** a dog brakes and turns slower when its nose would reach a wall or furniture (`noseOut` in
+  `room3d/layout.js`), and runs at most 5.2 times its height per second.
+
 ## How it's built
 
 - **Engine:** plain JavaScript ES modules on HTML5 canvas in `game/`, with no build step. The 3D parts use
@@ -42,13 +60,22 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 - **Android:** a thin WebView shell in `android/` packages `game/` as app assets.
 - **Art:** everything is procedural (code-built geometry and canvas-drawn textures). The only recordings are CC0
   dog barks; see `game/sounds/LICENSES.md`. All other sound and music is synthesized.
-- **New dog models (on trial):** `tools/dogmodel/` sculpts one master dog in Python, reshapes it into each breed at four
-  ages, and bakes one file per breed into `game/models/dogs/` (`python bake.py husky lab`, about 15 seconds; needs numpy
-  and Blender's `bpy`). `game/js/dog3d/sculpt.js` loads and blends the ages, `coat3d.js` draws skin, layered fur, nose, the
-  husky's mask and eyes, and `contact.js` the soft shade under the dog. Change the shape files, then bake again: never
-  edit the `.dog` files. `createDog3D(dog, { sculpt: true })` picks them; without it a dog looks as it always has. Shapes are our own: no
+- **Dog models:** `tools/dogmodel/` sculpts one master dog in Python, reshapes it into each breed at four
+  ages, and bakes one file per breed into `game/models/dogs/` (`python bake.py husky lab`, about 15 seconds; no names
+  bakes all ten; needs numpy, scipy and Blender's `bpy`). `game/js/dog3d/sculpt.js` loads and blends the ages, `coat3d.js` draws skin, layered fur, wool, nose,
+  each breed's face marks and eyes, and `contact.js` the soft shade under the dog. Change the shape files, then bake again: never
+  edit the `.dog` files. `createDog3D` uses them everywhere; `{ sculpt: false }`, or a
+  model file that fails to load, gives the old code-built dog. `main.js` loads all ten before the game opens (6 s at most). Shapes are our own: no
   outside models or textures. When a hind leg folds (sitting, lying, sleeping), two hip muscle bones (`hipL`, `hipR`, moved in
-  `rig.js`) swell the haunch.
+  `rig.js`) swell the haunch. Each breed's shape is one entry in `shape.py` (ears can stand, `fold` over or hang), its body marks are in
+  `coat.py`; the front line is set by `breast`, `breastY`, `throatY`, `throatZ` and `neckZ`, and on long dogs by the rib length
+  `ribL` (too long and the ribs bulge out in front). Its tail carriage, natural colour and face marks are tables at the top of `sculpt.js`. A model is about 590 KB
+  (5.7 MB for all ten). Small or far dogs use lighter meshes from the same file.
+- **Things dogs wear:** `neckfit.js` slices the body square to the neck and gives its outline, so collars, bandanas, bows and
+  knit collars in `accessories.js` follow each breed's real neck and move with it. Hats are seated on the measured skull (the
+  `HEADWEAR` table), and fur lies flat under anything worn. The leash clips to the `leash` anchor at the back of the collar.
+- **Several dogs at once** share one allowance of 110,000 triangles per frame (`shareOut` in `dog3d.js`): the biggest on
+  screen keeps the most detail. One-off pictures go through `gfx.photograph`, which draws them in full detail.
 - **Phone budget per 3D scene:** under 120k triangles, under 150 draw calls, one shadow light (1024 map), and no
   post-processing.
 
@@ -77,5 +104,5 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   Foster centre card and letter. `--part`, `--of` and `--demo` split it so parts can run side by side.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
 - `walkcam.mjs`, `camprobe.mjs`, `steadycam.mjs` (and their `_sum.py` helpers): walk camera probes.
-- Dev scenes: `scene=dog3d` (3D dog turntable), `scene=newdogs` (new dogs next to today's,
+- Dev scenes: `scene=dog3d` (3D dog turntable), `scene=newdogs` (new dogs next to the old ones,
   also in Settings) and `scene=gallery` (2D dog gallery).

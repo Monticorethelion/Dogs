@@ -10,10 +10,11 @@
 // Summarise / compare runs: python3 tools/walkcam_sum.py old=DIR1/old.json,DIR2/old.json new=DIR1/new.json,...
 // Run it with --root pointing at a worktree of the old code to compare (the script itself needs nothing from the tree).
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
-const root = path.join(args.root || path.resolve(new URL('..', import.meta.url).pathname), 'game'); const out = args.out; fs.mkdirSync(out, { recursive: true });
+const root = path.join(args.root || path.resolve(fileURLToPath(new URL('..', import.meta.url))), 'game'); const out = args.out; fs.mkdirSync(out, { recursive: true });
 const tag = args.tag, seed = Number(args.seed || 1), TYPES = (args.types || 'walk,idle,puddle,poop,friend,pull,find,sniff,gross,water,gift,ambient:cat,ambient:wave,park,bench,fork').split(',');
 const ct = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => { const u = decodeURIComponent(req.url.split('?')[0]); const f = path.join(root, u === '/' ? 'index.html' : u); if (!f.startsWith(root) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': ct[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res); }).listen(0);

@@ -8,13 +8,14 @@
 // Per moment: target inside the clear area (whole box), dog whole, max yaw jerk in its first 3 s.
 // Off the path: dropped across the road near a junction, the view's distance vs its walking distance (zoom out).
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
-const root = path.resolve(args.root || path.join(new URL('..', import.meta.url).pathname, 'game'));
+const root = path.resolve(args.root || path.join(fileURLToPath(new URL('..', import.meta.url)), 'game'));
 const out = args.out || '/tmp/steadycam'; fs.mkdirSync(out, { recursive: true });
 const tag = args.tag || 'now';
 const ROUTES = args.routes === 'none' ? [] : (args.routes || 'AEHLKGEA,ACFIHEA').split(',');

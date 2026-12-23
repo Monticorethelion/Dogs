@@ -7,7 +7,7 @@
 // game logic still keeps the dog's place as a logical x / facing / pose, and every overlay (signs, sparkles, bubbles,
 // lure rings, tap tests) is placed from projected 3D anchors.
 import { game } from '../game.js';
-import { ui, PAL, text, panel, roundRect, icon, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, icon, font, tpx } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { stageOf, growthOf, activeDog, hasItem, useItem, clamp } from '../state.js';
@@ -20,7 +20,7 @@ import { FX, Trail, drawSparkle } from '../training/fx.js';
 import { drawYard, drawButterfly, drawTreat, drawHandLure, drawRosette } from '../training/yard.js';
 import { trickLock, masteryLabel, learnFactors, gainFor, applyLearning, tireDog, learnLeft, trainingDay, DAILY_CAP, KNOWN, RELIABLE } from '../training/learn.js';
 import { performTrick } from '../training/perform.js';
-import { lureGeom, newLure, lureMove, lureUp, lureUpdate, lureGuide } from '../training/teach.js';
+import { lureGeom, newLure, lureMove, lureMiss, lureUp, lureUpdate, lureGuide } from '../training/teach.js';
 import { unknownReaction, qualityWord } from '../training/anywhere.js';
 
 const play = (n) => game.audio && game.audio.play(n);
@@ -44,9 +44,11 @@ function nameFill(str, d) {
     .replace(/\{him\}/g, him).replace(/\{his\}/g, his).replace(/\{pet\}/g, girl ? 'girl' : 'boy');
 }
 function treats() { return game.state.inventory.treat || 0; }
-function say(msg, short) { S.coach = short && compact() ? short : msg; S.coachT = 0; }
+function say(msg, short) { S.coach = short && compact() ? short : msg; S.coachT = 0; ui.announce(msg); }
 // Short coaching line for a trick's lure (compact chip).
-function coaxShort(t, d) { return nameFill((LURE_TIPS[t.lure] || 'Coax with the treat').replace(/ around$/, ' around {name}') + '.', d); }
+// the words for luring with an empty hand, when there are no treats
+const byHand = str => treats() ? str : str.replace(/the treat/g, 'your hand').replace(/^Treat/, 'Hand');
+function coaxShort(t, d) { return nameFill(byHand((LURE_TIPS[t.lure] || 'Coax with the treat').replace(/ around$/, ' around {name}') + '.'), d); }
 function stageId(d) { return stageOf(d, game.now()).id; }
 
 function newAnim(x) { return { x, tx: x, facing: 1, pose: 'stand', poseT: 0, expr: 'happy', wag: 0.6, look: null, sqT: 9, tilt: 0, tiltT: 0, bubble: null, bubbleT: 0, motion: null, crouch: 0, flash: 0, perkT: 9, lean: 0, reach: 0, spinT: null, act: null, mix: null, clickT: 9, freezeT: null }; }
@@ -176,6 +178,7 @@ export const training = {
   onDown(p) { onDown(p); },
   onMove(p) { onMove(p); },
   onUp(p) { onUp(p); },
+  onCancel() { S.press = null; if (S.T && S.T.lure) lureUp(S.T.lure); if (S.trail.down) S.trail.end(game.time); },
   get debugState() { return S; },
   debugGeom() { const d = dog(); return d && geom(d, layout()); },
   debugPose(p) { setPose(p); return S.a.motion && S.a.motion.dur; }, // harness: play a pose / motion trick
@@ -201,7 +204,11 @@ function idleLine(d) {
 function startTeach(id) {
   const d = dog(); if (!d) return;
   const lock = trickLock(d, id, game.now());
-  if (lock) { ui.dialog({ title: 'Not yet!', body: lock.long, h: 300 }); play('fail'); return; }
+  if (lock) {
+    const need = lock.needs && !trickLock(d, lock.needs, game.now()) ? lock.needs : null; // the trick that opens this one
+    ui.dialog({ title: 'Not yet!', body: lock.long, h: 1, buttons: need ? [{ label: 'Not now' }, { id: 'teach_first', label: `Teach ${TRICKS[need].name}`, onTap: () => startTeach(need) }] : undefined });
+    play('fail'); return;
+  }
   if (learnLeft(d, game.now()) <= 0) {
     ui.dialog({ title: 'Head full of tricks', body: `${d.name} has learnt lots today! New learning sinks in overnight, so lessons resume tomorrow. Practising known tricks is still fun.`, h: 340,
       buttons: [{ label: 'OK', style: 'secondary' }, { label: 'Practice', onTap: () => startPractice() }] });
@@ -216,10 +223,10 @@ function startTeach(id) {
   setPose(t.start || 'stand'); S.a.sqT = 9;
   if (canCue(d, id)) { startCue(d); return; }
   const f = learnFactors(d, game.now());
-  let msg = nameFill(t.coax, d);
-  if (!treats()) msg = 'No treats left, so lure with your hand (slower). ' + msg;
+  let msg = nameFill(byHand(t.coax), d);
+  if (!treats()) msg = 'You have no treats, so use an empty hand (slower). ' + msg;
   else if (f.energy < 1) msg = nameFill('{name} is sleepy, so learning is slow. ', d) + msg;
-  say(msg, (treats() ? '' : 'No treats: hand lure. ') + coaxShort(t, d));
+  say(msg, (treats() ? '' : 'No treats: use your hand. ') + coaxShort(t, d));
 }
 
 // ---- "It clicked": past CLICK_AT mastery, a rep starts with the sign. The dog watches the fingertip and,
@@ -404,14 +411,14 @@ function updateTeach(dt, d) {
     if (!T.butterfly && !T.distracted && stageId(d) === 'puppy' && lure.down && lure.progress > 0.2 && a.pose === (t.start || 'stand') && !a.motion && Math.random() < dt * 0.5) { // (never mid-trick: not while it turns in a lured spin)
       const fromLeft = Math.random() < 0.5;
       T.butterfly = { x: fromLeft ? -20 : W + 20, y: g.head.y - 70, vx: fromLeft ? 150 : -150, t: 0 }; T.distracted = true;
-      say(nameFill('Ooh, a butterfly! Puppies get distracted. Keep the treat close to win {him} back.', d));
+      say(nameFill(byHand('Ooh, a butterfly! Puppies get distracted. Keep the treat close to win {him} back.'), d));
       play('yip');
     }
     if (T.butterfly) {
       const b = T.butterfly; b.t += dt; b.x += b.vx * dt; b.y += Math.sin(b.t * 5) * 40 * dt;
       a.look = { x: b.x, y: b.y }; a.expr = 'curious'; a.wag = 0.9;
       lure.progress = Math.max(0, lure.progress - dt * 0.45);
-      if (b.x < -40 || b.x > W + 40) { T.butterfly = null; say(nameFill(t.coax, d), coaxShort(t, d)); }
+      if (b.x < -40 || b.x > W + 40) { T.butterfly = null; say(nameFill(byHand(t.coax), d), coaxShort(t, d)); }
       return;
     }
     const f = learnFactors(d, game.now());
@@ -667,13 +674,38 @@ function onUp(p) {
   if (S.mode === 'list') { if (tap) listTap(p, d); return; }
   if (S.mode === 'teach') {
     const T = S.T;
-    if (T.phase === 'lure') lureUp(T.lure);
+    if (T.phase === 'lure') { const m = T.lure.down && !T.butterfly && !T.distracted && lureMiss(TRICKS[T.id].lure, T.lure, geom(d, layout())); if (m) say(nameFill(m, d)); lureUp(T.lure); }
     else if (T.phase === 'name' && S.trail.down) { S.trail.add(p, S.fx); S.trail.end(game.time); judgeName(d); }
     else if (T.phase === 'cue' && S.trail.down) { S.trail.add(p, S.fx); S.trail.end(game.time); judgeCue(d); }
     else if (T.phase === 'reward' && tap && press) { const b = dogBox(); if (inBox(p, b, 20)) giveReward('pet'); }
     return;
   }
   if (S.mode === 'practice' && S.trail.down) { S.trail.add(p, S.fx); S.trail.end(game.time); judgePractice(d); }
+}
+// ---------- the same steps without a gesture (screen reader, keyboard) ----------
+// The trick's sign as a finished stroke over the dog: the player's own one, else the trick's idea (or, for a brand
+// new sign, the first shape that is not taken yet).
+function signStroke(d, id) {
+  const own = d.signs?.[id], fresh = !own && !(d.tricks[id] > 0), b = dogBox(), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const shapes = own ? [own.tap ? [] : signShape(own)] : [TRICKS[id].gesture, ...(fresh ? Object.keys(GESTURES) : [])].map(g => g === 'tap-paw' ? [] : gestureShape(g));
+  let pts = null;
+  for (const sh of shapes) for (const r of sh.length > 1 ? [110, 150, 190, 80] : [0]) {
+    pts = sh.length > 1 ? Array.from({ length: 41 }, (_, i) => { const q = shapeAt(sh, i / 40); return { x: cx + q.x * r, y: cy + q.y * r }; }) : [{ x: cx, y: cy }, { x: cx, y: cy }];
+    if (fresh ? !signClash(d, id, pts) : recognizeForDog(d, pts).trick === id) return pts;
+  }
+  return pts;
+}
+function drawSign(d, id) { const [q0, ...qs] = signStroke(d, id); S.trail.start(q0, game.time); for (const q of qs) S.trail.add(q, S.fx); S.trail.end(game.time); }
+function doStep() {
+  const d = dog(), T = S.T; if (S.cele) return dismissCele(); if (!d || !T || T.fly) return;
+  if (T.phase === 'lure') { T.butterfly = null; enterPose(d); T.nameMax = T.nameLeft = 60; } // (no hurry: finding the button takes longer)
+  else if (T.phase === 'name') { drawSign(d, T.id); judgeName(d); }
+  else if (T.phase === 'cue' && !T.cue.fired) { T.cue.clicked = Math.random() < clickChance(d, T.id); drawSign(d, T.id); judgeCue(d); }
+  else if (T.phase === 'reward') giveReward(treats() && learnLeft(d, game.now()) > 0 ? 'treat' : 'pet');
+}
+function stepZone(d) { // one button that stays put and always holds the next step
+  const T = S.T, t = TRICKS[T.id], b = dogBox(); if (T.phase === 'done') return;
+  ui.zone('do_step', b.x, b.y, b.w, b.h, S.cele ? 'Continue' : { lure: `Coax ${d.name} into ${t.name}`, name: T.newSign ? `Give ${t.name} a sign` : `Show ${t.name}'s sign`, cue: `Show ${t.name}'s sign`, reward: `Reward ${d.name}` }[T.phase] || 'Good dog!', doStep);
 }
 function inBox(p, b, pad = 0) { return p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad; }
 
@@ -1026,7 +1058,7 @@ function dogPicker(ctx, d, y) {
   const w = Math.min(160, (W - 32 - gap * (n - 1)) / n); let x = (W - (n * w + (n - 1) * gap)) / 2;
   dogs.forEach((dd, i) => {
     const sel = dd.id === d.id;
-    ui.button(ctx, { id: 'dog_' + i, x, y, w, h: 48, label: dd.name, style: sel ? 'primary' : 'secondary', color: sel ? PAL.butter : undefined, size: 20,
+    ui.button(ctx, { id: 'dog_' + i, x, y, w, h: 48, label: dd.name, on: sel, style: sel ? 'primary' : 'secondary', color: sel ? PAL.butter : undefined, size: 20,
       onTap: () => { if (sel) return; S.dogId = dd.id; game.state.activeDogId = dd.id; trainingDay(dd, game.now()); dd.tricks ??= {}; dd.signs ??= {}; toList(); play('yip'); game.save(); } });
     x += w + gap;
   });
@@ -1056,7 +1088,7 @@ function drawList(ctx, d) {
   ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, 12, L.yardTop, W - 24, L.yardBot - L.yardTop, 24); ctx.stroke();
   // practice (top-right of the yard, clear of the dog and the treat jar) + treat count
   const anyKnown = TRICK_IDS.some(id => (d.tricks[id] || 0) > 0);
-  ui.button(ctx, { id: 'practice', x: W - 182, y: L.yardTop + 12, w: 158, h: 52, label: 'Practice', icon: 'star', disabled: !anyKnown, onTap: startPractice });
+  ui.button(ctx, { id: 'practice', x: W - 182, y: L.yardTop + 12, w: 158, h: 52, label: 'Practice', icon: 'star', style: anyKnown ? 'primary' : 'secondary', onTap: anyKnown ? startPractice : () => ui.toast(`Teach ${d.name} a trick first.`, { icon: 'star' }) });
   ctx.font = font(16); const tw = ctx.measureText(`${treats()} treats`).width + 44;
   chip(ctx, W - 24 - tw, L.yardTop + 74, `${treats()} treats`, { ic: 'bone', size: 16, fill: 'rgba(255,250,240,0.93)' });
   // trick cards
@@ -1071,23 +1103,25 @@ function drawList(ctx, d) {
 function trickCard(ctx, d, id, x, y, w, h) {
   const t = TRICKS[id], m = d.tricks[id] || 0, lock = trickLock(d, id, game.now());
   const resting = !lock && learnLeft(d, game.now()) <= 0; // daily cap reached: lessons tomorrow (no treats spent)
+  ui.zone('trick_' + id, x, y, w, h, `${t.name}, ${lock ? 'locked: ' + lock.short : resting ? 'tomorrow' : masteryLabel(m)}`, () => startTeach(id));
   const pressed = S.press && S.mode === 'list' && S.press.moved < 14 && S.press.x >= x && S.press.x <= x + w && S.press.y >= y && S.press.y <= y + h;
   const dy = pressed ? 3 : 0;
   const fill = lock || resting ? '#eee3d8' : m >= RELIABLE ? '#fff1c2' : m >= KNOWN ? '#e6f4e3' : PAL.cream;
   panel(ctx, x, y + dy, w, h, { fill, r: 16, shadow: !pressed });
-  const gy = y + dy + 22;
+  const gy = y + dy + 19;
   ctx.save(); if (lock) ctx.globalAlpha = 0.55; else if (resting) ctx.globalAlpha = 0.7;
-  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(x + 20, gy, 15, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(x + 20, gy, 14, 0, 7); ctx.fill();
   if (lock) drawLock(ctx, x + 20, gy + 1);
   else signGlyph(ctx, d, id, x + 20, gy, 10, { width: 3, color: PAL.terracotta });
-  text(ctx, t.name, x + 40, gy, { size: 15, align: 'left', maxWidth: w - 44 });
+  ctx.globalAlpha = 1; // (the name stays readable on a locked card)
+  text(ctx, t.name, x + 38, gy, { color: lock || resting ? '#6d5a4e' : PAL.ink, size: 15, align: 'left', maxWidth: w - 42, oneLine: ui.prefs.textSize === 'large' || !t.name.includes(' ') });
   ctx.restore();
   if (lock) {
-    text(ctx, lock.short, x + w / 2, y + dy + h - 22, { size: 12, color: PAL.terracotta, maxWidth: w - 12, weight: 800 });
+    text(ctx, lock.short, x + w / 2, y + dy + h - 22, { size: 12, color: PAL.terracotta, maxWidth: w - 12, weight: 800, oneLine: true });
   } else {
-    text(ctx, resting ? 'Tomorrow' : masteryLabel(m) + (m > 0 && m < 100 ? ` ${Math.round(m)}%` : ''), x + 10, y + dy + h - 35, { size: 12, align: 'left', color: m >= KNOWN ? '#3f7a45' : PAL.cocoa, weight: 800, maxWidth: w - 20 });
-    meter(ctx, x + 9, y + dy + h - 20, w - 18, 11, m, { glow: true });
-    if (m >= RELIABLE) icon(ctx, 'star', x + w - 14, y + dy + h - 36, 18, '#ffb938');
+    text(ctx, resting ? 'Tomorrow' : masteryLabel(m) + (m > 0 && m < 100 ? ` ${Math.round(m)}%` : ''), x + 10, y + dy + h - 28, { size: 12, align: 'left', color: m >= KNOWN ? PAL.good : PAL.cocoa, weight: 800, maxWidth: w - 20, oneLine: true });
+    meter(ctx, x + 9, y + dy + h - 17, w - 18, 11, m, { glow: true });
+    if (m >= RELIABLE) icon(ctx, 'star', x + w - 14, y + dy + h - 30, 18, '#ffb938');
   }
 }
 function drawLock(ctx, x, y) {
@@ -1126,17 +1160,17 @@ function stepper(ctx, phase, y, cueMode = false) {
 // Compact coach: three step dots + the current line, in one slim chip (after the first trick is learnt).
 function coachChip(ctx, x, y, w, phase, cueMode, str) {
   const idx = phase === 'lure' ? 0 : phase === 'name' || phase === 'cue' ? 1 : 2;
-  let size = 16, ls = lines(ctx, str, w - 92, size); if (ls.length > 2) { size = 14; ls = lines(ctx, str, w - 92, size).slice(0, 2); }
-  const h = Math.max(46, ls.length * size * 1.25 + 18), pop = ease(S.coachT * 5);
+  let size = 16, ls = lines(ctx, str, w - 92, size); if (ls.length > 2) { size = 14; ls = lines(ctx, str, w - 92, size).slice(0, 3); }
+  const lh = tpx(size) * 1.25, h = Math.max(46, ls.length * lh + 18), pop = ease(S.coachT * 5);
   ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.scale(0.97 + 0.03 * pop, 0.97 + 0.03 * pop); ctx.translate(-x - w / 2, -y - h / 2);
-  ctx.fillStyle = 'rgba(255,250,240,0.94)'; roundRect(ctx, x, y, w, h, h / 2); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,250,240,0.94)'; roundRect(ctx, x, y, w, h, Math.min(28, h / 2)); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke();
   for (let i = 0; i < 3; i++) {
     const dx = x + 22 + i * 18, act = i === idx, done = i < idx || phase === 'after', skip = cueMode && i === 0;
     ctx.fillStyle = act ? PAL.coral : done && !skip ? PAL.sage : 'rgba(90,61,49,0.22)';
     ctx.beginPath(); ctx.arc(dx, y + h / 2, act ? 7 : 5, 0, 7); ctx.fill();
   }
   ctx.fillStyle = PAL.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = font(size, 700);
-  ls.forEach((l, i) => ctx.fillText(l, x + 76, y + h / 2 + (i - (ls.length - 1) / 2) * size * 1.25 + 1));
+  ls.forEach((l, i) => ctx.fillText(l, x + 76, y + h / 2 + (i - (ls.length - 1) / 2) * lh + 1));
   ctx.restore();
   return h;
 }
@@ -1145,14 +1179,14 @@ function drawTeach(ctx, d) {
   const T = S.T, t = TRICKS[T.id], L = layout();
   // top: title + mastery
   const m = T.meter;
-  topBar(ctx, t.name, `${masteryLabel(d.tricks[T.id] || 0)} · ${d.name} · reps ${T.reps}`, d);
+  topBar(ctx, t.name, `${masteryLabel(d.tricks[T.id] || 0)} · ${d.name}${T.reps ? ` · done ${T.reps}x` : ''}`, d);
   panel(ctx, W - 186, 16, 170, 54, { fill: 'rgba(255,250,240,0.94)', r: 16, shadow: false, border: 'rgba(90,61,49,0.5)' });
   text(ctx, `Mastery ${Math.round(m)}%`, W - 101, 32, { size: 15, color: PAL.cocoa });
   meter(ctx, W - 176, 46, 150, 14, m, { glow: true });
   const cueMode = T.phase === 'cue' || ((T.phase === 'reward' || T.phase === 'after') && T.cueRep);
   const signing = T.phase === 'name' || T.phase === 'cue', c = compact();
   let cardY;
-  if (c) { coachChip(ctx, 14, 84, W - 28, T.phase === 'done' ? 'after' : T.phase, cueMode, S.coach); cardY = 140; }
+  if (c) { const y = Math.max(84, ui._headerBottom || 0); cardY = y + 10 + coachChip(ctx, 14, y, W - 28, T.phase === 'done' ? 'after' : T.phase, cueMode, S.coach); }
   else {
     stepper(ctx, T.phase === 'done' ? 'after' : T.phase, 82, cueMode);
     cardY = 128 + coachBubble(ctx, 14, 128, W - 28, S.coach) + 12;
@@ -1169,6 +1203,7 @@ function drawTeach(ctx, d) {
   if (T.phase === 'lure' && !T.lure.down && !T.butterfly) drawLureGuide(ctx, t, g);
   drawDogFx(ctx, d, L);
   if (signing && ghost) drawGhostSign(ctx, d, L, ghost);
+  stepZone(d);
   if (T.phase === 'lure' && t.lure === 'paw') pulseRing(ctx, g.paw.x, g.paw.y, T.lure.progress);
   if (T.phase === 'lure' && t.lure === 'pawhigh') pulseRing(ctx, g.pawHigh.x, g.pawHigh.y, T.lure.progress);
   if (T.butterfly) drawButterfly(ctx, T.butterfly.x, T.butterfly.y, game.time);
@@ -1198,7 +1233,7 @@ function drawTeach(ctx, d) {
   } else if (T.phase === 'cue') {
     chip(ctx, 16, by + 22, T.cue.fired ? 'It clicked!' : S.trail.down ? `${d.name} is watching your finger` : `${d.name} is watching you`, { ic: 'star', size: 16, fill: T.cue.fired ? PAL.butter : 'rgba(255,250,240,0.95)' });
     if (!T.cue.fired && !S.trail.down) ui.button(ctx, { id: 'cue_coax', x: W - 196, y: by + 12, w: 180, h: 56, label: 'Coax instead', icon: 'bone', style: 'secondary', size: 18,
-      onTap: () => { T.phase = 'lure'; T.lure = newLure(); T.cue = null; say(nameFill(t.coax, d), coaxShort(t, d)); } });
+      onTap: () => { T.phase = 'lure'; T.lure = newLure(); T.cue = null; say(nameFill(byHand(t.coax), d), coaxShort(t, d)); } });
   } else if (T.phase === 'reward') {
     const pulse = 1 + Math.sin(game.time * 6) * 0.03;
     ctx.save(); ctx.translate(W / 2, by + 40); ctx.scale(pulse, pulse); ctx.translate(-W / 2, -by - 40);
@@ -1307,7 +1342,7 @@ function drawTrail(ctx) {
 function drawPractice(ctx, d) {
   const L = layout();
   topBar(ctx, 'Practice', `${d.name} · draw a sign`, d, true);
-  coachChip(ctx, 14, 84, W - 28, 'name', false, S.coach);
+  coachChip(ctx, 14, Math.max(84, ui._headerBottom || 0), W - 28, 'name', false, S.coach);
   if (L.sheet.ids.length) drawZone(ctx, d, L, { label: S.P && S.P.busy > 0 ? null : `Draw a sign over ${d.name}` });
   drawDogFx(ctx, d, L);
   drawTrail(ctx);
@@ -1322,6 +1357,7 @@ function drawPractice(ctx, d) {
     const last = S.P && S.P.last && S.P.last.id === id && S.P.busy > 0;
     ctx.fillStyle = last ? '#fff1c2' : 'rgba(255,255,255,0.85)'; roundRect(ctx, x, y, cw, rh, 12); ctx.fill();
     if (last) { ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.coral; ctx.stroke(); }
+    ui.zone('sign_' + id, x, y, cw, rh, `Show ${t.name}'s sign`, () => { if (S.P && S.P.busy <= 0) { drawSign(d, id); judgePractice(d); } });
     signGlyph(ctx, d, id, x + 20, y + rh / 2, Math.min(12, rh * 0.24), { width: 3, color: PAL.terracotta });
     text(ctx, t.name, x + 38, y + rh * 0.36, { size: 14, align: 'left', maxWidth: cw - 42 });
     meter(ctx, x + 38, y + rh * 0.62, cw - 46, 9, m);

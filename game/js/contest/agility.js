@@ -10,7 +10,7 @@
 // overlays (HUD, course map, rhythm lane, prompts, number chips and sparkles at projected positions). ev.dispose().
 import { game } from '../game.js';
 import { W, H } from '../config.js';
-import { PAL, text, panel, roundRect } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, font } from '../ui.js';
 import { audio } from '../audio.js';
 import { CONTESTS } from './data.js';
 import { dogAbility, skillMul, skillOf, Particles, DISPLAY_FONT, agilityObstacleCount, agilityLabel, star, makeRng } from './common.js';
@@ -32,7 +32,8 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
   const ab = dogAbility(dog, game.now());
   const skill = skillOf(dog, 'agility');
   const baseV = 212 * ab.speed * skillMul(dog, 'agility', 0.8, 1.42);
-  const good = 0.24 - 0.02 * cls + 0.04 * skill / 100, perfect = 0.1 - 0.01 * cls + 0.015 * skill / 100;
+  const wide = ui.assist ? 2 : 1; // playing by screen reader or keyboard: twice the time for each cue
+  const good = (0.24 - 0.02 * cls + 0.04 * skill / 100) * wide, perfect = (0.1 - 0.01 * cls + 0.015 * skill / 100) * wide;
   const count = agilityObstacleCount(cls);
   const obs = [], beats = [];
   for (let i = 0; i < count; i++) {
@@ -92,7 +93,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     const a = Math.abs(dt);
     b.res = a <= perfect ? 'perfect' : 'good';
     S.combo++; S.best = Math.max(S.best, S.combo);
-    if (b.res === 'perfect') { S.perfects++; S.boost = Math.min(0.12, S.boost + 0.04); pop('Perfect!', '#2f7a45'); audio.play('sparkle'); }
+    if (b.res === 'perfect') { S.perfects++; S.boost = Math.min(0.12, S.boost + 0.04); pop('Perfect!', PAL.good); audio.play('sparkle'); }
     else { S.goods++; S.boost = Math.min(0.12, S.boost + 0.015); pop('Good', PAL.terracotta); audio.play('pop'); }
     S.fx.burst(S.dogX, gY() - 60, 'star', b.res === 'perfect' ? 8 : 4);
     if (b.o.type === 'hurdle') { S.jump = { x0: S.dogX, x1: S.dogX + 190, h: 40 }; audio.play('yip'); }
@@ -138,7 +139,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       S.callout = { str: f.auto ? `${dog.name} guessed wrong: off course!` : 'Wrong course!', t: 0, c: PAL.coral };
       audio.play('fail');
       if (f.decoy === 'hurdle') S.jump = { x0: o.x + decoyDX(f) - 105, x1: o.x + decoyDX(f) + 85, h: 40 };
-    } else if (f.auto) pop(`${dog.name} found the line`, '#2f7a45');
+    } else if (f.auto) pop(`${dog.name} found the line`, PAL.good);
   }
 
   // ---- where the dog is on the obstacles (world units) ----
@@ -209,6 +210,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
         const end = o.type === 'hurdle' ? 40 : o.type === 'tunnel' ? TUN_W : o.type === 'weave' ? (WEAVE_N - 1) * WEAVE_GAP : SEE_L;
         if (!o.done && rel > end) { o.done = true; if (!o.faulted) S.fx.burst(o.x + end * 0.5, gY() - 40, 'star', 5, PAL.butter); }
       }
+      if (ui.assist && S.phase === 'run') speakCourse();
       if (S.phase === 'count') {
         const prev = Math.ceil(3 - (S.t - dt) / 0.7), cur = Math.ceil(3 - S.t / 0.7);
         if (cur !== prev && cur > 0) audio.play('tap');
@@ -260,6 +262,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       // sparkles, dust and confetti: course units -> projected around the dog's line
       drawFx(ctx);
       forkPrompt(ctx, 0, gY(), t);
+      cueZones();
       // HUD, course map and rhythm lane
       hud(ctx);
       courseMap(ctx, t);
@@ -267,8 +270,9 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       if (S.callout) {
         const k = Math.min(1, S.callout.t * 6), a = Math.min(1, (1.6 - S.callout.t) * 4);
         ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, laneY() - 26); ctx.scale(0.7 + 0.3 * k, 0.7 + 0.3 * k);
-        panel(ctx, -170, -22, 340, 44, { fill: '#fff1ec', border: PAL.coral, r: 22, shadow: false });
-        text(ctx, S.callout.str + '  +5 s', 0, 1, { size: 21, color: '#c4513a' });
+        const msg = S.callout.str + '  +5 s'; ctx.font = font(21); const pw = Math.min(W - 24, Math.max(340, ctx.measureText(msg).width + 40)); // (as wide as its words)
+        panel(ctx, -pw / 2, -22, pw, 44, { fill: '#fff1ec', border: PAL.coral, r: 22, shadow: false });
+        text(ctx, msg, 0, 1, { size: 21, color: '#a83e2a', maxWidth: pw - 32, oneLine: true });
         ctx.restore();
       }
       const midY = MAP_Y + MAP_H + 150;
@@ -298,8 +302,22 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       else if (d > 45 && Math.abs(dy) > Math.abs(dx)) { if (S.phase === 'run') steer(dy < 0 ? 'far' : 'near'); }
       else if (d < 34) input('tap');
     },
+    onCancel() { S.down = null; },
     state: S, beats, obs, steer,
   };
+
+  // Screen readers and keyboards: one button for every cue (a pop says when), two for a fork's lines.
+  function cueZones() {
+    ui.zone('ag_cue', 0, laneY(), W, H - laneY(), `Cue ${dog.name} at the sound`, () => { const b = nextBeat(); if (b) input(b.kind); });
+    if (S.phase !== 'run' || !forkAhead()) return;
+    ui.zone('ag_far', 0, MAP_Y + MAP_H, W, 60, 'Take the far line', () => steer('far'));
+    ui.zone('ag_near', 0, MAP_Y + MAP_H + 60, W, 60, 'Take the near line', () => steer('near'));
+  }
+  function speakCourse() {
+    const b = nextBeat(), o = forkAhead();
+    if (b && !b.rung && untilBeat(b) < 0.3) { b.rung = true; audio.play('pop'); }
+    if (o && !o.fork.said) { o.fork.said = true; ui.announce(`Fork! ${OB_NAME[o.type]} number ${o.i + 1} is on the ${o.fork.line} line.`); }
+  }
 
   // Screen prompt while a fork is coming up: which number is next, and the two lines to steer to.
   function forkPrompt(ctx, cam, gy, t) {
@@ -312,7 +330,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     const pulse = locked ? 0 : Math.sin(t * 8) * 0.04;
     ctx.save(); ctx.translate(cx, cy); ctx.scale(1 + pulse, 1 + pulse);
     panel(ctx, -230, -34, 460, 68, { fill: 'rgba(255,250,240,0.96)', r: 22, border: '#3f7fa6', shadow: false });
-    text(ctx, `Fork! Next is #${o.i + 1}`, 0, -16, { size: 18, color: '#3f7fa6' });
+    text(ctx, `Fork! Next is #${o.i + 1}`, 0, -16, { size: 18, color: '#2b6489' });
     const pick = f.taken || f.pick;
     const chip = (x, dir, lbl) => {
       const on = pick === dir;
@@ -321,17 +339,17 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     };
     chip(-110, 'far', farLbl); chip(110, 'near', nearLbl);
     ctx.restore();
-    if (!locked && !f.pick) text(ctx, 'Swipe up or down to steer!', cx, cy + 50, { size: 15, color: '#3f7fa6', stroke: { color: '#fff', width: 4 } });
+    if (!locked && !f.pick) text(ctx, 'Swipe up or down to steer!', cx, cy + 50, { size: 15, color: '#2b6489', stroke: { color: '#fff', width: 4 } });
   }
 
   function hud(ctx) {
     panel(ctx, 14, 14, W - 28, 92, { fill: PAL.cream, r: 22 });
-    ctx.font = DISPLAY_FONT(26); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(practice ? 'Practice run' : 'Clover Dash', 34, 42);
-    text(ctx, practice ? `${C.classes[cls]} · practice` : C.classes[cls], 34, 76, { size: 17, color: PAL.cocoa, align: 'left', maxWidth: 236 });
+    ctx.font = DISPLAY_FONT(26); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(practice ? 'Practice run' : 'Clover Dash', 82, 42);
+    text(ctx, practice ? `${C.classes[cls]} · practice` : C.classes[cls], 82, 76, { size: 17, color: PAL.cocoa, align: 'left', maxWidth: 200 });
     text(ctx, `${S.time.toFixed(1)}s`, 330, 46, { size: 32, color: PAL.ink });
     text(ctx, 'time', 330, 77, { size: 14, color: PAL.cocoa });
-    text(ctx, String(S.faults), W - 66, 46, { size: 32, color: S.faults ? PAL.coral : '#2f7a45' });
-    text(ctx, 'faults', W - 66, 77, { size: 14, color: PAL.cocoa });
+    text(ctx, String(S.faults), W - 66, 46, { size: 32, color: S.faults ? '#a83e2a' : PAL.good });
+    text(ctx, S.faults === 1 ? 'fault' : 'faults', W - 66, 77, { size: 14, color: PAL.cocoa });
   }
 
   // Compact top-down course strip: the winding route, numbered obstacles (ring = obstacle type),
@@ -345,7 +363,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     ctx.fillStyle = 'rgba(255,255,255,0.13)'; for (let x = fx; x < fx + fw; x += 36) ctx.fillRect(x, fy, 18, fh);
     ctx.restore();
     ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, fx, fy, fw, fh, 14); ctx.stroke();
-    ctx.font = DISPLAY_FONT(17); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Course', mx + 14, my + 16);
+    ctx.font = DISPLAY_FONT(17); ctx.fillStyle = PAL.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Course', mx + 14, my + 16);
     const nx = obs.findIndex(o => !o.done);
     text(ctx, nx >= 0 ? `Next: ${nx + 1} ${OB_NAME[obs[nx].type]}${obs[nx].fork && !obs[nx].fork.taken ? ' (fork!)' : ''}` : 'Home stretch!', mx + mw - 14, my + 16, { size: 14, color: PAL.cocoa, align: 'right' });
     const pt = (u) => ({ x: fx + fw * (0.06 + 0.88 * u), y: fy + fh * (0.5 - 0.27 * Math.sin(u * Math.PI * 3)) });
@@ -439,12 +457,12 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       text(ctx, j.str, 0, 0, { size: 26, color: j.c, stroke: { color: '#fff', width: 6 } });
       ctx.restore();
     }
-    if (S.combo >= 2) text(ctx, `${S.combo} in a row!`, W - 100, ty - 48, { size: 18, color: '#2f7a45' });
+    if (S.combo >= 2) text(ctx, `${S.combo} in a row!`, W - 100, ty - 48, { size: 18, color: PAL.good });
     const lgY = ty + 64;
     if (lgY + 20 < H) {
       text(ctx, 'Tap on the ring for jumps, weaves & seesaw', W / 2, lgY, { size: 18, color: PAL.cocoa });
-      text(ctx, obs.some(o => o.fork) ? 'Swipe right for tunnels · up/down at forks' : 'Swipe right for tunnels', W / 2, lgY + 28, { size: 18, color: '#6f8fc9' });
-      if (lgY + 64 < H) text(ctx, `Agility skill ${Math.round(skill)} · practise to run faster`, W / 2, lgY + 58, { size: 14, color: 'rgba(90,61,49,0.6)' });
+      text(ctx, obs.some(o => o.fork) ? 'Swipe right for tunnels · up/down at forks' : 'Swipe right for tunnels', W / 2, lgY + 28, { size: 18, color: '#2b4a80' });
+      if (lgY + 64 < H) text(ctx, `Agility skill ${Math.round(skill)} · practise to run faster`, W / 2, lgY + 58, { size: 14, color: PAL.cocoa });
     }
   }
   return ev;

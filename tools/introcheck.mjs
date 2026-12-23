@@ -3,13 +3,14 @@
 // step. Fails on console errors, a pup off the screen, an over-budget frame or leaked 3D memory.
 // Usage: node tools/introcheck.mjs [--part title|story|skip|leak]
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
-const root = path.resolve(new URL('..', import.meta.url).pathname, 'game'), MAX_CALLS = 150, MAX_TRIS = 120000;
+const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)), 'game'), MAX_CALLS = 150, MAX_TRIS = 120000;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
 const server = http.createServer((req, res) => {
   const f = path.join(root, decodeURIComponent(req.url.split('?')[0]));
@@ -73,7 +74,8 @@ const parts = {
         for (let i = 0; i < 3; i++) {
           if (i) __press('cand_next'); __go(2, 1.2); const spot = () => { const h = st.head(i); return { x: h.x, y: h.y + 14 }; }, z0 = st.pups[i].z;
           for (let q = 0; q < 6; q++) { const h = spot(); g.debug.tap(h.x, h.y); __go(2, 0.9); } if (st.pups[i].z > 0.15) react++; if (z0 < 0 && st.pups[i].z > 0.15) warm++; // (then a moment to land from the last hop)
-          __go(2, 2.4); const h = spot(); I.onDown(h); let pet = 0; for (let q = 0; q < 24; q++) { I.onMove({ x: h.x + Math.sin(q) * 26, y: h.y + 8 }); __go(1); pet = Math.max(pet, st.pups[i].d3.petting); } I.onUp(h); if (pet > 0.4) stroke++; __go(1, 0.5);
+          // (the last frame is drawn: a touch lands on the dog as it was last drawn, and a dog that begs or sits down has moved)
+          __go(2, 2.4); __go(1); const h = spot(); I.onDown(h); let pet = 0; for (let q = 0; q < 24; q++) { I.onMove({ x: h.x + Math.sin(q) * 26, y: h.y + 8 }); __go(1); pet = Math.max(pet, st.pups[i].d3.petting); } I.onUp(h); if (pet > 0.4) stroke++; __go(1, 0.5);
         }
         out.push([`all three come close when you tap them (${react}/3), the shy one learned to (${warm})`, react === 3 && warm >= 1], [`all three can be stroked (${stroke}/3)`, stroke === 3]);
         __press('cand_prev'); __go(2, 1); __press('cand_choose'); __go(3, 1); out.push(['choosing leads to naming', type() === 'dogname']); __press('dname_type'); __go(3, 1); for (const k of 'OTTO') __press('key_' + k); __go(3, 0.5); __press('name_ok'); __go(3, 1); talk(); __go(2, 0.5);

@@ -4,10 +4,14 @@ import { W, H, setH } from './config.js';
 import { game } from './game.js';
 import { loadState, saveState, simulateTime, newGame } from './state.js';
 import { ui } from './ui.js';
+import { closeSheet } from './nav.js';
 import { audio } from './audio.js';
 import { scenes } from './scenes/index.js';
+import { earnDialog } from './scenes/shop.js';
 import './foster-sim.js';
 import { gfx } from './gfx/gfx.js';
+import { initA11y } from './a11y.js';
+import { loadSculpts } from './dog3d/sculpt.js';
 
 const canvas = document.getElementById('game');
 gfx.init(canvas);
@@ -17,26 +21,31 @@ Object.assign(game, { ctx, canvas, scenes, ui, audio, saveState, gfx });
 const SCENE_MUSIC = { home: 'home', training: 'training', foster: 'foster', shop: 'shop', walk: 'walk', gallery: null, contest: 'contest' };
 const goRaw = game.go.bind(game);
 game.go = (name, params) => { if (name in SCENE_MUSIC) audio.music(SCENE_MUSIC[name]); gfx.use(null); goRaw(name, params); };
-ui.audio = audio;
+ui.audio = audio; ui.onWallet = earnDialog;
 
 window.__game = game; // debug + test harness hook
 
 function resize() {
-  const dpr = window.devicePixelRatio || 1;
-  const vw = window.innerWidth, vh = window.innerHeight;
+  const dpr = Math.min(3, window.devicePixelRatio || 1); // (past 3 nobody sees more detail, but the canvas costs a third more)
+  // the strip beside a camera hole stays empty, so the hole never covers a title
+  const cut = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cutout')) || 0;
+  const vw = window.innerWidth, vh = window.innerHeight - cut;
   setH(Math.round(Math.max(860, Math.min(1240, W * vh / vw))));
   game.H = H;
   const s = Math.min(vw / W, vh / H);
   game.scale = s;
   const cw = Math.round(W * s), ch = Math.round(H * s);
-  game.offX = Math.round((vw - cw) / 2); game.offY = Math.round((vh - ch) / 2);
+  game.offX = Math.round((vw - cw) / 2); game.offY = cut + Math.round((vh - ch) / 2);
   canvas.style.left = game.offX + 'px'; canvas.style.top = game.offY + 'px';
   canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
   canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
   game.pixelRatio = (cw * dpr) / W;
+  ui.fit(cw / W);
   gfx.resize(game.offX, game.offY, cw, ch, dpr);
 }
 window.addEventListener('resize', resize);
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+ui.reduceMotion = calm.matches; calm.addEventListener('change', () => { ui.reduceMotion = calm.matches; });
 resize();
 
 function toLogical(e) {
@@ -61,13 +70,21 @@ const up = e => {
   game.scene && game.scene.onUp && game.scene.onUp(p);
 };
 canvas.addEventListener('pointerup', up);
-canvas.addEventListener('pointercancel', up);
+// The system took the touch away (an edge swipe, a call): let go without pressing anything.
+canvas.addEventListener('pointercancel', e => {
+  const p = toLogical(e); Object.assign(game.pointer, p, { down: false });
+  if (ui.pointerCancel()) return;
+  game.scene && game.scene.onCancel && game.scene.onCancel(p);
+});
 // Android back button (sent by the native shell) and Escape key
 window.addEventListener('keydown', e => { if (e.key === 'Escape') onBack(); });
+// Returns false when there is nothing left to go back from: the native shell then leaves the app.
 function onBack() {
-  if (ui.dialogStack.length) { ui.closeDialog(); return; }
-  if (game.scene && game.scene.onBack && game.scene.onBack()) return;
-  if (game.sceneName !== 'home' && game.sceneName !== 'title') game.go('home');
+  if (closeSheet()) return true;
+  if (ui.dialogStack.length) { ui.closeDialog(); return true; }
+  if (game.scene && game.scene.onBack && game.scene.onBack()) return true;
+  if (game.sceneName !== 'home' && game.sceneName !== 'title') { game.go('home'); return true; }
+  return false;
 }
 window.doggameBack = onBack;
 
@@ -142,5 +159,7 @@ if (params.has('demo')) {
   const { applyDemo } = await import('./demo.js');
   applyDemo(game.state, params.get('demo'), game.now());
 }
+initA11y(canvas);
+await Promise.race([loadSculpts(), new Promise(r => setTimeout(r, 6000))]); // the dog models: read once, before any scene builds a dog
 game.go(params.get('scene') || 'title');
 requestAnimationFrame(frame);

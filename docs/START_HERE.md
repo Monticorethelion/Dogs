@@ -13,12 +13,23 @@ art, music or look.
 - **Also Dec 22:** a bigger home room (PR 11), dogs walk around furniture and each other (PR 12),
   the dog hops out of the tub after the rinse (PR 13), and smoother animations (PR 14). Monti's phone checks
   are pending.
-- **New dog models, on trial (PR 19, second pass PR 20, side profiles after it):** a sculpted husky and retriever at every age, seen only in
-  Settings, "Try the new dogs (test)". The rest of the game still uses today's dogs. The second pass scored 6.4, 6.3 and
-  6.5 from three fresh critics, who gave the first version 5.5, 4.8 and 5 beside it (pass mark 8, not reached).
+- **Remorce's pull requests (Dec 23):** seven of eight from an outside contributor, combined in one pull request: dogs
+  stay out of walls, progress is kept safe, bigger text, screen reader support, a button on every dead end, gesture tips,
+  a How to play guide, undo for a restore or reset, and a Last walk button. Checked in a browser, not on a phone yet.
+  The eighth, a simpler Contests page (PR 29), is Monti's call: see [BACKLOG](BACKLOG.md).
+- **New dog models, in the whole game (Dec 23):** Monti said "Let's get them in". Every scene now uses the ten sculpted
+  breeds, with collars, bandanas, bows, knits, hats and foster gear refitted to them. Settings, "Compare new and old dogs",
+  shows them side by side. A critic who was not told which was which scored the old game 4, 3 and 4 (dogs, worn items,
+  consistency) and the new one 7.5, 7 and 6. How they got here: the husky and retriever came first (PR 19). Their second
+  pass (PR 20) scored 6.4, 6.3 and 6.5 from three fresh critics, who gave the first version 5.5, 4.8 and 5 beside it (pass mark 8, not reached).
   Monti then checked them on a phone: puppies square from the side, a neck hump on the rest. The outlines were reshaped;
   then went through many more critic rounds at Monti's request (PR 21). The last fresh critic gave the side profiles 7,
   against 5.5 for the second pass (pass mark 8, not reached). Two rounds in a row stayed at 7, so Monti's stop rule applied.
+  Monti's phone check: "Side views look decent. I got 120 frames during run animation." The other eight breeds followed, in
+  three critic rounds: 6.4 on average in the last one, against 3.4 for today's dogs (PR 24, merged Dec 22).
+  On Dec 23 Monti asked for a pass over all ten first, about the bump on the chest and the front and side shapes. Six
+  critic rounds later the best round gave 6.8 for the side and 6.7 for the front (5 and 4.8 for the shapes before), the last,
+  stricter one 6.4 and 6.1 (4.9 and 4.2 before). Pass mark 8, not reached. Merged Dec 23 (PR 31).
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Earlier:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A
@@ -34,8 +45,8 @@ art, music or look.
 
 1. Monti checks the Dec 22 builds on a phone (room, furniture, animation, bath, fostering, shop, title and intro).
 2. Monti switches GitHub's default branch to main in GitHub's settings (confirmed Dec 22; Claude can't change it).
-3. Monti checks the new dogs' side profiles on a phone (Settings, "Try the new dogs (test)"), then says yes or no to the other eight
-   breeds. See [BACKLOG](BACKLOG.md).
+3. Monti plays with the new dogs on a phone: a walk, a hat or knit from the shop, and the frame rate at home with several
+   dogs. If all is well, the comparison screen and the old models can go. See [BACKLOG](BACKLOG.md).
 
 ## Links
 

@@ -62,6 +62,7 @@ function routeEdges() { const s = new Set(); for (let i = 1; i < S.route.length;
 function todaySpots() { return town.dailySpots(town.dayKey(game.now())); }
 function routeSpots() { const used = new Set(game.state.walk.used), edges = routeEdges(); return todaySpots().filter(s => !s.hidden && !used.has(s.id) && edges.has(town.edgeKey(s.a, s.b))).length; }
 
+const restMinutes = (P, m) => Math.max(10, P.rest * Math.min(1.2, 0.5 + m / Math.max(600, P.range)));
 function forecast(dog) {
   const m = town.routeMetres(S.route), P = params(dog);
   const over = Math.max(0, m - P.range);
@@ -102,7 +103,7 @@ function startWalk() {
   const st = stageId(dog), P = params(dog);
   const seed = 'walk:' + game.now() + ':' + Math.random();
   const track = buildTrack(S.route, todaySpots(), new Set(wk.used), st, seed);
-  game.state.activeDogId = dog.id;
+  game.state.activeDogId = dog.id; wk.lastRoute = S.route.slice();
   if (S.w) { disposeWalk(S.w); S.w = null; }
   S.mode = 'walk';
   S.w = createWalk({ dog, P, stage: st, seed, track, route: S.route.slice(), routeM: town.routeMetres(S.route), hooks: { finish: finishWalk, confirmEnd } });
@@ -139,7 +140,7 @@ function finishWalk(early) {
   dog.stats.walks = (dog.stats.walks || 0) + 1;
   st.pawPoints = (st.pawPoints || 0) + pp;
   const wk = ensureWalkState(st);
-  const restMin = Math.max(10, w.P.rest * Math.min(1.2, 0.5 + dist / Math.max(600, w.P.range)));
+  const restMin = restMinutes(w.P, dist);
   wk.lastWalkAt = now; wk.rest[dog.id] = now + restMin * 60e3;
   wk.lastSummary = { dogId: dog.id, at: now, dist: Math.round(dist), finds: r.finds.slice(), friends: r.friends.slice(), pp };
   game.save();
@@ -219,7 +220,7 @@ function drawSummary(ctx) {
   const cw = 500, valW = cw - 200;
   ctx.font = font(18);
   const visited = s.places.length ? lineWrap(ctx, s.places.join(', '), valW) : [];
-  const friendsL = lineWrap(ctx, s.friends.length ? s.friends.join(', ') : 'nobody out today', valW);
+  const friendsL = lineWrap(ctx, s.friends.length ? s.friends.join(', ') : 'none this time', valW);
   const extraLines = Math.max(0, visited.length - 1) + Math.max(0, friendsL.length - 1);
   const nRows = 1 + (s.places.length ? 1 : 0) + (s.scooped || s.missed ? 1 : 0) + (s.heel || s.dragged ? 1 : 0) + (s.tags ? 1 : 0) + (s.nose ? 1 : 0), nD = 4 + (s.d.clean < -4 ? 1 : 0);
   const extras = [];
@@ -231,7 +232,7 @@ function drawSummary(ctx) {
   ctx.save(); ctx.globalAlpha = ease;
   panel(ctx, cx, cy, cw, ch, { fill: PAL.cream, r: 28 });
   // ribbon header
-  ctx.fillStyle = PAL.coral; roundRect(ctx, cx + 40, cy - 22, cw - 80, 58, 18); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = PAL.primary; roundRect(ctx, cx + 40, cy - 22, cw - 80, 58, 18); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.stroke();
   text(ctx, s.early ? 'Home a bit early' : 'Back home!', W / 2, cy + 8, { size: 30, color: '#fff' });
   // the dog itself, live in 3D on your doorstep, seen through a round window in the card
   const wr = 76, wx = cx + 104, wy = cy + 130; // ring clears the Finds header below
@@ -271,16 +272,16 @@ function drawSummary(ctx) {
       text(ctx, itemName(id) + (n > 1 ? ` x${n}` : ''), fx + 50, fy + 1, { size: 17, align: 'left', color: PAL.ink, maxWidth: cwid - 56 });
     });
     y += Math.ceil(findList.length / 2) * 50;
-  } else { text(ctx, 'Nothing picked up this time', cx + 34, y, { size: 17, align: 'left', color: '#9a8a80' }); y += 50; }
+  } else { text(ctx, 'Nothing picked up this time', cx + 34, y, { size: 17, align: 'left', color: PAL.cocoa }); y += 50; }
   if (s.lost) { text(ctx, `${s.lost} find${s.lost === 1 ? '' : 's'} rolled away (tap faster!)`, cx + 34, y - 8, { size: 16, align: 'left', color: PAL.terracotta }); y += 42; }
   row('Friends met', friendsL);
   if (visited.length) row('Visited', visited);
-  if (s.nose) row(`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, '#3c7a46');
-  if (s.scooped || s.missed) row('Good citizen', s.missed ? `${s.scooped} scooped, ${s.missed} missed` : `${s.scooped} scooped!`, s.missed ? PAL.terracotta : '#3c7a46');
-  if (s.tags) row('Park chase', `${s.tags} tag${s.tags === 1 ? '' : 's'} with new pals`, '#3c7a46');
-  if (s.heel || s.dragged) row('Leash manners', [s.heel ? `${s.heel} good heel${s.heel === 1 ? '' : 's'}` : '', s.dragged ? `pulled ahead ${s.dragged}x` : ''].filter(Boolean).join(', '), s.dragged > s.heel ? PAL.terracotta : '#3c7a46');
+  if (s.nose) row(`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, PAL.good);
+  if (s.scooped || s.missed) row('Good citizen', s.missed ? `${s.scooped} scooped, ${s.missed} missed` : `${s.scooped} scooped!`, s.missed ? PAL.terracotta : PAL.good);
+  if (s.tags) row('Park chase', `${s.tags} tag${s.tags === 1 ? '' : 's'} with new pals`, PAL.good);
+  if (s.heel || s.dragged) row('Leash manners', [s.heel ? `${s.heel} good heel${s.heel === 1 ? '' : 's'}` : '', s.dragged ? `pulled ahead ${s.dragged}x` : ''].filter(Boolean).join(', '), s.dragged > s.heel ? PAL.terracotta : PAL.good);
   y += 6;
-  const deltas = [['Bond', 'heart', s.d.bond, PAL.coral], ['Fun', 'star', s.d.fun, PAL.butter], ['Energy', 'bolt', s.d.energy, '#f2c14e'], ['Thirst', 'drop', s.d.thirst, '#6cb7e6']];
+  const deltas = [['Bond', 'heart', s.d.bond, PAL.coral], ['Fun', 'ball', s.d.fun, undefined], ['Energy', 'bolt', s.d.energy, '#f2c14e'], ['Water', 'drop', s.d.thirst, '#6cb7e6']];
   if (s.d.clean < -4) deltas.push(['Clean', 'sparkle', s.d.clean, PAL.sky]);
   for (const [lab, ic, v, col] of deltas) {
     icon(ctx, ic, cx + 46, y, 22, col);
@@ -291,7 +292,7 @@ function drawSummary(ctx) {
     ctx.fillStyle = v >= 0 ? '#7fc28a' : PAL.coral; if (v >= 0) ctx.fillRect(mid, y - 7, len, 14); else ctx.fillRect(mid - len, y - 7, len, 14);
     ctx.fillStyle = PAL.cocoa; ctx.fillRect(mid - 1, y - 10, 2, 20);
     const r = Math.round(v);
-    text(ctx, (r > 0 ? '+' : '') + r, cx + cw - 34, y, { size: 19, align: 'right', color: v >= 0 ? '#3c7a46' : PAL.terracotta });
+    text(ctx, (r > 0 ? '+' : '') + r, cx + cw - 34, y, { size: 19, align: 'right', color: v >= 0 ? PAL.good : PAL.terracotta });
     y += 32 + squeeze;
   }
   // care alerts: never pretend everything is fine
@@ -322,13 +323,14 @@ function drawDogChips(ctx) {
   const n = Math.min(dogs.length, 4), gap = 10, cw = (W - 24 - gap * (n - 1)) / n, y = CHIP_Y, h = 94;
   dogs.slice(0, 4).forEach((d, i) => {
     const x = 12 + i * (cw + gap), sel = d.id === selDog().id, rest = restLeft(d), P = params(d);
+    ui.zone('walk_dog_' + d.id, x, y, cw, h, `Walk with ${d.name}, energy ${Math.round(d.needs.energy)}%${rest ? ', resting' : ''}`, () => { S.dogId = d.id; audio.play('yip'); }, sel);
     panel(ctx, x, y, cw, h, { fill: sel ? '#fff3c4' : PAL.cream, r: 20, border: sel ? PAL.terracotta : PAL.cocoa });
     if (sel) { ctx.lineWidth = 2; ctx.strokeStyle = PAL.terracotta; roundRect(ctx, x + 4, y + 4, cw - 8, h - 8, 16); ctx.stroke(); }
     ctx.save(); roundRect(ctx, x + 3, y + 3, cw - 6, h - 6, 18); ctx.clip();
     drawDog(ctx, d, { x: x + 44, y: y + h - 14, scale: 0.36, facing: 1, pose: rest ? 'sleep' : 'sit', t: S.t + i, expression: rest ? 'sleepy' : 'happy', tailWag: sel ? 1 : 0.4, now: game.now() });
     ctx.restore();
-    text(ctx, d.name, x + 86, y + 22, { size: 19, align: 'left', maxWidth: cw - 92 });
-    text(ctx, stageOf(d, game.now()).label, x + 86, y + 44, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: cw - 92 });
+    text(ctx, d.name, x + 82, y + 22, { size: 19, align: 'left', maxWidth: cw - 92, oneLine: true });
+    text(ctx, stageOf(d, game.now()).label, x + 82, y + 44, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: cw - 87, oneLine: true });
     if (rest) {
       ctx.fillStyle = PAL.lilac; roundRect(ctx, x + 84, y + 58, cw - 92, 24, 12); ctx.fill();
       text(ctx, 'zZ ' + fmtTime(rest), x + 84 + (cw - 92) / 2, y + 71, { size: 14, color: PAL.ink });
@@ -346,10 +348,12 @@ function drawMapScene(ctx) {
   const st = game.state;
   ctx.fillStyle = PAL.paper; ctx.fillRect(0, 0, W, H);
   // header
-  ui.header(ctx, 'Walkies!', { subtitle: `Trace a loop around ${town.TOWN_NAME}`, wallet: { money: st.money || 0, pawPoints: st.pawPoints || 0 } });
+  ctx.font = font(16); const sub = `Trace a loop around ${town.TOWN_NAME}`;
+  ui.header(ctx, 'Walkies!', { subtitle: ctx.measureText(sub).width > 300 ? 'Trace a loop' : sub, wallet: { money: st.money || 0, pawPoints: st.pawPoints || 0 } });
   if (!st.dogs.length) {
-    panel(ctx, 40, 260, W - 80, 200);
-    wrapText(ctx, 'No dogs to walk yet. Visit the Foster Centre to welcome your first pup!', 70, 300, W - 140, { size: 22, align: 'left' });
+    panel(ctx, 40, 260, W - 80, 230);
+    wrapText(ctx, 'No dogs to walk yet. Visit the Foster Centre to welcome your first pup!', 70, 290, W - 140, { size: 22, align: 'left' });
+    ui.button(ctx, { id: 'go_foster', x: W / 2 - 130, y: 406, w: 260, h: 60, label: 'Find a foster', icon: 'heart', onTap: () => game.go('foster') });
     drawNav(ctx, 'walk'); return;
   }
   drawDogChips(ctx);
@@ -361,7 +365,7 @@ function drawMapScene(ctx) {
   ctx.translate(R.x, R.y); ctx.scale(R.s, R.s);
   ctx.save(); roundRect(ctx, 0, 0, town.MAP_W, town.MAP_H, 12); ctx.clip();
   const spots = todaySpots(), used = new Set(st.walk.used);
-  town.drawTownMap(ctx, { t: S.t, route: S.route, spots, usedSpots: used, highlightEdges: routeEdges(), routeColor: routeComplete() ? '#e0573c' : PAL.coral });
+  town.drawTownMap(ctx, { t: S.t, scale: R.s, route: S.route, spots, usedSpots: used, highlightEdges: routeEdges(), routeColor: routeComplete() ? '#e0573c' : PAL.coral });
   // pencil line from the route end to the finger while drawing
   if (S.drawing && S.trace.length && S.route.length) {
     const last = town.NODES[S.route[S.route.length - 1]], f = S.trace[S.trace.length - 1];
@@ -381,8 +385,8 @@ function drawMapScene(ctx) {
   // hint bubble when empty
   if (S.route.length < 2) {
     const hn = town.NODES[town.HOME], hx = R.x + hn.x * R.s, hy = R.y + hn.y * R.s;
-    // narrow, between the Foster Centre and Market Lane labels, so no place name is covered
-    bubble(ctx, 'Trace a loop from Home and back again!', hx, hy - 64, 250, hx);
+    // narrow, between the Foster Centre and Market Lane labels, so no place name is covered (small maps: the panel below says it)
+    if (R.s > 0.9) bubble(ctx, 'Trace a loop from Home and back again!', hx, hy - 64, 250, hx);
     const fp = (S.t * 0.6) % 1, fx = hx + Math.sin(fp * Math.PI * 2) * 40, fy = hy - fp * 70;
     ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = '#f2c9a6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.ellipse(fx + 6, fy + 18, 12, 18, -0.3, 0, 7); ctx.fill(); ctx.stroke();
@@ -408,13 +412,16 @@ function drawMapScene(ctx) {
     ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, bx + 22, by, bw, 14, 7); ctx.stroke();
     {
       ctx.font = font(15, 700);
-      const ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `${dog.name} will use ${Math.round(f.cost)} energy`, 214).slice(0, 2);
+      const ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `Uses ${Math.round(f.cost)} energy, then ${dog.name} rests ${Math.round(restMinutes(f.P, f.m))} min`, 214).slice(0, 2);
       ln.forEach((l, i) => text(ctx, l, 30, y0 + (ln.length > 1 ? 79 : 86) + i * 18, { size: ln.length > 1 ? 14 : 15, align: 'left', color: f.over ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: 214 }));
     }
   } else {
     text(ctx, `${dog.name} · ${STAGE[stageId(dog)] ? STAGE[stageId(dog)].label : ''}`, 30, y0 + 30, { size: 20, align: 'left', maxWidth: 222 });
-    text(ctx, `Comfy walk: up to ${fmtDist(params(dog).range)}`, 30, y0 + 58, { size: 16, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222 });
-    text(ctx, 'Longer = more finds, more tired paws', 30, y0 + 84, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222 });
+    text(ctx, `Comfy walk: up to ${fmtDist(params(dog).range)}`, 30, y0 + 58, { size: 16, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222, oneLine: true });
+    if (mapRect().s > 0.9) { // what the marks on the map mean
+      drawSpotIcon(ctx, 40, y0 + 85, 11, S.t, { pin: false });
+      text(ctx, 'marks things to find', 58, y0 + 85, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 194, oneLine: true });
+    } else text(ctx, 'Trace a loop from Home!', 30, y0 + 84, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222, oneLine: true });
   }
   ui.button(ctx, { id: 'walk_clear', x: 262, y: y0 + 14, w: 116, h: 40, label: S.route.length > 1 ? 'Clear' : 'Surprise', size: 18, style: 'secondary',
     onTap: () => {
@@ -427,7 +434,10 @@ function drawMapScene(ctx) {
   const sleepy = dog.needs.energy < 15;
   const label = rest ? `Resting ${fmtTime(rest)}` : sleepy ? 'Too sleepy' : "Let's go!";
   ui.button(ctx, { id: 'walk_go', x: 262, y: y0 + 60, w: W - 286, h: 48, label, icon: rest || sleepy ? undefined : 'paw', disabled: !done || !!rest || sleepy, size: rest ? 17 : 22, onTap: tryStartWalk });
-  ui.button(ctx, { id: 'walk_undo', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Undo', size: 18, style: 'secondary', disabled: S.route.length < 2, onTap: () => { S.route.pop(); if (S.route.length === 1) S.route = []; } });
+  const last = (st.walk && st.walk.lastRoute || []).filter(id => town.NODES[id]);
+  if (S.route.length < 2 && last.length > 2 && last[0] === town.HOME) ui.button(ctx, { id: 'walk_last', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Last walk', size: 18, style: 'secondary', // the same loop again
+    onTap: () => { if (town.routeMetres(last) > params(dog).range * 1.6) return note(`That loop is too long for ${dog.name}`); S.route = last; audio.play('success'); } });
+  else ui.button(ctx, { id: 'walk_undo', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Undo', size: 18, style: 'secondary', disabled: S.route.length < 2, onTap: () => { S.route.pop(); if (S.route.length === 1) S.route = []; } });
 
   // one note at a time, just above the bottom panel (never stacks over the dog cards)
   if (S.note) {
@@ -509,6 +519,11 @@ export const walk = {
   onUp(p) {
     if (S.mode === 'map') { S.drawing = false; S.trace = []; if (routeComplete()) { const n = routeSpots(); note(`Route ready! ${n ? n + ' sparkle spot' + (n === 1 ? '' : 's') + ' on the way' : 'Tap "Let\'s go!"'}`); } return; }
     if (S.mode === 'walk' && S.w) walkUp(S.w, p);
+  },
+  onCancel(p) {
+    if (S.mode === 'map') { S.drawing = false; S.trace = []; }
+    const f = S.mode === 'walk' && S.w && S.w.ptrs.get(p.id ?? 1);
+    if (f) { f.used = true; walkUp(S.w, p); } // (a used finger lifts without flicking, tugging or leading)
   },
   onBack() {
     if (S.mode === 'walk') { confirmEnd(); return true; }

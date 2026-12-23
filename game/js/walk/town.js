@@ -1,6 +1,6 @@
 // Bramblewick: our original little town. Street graph, places, daily "?" spots, and the hand-drawn map.
 // Map coordinates are in design units (MAP_W x MAP_H); the walk scene scales them to the screen.
-import { PAL, font, text } from '../ui.js';
+import { PAL, FONT, font, text, tpx } from '../ui.js';
 
 export const MAP_W = 500, MAP_H = 700;
 export const M_PER_UNIT = 1.7;          // metres per map unit (shown as route length)
@@ -256,8 +256,9 @@ function landmarkIcon(ctx, id, x, y, t) {
 }
 
 // Draw the whole map. o: { t, route, spots, usedSpots:Set, highlightEdges:Set, trace }
-export function drawTownMap(ctx, o) {
-  const t = o.t || 0;
+// The part of the map that never moves (paper, sea, hills, houses, streets), painted once per size into its own bitmap.
+let base = null;
+function drawBase(ctx) {
   // paper
   ctx.fillStyle = '#fbf0dc'; ctx.fillRect(0, 0, MAP_W, MAP_H);
   for (const s of DECO.specks) { ctx.fillStyle = `rgba(150,110,70,${0.05 + s.a * 0.07})`; ctx.fillRect(s.x, s.y, 2, 1.2); }
@@ -271,12 +272,6 @@ export function drawTownMap(ctx, o) {
   for (let y = -5; y <= MAP_H + 5; y += 10) ctx.lineTo(coastX(y) + 12, y);
   ctx.lineTo(MAP_W + 5, MAP_H + 5); ctx.closePath();
   ctx.fillStyle = '#a9d6f0'; ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.6;
-  for (let i = 0; i < 9; i++) {
-    const y = 30 + i * 74, x = coastX(y) + 26 + ((i * 37) % 20), sh = Math.sin(t * 1.4 + i) * 3;
-    if (x > MAP_W - 10) continue;
-    ctx.beginPath(); ctx.moveTo(x + sh, y); ctx.quadraticCurveTo(x + 5 + sh, y - 4, x + 10 + sh, y); ctx.quadraticCurveTo(x + 15 + sh, y + 4, x + 20 + sh, y); ctx.stroke();
-  }
 
   // hill contours
   for (let i = 0; i < 4; i++) {
@@ -313,6 +308,21 @@ export function drawTownMap(ctx, o) {
   strokeEdges(1.6, 'rgba(90,61,49,0.28)', [5, 7]);
   ctx.fillStyle = '#f6e4c4';
   for (const n of Object.values(NODES)) { ctx.beginPath(); ctx.arc(n.x, n.y, 7, 0, 7); ctx.fill(); }
+}
+export function drawTownMap(ctx, o) {
+  const t = o.t || 0, k = ctx.getTransform().a;
+  if (!base || base.k !== k) {
+    const c = document.createElement('canvas'); c.width = Math.ceil(MAP_W * k); c.height = Math.ceil(MAP_H * k);
+    base = { c, k }; const g = c.getContext('2d'); g.scale(k, k); drawBase(g);
+  }
+  ctx.drawImage(base.c, 0, 0, base.c.width / k, base.c.height / k);
+  // waves
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.6;
+  for (let i = 0; i < 9; i++) {
+    const y = 30 + i * 74, x = coastX(y) + 26 + ((i * 37) % 20), sh = Math.sin(t * 1.4 + i) * 3;
+    if (x > MAP_W - 10) continue;
+    ctx.beginPath(); ctx.moveTo(x + sh, y); ctx.quadraticCurveTo(x + 5 + sh, y - 4, x + 10 + sh, y); ctx.quadraticCurveTo(x + 15 + sh, y + 4, x + 20 + sh, y); ctx.stroke();
+  }
 
   // highlighted route
   const route = o.route || [];
@@ -341,7 +351,8 @@ export function drawTownMap(ctx, o) {
     }
   }
 
-  // landmark icons + labels
+  // landmark icons + labels (a name that would run into one already drawn steps down below it)
+  const labels = [];
   for (const [id, p] of Object.entries(PLACES)) {
     const n = NODES[p.node];
     const onRoute = route.includes(p.node);
@@ -350,7 +361,14 @@ export function drawTownMap(ctx, o) {
     landmarkIcon(ctx, id, lx, ly, t);
     const al = n.x > 420 ? 'right' : n.x < 70 ? 'left' : 'center';
     const tx = al === 'right' ? n.x + 18 : al === 'left' ? n.x - 18 : n.x;
-    text(ctx, p.name, tx, n.y + 19, { size: 13.5, color: PAL.ink, align: al, stroke: { color: '#fbf0dc', width: 4 } });
+    const px = tpx(13.5) / (o.scale || 1);
+    ctx.font = `800 ${px}px ${FONT}`;
+    const lw = ctx.measureText(p.name).width, x0 = Math.max(6, Math.min(MAP_W - 6 - lw, al === 'right' ? tx - lw : al === 'left' ? tx : tx - lw / 2));
+    let ty = n.y + 19;
+    for (const b of labels) if (x0 < b.x1 + 4 && x0 + lw > b.x0 - 4 && Math.abs(ty - b.y) < px) ty = b.y + px * 1.05;
+    labels.push({ x0, x1: x0 + lw, y: ty });
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = '#fbf0dc'; ctx.strokeText(p.name, x0, ty);
+    ctx.fillStyle = PAL.ink; ctx.fillText(p.name, x0, ty);
   }
 
   // "?" spots

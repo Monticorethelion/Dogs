@@ -85,8 +85,9 @@ export const dog3d = {
       const dog = fakeDog(breed, months, s.coat, s.dogs.length);
       dog.accessory = s.extra.accessory !== undefined ? s.extra.accessory : acc;
       dog.headwear = s.extra.headwear !== undefined ? s.extra.headwear : head;
+      if (s.extra.need) dog.need = s.extra.need;
       const lod = s.lodSet ? s.lod : s.mode === 'one' ? s.lod : 1; // lineups: the crowd LOD (as the game uses for groups)
-      const d = createDog3D(dog, { now: game.now(), lod, idle: s.mode === 'one' && !s.extra.noIdle, sculpt: !!s.extra.sculpt });
+      const d = createDog3D(dog, { now: game.now(), lod, idle: s.mode === 'one' && !s.extra.noIdle, sculpt: s.extra.sculpt !== false, gear: !!s.extra.need });
       d.root.position.set(x, 0, z); d.root.rotation.y = rot;
       s.scene.add(d.root); s.dogs.push(d);
       d.setAction(ACTIONS[s.action]); d.setExpression(EXPRESSIONS[s.expr]);
@@ -207,7 +208,8 @@ export const dog3d = {
     if (o.acc !== undefined) { s.acc = o.acc; re = true; }
     if ('accessory' in o) { s.extra.accessory = o.accessory; re = true; }
     if ('headwear' in o) { s.extra.headwear = o.headwear; re = true; }
-    if ('sculpt' in o && o.sculpt !== !!s.extra.sculpt) { s.extra.sculpt = !!o.sculpt; re = true; }  // the sculpted model (await loadSculpts() first)
+    if ('need' in o) { s.extra.need = o.need; re = true; }   // glasses, patch, cone, cart (special-needs gear)
+    if ('sculpt' in o && !!o.sculpt !== (s.extra.sculpt !== false)) { s.extra.sculpt = !!o.sculpt; re = true; }  // false: the older code-built model
     if ('idle' in o) { s.extra.noIdle = !o.idle; re = true; }
     if (re) this.rebuild();
     for (const d of s.dogs) {

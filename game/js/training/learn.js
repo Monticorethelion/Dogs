@@ -31,7 +31,7 @@ export function trickLock(dog, id, now) {
     return { short: `${need.label}+`, long: `${dog.name} is still a little ${st.label.toLowerCase()}. ${t.name} can be learnt once ${dog.name} is a ${need.label.toLowerCase()}.` };
   }
   if (t.requires && (dog.tricks?.[t.requires] || 0) < KNOWN)
-    return { short: `Learn ${TRICKS[t.requires].name}`, long: `${dog.name} needs to know ${TRICKS[t.requires].name} first.` };
+    return { short: `Learn ${TRICKS[t.requires].name}`, long: `${dog.name} needs to know ${TRICKS[t.requires].name} first.`, needs: t.requires };
   return null;
 }
 
