@@ -319,10 +319,6 @@ function drawHub(ctx) {
   const shelfH = H < 1000 ? 84 : 118;
   const dog = selDog();
   let vy0 = py + ph + 16;
-  if (is3 && H > 1200) { // the tallest phones see past the end of the 3D lawn: carry the grass on down
-    const gy = H - NAV_H - shelfH - 50, g = ctx.createLinearGradient(0, gy, 0, gy + 26); g.addColorStop(0, 'rgba(181,206,142,0)'); g.addColorStop(1, '#b5ce8e');
-    ctx.fillStyle = g; ctx.fillRect(0, gy, W, H - gy);
-  }
   if (H > 1040 && dog) { recordStrip(ctx, dog, 20, vy0, W - 40, 46); vy0 += 60; }
   const avail = H - NAV_H - vy0 - shelfH - 18;
   const vh = Math.min(186, (avail - 2 * 12) / 3);
