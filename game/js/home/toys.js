@@ -143,7 +143,7 @@ export function createThrow(env, id) {
         env.sfx(ph.squeak ? 'squeak' : 'pop'); if (aerial) { a.hop(170); env.fx.text3(_v.clone().setY(_v.y + 0.12), 'Nice catch!', '#4a7fd8', 26); }
         for (const o of env.actors()) if (o !== a && o.isDoing('fetch')) o.plan([{ type: 'pose', pose: 'bow', dur: 0.6, expression: 'excited', tailWag: 1, lookAt: () => a.head() }, { type: 'pose', pose: 'sit', dur: 1.2, lookAt: () => a.head() }]);
         const self = this;
-        a.plan([{ type: 'pose', pose: 'stand', dur: 0.25, expression: 'excited', tailWag: 1, tag: 'fetch' },
+        a.plan([{ type: 'pose', pose: 'stand', dur: 0.25, expression: 'excited', tailWag: 1, tag: 'fetch', toy: true },
           { type: 'do', tag: 'fetch', fn: x => {
             if (!env.nearUp) return self.drop(x);
             env.nearUp(x, { expression: 'excited', fetch: true, onArrive: y => self.offer(y) });
@@ -180,7 +180,8 @@ export function createThrow(env, id) {
         if (this.state !== 'carried' || this.carrier !== this.offering) this.offering = null;
         else if (this.offerT > 9) { const a = this.offering; this.drop(a); a.emote('?', 1.2); }
       }
-      if (this.state === 'carried') { if (!this.carrier || !this.carrier.carry) { this.state = 'ground'; if (!this.mesh.parent) env.scene.add(this.mesh); this.carrier && this.carrier.mouth(this.pos); this.carrier = null; } return; }
+      // called away on its way back: the toy lies where it let go until you pick it up (chasing it again would call the dog off)
+      if (this.state === 'carried') { if (!this.carrier || !this.carrier.carry) { this.state = 'ground'; this.vel.set(0, 0, 0); this.reChased = true; if (!this.mesh.parent) env.scene.add(this.mesh); this.carrier && this.carrier.mouth(this.pos); this.carrier = null; } return; }
       if (this.state === 'hand') {
         const h = hand(); this.pos.lerp(h, Math.min(1, dt * 8)); this.pos.y += Math.sin(env.time() * 3) * 0.0015;
       } else if (this.state === 'air' || this.state === 'ground') {
@@ -358,7 +359,7 @@ export function createTug(env) {
         const ca = camA(), sx = Math.cos(ca), sz = -Math.sin(ca), L = 0.45 + a.len * 0.4;
         const pt = (u, v) => ({ x: clamp(A.x + sx * u + Math.sin(ca) * v, ROOM.stage.x0, ROOM.stage.x1), z: clamp(A.z + sz * u + Math.cos(ca) * v, ROOM.stage.z0, ROOM.stage.z1) });
         const p1 = pt(-L, 0.05), p2 = pt(L, -0.05);
-        a.plan([{ type: 'do', fn: x => x.hop(140) }, { type: 'goto', x: p1.x, z: p1.z, run: true, expression: 'excited', tailWag: 1, speedMul: 1.1, noAvoid: true },
+        a.plan([{ type: 'do', toy: true, fn: x => x.hop(140) }, { type: 'goto', x: p1.x, z: p1.z, run: true, expression: 'excited', tailWag: 1, speedMul: 1.1, noAvoid: true },
           { type: 'pose', pose: 'stand', dur: 0.6, wiggle: 0.6, expression: 'excited', tailWag: 1, face: 'camera' },
           { type: 'goto', x: p2.x, z: p2.z, run: true, expression: 'excited', tailWag: 1, speedMul: 1.1, noAvoid: true },
           { type: 'do', fn: x => { x.setCarry(null); } }, { type: 'pose', pose: 'bow', dur: 0.9, expression: 'excited', tailWag: 1, face: 'camera' }]);

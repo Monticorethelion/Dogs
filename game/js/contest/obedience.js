@@ -14,19 +14,23 @@ import { gfx } from '../gfx/gfx.js';
 import { createObedienceStage } from '../contest3d/obedience3d.js';
 
 // Prefer the training piece's modules when they exist (loaded once, lazily).
-let performImpl = null, recognizeImpl = null, shapeImpl = null;
+let performImpl = null, recognizeImpl = null, shapeImpl = null, signImpl = null;
 const ready = (async () => {
   try { const m = await import('../training/perform.js'); if (typeof m.performTrick === 'function') performImpl = m.performTrick; } catch { }
   try {
     const g = await import('../training/gestures.js');
     recognizeImpl = g.recognizeGesture || g.recognize || g.classifyGesture || g.classify || null;
     if (typeof g.gestureShape === 'function') shapeImpl = g.gestureShape;
+    if (typeof g.signShape === 'function') signImpl = g.signShape;
   } catch { }
 })();
 
 // live: tricks added to the catalogue later are recognised too
 const KNOWN_GESTURES = { has: (g) => !!g && Object.values(TRICKS).some(t => t.gesture === g) };
-function recognize(pts, dog) {
+// want: the trick the judge is asking for. Without an own sign for it, its standard gesture (the guide on the mat) counts,
+// also when it looks like the dog's own sign for another trick.
+function recognize(pts, dog, want) {
+  if (want && !dog.signs?.[want] && recognize(pts, { ...dog, signs: {} }) === TRICKS[want].gesture) return TRICKS[want].gesture;
   if (recognizeImpl) {
     try {
       let r = recognizeImpl(pts, dog);
@@ -100,6 +104,12 @@ function cuePathOf(g) {
   return out;
 }
 const gestureLabel = (g) => GESTURE_LABEL[g] || GESTURES[g]?.name || g;
+// What the mat shows for a trick: the dog's own sign for it, else the standard gesture.
+function signPath(dog, id) {
+  const own = signImpl && dog.signs?.[id];
+  return !own ? cuePathOf(TRICKS[id].gesture) : own.tap ? gesturePath('tap-paw') : signImpl(own).map(([x, y]) => ({ x, y }));
+}
+const signLabel = (dog, id) => signImpl && dog.signs?.[id] ? 'Your sign' : gestureLabel(TRICKS[id].gesture);
 // Routine for a class: plain tricks, plus "Stay" holds and two-trick chains from the 3rd class up.
 // Rules: the opener is a plain trick; no cue repeats the one just before it (chains count by their
 // last link); the judge never calls the pose the dog is already resting in.
@@ -403,7 +413,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       const pts = S.stroke; S.stroke = null;
       if (S.phase === 'free') { const g = recognize(pts, dog); if (KNOWN_GESTURES.has(g)) freeCue(g); else { S.judgeLine = 'Try that cue again?'; audio.play('pop'); } return; }
       if (S.phase !== 'input') return;
-      const g = recognize(pts, dog);
+      const g = recognize(pts, dog, item().ids[S.step]);
       if (!KNOWN_GESTURES.has(g)) {
         S.retry++; S.judgeLine = 'Try that cue again?'; audio.play('pop');
         return;
@@ -418,7 +428,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     routine, item,
     cuePath(id = (item().ids[S.step] || seq[S.i])) {
       const cx = W / 2, cy = matY() + matH() / 2 + 40, sc = Math.min(150, matH() * 0.3);
-      return cuePathOf(TRICKS[id].gesture).map(p => [cx + p.x * sc, cy + p.y * sc]);
+      return signPath(dog, id).map(p => [cx + p.x * sc, cy + p.y * sc]);
     },
   };
 
@@ -537,14 +547,14 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
           ctx.fillStyle = S.step === 1 ? C.dark : 'rgba(122,98,168,0.4)'; ctx.fillText(names[1], x0 + w0 + gap, y + 44);
           text(ctx, '→', x0 + w0 + gap / 2, y + 44, { size: 24, color: PAL.cocoa });
           if (S.part[0]) text(ctx, S.part[0].ok ? '✓' : '×', x0 + w0 / 2, y + 16, { size: 18, color: S.part[0].ok ? PAL.good : PAL.coral });
-          text(ctx, `Chain, cue ${S.step + 1} of 2` + (showLabel ? ' · ' + gestureLabel(tr.gesture) : ''), W / 2, y + 78, { size: 18, color: PAL.cocoa });
+          text(ctx, `Chain, cue ${S.step + 1} of 2` + (showLabel ? ' · ' + signLabel(dog, id) : ''), W / 2, y + 78, { size: 18, color: PAL.cocoa });
         } else {
           ctx.fillStyle = C.dark; ctx.fillText(tr.name, W / 2, y + 44);
-          if (showLabel) text(ctx, gestureLabel(tr.gesture), W / 2, y + 78, { size: 18, color: PAL.cocoa });
+          if (showLabel) text(ctx, signLabel(dog, id), W / 2, y + 78, { size: 18, color: PAL.cocoa });
           else text(ctx, 'Memory round: no hints', W / 2, y + 78, { size: 16, color: 'rgba(122,98,168,0.75)' });
         }
         const cx = W / 2, cy = y + h / 2 + 40, sc = Math.min(150, h * 0.3);
-        if (showGhost) ghost(ctx, cuePathOf(tr.gesture), cx, cy, sc, t);
+        if (showGhost) ghost(ctx, signPath(dog, id), cx, cy, sc, t);
         else { text(ctx, showLabel ? 'No guide at this level' : 'Draw the cue from memory!', W / 2, cy, { size: 18, color: 'rgba(90,61,49,0.45)' }); }
       }
       // timer
@@ -569,7 +579,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
         const done = f && f.seen[id];
         panel(ctx, cx, cy, cw, chH, { fill: done ? '#eaf6e4' : '#fff', r: 16, shadow: false, border: done ? '#5fae6e' : 'rgba(122,98,168,0.5)' });
         text(ctx, (done ? '✓ ' : '') + TRICKS[id].name, cx + cw / 2, cy + (showLabel ? 15 : 16), { size: 15, color: done ? PAL.good : PAL.ink, maxWidth: cw - 12 });
-        if (showLabel) text(ctx, gestureLabel(TRICKS[id].gesture), cx + cw / 2, cy + 33, { size: 11, color: PAL.cocoa, maxWidth: cw - 12 });
+        if (showLabel) text(ctx, signLabel(dog, id), cx + cw / 2, cy + 33, { size: 11, color: PAL.cocoa, maxWidth: cw - 12 });
         lastY = cy + chH;
       });
       if (S.phase === 'free' && !S.stroke && y + h - 80 - lastY > 60) {

@@ -9,7 +9,7 @@
 //   { type:'goto', x, z, run, stop = 0.06, speedMul, face }           face: angle | {x,z} | 'camera' (on arrival)
 //   { type:'follow', target: () => ({x,z}) | null, dur, run, stop }
 //   { type:'pose', pose, dur, expression, tailWag, lookAt, face, wiggle, onTick(a,dt,task) }
-//   { type:'do', fn(a) }      every task: tag, onStart, onEnd, until(a), ignoreFinger
+//   { type:'do', fn(a) }      every task: tag, onStart, onEnd, until(a), ignoreFinger, toy: true = goes on with the toy in its mouth
 // lookAt: Vector3 | {x,y,z} | (a) => ... | 'camera'
 import { THREE, gfx } from '../gfx/gfx.js';
 const SCRIPTED = new Set(['groom', 'bath', 'held', 'tug', 'near', 'trick', 'fetch']);
@@ -59,7 +59,8 @@ export class Actor3D {
   stage(now) { return stageOf(this.dog, now).id; }
 
   // ---------------------------------------------------------- task API (same shape as DogActor)
-  plan(tasks) { this._end(); this.tasks = [...tasks]; this.cur = null; return this; }
+  // (the step that would have put its toy down goes with the old plan, so a new plan without the toy puts it down here)
+  plan(tasks) { this._end(); if (this.carry && !tasks.some(t => t.toy)) this.setCarry(null); this.tasks = [...tasks]; this.cur = null; return this; }
   queue(...tasks) { this.tasks.push(...tasks); return this; }
   busy() { return !!this.cur || this.tasks.length > 0; }
   isDoing(tag) { return (this.cur && this.cur.tag === tag) || this.tasks.some(t => t.tag === tag); }
