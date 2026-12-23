@@ -1,5 +1,5 @@
 // Particles and the magic finger trail for the training scene.
-import { PAL, font, icon } from '../ui.js';
+import { ui, PAL, font, icon } from '../ui.js';
 
 const SPARK_COLORS = ['#fff3a8', '#ffd97a', '#ffb4c8', '#bfe6ff', '#d9c8ff', '#ffffff'];
 const CONFETTI = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose, PAL.lilac, '#ffffff'];
@@ -32,6 +32,7 @@ export class FX {
   }
   text(str, x, y, o = {}) { this.spawn('text', x, y, { vx: 0, vy: o.vy ?? -55, life: o.life ?? 1.4, size: o.size ?? 30, color: o.color || PAL.butter, text: str, drag: 0.2 }); }
   confettiRain(W, n = 90) {
+    if (ui.reduceMotion) return;
     for (let i = 0; i < n; i++) this.spawn('confetti', rand(0, W), rand(-120, -10), { vx: rand(-40, 40), vy: rand(80, 220), life: rand(2.2, 3.4), size: rand(7, 13), color: pick(CONFETTI), g: 60, drag: 0.1, delay: rand(0, 0.8) });
   }
   update(dt) {

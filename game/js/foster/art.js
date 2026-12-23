@@ -1,5 +1,5 @@
 // Shared drawing helpers for fostering: dog fitting, photo scenes, polaroids, rings, chips, particles, grew-up card.
-import { PAL, font, text, roundRect, icon, wrapText } from '../ui.js';
+import { ui, PAL, font, text, roundRect, icon, wrapText } from '../ui.js';
 import { drawDog, dogBounds, dogAnchors } from '../dog/render.js';
 import { stageOf } from '../state.js';
 import { STAGES, MS_PER_DOG_MONTH } from '../config.js';
@@ -131,6 +131,7 @@ export function moodFace(dog, happy = 'happy') {
 export class Particles {
   constructor() { this.list = []; }
   burst(x, y, n = 12, kind = 'heart', o = {}) {
+    if (ui.reduceMotion) { if (kind === 'confetti') return; n = Math.min(n, 3); }
     for (let i = 0; i < n; i++) {
       const a = (o.angle ?? -Math.PI / 2) + (Math.random() - 0.5) * (o.spread ?? Math.PI * 1.4);
       const v = (o.speed ?? 260) * (0.5 + Math.random() * 0.7);
@@ -462,7 +463,7 @@ export function tick(ctx, x, y, ok, r = 14, p = 0) {
   ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.fillStyle = ok ? PAL.sage : PAL.cream; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
   ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
-  if (ok) { ctx.strokeStyle = PAL.white; ctx.lineWidth = r * 0.3; ctx.beginPath(); ctx.moveTo(x - r * 0.45, y); ctx.lineTo(x - r * 0.1, y + r * 0.38); ctx.lineTo(x + r * 0.5, y - r * 0.4); ctx.stroke(); }
+  if (ok) { ctx.strokeStyle = '#2f5d36'; ctx.lineWidth = r * 0.3; ctx.beginPath(); ctx.moveTo(x - r * 0.45, y); ctx.lineTo(x - r * 0.1, y + r * 0.38); ctx.lineTo(x + r * 0.5, y - r * 0.4); ctx.stroke(); }
   else if (p > 0) { ctx.strokeStyle = PAL.butter; ctx.lineWidth = r * 0.35; ctx.beginPath(); ctx.arc(x, y, r * 0.55, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p); ctx.stroke(); }
   ctx.restore();
 }

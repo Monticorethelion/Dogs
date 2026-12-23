@@ -72,7 +72,7 @@ export function readiness(dog, now) {
     { id: 'care', label: 'Happy & healthy', detail: `Care ${Math.round(care)}%`, ok: care >= READY.care && careNow(dog) >= 45, p: care / READY.care,
       hint: 'Keep food, water, bath and playtime topped up for a day or so.', icon: 'drop' },
     { id: 'days', label: 'Settled in', detail: `${Math.floor(days)} / ${READY.days} days in care`, ok: days >= READY.days, p: days / READY.days,
-      hint: 'Every dog needs a few days to settle. Just keep caring.', icon: 'house' },
+      hint: 'Every dog needs a few days to settle.', icon: 'house' },
     { id: 'trick', label: 'Knows a trick', detail: tr.length ? tr.map(trickName).join(', ') : `Best trick ${Math.round(best)}%`, ok: tr.length >= 1, p: best / READY.trickMastery,
       hint: 'Practise a trick (like Sit) in Tricks until it is known.', icon: 'star' },
     { id: 'age', label: 'Old enough', detail: `${m >= 24 ? Math.floor(m / 12) + ' years' : Math.floor(m) + ' month' + (Math.floor(m) === 1 ? '' : 's')} old`, ok: m >= READY.minAgeMonths, p: m / READY.minAgeMonths,

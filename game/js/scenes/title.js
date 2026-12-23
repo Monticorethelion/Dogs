@@ -54,7 +54,7 @@ export const title = {
   update(dt) {
     sync();
     // ambient hearts drift up from the pups
-    if (Math.random() < dt * 0.8) { const h = hill.head(Math.floor(Math.random() * cast.length)); heart(h.x + (Math.random() - 0.5) * 30, h.y - 24, -30 - Math.random() * 20, 14 + Math.random() * 8); }
+    if (!ui.reduceMotion && Math.random() < dt * 0.8) { const h = hill.head(Math.floor(Math.random() * cast.length)); heart(h.x + (Math.random() - 0.5) * 30, h.y - 24, -30 - Math.random() * 20, 14 + Math.random() * 8); }
     for (const h of hearts) { h.t += dt; h.y += h.vy * dt; h.vy -= 10 * dt; }
     hearts = hearts.filter(h => h.t < 3);
     if (leaving >= 0) { leaving += dt; if (leaving > 0.6 && leaveTo) { const to = leaveTo; leaveTo = null; game.go(to); } }
@@ -75,7 +75,7 @@ export const title = {
     const cont = !!(game.state && game.state.flags && game.state.flags.introDone);
     const bk = clamp01((t - 0.9) / 0.5), bs = easeOutBack(bk);
     const bw = 316 + tallK() * 24, bh = 86 + tallK() * 6;
-    const by = H - 214 - tallK() * 12 + (1 - bs) * 60, breathe = 1 + Math.sin(tt * 2.6) * 0.025;
+    const by = H - 214 - tallK() * 12 + (1 - bs) * 60, breathe = ui.reduceMotion ? 1 : 1 + Math.sin(tt * 2.6) * 0.025;
     ctx.save(); ctx.globalAlpha = bk; ctx.translate(W / 2, by + bh / 2); ctx.scale(breathe, breathe); ctx.translate(-W / 2, -(by + bh / 2));
     // warm glow under the button so it pops off the meadow
     ctx.save(); ctx.translate(W / 2, by + bh / 2 + 8); ctx.scale(1, 0.42);
@@ -86,7 +86,7 @@ export const title = {
       onTap: () => this.start(cont) });
     // a glint sweeps across the button every few seconds
     const gk = (tt % 3.6) / 0.7;
-    if (gk < 1 && bk >= 1) {
+    if (gk < 1 && bk >= 1 && !ui.reduceMotion) {
       ctx.save(); roundRect(ctx, W / 2 - bw / 2, by, bw, bh, 18); ctx.clip();
       const gx = W / 2 - bw / 2 - 60 + gk * (bw + 120);
       ctx.translate(gx, by); ctx.rotate(0.35);
@@ -104,7 +104,7 @@ export const title = {
     if (audio.muted) { ctx.beginPath(); ctx.arc(W - 22, 22, 13, 0, Math.PI * 2); ctx.fillStyle = PAL.cream; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke(); icon(ctx, 'soundOff', W - 22, 22, 17); }
 
     // hint pill, readable on the path
-    { const hy = H - 38, hw = 250; ctx.save(); ctx.globalAlpha = bk * (0.85 + Math.sin(tt * 2) * 0.15);
+    { const hy = H - 38, hw = 250; ctx.save(); ctx.globalAlpha = bk * (ui.reduceMotion ? 1 : 0.85 + Math.sin(tt * 2) * 0.15);
       ctx.fillStyle = 'rgba(255,246,234,0.92)'; roundRect(ctx, W / 2 - hw / 2, hy - 19, hw, 38, 19); ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.stroke();
       icon(ctx, 'paw', W / 2 - hw / 2 + 24, hy, 20, PAL.terracotta);

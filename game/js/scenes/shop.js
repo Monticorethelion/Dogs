@@ -3,7 +3,7 @@
 // board, the wallet HUD and the bag view.
 // Params: game.go('shop', { shop: 'pantry'|'boutique'|'home', mode: 'street'|'sell'|'bag', tab: 'swap'|'found'|'spare', item: itemId })
 import { game } from '../game.js';
-import { ui, PAL, text, wrapText, icon, roundRect, font } from '../ui.js';
+import { ui, PAL, text, wrapText, measureWrap, icon, roundRect, font, tpx } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { audio } from '../audio.js';
@@ -19,7 +19,8 @@ import { ensureShopState, shopItems, dailyDeal, isUnlocked, ownedCount, priceOf,
 
 const INK = PAL.cocoa;
 const TOP = 88;            // HUD height
-const OUTFIT_H = 132;      // bag: 'Wearing now' strip of dog portraits
+const outfitH = () => 132 + outfitTop(); // bag: 'Wearing now' strip of dog portraits
+const outfitTop = () => Math.max(0, Math.round(tpx(13) - 13) * 3); // (bigger words push the portraits down)
 const DETAIL_FOOT = 168;   // card space under the text: notice slot + buttons + 'Need X more'
 const EARN_H = 70;        // 'how to earn' button row in the item card
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -136,6 +137,7 @@ export const shop = {
     if (d) { if (!d.moved) this.tapList(p); return; }
     if (this.mode === 'street' && press) { const t = this.streetTarget(p); if (t && t === press.target) this.tapStreet(t, p); }
   },
+  onCancel() { this.drag = null; this.press = null; },
   onBack() {
     if (this.detail) { this.closeDetail(); return true; }
     if (this.mode !== 'street') { this.back(); return true; }
@@ -171,13 +173,17 @@ export const shop = {
     const t = game.time, st = game.state, V = this.streetView();
     V.press(this.press ? this.press.target : null); V.setDogHappy(this.dogTap > 0);
     this.drawDeal(ctx, V.at('board'), t);
+    for (const [k, name] of [['pantry', SHOPS.pantry.name], ['boutique', SHOPS.boutique.name], ['home', SHOPS.home.name], ['sell', 'Swap and Sell cart'], ['deal', "Today's deal"]]) {
+      const b = V.box(k) || { x: V.at('door-' + k).x - 50, y: V.at('door-' + k).y - 60, w: 100, h: 120 };
+      ui.zone('street_' + k, b.x, b.y, b.w, b.h, name, () => this.tapStreet(k));
+    }
     // today's rare treasure floats over the cart
     const rare = swapOffers(game.now())[0], r = V.at('rare'), ry = r.y + Math.sin(t * 2) * 3;
     drawItemArt(ctx, rare, r.x, ry, 70, { t, bob: false });
-    ctx.save(); ctx.translate(r.x, ry + 40); ctx.rotate(-0.08); ctx.fillStyle = PAL.butter; roundRect(ctx, -36, -12, 72, 24, 8); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.save(); ctx.translate(r.x, ry + 40); ctx.rotate(-0.08); ctx.fillStyle = PAL.butter; ctx.font = font(13, 900); const sw = ctx.measureText('SWAP ME').width + 12; roundRect(ctx, -sw / 2, -12, sw, 24, 8); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
     text(ctx, 'SWAP ME', 0, 1, { size: 13, weight: 900 }); ctx.restore();
     const finds = sellableIds(st, 'found').reduce((a, id) => a + st.inventory[id], 0);
-    if (finds) { const b = V.at('sell'), pul = 1 + Math.sin(t * 5) * 0.08; ctx.save(); ctx.translate(Math.max(24, b.x - 88), b.y - 24); ctx.scale(pul, pul); ell(ctx, 0, 0, 16, 16); ctx.fillStyle = PAL.coral; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, String(finds), 0, 1, { size: 16, color: '#fff' }); ctx.restore(); }
+    if (finds) { const b = V.at('sell'), pul = 1 + Math.sin(t * 5) * 0.08; ctx.save(); ctx.translate(Math.max(24, b.x - 88), b.y - 24); ctx.scale(pul, pul); ell(ctx, 0, 0, 16, 16); ctx.fillStyle = PAL.badge; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, String(finds), 0, 1, { size: 16, color: '#fff' }); ctx.restore(); }
     // outfit tags: what the pup is wearing today
     const dg = activeDog(st), h = dg && V.at('dog');
     if (dg) wornIds(dg).forEach((wid, k) => {
@@ -195,18 +201,18 @@ export const shop = {
     ctx.font = font(15, 800); ctx.fillStyle = '#fff'; ctx.fillText(name, cx, y(0.72), m);
     if (st.shop.dealBought === deal.day) { ctx.font = dfont(19); ctx.fillStyle = PAL.mint; ctx.fillText('Sold out!', cx, y(0.86), m); }
     else {
-      ctx.font = font(16, 800); ctx.fillStyle = '#c8c2b5'; const was = String(deal.was), ox = cx - 30; ctx.fillText(was, ox, y(0.88)); const ww = ctx.measureText(was).width; ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(ox - ww / 2 - 2, y(0.88)); ctx.lineTo(ox + ww / 2 + 2, y(0.88)); ctx.stroke();
-      ctx.font = dfont(24); ctx.fillStyle = PAL.butter; ctx.fillText(deal.price + 'c', cx + 22, y(0.88));
+      ctx.font = font(16, 800); ctx.fillStyle = '#c8c2b5'; const was = String(deal.was), ox = cx - 34; ctx.fillText(was, ox, y(0.88)); const ww = ctx.measureText(was).width; ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(ox - ww / 2 - 2, y(0.88)); ctx.lineTo(ox + ww / 2 + 2, y(0.88)); ctx.stroke();
+      ctx.font = dfont(24); ctx.fillStyle = PAL.butter; icon(ctx, 'coin', cx + 2, y(0.88), 22); ctx.textAlign = 'left'; ctx.fillText(deal.price, cx + 17, y(0.88)); ctx.textAlign = 'center';
     }
-    ctx.translate(Math.min(W - 28, r.x + r.w + 2), r.y - 6); ctx.rotate(0.25 + Math.sin(t * 3) * 0.05);
-    ctx.beginPath(); for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, q = i % 2 ? 22 : 26; ctx.lineTo(Math.cos(a) * q, Math.sin(a) * q); } ctx.closePath(); ctx.fillStyle = PAL.coral; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.translate(Math.min(W - 28, r.x + r.w + 2), r.y + Math.min(-6, r.h * 0.11 - 40)); ctx.rotate(0.25 + Math.sin(t * 3) * 0.05);
+    ctx.beginPath(); for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, q = i % 2 ? 22 : 26; ctx.lineTo(Math.cos(a) * q, Math.sin(a) * q); } ctx.closePath(); ctx.fillStyle = PAL.badge; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
     ctx.font = font(13, 900); ctx.fillStyle = '#fff'; ctx.fillText('-' + deal.off + '%', 0, 1); ctx.restore();
   },
 
   // ---------------- store / bag / sell lists ----------------
   listArea() {
     if (this.mode === 'store') return { y0: TOP + 262, y1: H - NAV_H - 4 };
-    if (this.mode === 'bag') return { y0: TOP + 66 + (this.showOutfits() ? OUTFIT_H : 0), y1: H - NAV_H - 4 };
+    if (this.mode === 'bag') return { y0: TOP + 66 + (this.showOutfits() ? outfitH() : 0), y1: H - NAV_H - 4 };
     if (this.mode === 'sell') return { y0: TOP + 300, y1: H - NAV_H - 4 };
     return null;
   },
@@ -264,6 +270,7 @@ export const shop = {
         const cx = 12 + i * cw, cell = { x: cx, y, w: cw, h: rh, id };
         this.cells.push(cell);
         this.drawCell(ctx, cell, mode, t);
+        if (!this.detail) ui.zone('item_' + id, cell.x, cell.y, cw, rh, `${ITEMS[id].name}, ${mode === 'store' ? priceOf(st, id, game.now()) + ' coins' : 'you have ' + ownedCount(st, id)}`, () => this.openDetail(id));
       });
       y += rh;
     }
@@ -289,7 +296,7 @@ export const shop = {
     drawItemArt(ctx, id, cx, c.y + 72, 104, { t, locked });
     if (locked) { ctx.fillStyle = 'rgba(255,255,255,0.65)'; ell(ctx, cx, c.y + 74, 22, 22); ctx.fill(); padlock(ctx, cx, c.y + 76, 26); }
     // name
-    text(ctx, it.name, cx, c.y + 160, { size: 16, color: locked ? 'rgba(59,42,34,0.55)' : PAL.ink, maxWidth: c.w - 12 });
+    text(ctx, it.name, cx, c.y + 160, { size: 16, color: locked ? '#6d5a4e' : PAL.ink, maxWidth: c.w - 8, oneLine: true });
     // tag / pill
     const pw = c.w - 22, px = c.x + 11, py = c.y + 176, ph = 30;
     if (mode === 'bag') {
@@ -303,7 +310,9 @@ export const shop = {
       text(ctx, label, cx, py + ph / 2 + 1, { size: 16, maxWidth: pw - 10 });
     } else if (locked) {
       ctx.fillStyle = '#e8dccd'; roundRect(ctx, px - 4, py, pw + 8, ph, 15); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(90,61,49,0.6)'; ctx.stroke();
-      text(ctx, `unlocks at ${it.unlock} paw points`, cx, py + ph / 2 + 1, { size: 12.5, color: INK, maxWidth: pw });
+      const why = `unlocks at ${it.unlock} paw points`; ctx.font = font(12.5);
+      if (ctx.measureText(why).width <= pw) text(ctx, why, cx, py + ph / 2 + 1, { size: 12.5, color: INK });
+      else { text(ctx, `unlocks at ${it.unlock}`, cx - 11, py + ph / 2 + 1, { size: 12.5, color: INK, maxWidth: pw - 30 }); icon(ctx, 'paw', px + pw - 12, py + ph / 2, 18, PAL.terracotta); }
     } else if (isOneOff(id) && owned > 0) {
       let label = 'Owned';
       if (it.kind === 'decor' && st.decor[it.slot] === it.decor) label = 'In your home';
@@ -314,14 +323,14 @@ export const shop = {
       const price = priceOf(st, id, game.now()), afford = st.money >= price;
       const sw = Math.sin(t * 2 + c.x) * 0.03;
       ctx.save(); ctx.translate(cx, py); ctx.rotate(sw);
-      ctx.fillStyle = deal ? PAL.coral : '#fff6ea'; roundRect(ctx, -pw / 2 + 14, 0, pw - 28, ph, 8); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+      ctx.fillStyle = deal ? PAL.primary : '#fff6ea'; roundRect(ctx, -pw / 2 + 14, 0, pw - 28, ph, 8); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
       icon(ctx, 'coin', -22, ph / 2, 20);
       text(ctx, String(price), 10, ph / 2 + 1, { size: 18, color: deal ? '#fff' : afford ? PAL.ink : PAL.terracotta });
       ctx.restore();
       if (!isOneOff(id) && owned > 0) { ell(ctx, c.x + c.w - 22, c.y + 22, 17, 14); ctx.fillStyle = PAL.sky; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, 'x' + owned, c.x + c.w - 22, c.y + 23, { size: 14 }); }
     }
-    if (!deal && mode === 'store' && !locked && isFirstPrice(st, id)) { ctx.save(); ctx.translate(c.x + 36, c.y + 20); ctx.rotate(-0.22); ctx.fillStyle = PAL.sage; roundRect(ctx, -36, -12, 72, 24, 6); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, '½ PRICE', 0, 1, { size: 14, color: '#fff' }); ctx.restore(); }
-    if (deal) { ctx.save(); ctx.translate(c.x + 30, c.y + 20); ctx.rotate(-0.22); ctx.fillStyle = PAL.coral; roundRect(ctx, -30, -12, 60, 24, 6); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, 'DEAL!', 0, 1, { size: 15, color: '#fff' }); ctx.restore(); }
+    if (!deal && mode === 'store' && !locked && isFirstPrice(st, id)) { ctx.save(); ctx.translate(c.x + 36, c.y + 20); ctx.rotate(-0.22); ctx.fillStyle = PAL.good; roundRect(ctx, -36, -12, 72, 24, 6); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, '½ PRICE', 0, 1, { size: 14, color: '#fff' }); ctx.restore(); }
+    if (deal) { ctx.save(); ctx.translate(c.x + 30, c.y + 20); ctx.rotate(-0.22); ctx.fillStyle = PAL.primary; roundRect(ctx, -30, -12, 60, 24, 6); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, 'DEAL!', 0, 1, { size: 15, color: '#fff' }); ctx.restore(); }
   },
   tapList(p) {
     if (this.mode === 'sell') return this.tapSell(p);
@@ -360,7 +369,7 @@ export const shop = {
     this.detail = { id, t: 0, shake: 0, pop: 1, dogIdx: Math.max(0, dogs.indexOf(ad)) };
     this.notice = null; this.floats = this.floats.filter(f => f.wallet); // nothing from the list carries into the card
     st.shop.seen[id] = true;
-    audio.play('pop');
+    audio.play('pop'); ui.announce(`${ITEMS[id].name}. ${ITEMS[id].desc || ''}`);
   },
   detailRect() {
     const want = this.detail && this.detail.ch ? this.detail.ch + DETAIL_FOOT : 660;
@@ -377,11 +386,12 @@ export const shop = {
     void it; return null;
   },
   // A small notice that lives in a fixed slot just above the card's buttons (never over text).
-  toast(str, color = '#3f7a45', dur = 1.8) { this.notice = { str, color, t: 0, dur }; },
+  toast(str, color = PAL.good, dur = 1.8) { this.notice = { str, color, t: 0, dur }; },
   drawDetail(ctx) {
     const d = this.detail, st = game.state, id = d.id, it = ITEMS[id], t = game.time, now = game.now();
     const R = this.detailRect();
     ctx.fillStyle = 'rgba(40,25,18,0.5)'; ctx.fillRect(0, 0, W, H);
+    ui.sheet('item_' + id, it.name);
     // blocker: taps outside the card close it, inside are swallowed
     ui._frame.push({ id: 'detail_block', x: 0, y: 0, w: W, h: H, onTap: () => { this.closeDetail(); } });
     ui._frame.push({ id: 'detail_card', x: R.x, y: R.y, w: R.w, h: R.h, onTap: () => { } });
@@ -419,8 +429,8 @@ export const shop = {
     if (it.slot && it.kind === 'decor') chips.push(SLOT_LABEL[it.slot]);
     if (it.kind === 'accessory') chips.push(it.slot === 'head' ? 'Worn on head' : 'Worn on neck');
     if (it.reusable) chips.push('Never runs out');
-    if (it.fill) chips.push(`Tummy +${it.fill}`);
-    if (it.happy) chips.push(`Joy +${it.happy}`);
+    if (it.fill) chips.push(`Food +${it.fill}`);
+    if (it.happy) chips.push(`Fun +${it.happy}`);
     if (it.rare) { chips.unshift('Rare swap'); if (owned > 0) chips.push(`Keepsake: sells for ${sellValue(id)}`); }
     else if (it.kind === 'found' || this.mode === 'sell') chips.push(`Mags pays ${sellValue(id)}`);
     let cx = x + 26;
@@ -512,11 +522,12 @@ export const shop = {
       ui.button(ctx, { id: 'd_' + b.id, x: bx + sx, y: by, w: bw2, h: 64, label: b.label, icon: b.icon, disabled: b.disabled, color: b.color, size: 22, onTap: b.onTap });
       if (b.bulk) { // bulk-discount sticker on the x5 button
         ctx.save(); ctx.translate(bx + sx + bw2 - 12, by - 4); ctx.rotate(0.18);
-        ctx.fillStyle = b.disabled ? '#cfc4b8' : PAL.coral; roundRect(ctx, -40, -13, 80, 26, 9); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.fillStyle = b.disabled ? '#8d7d72' : PAL.primary; roundRect(ctx, -40, -13, 80, 26, 9); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
         text(ctx, `${BULK_OFF}% off`, 0, 1, { size: 15, color: '#fff', weight: 900 }); ctx.restore();
       }
       // shortfall shown up front under any buy button you can't afford yet
-      if (b.need > 0) { const s = 1 + 0.12 * Math.sin(flash * 20) * flash; ctx.save(); ctx.translate(bx + sx + bw2 / 2, by + 81); ctx.scale(s, s); text(ctx, `Need ${b.need} more`, 0, 0, { size: 15, color: PAL.terracotta }); ctx.restore(); }
+      if (b.need > 0 && !(earn && b.id === 'buy')) { // (the card already says it above "Earn them")
+        const s = 1 + 0.12 * Math.sin(flash * 20) * flash; ctx.save(); ctx.translate(bx + sx + bw2 / 2, by + 81); ctx.scale(s, s); text(ctx, `Need ${b.need} more`, 0, 0, { size: 15, color: PAL.terracotta }); ctx.restore(); }
     });
     // deal / starter-price sticker on the buy button's top-right corner
     if (sellable && !(isOneOff(id) && owned > 0) && !locked && (isDealToday(st, id, now) || isFirstPrice(st, id))) {
@@ -536,7 +547,8 @@ export const shop = {
       text(ctx, nt.str, 0, 0, { size: 17, color: nt.color, maxWidth: nw - 24 });
       ctx.restore();
     }
-    ui.button(ctx, { id: 'd_close', x: R.x + R.w - 50, y: R.y - 14, w: 56, h: 56, label: '×', size: 38, style: 'round', color: PAL.cream, onTap: () => { this.closeDetail(); } });
+    const cs = Math.max(56, ui.minTouch); // (the card behind catches near misses, so the button itself is finger-sized)
+    ui.button(ctx, { id: 'd_close', x: R.x + R.w - 22 - cs / 2, y: R.y + 14 - cs / 2, w: cs, h: cs, label: '×', size: 38, style: 'round', color: PAL.cream, onTap: () => { this.closeDetail(); } });
     // try-on dog switcher
     if (it.kind === 'accessory' && st.dogs.length > 1) {
       const ay = py + ph - 40;
@@ -716,8 +728,8 @@ export const shop = {
       ctx.fillStyle = g; roundRect(ctx, x, y, w, ch, 22); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
       ctx.strokeStyle = '#e2b04a'; ctx.lineWidth = 2; ctx.setLineDash([7, 6]); roundRect(ctx, x + 7, y + 7, w - 14, ch - 14, 16); ctx.stroke(); ctx.setLineDash([]);
       // ribbon
-      ctx.save(); ctx.translate(x + 18, y - 6); ctx.fillStyle = k ? PAL.lilac : PAL.coral; roundRect(ctx, 0, 0, k ? 120 : 160, 28, 8); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
-      text(ctx, k ? 'ALSO TODAY' : "TODAY'S TREASURE", (k ? 120 : 160) / 2, 15, { size: 13.5, color: '#fff', weight: 900 }); ctx.restore();
+      ctx.save(); ctx.translate(x + 18, y - 6); ctx.fillStyle = k ? PAL.lilac : PAL.primary; ctx.font = font(13.5, 900); const rib = k ? 'ALSO TODAY' : "TODAY'S TREASURE", rbw = Math.max(k ? 120 : 160, ctx.measureText(rib).width + 22); roundRect(ctx, 0, 0, rbw, 28, 8); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+      text(ctx, rib, rbw / 2, 15, { size: 13.5, color: k ? INK : '#fff', weight: 900 }); ctx.restore();
       // art on a little velvet cushion
       const ax = x + 88, ay = y + 90;
       ctx.fillStyle = '#7d3a62'; ell(ctx, ax, ay + 46, 62, 14); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
@@ -731,12 +743,12 @@ export const shop = {
       wrapText(ctx, it.desc, rx, y + 98, rw, { size: 15, color: 'rgba(59,42,34,0.85)', weight: 700, lineH: 1.25 });
       // what Mags wants: have / need for each find
       const ry = y + 196;
-      text(ctx, owned ? 'Yours! Tap to try it on' : 'Mags wants:', x + 22, ry - 22, { size: 15, align: 'left', color: owned ? '#3f7a45' : INK });
+      text(ctx, owned ? 'Yours! Tap to try it on' : 'Mags wants:', x + 22, ry - 22, { size: 15, align: 'left', color: owned ? PAL.good : INK });
       if (!owned) needs.forEach((r, i) => {
         const bx = x + 46 + i * 70, ok = r.have >= r.need;
         ell(ctx, bx, ry + 18, 26, 26); ctx.fillStyle = ok ? '#e3f2df' : '#fff'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = ok ? '#5f9a6a' : 'rgba(90,61,49,0.55)'; ctx.stroke();
         drawItemArt(ctx, r.id, bx, ry + 16, 38, { bob: false, locked: r.have <= 0 });
-        ctx.fillStyle = ok ? '#5f9a6a' : PAL.coral; roundRect(ctx, bx - 22, ry + 34, 44, 20, 10); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.fillStyle = ok ? PAL.good : PAL.badge; roundRect(ctx, bx - 22, ry + 34, 44, 20, 10); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
         text(ctx, `${Math.min(r.have, r.need)}/${r.need}`, bx, ry + 45, { size: 13.5, color: '#fff', weight: 900 });
         this.sellCells.push({ x: bx - 28, y: ry - 10, w: 56, h: 66, find: r.id });
       });
@@ -791,6 +803,15 @@ export const shop = {
     if (this.detail) this.toast(msg); else this.say(pick(lines.swap) + ' ' + msg + '.', 'happy', 2.4);
     if (this.detail) this.detail.pop = 0.6;
   },
+  // what can be pressed on the sell counter, for screen readers and keyboards
+  sellZones() {
+    if (this.detail) return;
+    const nm = id => ITEMS[id].name;
+    for (const c of this.sellCells || []) {
+      const what = c.all ? 'Sell all finds' : c.swap ? (c.owned ? `${nm(c.swap)}, yours` : `Swap for ${nm(c.swap)}`) : c.find ? nm(c.find) : c.card ? `Look at ${nm(c.card)}` : c.id ? `Sell ${nm(c.id)}` : null;
+      if (what) ui.zone(['sell', c.swap ? 'swap' : c.card ? 'card' : c.find ? 'find' + Math.round(c.y) : 'one', c.swap || c.find || c.card || c.id || 'all'].join('_'), c.x, c.y, c.w, c.h, what, () => c.card ? this.openDetail(c.card) : this.tapSell({ x: c.x + c.w / 2, y: c.y + c.h / 2 }));
+    }
+  },
   tapSell(p) {
     const st = game.state;
     if (this.sellTab === 'swap') {
@@ -840,7 +861,7 @@ export const shop = {
     audio.play('coin');
     this.say(pick(SHOPS.sell.lines.buy), 'happy');
     this.coinsToWallet(x, y, n, () => { audio.play('coin'); });
-    this.walletPop('+' + v, '#3f7a45');
+    this.walletPop('+' + v, PAL.good);
     for (let i = 0; i < 8; i++) { const a = Math.random() * Math.PI * 2; this.parts.push({ kind: 'spark', x, y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, g: 0, life: 0.5, max: 0.5, size: 16 }); }
   },
 
@@ -850,7 +871,7 @@ export const shop = {
     ctx.fillStyle = '#f3e1c7'; ctx.fillRect(0, TOP, W, H - TOP);
     ctx.fillStyle = '#ead2b0'; for (let x = -H; x < W; x += 34) { ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x + 14, TOP); ctx.lineTo(x + 14 + H, H); ctx.lineTo(x + H, H); ctx.closePath(); ctx.fill(); }
     const tw = (W - 20 - 6 * 5) / 7;
-    BAG_TABS.forEach(([id, label], i) => ui.button(ctx, { id: 'btab_' + id, x: 10 + i * (tw + 5), y: TOP + 8, w: tw, h: 46, label, size: 15, style: this.bagTab === id ? 'primary' : 'secondary', color: this.bagTab === id ? PAL.terracotta : undefined, onTap: () => { this.bagTab = id; this.scroll = 0; } }));
+    BAG_TABS.forEach(([id, label], i) => ui.button(ctx, { id: 'btab_' + id, x: 10 + i * (tw + 5), y: TOP + 8, w: tw, h: 46, label, size: 15, style: this.bagTab === id ? 'primary' : 'secondary', color: this.bagTab === id ? PAL.coral : undefined, onTap: () => { this.bagTab = id; this.scroll = 0; } }));
     if (this.showOutfits()) this.drawOutfits(ctx, TOP + 62);
     this.drawGrid(ctx, this.listArea(), this.bagIds(), { tiers: false, mode: 'bag' });
     void t;
@@ -864,19 +885,19 @@ export const shop = {
   },
   drawOutfits(ctx, y) {
     const st = game.state, t = game.time, dogs = st.dogs;
-    ctx.fillStyle = 'rgba(255,250,240,0.75)'; roundRect(ctx, 10, y, W - 20, OUTFIT_H - 8, 18); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke();
-    text(ctx, 'Wearing now', 22, y + 14, { size: 13, align: 'left', color: 'rgba(59,42,34,0.65)' });
+    ctx.fillStyle = 'rgba(255,250,240,0.75)'; roundRect(ctx, 10, y, W - 20, outfitH() - 8, 18); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke();
+    text(ctx, 'Wearing now', 22, y + 14, { size: 13, align: 'left', color: PAL.cocoa });
     const n = Math.min(dogs.length, 4), cw = (W - 40) / n;
     dogs.slice(0, 4).forEach((dog, i) => {
-      const cx = 20 + cw * i + cw / 2, cy = y + 56, r = 34;
+      const cx = 20 + cw * i + cw / 2, cy = y + 50 + outfitTop(), r = 31;
       this.drawPortrait(ctx, dog, cx, cy, r);
       // one badge per slot: head item top-right, neck item bottom-right
       const worn = wornIds(dog);
       worn.forEach((wid) => { const head = wearSlot(wid) === 'headwear', bx = cx + r * 0.9, by2 = head ? cy - r * 0.68 : cy + r * 0.5; ctx.fillStyle = '#fff'; ell(ctx, bx, by2, 17, 17); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke(); drawItemArt(ctx, wid, bx, by2 - 1, 26, { bob: false }); });
-      text(ctx, dog.name, cx, y + OUTFIT_H - 30, { size: 14, color: PAL.ink, maxWidth: cw - 8 });
+      text(ctx, dog.name, cx, y + outfitH() - 38, { size: 14, color: PAL.ink, maxWidth: cw - 8 });
       const wtxt = worn.length ? worn.map(w => ITEMS[w].name).join(' + ') : 'nothing yet';
-      text(ctx, wtxt, cx, y + OUTFIT_H - 16, { size: 12, weight: 700, color: worn.length ? 'rgba(59,42,34,0.75)' : 'rgba(59,42,34,0.5)', maxWidth: cw - 8 });
-      ui._frame.push({ id: 'outfit_' + i, x: cx - cw / 2, y, w: cw, h: OUTFIT_H - 8, sound: false, onTap: () => { if (worn.length) { this.openDetail(worn[0]); this.detail.dogIdx = st.dogs.indexOf(dog); } else { this.bagTab = 'style'; this.scroll = 0; audio.play('tap'); } } });
+      text(ctx, wtxt, cx, y + outfitH() - 20, { size: 12, weight: 700, color: PAL.cocoa, maxWidth: cw - 8 });
+      ui._frame.push({ id: 'outfit_' + i, name: `${dog.name} is wearing ${wtxt}`, x: cx - cw / 2, y, w: cw, h: outfitH() - 8, sound: false, onTap: () => { if (worn.length) { this.openDetail(worn[0]); this.detail.dogIdx = st.dogs.indexOf(dog); } else { this.bagTab = 'style'; this.scroll = 0; audio.play('tap'); } } });
     });
   },
 
@@ -885,12 +906,12 @@ export const shop = {
   bagRect() { return { x: W - 72, y: 14, w: 58, h: 58 }; },
   // "-60" / "+12" pops just under the wallet's coin count (never over the title or the card text).
   walletPop(str, color) { this.floats = this.floats.filter(f => !f.wallet); this.floats.push({ wallet: true, t: 0, str, color, pill: true, size: 17 }); },
+  bagKinds() { return Object.keys(ITEMS).filter(id => ownedCount(game.state, id) > 0).length; },
   hudTitle() {
-    const st = game.state;
     if (this.mode === 'street') return ['Market Lane', 'Shops · Swap cart · Daily deal'];
     if (this.mode === 'store') return [SHOPS[this.shopId].name, SHOPS[this.shopId].sub];
     if (this.mode === 'sell') return ["Mags' Swap & Sell", 'Rare swaps · Sell finds'];
-    const n = Object.keys(ITEMS).filter(id => ownedCount(st, id) > 0).length;
+    const n = this.bagKinds();
     return ['Your Bag', `${n} ${n === 1 ? 'thing' : 'things'} packed`];
   },
   drawHUD(ctx) {
@@ -908,8 +929,9 @@ export const shop = {
     const tyy = subtitle ? 34 : 44;
     ctx.fillStyle = 'rgba(90,61,49,0.28)'; ctx.fillText(title, x0 + 1, tyy + 3);
     ctx.lineWidth = Math.max(5, fs * 0.2); ctx.strokeStyle = PAL.cream; ctx.strokeText(title, x0, tyy);
-    ctx.fillStyle = PAL.terracotta; ctx.fillText(title, x0, tyy); ctx.restore();
-    if (subtitle) { ctx.save(); ctx.font = font(15, 800); let ss = 15; while (ss > 11 && ctx.measureText(subtitle).width > mw) { ss -= 0.5; ctx.font = font(ss, 800); } ctx.fillStyle = PAL.cocoa; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(subtitle, x0 + 2, 64); ctx.restore(); }
+    ctx.fillStyle = '#a3432d'; ctx.fillText(title, x0, tyy); ctx.restore();
+    const long = this.mode === 'store' && measureWrap(ctx, subtitle, mw, 15, 1, 800) > tpx(15) * 2.5; // (the tabs below say the same)
+    if (subtitle && !long) text(ctx, subtitle, x0 + 2, 64, { size: 15, align: 'left', color: PAL.cocoa, maxWidth: mw, ...(this.mode === 'street' || this.mode === 'bag' ? { oneLine: true } : {}) });
     this.drawBagButton(ctx);
   },
   // The shared wallet pill (ui.wallet), with a wobble when you're short and an animated coin count.
@@ -938,8 +960,8 @@ export const shop = {
     if (this.mode !== 'bag') {
       ui.button(ctx, { id: 'shop_bag', x: br.x, y: br.y - bump * 6, w: br.w, h: br.h, label: '', style: 'round', color: PAL.butter, onTap: () => { this.closeDetail(); this.transition(br.x + 29, br.y + 29, '#f3e1c7', () => { this.prevMode = this.mode; this.setMode('bag'); }); } });
       bagGlyph(ctx, br.x + br.w / 2, br.y + br.h / 2 + 2 - bump * 6, 32 + bump * 8);
-      const n = Object.values(st.inventory).reduce((a, b) => a + (b > 0 ? b : 0), 0);
-      ell(ctx, br.x + br.w - 4, br.y + 8, 14, 12); ctx.fillStyle = PAL.coral; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+      const n = this.bagKinds(); // a count, not an alert: brown, not red
+      ell(ctx, br.x + br.w - 4, br.y + 8, 15, 12); ctx.fillStyle = PAL.cocoa; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
       text(ctx, n > 99 ? '99+' : String(n), br.x + br.w - 4, br.y + 9, { size: 13, color: '#fff' });
     }
   },
@@ -982,7 +1004,7 @@ export const shop = {
     else if (this.mode === 'store') {
       this.drawStoreHeader(ctx);
       this.drawGrid(ctx, this.listArea(), this.storeIds(), { tiers: true, mode: 'store' });
-    } else if (this.mode === 'sell') this.drawSell(ctx);
+    } else if (this.mode === 'sell') { this.drawSell(ctx); this.sellZones(); }
     else if (this.mode === 'bag') this.drawBag(ctx);
     this.drawHUD(ctx);
     const n0 = ui._frame.length;
