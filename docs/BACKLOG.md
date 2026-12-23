@@ -18,14 +18,15 @@ the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
   change repo settings, so Monti switches it in GitHub's settings. Until then it's the old 2D branch
   `claude/project-thread-jrjd50`.
 
-- **New dog models (phone check first).** All ten breeds are on the test screen. Waiting on Monti: a look at the
-  reshaped chests, fronts and sides on a phone.
-- **Open question for Monti: should the new dogs replace today's in the whole game?** Not decided. It would also settle the
-  parked boxy mouths. Before that, hats, bows and knits need fitting to the new shapes, and every scene needs a check.
+- **New dog models (phone check).** They are in the whole game since Dec 23. Waiting on Monti: a look on a phone, at the
+  shapes, the things dogs wear and the frame rate with several dogs.
+- **Open question for Monti: remove the comparison screen and the old dog models?** They stay until Monti is happy with
+  the new ones. The old models are also the fallback when a model file fails to load.
 
 ## Fix list still open (from Monti's Dec 5 list)
 
-- Boxy open mouths (yawn, bark): parked by Monti on Dec 6 "as a smaller fix for later".
+- Boxy open mouths (yawn, bark): parked by Monti on Dec 6 "as a smaller fix for later". The new dogs (Dec 23) have
+  new mouths, so Monti may want to close this.
 
 Done on Dec 22: bigger room (PR 11), dog vs furniture collisions (PR 12) and smoother animation (PR 14). Monti's
 phone checks of all three are pending.
@@ -63,6 +64,12 @@ The last cuddle and the foster cards scored below their 2D versions. Knit patter
 perch, and the dog in the rug preview is small. The mouth on dark muzzles looks like a thin red line. The title
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
+
+**New dogs in the whole game (Dec 23, critic 7.5 for the dogs, 7 for worn items, 6 for consistency; the old game got 4, 3
+and 4):** hats, the leash clip, muddy feet and knit hems were fixed after that score. Still open: small drawn portraits (the
+dog chips at the top, the gallery) keep the old look; the far ear can look like a thin spike; the chin covers neckwear in some
+foster cards; the husky shows thin dark slivers beside the muzzle and at the ears from some angles; the moon charm hangs at
+the bandana's edge; tangles float for a moment when the dog moves its head; the dachshund's ears are large.
 
 **New dog models, chest, front and side shapes (Dec 23, six critic rounds):** the bump in front is gone. The last critic gave
 6.4 for the side and 6.1 for the front, against 4.9 and 4.2 for the shapes before (pass mark 8, not reached): husky, mixed

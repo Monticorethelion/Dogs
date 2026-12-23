@@ -60,16 +60,22 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 - **Android:** a thin WebView shell in `android/` packages `game/` as app assets.
 - **Art:** everything is procedural (code-built geometry and canvas-drawn textures). The only recordings are CC0
   dog barks; see `game/sounds/LICENSES.md`. All other sound and music is synthesized.
-- **New dog models (on trial):** `tools/dogmodel/` sculpts one master dog in Python, reshapes it into each breed at four
+- **Dog models:** `tools/dogmodel/` sculpts one master dog in Python, reshapes it into each breed at four
   ages, and bakes one file per breed into `game/models/dogs/` (`python bake.py husky lab`, about 15 seconds; no names
   bakes all ten; needs numpy, scipy and Blender's `bpy`). `game/js/dog3d/sculpt.js` loads and blends the ages, `coat3d.js` draws skin, layered fur, wool, nose,
   each breed's face marks and eyes, and `contact.js` the soft shade under the dog. Change the shape files, then bake again: never
-  edit the `.dog` files. `createDog3D(dog, { sculpt: true })` picks them; without it a dog looks as it always has. Shapes are our own: no
+  edit the `.dog` files. `createDog3D` uses them everywhere; `{ sculpt: false }`, or a
+  model file that fails to load, gives the old code-built dog. `main.js` loads all ten before the game opens (6 s at most). Shapes are our own: no
   outside models or textures. When a hind leg folds (sitting, lying, sleeping), two hip muscle bones (`hipL`, `hipR`, moved in
   `rig.js`) swell the haunch. Each breed's shape is one entry in `shape.py` (ears can stand, `fold` over or hang), its body marks are in
   `coat.py`; the front line is set by `breast`, `breastY`, `throatY`, `throatZ` and `neckZ`, and on long dogs by the rib length
   `ribL` (too long and the ribs bulge out in front). Its tail carriage, natural colour and face marks are tables at the top of `sculpt.js`. A model is about 590 KB
-  (5.7 MB for all ten), fetched only when it is needed. Small or far dogs use lighter meshes from the same file.
+  (5.7 MB for all ten). Small or far dogs use lighter meshes from the same file.
+- **Things dogs wear:** `neckfit.js` slices the body square to the neck and gives its outline, so collars, bandanas, bows and
+  knit collars in `accessories.js` follow each breed's real neck and move with it. Hats are seated on the measured skull (the
+  `HEADWEAR` table), and fur lies flat under anything worn. The leash clips to the `leash` anchor at the back of the collar.
+- **Several dogs at once** share one allowance of 110,000 triangles per frame (`shareOut` in `dog3d.js`): the biggest on
+  screen keeps the most detail. One-off pictures go through `gfx.photograph`, which draws them in full detail.
 - **Phone budget per 3D scene:** under 120k triangles, under 150 draw calls, one shadow light (1024 map), and no
   post-processing.
 
@@ -98,5 +104,5 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   Foster centre card and letter. `--part`, `--of` and `--demo` split it so parts can run side by side.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
 - `walkcam.mjs`, `camprobe.mjs`, `steadycam.mjs` (and their `_sum.py` helpers): walk camera probes.
-- Dev scenes: `scene=dog3d` (3D dog turntable), `scene=newdogs` (new dogs next to today's,
+- Dev scenes: `scene=dog3d` (3D dog turntable), `scene=newdogs` (new dogs next to the old ones,
   also in Settings) and `scene=gallery` (2D dog gallery).

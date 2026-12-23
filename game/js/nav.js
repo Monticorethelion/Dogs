@@ -220,7 +220,7 @@ export function openSettings() {
       saves.forEach(([id, label, ic, fn], i) => ui.button(ctx, { id, x: lx + i * (bw + 10), y: ry, w: bw, h: bh, label, icon: ic, style: 'secondary', size: 18,
         color: id === 'settings_reset' ? '#f6d6cf' : undefined, iconColor: id === 'settings_reset' ? PAL.terracotta : undefined, onTap: fn }));
       ry += bh + 12;
-      ui.button(ctx, { id: 'settings_newdogs', x: lx, y: ry, w: rw, h: bh, label: 'Try the new dogs (test)', icon: 'paw', style: 'secondary', size: 18, onTap: () => { ui.dialogStack.length = 0; game.go('newdogs'); } });
+      ui.button(ctx, { id: 'settings_newdogs', x: lx, y: ry, w: rw, h: bh, label: 'Compare new and old dogs', icon: 'paw', style: 'secondary', size: 18, onTap: () => { ui.dialogStack.length = 0; game.go('newdogs'); } });
     },
   });
 }

@@ -17,8 +17,10 @@ art, music or look.
   stay out of walls, progress is kept safe, bigger text, screen reader support, a button on every dead end, gesture tips,
   a How to play guide, undo for a restore or reset, and a Last walk button. Checked in a browser, not on a phone yet.
   The eighth, a simpler Contests page (PR 29), is Monti's call: see [BACKLOG](BACKLOG.md).
-- **New dog models, on trial:** all ten breeds are sculpted at every age, seen only in Settings, "Try the new
-  dogs (test)". The rest of the game still uses today's dogs. The husky and retriever came first (PR 19). Their second
+- **New dog models, in the whole game (Dec 23):** Monti said "Let's get them in". Every scene now uses the ten sculpted
+  breeds, with collars, bandanas, bows, knits, hats and foster gear refitted to them. Settings, "Compare new and old dogs",
+  shows them side by side. A critic who was not told which was which scored the old game 4, 3 and 4 (dogs, worn items,
+  consistency) and the new one 7.5, 7 and 6. How they got here: the husky and retriever came first (PR 19). Their second
   pass (PR 20) scored 6.4, 6.3 and 6.5 from three fresh critics, who gave the first version 5.5, 4.8 and 5 beside it (pass mark 8, not reached).
   Monti then checked them on a phone: puppies square from the side, a neck hump on the rest. The outlines were reshaped;
   then went through many more critic rounds at Monti's request (PR 21). The last fresh critic gave the side profiles 7,
@@ -43,8 +45,8 @@ art, music or look.
 
 1. Monti checks the Dec 22 builds on a phone (room, furniture, animation, bath, fostering, shop, title and intro).
 2. Monti switches GitHub's default branch to main in GitHub's settings (confirmed Dec 22; Claude can't change it).
-3. Monti looks at the reshaped dogs on a phone (Settings, "Try the new dogs (test)", Prev and Next). Monti wants this pass
-   "first"; moving the new dogs into the whole game comes after it and still needs Monti's go. See [BACKLOG](BACKLOG.md).
+3. Monti plays with the new dogs on a phone: a walk, a hat or knit from the shop, and the frame rate at home with several
+   dogs. If all is well, the comparison screen and the old models can go. See [BACKLOG](BACKLOG.md).
 
 ## Links
 
