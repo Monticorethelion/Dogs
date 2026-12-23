@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -125,6 +125,23 @@ const parts = {
     });
     for (const [what, got, want] of r) ok(got === want, `ready: ${what} -> ${got}`);
     await p.done('ready');
+  },
+  async offers() { // several dogs in one letter: its button stays as long as one of them waits
+    const p = await open('alumni');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, f = s.foster, out = []; s.dogs.length = 1; s.mail = []; f.offers = [];
+      while (f.offers.length < 3) { f.nextArrivalAt = g.now(); g.debug.advanceHours(0.01); g.ui.dialogStack.length = 0; }
+      const m = s.mail.find(x => x.kind === 'offer'), read = () => { g.go('foster', { view: 'letter', mailId: m.id }); __go(0.3); }, taps = () => { const b = g.ui.buttons.find(b => /^mail_/.test(b.id)); b.onTap(); __go(0.3); return `${b.label}: ${g.scene._S.tab}`; };
+      out.push(['letters for three dogs', `${s.mail.filter(x => x.kind === 'offer').length}, ${m.title}`, '1, 3 dogs need a foster']);
+      const welcome = i => { g.go('foster', { tab: 'offers' }); __go(0.3); if (!__press('offer_' + i)) throw new Error('no offer ' + i); __go(0.5); g.scene.onBack(); };
+      read(); out.push(['all three wait', taps(), 'See foster offers: offers']);
+      welcome(2); read(); out.push(['the newest one is home, two wait', taps(), 'See foster offers: offers']);
+      welcome(0); s.dogs.pop(); read(); out.push(['one waits', taps(), 'See foster offers: offers']);
+      welcome(0); read(); out.push(['none waits', taps(), 'Back to mail: mail']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `offers: ${what} -> ${got}`);
+    await p.done('offers');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
