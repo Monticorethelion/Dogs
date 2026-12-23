@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -159,6 +159,18 @@ const parts = {
     });
     for (const [what, got, want] of r) ok(got === want, `family: ${what} -> ${got}`);
     await p.done('family');
+  },
+  async order() { // six days away: a letter written in between lies under the mail that came later
+    const p = await open('alumni');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, day = 864e5, now = g.now(); s.mail = []; s.foster.offers = []; s.alumni.length = 1;
+      Object.assign(s.alumni[0], { homedAt: now - 14 * day, letterIdx: 3, nextLetterAt: now + 2 * day }); // (written on days 16 and 26)
+      g.debug.advanceHours(144); g.ui.dialogStack.length = 0; g.go('foster', { tab: 'mail' }); __go(0.3);
+      return s.mail.map(m => [m.kind, Math.round((g.now() - m.at) / 36e5)]);
+    });
+    ok(r.some(m => m[0] === 'letter' && m[1] === 96) && r.some(m => m[1] === 0), `order: there is new mail and a letter from 4 days ago`);
+    ok(r.every((m, i) => !i || r[i - 1][1] <= m[1]), `order: from the top ${r.map(m => `${m[0]} ${m[1]} h ago`).join(', ')}`);
+    await p.done('order');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
