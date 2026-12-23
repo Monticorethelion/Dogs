@@ -192,7 +192,7 @@ export function walkUpdate(w, dt) {
   if (e) {
     e.t += dt;
     // a moment that somehow never ends lets you go on your walk (the park has its own clock)
-    if (e.t > (EV[e.type].maxT || 40) && !e.finish) { e.finish = true; w.prompt = null; floater(w, 'On we go!', null, PAL.cocoa); }
+    if (e.t > (EV[e.type].maxT || 40) + (e.late || 0) && !e.finish) { e.finish = true; w.prompt = null; floater(w, 'On we go!', null, PAL.cocoa); }
     choiceTimeout(w, e, dt);
     const done = e.finish || EV[e.type].update(w, e, dt);
     if (done) endEvent(w, e);
@@ -269,7 +269,8 @@ function endEvent(w, e) {
 // drag, hold or tap to explore (free roam); let go and, after a short breather, you're walked back to the route and on.
 const ROAM_GRACE = 2.5;  // s after reaching where you tapped (or dragged you on to) before the route takes over again
 export const CHOICE_T = 9; // s a choice waits (park, bench, market, friend chat, which way) before it carries on for you
-const choiceT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return ((typeof c === 'function' ? c(w, e) : c) || CHOICE_T) * (ui.assist ? 4 : 1); }; // a moment can ask for less (a follow-up offer)
+const askT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return (typeof c === 'function' ? c(w, e) : c) || CHOICE_T; }; // a moment can ask for less (a follow-up offer)
+const choiceT = (e, w) => askT(e, w) * (ui.assist ? 4 : 1);
 function autoWalk(w, dt) {
   const e = w.active;
   if (w.leadByPlayer && !w.leadTo) { w.leadByPlayer = false; w.roamEnd = w.t; } // got where you tapped
@@ -317,6 +318,7 @@ function choiceTimeout(w, e, dt) {
   if (!choiceOpen(e)) { e.chT = 0; return; }
   if (!e.chT) ui.announce({ friend: 'A dog to meet! Play, or wave bye?', park: 'The park! Off-leash, or keep walking?', bench: 'A bench. Rest, or keep walking?', fork: 'Which way?', gift: 'The market! Visit after the walk?' }[e.type]);
   e.chT = (e.chT || 0) + dt; // one steady clock: a finger on the screen doesn't freeze it
+  if (ui.assist) e.late = Math.max(0, e.chT - askT(e, w)); // the extra time to choose is added to the moment's own limits
   if (e.chT < choiceT(e, w)) return;
   e.timedOut = true;
   if (e.type === 'friend') { e.phase = 'bye'; e.at = e.t; }
