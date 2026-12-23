@@ -1459,7 +1459,7 @@ export const home = {
   drawMenu(ctx, t) {
     const st = game.state, isFood = this.menu === 'food';
     const ids = isFood ? this.ownedFood() : this.ownedToys();
-    const rowH = 66, w = W - 40, h = ids.length ? ids.length * (rowH + 8) + 64 : 172;
+    const rowH = Math.min(66, (bottomY() - 80) / ids.length - 8), w = W - 40, h = ids.length ? ids.length * (rowH + 8) + 64 : 172; // (a full larder on a short screen: lower rows, so all of them fit)
     const x = 20, y = bottomY() - h - 8;
     ui.toastY = Math.max(HUD_H + 40, y - 40); // messages float above the menu, never over it
     panel(ctx, x, y, w, h, { fill: PAL.cream, r: 22 });
@@ -1480,9 +1480,9 @@ export const home = {
       } });
       if (isFood) { if (it.kind === 'treat') icon(ctx, 'bone', x + 52, ry + rowH / 2, 32, '#e8c08c'); else { ctx.save(); ctx.translate(x + 52, ry + rowH / 2); ctx.scale(0.85, 0.85); actionIcon(ctx, 'feed', 0, 0, 1, t); ctx.restore(); } }
       else drawToy(ctx, id, x + 52, ry + rowH / 2, 1.45, id === 'disc' ? -0.15 : id === 'rope' ? -0.2 : 0);
-      text(ctx, it.name, x + 96, ry + rowH / 2 - 9, { size: 20, align: 'left', color: PAL.ink });
+      text(ctx, it.name, x + 96, ry + rowH / 2 - (rowH < 50 ? 6 : 9), { size: 20, align: 'left', color: PAL.ink });
       const sub = isFood ? (it.kind === 'treat' ? `Hand-feed  ·  +${it.fill} food  +${it.happy || 0} fun` : `Into the bowl  ·  +${it.fill} food${it.happy ? `  +${it.happy} fun` : ''}`) : (id === 'rope' ? 'Tug of war!' : id === 'squeaky' ? 'Throw it. Squeak squeak!' : 'Throw and fetch');
-      text(ctx, sub, x + 96, ry + rowH / 2 + 14, { size: 14, align: 'left', color: PAL.cocoa, weight: 700 });
+      text(ctx, sub, x + 96, ry + rowH / 2 + 14, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: w - 166, oneLine: true });
       if (isFood) text(ctx, '×' + st.inventory[id], x + w - 44, ry + rowH / 2, { size: 20, color: PAL.cocoa });
     });
   },
