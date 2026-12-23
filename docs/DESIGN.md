@@ -43,12 +43,14 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 - **Art:** everything is procedural (code-built geometry and canvas-drawn textures). The only recordings are CC0
   dog barks; see `game/sounds/LICENSES.md`. All other sound and music is synthesized.
 - **New dog models (on trial):** `tools/dogmodel/` sculpts one master dog in Python, reshapes it into each breed at four
-  ages, and bakes one file per breed into `game/models/dogs/` (`python bake.py husky lab`, about 15 seconds; needs numpy
-  and Blender's `bpy`). `game/js/dog3d/sculpt.js` loads and blends the ages, `coat3d.js` draws skin, layered fur, nose, the
-  husky's mask and eyes, and `contact.js` the soft shade under the dog. Change the shape files, then bake again: never
+  ages, and bakes one file per breed into `game/models/dogs/` (`python bake.py husky lab`, about 15 seconds; no names
+  bakes all ten; needs numpy, scipy and Blender's `bpy`). `game/js/dog3d/sculpt.js` loads and blends the ages, `coat3d.js` draws skin, layered fur, wool, nose,
+  each breed's face marks and eyes, and `contact.js` the soft shade under the dog. Change the shape files, then bake again: never
   edit the `.dog` files. `createDog3D(dog, { sculpt: true })` picks them; without it a dog looks as it always has. Shapes are our own: no
   outside models or textures. When a hind leg folds (sitting, lying, sleeping), two hip muscle bones (`hipL`, `hipR`, moved in
-  `rig.js`) swell the haunch.
+  `rig.js`) swell the haunch. Each breed's shape is one entry in `shape.py` (ears can stand, `fold` over or hang), its body marks are in
+  `coat.py`, and its tail carriage, natural colour and face marks are tables at the top of `sculpt.js`. A model is about 590 KB
+  (5.7 MB for all ten), fetched only when it is needed. Small or far dogs use lighter meshes from the same file.
 - **Phone budget per 3D scene:** under 120k triangles, under 150 draw calls, one shadow light (1024 map), and no
   post-processing.
 
