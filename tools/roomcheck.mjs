@@ -1,7 +1,7 @@
 // Home room checks: runs the real home scene on a stepped clock (no waiting for frames) and reports how the room
 // works for one puppy and for three big dogs. Exits 1 if something is broken.
 // Usage: node tools/roomcheck.mjs [--root path/to/repo] [--mins 4] [--seed 7] [--shots /tmp/dir]
-//        [--part bowls|life|care|corners|passing]
+//        [--part bowls|menu|life|care|corners|passing]
 //   --root lets you measure another checkout (e.g. the old room) with the same checks; --shots saves key moments.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -231,7 +231,23 @@ async function bowls(breeds) {
   }
   report(breeds[0], 'console errors', errors, !errors.length); await page.close();
 }
+// Feed with every food in stock: the close button and all the foods are on the screen, on every kind of phone
+async function menu(id) {
+  const { page, errors } = await open(PACKS[id]);
+  for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (const size of ['normal', 'large']) {
+    await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 });
+    const r = await page.evaluate(async size => {
+      const g = window.__game, { ITEMS } = await import('./js/data/items.js'), foods = Object.keys(ITEMS).filter(k => ['food', 'treat'].includes(ITEMS[k].kind));
+      g.ui.setPref('textSize', size); foods.forEach(k => { g.state.inventory[k] = 3; }); g.scene.menu = null; window.__frame(); window.__frame(); g.debug.pressButton('act_feed'); window.__frame(); window.__frame();
+      const b = g.ui.buttons.filter(b => /^food_|^menu_close$/.test(b.id)), low = g.ui.buttons.find(b => b.id === 'act_feed').y;
+      return { foods: foods.length, shown: b.length - 1, off: b.filter(b => b.y < 0 || b.y + b.h > low).map(b => b.id), covered: b.filter((b, i, l) => l.some((c, j) => j > i && c.y < b.y + b.h && c.y + c.h > b.y && c.x < b.x + b.w && c.x + c.w > b.x)).map(b => b.id) };
+    }, size);
+    await shot(page, `${id}_menu_${w}x${h}_${size}`); report(id, `food menu ${w}x${h} ${size}`, r, r.shown === r.foods && !r.off.length && !r.covered.length);
+  }
+  report(id, 'console errors', errors, !errors.length); await page.close();
+}
 const parts = {
+  menu: () => [menu('puppy')],
   bowls: () => [['mutt', 'lab', 'corgi'], ['shiba', 'dachshund', 'poodle'], ['husky', 'beagle'], ['pug', 'collie']].map(bowls),
   passing: () => [passing('big3')], life: () => Object.keys(PACKS).map(life), care: () => Object.keys(PACKS).map(care), corners: () => [corners('big3')],
 };
