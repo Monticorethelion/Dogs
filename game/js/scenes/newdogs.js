@@ -61,7 +61,7 @@ export const newdogs = {
     const h = Math.max(...s.dogs.map(d => d.height));
     s.dogs.forEach((d, i) => { const n = s.dogs.length, u = i - (n - 1) / 2; d.root.position.set(u * h * (n > 2 ? 0.86 : 1.05) * (mo < 6 ? 1.2 : 1), 0, n > 2 && i === 1 ? h * 0.75 : 0); d.root.rotation.y = -u * 0.25 + 0.25; });
     this.applyPose();
-    if (aim) this.aim();
+    if (aim) this.aim(); else if (s.face && !s.trio) s.dogs[0].root.visible = false; // (still the close-up of the new dog)
   },
   aim() { const s = this.s, h = Math.max(...s.dogs.map(d => d.height)); s.rig.focus({ target: [0, h * 0.60, h * 0.1], yaw: 0.25, pitch: 0.16, dist: h * (s.trio ? 8.2 : 6.1) * (AGES[s.age][1] < 6 ? 1.25 : 1) }, 0); s.rig.snap(); s.face = false; for (const d of s.dogs) d.root.visible = true; },
   // close-up on the new dog's face and back again
@@ -92,6 +92,7 @@ export const newdogs = {
     const hits = gfx.pick(p, s.finger.hitMeshes); if (hits.length) s.finger.pet({ point: hits[0].point, region: s.finger.regionAt(hits[0]) });
   },
   onUp(p) { const s = this.s; if (s.finger) { s.finger.pet(null); s.finger = null; } else s.rig.gesture.up(p); },
+  onCancel(p) { if (this.s.finger) this.onUp(p); else this.s.rig.gesture.cancel(); }, // the phone took the touch away: no finger is left on the screen
 
   draw(ctx) {
     const s = this.s; if (!s) return;
