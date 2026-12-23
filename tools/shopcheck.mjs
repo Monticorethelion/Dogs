@@ -1,6 +1,6 @@
 // Shop checks on a stepped clock: the street's taps, every page and tab, buying, wearing, placing, swapping and selling by their
 // real buttons, and the item card of every item. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/shopcheck.mjs [--part flow|cards|leak|deal|keys] [--of 1/2]   (--of splits the item cards, so parts can run side by side)
+// Usage: node tools/shopcheck.mjs [--part flow|cards|leak|deal|keys|earn] [--shots <folder>] [--of 1/2]   (--of splits the item cards, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -135,6 +135,22 @@ const parts = {
       const miss = list.filter(id => !seen.has(id)); ok(!miss.length, `keys: Tab reaches all ${list.length} of ${what}${miss.length ? ', not ' + miss.join(' ') : ''}`); ok(!hidden.length, `keys: ${what} scrolls along with the focus ${hidden.join(' ')}`);
     }
     await p.done('keys');
+  },
+  async earn() { // short of coins or paw points: each "Earn them" button has its name and one line under it, side by side with nothing over it
+    const p = await open(); if (args.shots) fs.mkdirSync(args.shots, { recursive: true });
+    for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (const size of ['normal', 'large']) for (const id of ['kibble', 'hat_party', 'bed_royal']) {
+      await p.page.setViewportSize({ width: w, height: h }); await p.page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 });
+      const bad = await p.ev(async ([size, id]) => {
+        const g = __game, c = g.canvas.getContext('2d'), draw = c.fillText; g.ui.setPref('textSize', size); g.state.money = 3; g.state.pawPoints = 10; g.go('shop', { item: id }); __ready(); __go(4); let l = [];
+        c.fillText = function (s, x, y) { const m = this.getTransform(), k = g.pixelRatio, q = this.measureText(s), a = this.textAlign === 'center' ? q.width / 2 : 0; l.push({ s, x0: (m.a * (x - a) + m.e) / k, x1: (m.a * (x - a + q.width) + m.e) / k, y0: (m.d * (y - q.actualBoundingBoxAscent) + m.f) / k, y1: (m.d * (y + q.actualBoundingBoxDescent) + m.f) / k }); return draw.apply(this, arguments); };
+        __go(1); c.fillText = draw; l = l.slice(l.findIndex(w => /Earn them:/.test(w.s)) + 1).filter(w => w.s); const bs = g.ui.buttons.filter(b => /^earn_/.test(b.id)), out = bs.length === 3 ? [] : [bs.length + ' buttons'];
+        for (const b of bs) { const t = l.filter(w => (w.x0 + w.x1) / 2 > b.x && (w.x0 + w.x1) / 2 < b.x + b.w && (w.y0 + w.y1) / 2 > b.y - 4 && (w.y0 + w.y1) / 2 < b.y + b.h + 4); if (t.length !== 2 || t[1].y0 < t[0].y1 - 2 || t.some(w => w.x0 < b.x || w.x1 > b.x + b.w || w.y1 > b.y + b.h)) out.push(t.map(w => w.s).join(' | ')); }
+        return out;
+      }, [size, id]);
+      if (args.shots && id === 'kibble') await p.page.screenshot({ path: path.join(args.shots, `earn_${w}x${h}_${size}.png`) });
+      ok(!bad.length, `earn: ${id} ${w}x${h} ${size} ${bad.join('; ')}`);
+    }
+    await p.done('earn');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
