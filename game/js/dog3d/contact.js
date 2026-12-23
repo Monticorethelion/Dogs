@@ -3,7 +3,7 @@
 // one draw call; it sits still while the balls follow the bones.
 import { THREE } from '../gfx/gfx.js';
 
-const N = 11, _v = new THREE.Vector3();
+const N = 12, _v = new THREE.Vector3();
 let geo = null;
 
 export function createContact(root) {
@@ -25,6 +25,7 @@ void main() {
       const put = (i, bone, r) => { rig.modelPos(B[bone], _v); ball[i].set(_v.x, _v.y, _v.z, r); };
       put(0, 'ribs', L.cRx * 0.95); put(1, 'belly', L.rRx * 0.8); put(2, 'pelvis', L.rRx); put(3, 'head', L.hR * 0.9);
       ['pawL', 'pawR', 'pawHL', 'pawHR'].forEach((k, j) => put(4 + j, k, L.paw * 0.95)); put(8, 'neck1', L.cRx * 0.6); put(9, 'shinL', L.rRx * 0.7); put(10, 'shinR', L.rRx * 0.7);
+      if (B.nose !== undefined) put(11, 'nose', L.hR * 0.45);
     },
     dispose() { mat.dispose(); root.remove(mesh); },
   };

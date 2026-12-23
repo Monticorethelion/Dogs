@@ -279,7 +279,7 @@ export class Rig {
     const T = _t.set(leg.x, leg.y, leg.z);
     // body frame (yaw/pitch/roll of the parent) for poles and hinge
     const pq = this.modelQuat(parentIdx, _q3);
-    const pole = _p.set(R.side * (R.spread || 0), -0.25 - 0.7 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
+    const pole = _p.set(R.side * (R.spread || 0), -0.25 - 0.5 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
     // paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
     const pawQ = (lower) => {
       _q.setFromAxisAngle(Y, P.yaw).slerp(lower, 1 - (leg.flat ?? 1));
@@ -296,7 +296,7 @@ export class Rig {
     const wrist = R.front && R.idx.length > 3;
     let S = this.reach(R, A, goal, pole, pq), qw = null;
     if (wrist) for (let n = 0; n < 4; n++) {
-      if (Math.cos(P.roll) > 0.8) pole.y += 5 * Math.max(0, 0.075 - S.K.y / this.L.withers);  // (an elbow rests on the floor, it does not go through)
+      if (Math.cos(P.roll) > 0.8) { const low = Math.max(0, 0.075 - S.K.y / this.L.withers); pole.y += 2 * low; pole.x += 6 * low * R.side; } // (an elbow that meets the floor slides outward along it, it does not go through)
       qw = (qw || Q()).copy(S.q2).slerp(pawQ(S.q2), 0.5 * smooth((S.q2.angleTo(_q) - 0.3) / 0.7));
       goal = _d.copy(T).sub(_c.copy(R.P[3]).sub(R.P[2]).applyQuaternion(qw));
       S = this.reach(R, A, goal, pole, pq);

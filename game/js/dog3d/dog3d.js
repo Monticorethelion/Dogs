@@ -724,7 +724,7 @@ export function createDog3D(dog, opts = {}) {
       }
       // lift out of the floor; in floor poses also settle down onto it (but never push the head through)
       const torso = Math.min(m.front, m.rear);
-      const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly' || name === 'lie') ? (name === 'belly' ? 0.015 : 0.035) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
+      const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly' || name === 'lie') ? (name === 'belly' ? 0.015 : name === 'lie' ? 0.035 : 0.06) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
       const dy = ease('y', (fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all)) - sink, -m.all > G.y ? 34 : 16); // up out of the floor quickly, down onto it softly
       if (Math.abs(dy) >= 1e-5) {
         P.py += dy;

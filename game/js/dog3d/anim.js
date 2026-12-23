@@ -213,7 +213,7 @@ const POSES = {
     POSES.lie(c, P);
     P.roll += 0.22; P.px -= 0.02 * c.h;
     P.neckP -= 0.75; P.headP -= 0.25; P.neckY = 0.35; P.headR = 0.25;
-    if (c.L.sculpt) { const dn = 0.08; P.py += 0.03 * c.h; P.pitch -= dn; for (const i of [2, 3]) P.legs[i].hk += dn; P.arch = 0.25; // the chest sinks into the bed, the neck is laid down until the chin rests between the paws, the head level on it
+    if (c.L.sculpt) { const dn = 0.12; P.py += 0.03 * c.h; P.pitch -= dn; for (const i of [2, 3]) P.legs[i].hk += dn; P.arch = 0.22; // the chest sinks into the bed, the neck is laid down until the chin rests between the paws, the head level on it
       const L = c.L, a = bodyPt(c, P, L.N0), vy = L.N1[1] - L.N0[1], vz = L.N1[2] - L.N0[2], r = Math.hypot(vy, vz);
       P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + (0.06 + 0.075 * (1 - c.D.pp)) * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
       P.neckY = 0.15; P.headR = 0.12;
@@ -257,11 +257,11 @@ const POSES = {
     P.roll = Math.PI * 0.84 + 0.04 * Math.sin(T * 0.7); P.py = L.rRy * (L.sculpt ? 0.72 : 0.9) - pr[1]; P.pitch = 0.05; P.bend = L.sculpt ? 0.2 : 0.3; P.arch = L.sculpt ? 0.06 : -0.12;
     for (const i of [0, 1]) {
       const tw = kick(T, i);
-      setLegBody(c, P, i, fromShoulder(c, i, 0.15, -0.52 - 0.12 * tw, 0.08 + 0.1 * tw), { flat: 0, pt: 1.4 - 0.4 * tw });
+      setLegBody(c, P, i, fromShoulder(c, i, 0.12, -0.42 - 0.12 * tw, 0.25 + 0.1 * tw), { flat: 0, pt: 0.8 - 0.3 * tw });
     }
     for (const i of [2, 3]) {
       const s = i === 2 ? 1 : -1, tw = kick(T, i);
-      setLegBody(c, P, i, [s * (0.3 + 0.03 * tw) * h, lgF * (0.45 - 0.14 * tw), lgF * (0.2 + 0.12 * tw)], { flat: 0, pt: 0.6 - 0.2 * tw, hk: 0.8 - 0.3 * tw });
+      setLegBody(c, P, i, [s * (0.28 + 0.03 * tw) * h, lgF * (0.4 - 0.14 * tw), lgF * (0.2 + 0.12 * tw)], { flat: 0, pt: 0.1, hk: 0.75 - 0.3 * tw });
     }
     // head rolls toward the side the belly faces, so face and belly are seen together (upside-down grin)
     // (a sculpted dog lays its neck out along the floor, however high it carries its head when it stands)
