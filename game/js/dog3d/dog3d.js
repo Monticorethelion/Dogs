@@ -543,7 +543,7 @@ export function createDog3D(dog, opts = {}) {
       // senior: lower head carriage
       const sen = I.D.sen;
       // senior: lower head carriage, a slight sag in the back, ears and tail carried lower
-      if (sen) { P.neckP -= (sculpt ? 0.28 : 0.5) * sen; P.headP += (sculpt ? 0.10 : 0.14) * sen; P.arch -= (sculpt ? 0.1 : 0.42) * sen; P.py -= (sculpt ? 0.035 : 0.02) * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= (sculpt ? (I.D.look.tailCurl > 1.5 ? 1.5 : 0.3) : 0.45) * sen; P.tailCurl *= 1 - 0.4 * sen; }
+      if (sen) { P.neckP -= (sculpt ? 0.14 : 0.5) * sen; P.headP += (sculpt ? 0.04 : 0.14) * sen; P.arch -= (sculpt ? 0.06 : 0.42) * sen; P.py -= (sculpt ? 0.035 : 0.02) * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= (sculpt ? (I.D.look.tailCurl > 1.5 ? 1.5 : 0.3) : 0.45) * sen; P.tailCurl *= 1 - 0.4 * sen; }
       this._tailCarriage(dt, P);
       // wag
       let wagT = Math.max(st.wagSet ?? 0, face.wagExpr || 0, pw * 0.95);
