@@ -56,7 +56,8 @@ export function dealPool(state) {
 }
 export function dailyDeal(now, state) {
   const key = dayKey(now), h = hash('deal:' + key), pool = dealPool(state);
-  const id = pool[h % pool.length];
+  // (once bought, the deal stays what it was: new paw points change the pool)
+  const sold = state?.shop?.dealBought === key && state.shop.dealId, id = ITEMS[sold] ? sold : pool[h % pool.length];
   const off = [25, 30, 35, 40][(h >>> 8) % 4];
   const it = ITEMS[id];
   return { id, off, day: key, price: Math.max(1, Math.round(it.price * (100 - off) / 100)), was: it.price };
@@ -94,7 +95,7 @@ export function buyBatch(state, id, n, now) {
   if (isOneOff(id)) n = 1;
   const total = batchPrice(state, id, n, now);
   if ((state.money || 0) < total) return { ok: false, reason: 'money', price: total };
-  if (isDealToday(state, id, now)) state.shop.dealBought = dayKey(now);
+  if (isDealToday(state, id, now)) { state.shop.dealBought = dayKey(now); state.shop.dealId = id; }
   state.money -= total;
   state.inventory[id] = (state.inventory[id] || 0) + n;
   state.shop.bought += n; state.shop.spent += total;
@@ -143,7 +144,7 @@ export function canBuy(state, id, now) {
 export function buy(state, id, now) {
   const c = canBuy(state, id, now);
   if (!c.ok) return c;
-  if (isDealToday(state, id, now)) state.shop.dealBought = dayKey(now);
+  if (isDealToday(state, id, now)) { state.shop.dealBought = dayKey(now); state.shop.dealId = id; }
   state.money -= c.price;
   state.inventory[id] = (state.inventory[id] || 0) + 1;
   state.shop.bought++; state.shop.spent += c.price;
