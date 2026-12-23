@@ -228,8 +228,18 @@ function drawSummary(ctx) {
   ctx.font = font(18);
   const visited = s.places.length ? lineWrap(ctx, s.places.join(', '), valW) : [];
   const friendsL = lineWrap(ctx, s.friends.length ? s.friends.join(', ') : 'none this time', valW);
-  const extraLines = Math.max(0, visited.length - 1) + Math.max(0, friendsL.length - 1);
-  const nRows = 1 + (s.places.length ? 1 : 0) + (s.scooped || s.missed ? 1 : 0) + (s.heel || s.dragged ? 1 : 0) + (s.tags ? 1 : 0) + (s.nose ? 1 : 0), nD = 4 + (s.d.clean < -4 ? 1 : 0);
+  const rows = [['Friends met', friendsL]];
+  if (visited.length) rows.push(['Visited', visited]);
+  if (s.nose) rows.push([`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, PAL.good]);
+  if (s.scooped || s.missed) rows.push(['Good citizen', s.missed ? `${s.scooped} scooped, ${s.missed} missed` : `${s.scooped} scooped!`, s.missed ? PAL.terracotta : PAL.good]);
+  if (s.tags) rows.push(['Park chase', `${s.tags} tag${s.tags === 1 ? '' : 's'} with new pals`, PAL.good]);
+  if (s.heel || s.dragged) rows.push(['Leash manners', [s.heel ? `${s.heel} good heel${s.heel === 1 ? '' : 's'}` : '', s.dragged ? `pulled ahead ${s.dragged}x` : ''].filter(Boolean).join(', '), s.dragged > s.heel ? PAL.terracotta : PAL.good]);
+  let extraLines = 0;
+  for (const r of rows) { // long ones take a second line, so a label and its value never meet
+    ctx.font = font(18); if (!Array.isArray(r[1])) r[1] = lineWrap(ctx, r[1], valW); const vw = Math.min(valW, Math.max(...r[1].map(l => ctx.measureText(l).width)));
+    ctx.font = font(19); r[0] = lineWrap(ctx, r[0], cw - 68 - vw - 12); extraLines += Math.max(r[0].length, r[1].length) - 1;
+  }
+  const nRows = rows.length, nD = 4 + (s.d.clean < -4 ? 1 : 0);
   const extras = [];
   if (s.shopAfter) extras.push({ id: 'walk_to_market', label: 'Market Lane', icon: 'bag', onTap: () => leaveSummary('shop') });
   if (s.alerts.length) extras.push({ id: 'walk_to_care', label: 'Care at home', icon: 'house', onTap: () => leaveSummary('home') });
@@ -263,11 +273,10 @@ function drawSummary(ctx) {
 
   let y = cy + 236;
   const rowH = 34 + squeeze;
-  const row = (label, val, col) => {
-    const lines = Array.isArray(val) ? val : [val];
-    text(ctx, label, cx + 34, y, { size: 19, align: 'left', color: PAL.cocoa });
+  const row = ([label, lines, col]) => {
+    label.forEach((l, i) => text(ctx, l, cx + 34, y + i * 24, { size: 19, align: 'left', color: PAL.cocoa }));
     lines.forEach((l, i) => text(ctx, l, cx + cw - 34, y + i * 24, { size: 18, align: 'right', color: col || PAL.ink, maxWidth: valW }));
-    y += rowH + (lines.length - 1) * 24;
+    y += rowH + (Math.max(label.length, lines.length) - 1) * 24;
   };
   text(ctx, `Finds (${s.finds.length})`, cx + 34, y, { size: 19, align: 'left', color: PAL.cocoa });
   y += 34;
@@ -281,12 +290,7 @@ function drawSummary(ctx) {
     y += Math.ceil(findList.length / 2) * 50;
   } else { text(ctx, 'Nothing picked up this time', cx + 34, y, { size: 17, align: 'left', color: PAL.cocoa }); y += 50; }
   if (s.lost) { text(ctx, `${s.lost} find${s.lost === 1 ? '' : 's'} rolled away (tap faster!)`, cx + 34, y - 8, { size: 16, align: 'left', color: PAL.terracotta }); y += 42; }
-  row('Friends met', friendsL);
-  if (visited.length) row('Visited', visited);
-  if (s.nose) row(`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, PAL.good);
-  if (s.scooped || s.missed) row('Good citizen', s.missed ? `${s.scooped} scooped, ${s.missed} missed` : `${s.scooped} scooped!`, s.missed ? PAL.terracotta : PAL.good);
-  if (s.tags) row('Park chase', `${s.tags} tag${s.tags === 1 ? '' : 's'} with new pals`, PAL.good);
-  if (s.heel || s.dragged) row('Leash manners', [s.heel ? `${s.heel} good heel${s.heel === 1 ? '' : 's'}` : '', s.dragged ? `pulled ahead ${s.dragged}x` : ''].filter(Boolean).join(', '), s.dragged > s.heel ? PAL.terracotta : PAL.good);
+  rows.forEach(row);
   y += 6;
   const deltas = [['Bond', 'heart', s.d.bond, PAL.coral], ['Fun', 'ball', s.d.fun, undefined], ['Energy', 'bolt', s.d.energy, '#f2c14e'], ['Water', 'drop', s.d.thirst, '#6cb7e6']];
   if (s.d.clean < -4) deltas.push(['Clean', 'sparkle', s.d.clean, PAL.sky]);
