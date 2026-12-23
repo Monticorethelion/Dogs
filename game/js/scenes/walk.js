@@ -62,6 +62,7 @@ function routeEdges() { const s = new Set(); for (let i = 1; i < S.route.length;
 function todaySpots() { return town.dailySpots(town.dayKey(game.now())); }
 function routeSpots() { const used = new Set(game.state.walk.used), edges = routeEdges(); return todaySpots().filter(s => !s.hidden && !used.has(s.id) && edges.has(town.edgeKey(s.a, s.b))).length; }
 
+const restMinutes = (P, m) => Math.max(10, P.rest * Math.min(1.2, 0.5 + m / Math.max(600, P.range)));
 function forecast(dog) {
   const m = town.routeMetres(S.route), P = params(dog);
   const over = Math.max(0, m - P.range);
@@ -102,7 +103,7 @@ function startWalk() {
   const st = stageId(dog), P = params(dog);
   const seed = 'walk:' + game.now() + ':' + Math.random();
   const track = buildTrack(S.route, todaySpots(), new Set(wk.used), st, seed);
-  game.state.activeDogId = dog.id;
+  game.state.activeDogId = dog.id; wk.lastRoute = S.route.slice();
   if (S.w) { disposeWalk(S.w); S.w = null; }
   S.mode = 'walk';
   S.w = createWalk({ dog, P, stage: st, seed, track, route: S.route.slice(), routeM: town.routeMetres(S.route), hooks: { finish: finishWalk, confirmEnd } });
@@ -139,7 +140,7 @@ function finishWalk(early) {
   dog.stats.walks = (dog.stats.walks || 0) + 1;
   st.pawPoints = (st.pawPoints || 0) + pp;
   const wk = ensureWalkState(st);
-  const restMin = Math.max(10, w.P.rest * Math.min(1.2, 0.5 + dist / Math.max(600, w.P.range)));
+  const restMin = restMinutes(w.P, dist);
   wk.lastWalkAt = now; wk.rest[dog.id] = now + restMin * 60e3;
   wk.lastSummary = { dogId: dog.id, at: now, dist: Math.round(dist), finds: r.finds.slice(), friends: r.friends.slice(), pp };
   game.save();
@@ -408,7 +409,7 @@ function drawMapScene(ctx) {
     ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, bx + 22, by, bw, 14, 7); ctx.stroke();
     {
       ctx.font = font(15, 700);
-      const ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `${dog.name} will use ${Math.round(f.cost)} energy`, 214).slice(0, 2);
+      const ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `Uses ${Math.round(f.cost)} energy, then ${dog.name} rests ${Math.round(restMinutes(f.P, f.m))} min`, 214).slice(0, 2);
       ln.forEach((l, i) => text(ctx, l, 30, y0 + (ln.length > 1 ? 79 : 86) + i * 18, { size: ln.length > 1 ? 14 : 15, align: 'left', color: f.over ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: 214 }));
     }
   } else {
@@ -427,7 +428,10 @@ function drawMapScene(ctx) {
   const sleepy = dog.needs.energy < 15;
   const label = rest ? `Resting ${fmtTime(rest)}` : sleepy ? 'Too sleepy' : "Let's go!";
   ui.button(ctx, { id: 'walk_go', x: 262, y: y0 + 60, w: W - 286, h: 48, label, icon: rest || sleepy ? undefined : 'paw', disabled: !done || !!rest || sleepy, size: rest ? 17 : 22, onTap: tryStartWalk });
-  ui.button(ctx, { id: 'walk_undo', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Undo', size: 18, style: 'secondary', disabled: S.route.length < 2, onTap: () => { S.route.pop(); if (S.route.length === 1) S.route = []; } });
+  const last = (st.walk && st.walk.lastRoute || []).filter(id => town.NODES[id]);
+  if (S.route.length < 2 && last.length > 2 && last[0] === town.HOME) ui.button(ctx, { id: 'walk_last', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Last walk', size: 18, style: 'secondary', // the same loop again
+    onTap: () => { if (town.routeMetres(last) > params(dog).range * 1.6) return note(`That loop is too long for ${dog.name}`); S.route = last; audio.play('success'); } });
+  else ui.button(ctx, { id: 'walk_undo', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Undo', size: 18, style: 'secondary', disabled: S.route.length < 2, onTap: () => { S.route.pop(); if (S.route.length === 1) S.route = []; } });
 
   // one note at a time, just above the bottom panel (never stacks over the dog cards)
   if (S.note) {
