@@ -46,6 +46,8 @@ Dates are in UTC. Quotes are Monti's own words.
 | 2026-12-22 | Bath: "The dogs stay in the tub when you dry them off which seems weird. Can we update that to take them out after rinse is completed?" | Drying in the tub looked odd. |
 | 2026-12-22 | Merge the other eight new dogs (PR 24) and send the APK: picked "Merge and send APK". | All ten breeds are on the test screen. |
 | 2026-12-22 | New dogs, before anything else: "let's do a pass over all of the dogs first. pay special attention to the bump on their chest as i think this is where some of the weirdness of the models comes in. It looks fine on younger dogs, but older dogs start becoming very blimp-like in the front. See the attached picture where there is actually no bump in front. Corgi's have a slight roundness, but it doesnt come in at the neck." Then: "let's make it a few passes for each. Really hone in on the profiles/shapes for front view and side views. What we have is a good base, but needs some tweaking in areas (some more serious than others". | The shapes come before moving the new dogs into the whole game. |
+| 2026-12-23 | Merge the reshaped dogs (PR 31) and send the APK: picked "Merge and send APK". | The chest, front and side pass Monti asked for. |
+| 2026-12-23 | New dogs in the whole game: "Let's get them in". | They replace the old dogs everywhere, starting with fitting hats, bows and knits. |
 
 ## Engineering rules learnt along the way
 

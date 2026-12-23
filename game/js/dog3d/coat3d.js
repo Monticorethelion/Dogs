@@ -146,8 +146,8 @@ export function coatMaterial(u, shell) {
     float under = (1.0 - smoothstep(uMud.y - uMud.z * 0.95, uMud.y - uMud.z * (0.75 - 0.35 * uDirt), rp.y + (dn - 0.5) * uMud.z * 0.6)) * smoothstep(0.15, 0.55, uDirt);
     float splash = smoothstep(0.80 - 0.22 * uDirt, 0.86 - 0.22 * uDirt, n3(rp * 13.0 + 3.1) * 0.75 + n3(rp * 50.0) * 0.25) * smoothstep(0.3, 0.7, uDirt);
     float mm = max(max(legs * smoothstep(0.0, 0.25, uDirt), under), splash) * (1.0 - vAux);
-    mudK = smoothstep(0.35, 0.55, mm); float rim = mudK * (1.0 - smoothstep(0.55, 0.85, mm));
-    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.05, 0.022, 0.010), vec3(0.19, 0.11, 0.055), rim * 0.8 + 0.25 * streak) * (0.8 + 0.5 * streak), mudK * 0.92);
+    mudK = smoothstep(0.12, 0.8, mm + (dn - 0.5) * 0.25 * step(0.02, mm)); float rim = 1.0 - smoothstep(0.35, 1.0, mm);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.115, 0.066, 0.036), vec3(0.24, 0.155, 0.09), rim * 0.8 + 0.25 * streak) * (0.8 + 0.5 * streak), mudK * 0.86);
   }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(mix(roughnessFactor, 0.55, mudK * 0.7), mix(0.24, 0.40 + 0.4 * hole, leather), max(vAux, leather));')
       .replace('#include <opaque_fragment>', `{
@@ -158,7 +158,7 @@ export function coatMaterial(u, shell) {
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-24';
+  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-25';
   return m;
 }
 

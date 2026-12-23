@@ -24,7 +24,7 @@
 //   d3.hitMeshes                   array to pass to gfx.pick(p, d3.hitMeshes)
 //   d3.regionAt(intersection)      -> 'head' | 'chin' | 'ears' | 'back' | 'belly' | 'chest' | 'tail' | 'body'
 // Anchors (world space, live): d3.anchor('head'|'mouth'|'nose'|'tail'|'back'|'collar'|'pawL'|'pawR', outVec3) -> outVec3
-//   (also 'belly' 'chin' 'chest' 'pawHL' 'pawHR' 'rump': they ride on the bones, so after a roll 'belly' is on the upturned belly)
+//   ('leash': the back of the collar, where a lead clips on; also 'belly' 'chin' 'chest' 'pawHL' 'pawHR' 'rump': they ride on the bones, so after a roll 'belly' is on the upturned belly)
 //   d3.holdItem(object3D | null)   attach a toy/ball/disc to the mouth
 // Size: d3.height (shoulder height in metres, grows puppy -> adult, seniors stoop a little), d3.length
 // d3.dispose()
@@ -66,6 +66,7 @@ import { Animator, ONE_SHOTS } from './anim.js';
 import { Face, EXPR } from './face.js';
 import { Petting, REGIONS } from './petting.js';
 import { buildAccessories } from './accessories.js';
+import { fitNeck } from './neckfit.js';
 import { hasSculpt, buildSculpt } from './sculpt.js';
 import { createContact } from './contact.js';
 import { coatUniforms, coatMaterial, ballMaterial } from './coat3d.js';
@@ -101,15 +102,36 @@ function releaseModel(e) {
 // the phone is struggling. Each dog has its own view of the shared arrays, so two dogs of one litter can differ.
 function ownGeo(g) { const o = g.isInstancedBufferGeometry ? new THREE.InstancedBufferGeometry() : new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); o.boundingSphere = g.boundingSphere; o.boundingBox = g.boundingBox; return o; }
 const _dp = new THREE.Vector3();
+// (frees what belongs to this dog alone: the arrays it shares with others of its breed stay on the graphics chip)
+function freeOwn(g, fur) { for (const k in g.attributes) if (g.attributes[k] !== fur) g.deleteAttribute(k); g.setIndex(null); g.dispose(); }
+// All dogs of a frame share one triangle allowance: what the rest of the picture leaves free. The smallest give way first.
+const herd = { frame: -1, seen: [], drawn: 0 }, MOST = 110000, _vp = new THREE.Vector4();
+const furCost = (h) => h.n * h.M.furIdx[h.lv].count / 3, skinCost = (h) => h.passes * h.M.idx[h.lv].count / 3;
+function shareOut() {
+  const all = herd.seen, free = Math.max(24000, MOST - Math.max(0, gfx.stats.tris - herd.drawn)); let fit = 1; herd.drawn = 0; herd.seen = [];
+  for (;;) {
+    let skin = 0, fur = 0; for (const h of all) { skin += skinCost(h); fur += furCost(h); }
+    fit = Math.min(1, Math.max(0.1, (free - skin) / Math.max(1, fur))); if (fit > 0.55) break;
+    const least = all.reduce((m, h) => (h.lv < 2 && (!m || h.lv < m.lv || (h.lv === m.lv && h.f < m.f)) ? h : m), null); if (!least) break; least.lv++;
+  }
+  for (const h of all) { h.n = Math.max(2, Math.floor(h.n * fit)); h.got = herd.frame; }
+}
 function detail(body, hair, M, U, D) {
-  const thick = D.fur !== 'short', gb = body.geometry, gh = hair.geometry; let lv = 0;
+  const thick = D.fur !== 'short', gb = body.geometry, gh = hair.geometry, me = { M, f: 0, n: 2, lv: 1, passes: body.castShadow ? 2 : 1, got: -9 }; let lv = 0;
+  if (M.idx[1]) { gb.setIndex(M.idx[1]); gh.setIndex(M.furIdx[1]); }                                      // (its very first frame is drawn before it knows its size)
   hair.onBeforeRender = (r, s, cam) => {
     if (!cam.isPerspectiveCamera) return;
-    const d = _dp.setFromMatrixPosition(body.matrixWorld).distanceTo(cam.getWorldPosition(_dp2)), f = M.L.withers * cam.projectionMatrix.elements[5] / Math.max(0.05, d) * 0.5;  // height on screen, 1 = full
-    const q = gfx.quality < 1 ? 0.6 : 1, n = Math.max(2, Math.round((thick ? 10 : 6) * Math.min(1, 0.12 + f * 1.6) * q));
-    gh.instanceCount = n; U.uLayers.value = n;
+    if (herd.frame !== gfx.frame) { shareOut(); herd.frame = gfx.frame; }
+    const d = _dp.setFromMatrixPosition(body.matrixWorld).distanceTo(cam.getWorldPosition(_dp2)), part = r.getCurrentViewport(_vp).w / Math.max(1, r.domElement.height); // (part: a small window shows a small dog)
+    const f = M.L.withers * cam.projectionMatrix.elements[5] / Math.max(0.05, d) * 0.5 * Math.min(1, part);                                                             // height on screen, 1 = full
+    const q = gfx.quality < 1 && !gfx.still ? 0.6 : 1, hairs = Math.max(2, Math.round((thick ? 10 : 6) * Math.min(1, 0.12 + f * 1.6) * q));
     lv = D.lod ? 1 : f * q > (lv ? 0.24 : 0.20) ? 0 : 1; if (f * q < 0.07) lv = 2;
-    if (gb.index !== M.idx[lv]) { gb.setIndex(M.idx[lv]); gh.setIndex(M.furIdx[lv]); }                    // (used from the next frame on)
+    const known = me.got >= herd.frame - 1, n = gfx.still ? hairs : known ? me.n : 3, now = gfx.still ? lv : known ? me.lv : 2; // (new in the picture: starts light; a photograph is right at once)
+    gh.instanceCount = n; U.uLayers.value = n;
+    if (gb.index !== M.idx[now]) { gb.setIndex(M.idx[now]); gh.setIndex(M.furIdx[now]); }                 // (used from the next frame on)
+    if (gfx.still || herd.seen.includes(me)) return;                                                      // (drawn in a second window: the first one counts)
+    herd.drawn += me.passes * M.idx[now].count / 3 + n * M.furIdx[now].count / 3;
+    me.f = f; me.lv = lv; me.n = hairs; herd.seen.push(me);
   };
 }
 const _dp2 = new THREE.Vector3();
@@ -346,8 +368,8 @@ const ANG_CH = new Set(['roll', 'yaw']);
 export function createDog3D(dog, opts = {}) {
   const root = new THREE.Group();
   root.name = 'dog3d';
-  // opts.sculpt: the sculpted model (sculpt.js) where the breed has one and its file is loaded
-  const sculpt = !!opts.sculpt && hasSculpt(dog.breed), coatU = sculpt ? coatUniforms() : null;
+  // the sculpted model (sculpt.js) wherever its file is loaded; opts.sculpt = false asks for the older code-built one
+  const sculpt = opts.sculpt !== false && hasSculpt(dog.breed), coatU = sculpt ? coatUniforms() : null;
   const furMat = sculpt ? coatMaterial(coatU, false) : makeFurMaterial(), hairMat = sculpt ? coatMaterial(coatU, true) : null;
   if (sculpt) furMat.userData.u = coatU;
   const contact = sculpt && opts.shadows !== false ? createContact(root) : null;
@@ -415,12 +437,12 @@ export function createDog3D(dog, opts = {}) {
       bones[B[boneName]].add(m); proxies.push(m); return m;
     };
     const hR = L.hR;
-    prox('head', L.Hc, [hR * 1.05, hR * 1.0, hR * 1.05], 'head', 'head');
+    prox('head', L.Hc, [hR * 1.05, Math.max(hR, (L.headTop[1] - L.Hc[1]) * 1.06), hR * 1.05], 'head', 'head');
     prox('head', [(L.Mb[0] + L.Mt[0]) / 2, (L.Mb[1] + L.Mt[1]) / 2 - L.sR * 0.3, (L.Mb[2] + L.Mt[2]) / 2], [L.sR * 1.25, L.sR * 1.2, Math.max(L.sR, (L.Mt[2] - L.Mb[2]) / 2 + L.sR)], 'muzzle', 'head');
     for (const [i, e] of L.ears.entries()) { const mid = e.pts[Math.floor(e.pts.length / 2)]; prox('ear' + e.n + '0', mid, [hR * 0.35, hR * 0.45, hR * 0.35], 'ear', 'ears'); void i; }
     prox('ribs', [0, L.yc, L.zC], [L.cRx * 1.08, L.cRy * 1.08, L.cRz * 1.15], 'torso', 'back');
     prox('pelvis', [0, L.yR, (L.zR + L.zC) / 2 - (L.zC - L.zR) * 0.2], [L.rRx * 1.08, L.rRy * 1.08, (L.zC - L.zR) * 0.5 + L.rRz * 0.4], 'torso', 'back');
-    prox('neck1', L.collar.c, [L.collar.r * 1.15, L.collar.r * 1.15, L.collar.r * 1.4], 'neck', 'chest');
+    { const nk = fitNeck(M), c = [0, 1, 2].map(k => (nk.at(0, nk.d0)[k] + nk.at(Math.PI, nk.d0)[k]) / 2); prox('neck1', c, [nk.R * 1.08, nk.R * 1.3, nk.R * 1.12], 'neck', 'chest'); }
     const tm = Math.floor(L.NT / 2);
     prox('tail' + tm, rest['tail' + tm], [L.tLen * 0.3 + 0.02, L.tLen * 0.3 + 0.02, L.tLen * 0.3 + 0.02], 'tail', 'tail');
     for (const s of ['L', 'R']) {
@@ -436,7 +458,7 @@ export function createDog3D(dog, opts = {}) {
     const tl = 'tail' + (L.NT - 1); const tr = rest[tl];
     anc('tail', tl, [tr[0] + L.tailDir[0] * L.tLen / L.NT, tr[1] + L.tailDir[1] * L.tLen / L.NT, tr[2] + L.tailDir[2] * L.tLen / L.NT]);
     anc('back', 'spine2', [0, L.yc + L.cRy * 0.98, (L.zC + L.zR) / 2]);
-    anc('collar', 'neck1', [L.collar.c[0] - L.collar.front[0] * L.collar.r, L.collar.c[1] - L.collar.front[1] * L.collar.r, L.collar.c[2] - L.collar.front[2] * L.collar.r]);
+    { const nk = fitNeck(M), p = nk.at(0, nk.d0, 0.015 * L.withers); anc('collar', nk.boneAt(p, M.boneDefs), p); const q = nk.at(Math.PI, nk.d0, 0.02 * L.withers); anc('leash', nk.boneAt(q, M.boneDefs), q); }
     anc('belly', 'belly', [0, (L.yR + L.yc) / 2 - (L.rRy + L.cRy) / 2 * 0.9, (L.zR + L.zC) / 2 + (L.zC - L.zR) * 0.1]);
     anc('chin', 'jaw', [0, L.chin[1] - L.sR * 0.7, L.chin[2] - L.sR * 0.3]);
     anc('chest', 'spine3', L.chestFront);
@@ -445,6 +467,7 @@ export function createDog3D(dog, opts = {}) {
     anc('pawHL', 'pawHL', L.hind[0].Pc); anc('pawHR', 'pawHR', L.hind[1].Pc);
     // accessories
     const acc = buildAccessories(dog, M, bones, skeleton, body.bindMatrix, { accessory: opts.accessory, headwear: opts.headwear, gear: opts.gear, parent: root });
+    if (acc.fur) { body.geometry.setAttribute('furD', acc.fur); hl.geometry.setAttribute('furD', acc.fur); }
     inst = { D, entry, M, bones, skeleton, body, eyes, hl, eyeM, rig, proxies, anchors, anchorRest, acc, worn: wornKey(), coatKey: D.key, floor: floorSamples(M), tcol: tailColliders(M, D, rig) };
     if (!animator) { animator = new Animator(D, L, rest, dog.personality); face = new Face(animator.pers, D); }
     else { animator.setLayout(D, L, rest); face.D = D; }
@@ -467,6 +490,7 @@ export function createDog3D(dog, opts = {}) {
     inst.acc.dispose();
     root.remove(inst.body, inst.eyes, inst.hl);
     inst.skeleton.dispose();
+    if (sculpt) for (const m of [inst.body, inst.hl]) freeOwn(m.geometry, inst.acc.fur);
     inst.eyeM.release();
     releaseModel(inst.entry);
     inst = null;
@@ -879,7 +903,7 @@ export function createDog3D(dog, opts = {}) {
     // Debug: tail clipping probe. CPU-skins the visible tail vertices and a sample of the torso / leg skin, and
     // reports tail vertices that are behind the body surface (nearest skin point's normal) or under the floor.
     // -> { body: count, bodyMax: metres, floor: count, floorMax: metres, n: tail verts tested } (stub: n 0, stub: true)
-    // Debug / tests: world-space points sampled over the whole posed skin (ears, tail, paws included), CPU-skinned
+    // World-space points sampled over the whole posed skin (ears, tail, paws included), CPU-skinned
     // from the rig's current bone matrices. -> Float32Array [x, y, z, ...] (about n points)
     _surfacePts(n = 600) {
       const I = inst, M = I.M, G = M.geo, mm = I.rig.mm;

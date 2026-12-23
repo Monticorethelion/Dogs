@@ -11,6 +11,7 @@ import { earnDialog } from './scenes/shop.js';
 import './foster-sim.js';
 import { gfx } from './gfx/gfx.js';
 import { initA11y } from './a11y.js';
+import { loadSculpts } from './dog3d/sculpt.js';
 
 const canvas = document.getElementById('game');
 gfx.init(canvas);
@@ -159,5 +160,6 @@ if (params.has('demo')) {
   applyDemo(game.state, params.get('demo'), game.now());
 }
 initA11y(canvas);
+await Promise.race([loadSculpts(), new Promise(r => setTimeout(r, 6000))]); // the dog models: read once, before any scene builds a dog
 game.go(params.get('scene') || 'title');
 requestAnimationFrame(frame);

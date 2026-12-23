@@ -1,4 +1,4 @@
-// Test screen for the sculpted dogs (Settings > Try the new dogs): today's dog next to the new one, or three new dogs
+// Test screen for the sculpted dogs (Settings > Compare new and old dogs): the old dog next to the new one, or three new dogs
 // of the breed together (young and old, both colours), with the frame rate shown. Nothing here touches the save. Drag empty space to look around, pinch to zoom,
 // stroke a dog to pet it.
 import { game } from '../game.js';
@@ -57,7 +57,7 @@ export const newdogs = {
     };
     const br = DOGS[s.breed], mo = AGES[s.age][1];
     if (s.trio) { add(br, mo, s.coat, true, 'New'); add(br, mo < 6 ? 30 : 2.5, s.coat, true, 'New'); add(br, mo, s.coat + 1, true, 'New'); }
-    else { add(br, mo, s.coat, false, 'Today'); add(br, mo, s.coat, true, 'New'); }
+    else { add(br, mo, s.coat, false, 'Old'); add(br, mo, s.coat, true, 'New'); }
     const h = Math.max(...s.dogs.map(d => d.height));
     s.dogs.forEach((d, i) => { const n = s.dogs.length, u = i - (n - 1) / 2; d.root.position.set(u * h * (n > 2 ? 0.86 : 1.05) * (mo < 6 ? 1.2 : 1), 0, n > 2 && i === 1 ? h * 0.75 : 0); d.root.rotation.y = -u * 0.25 + 0.25; });
     this.applyPose();
@@ -102,7 +102,7 @@ export const newdogs = {
     ui.button(ctx, { id: 'nd_back', x: 10, y: 18, w: 52, h: 52, icon: 'back', style: 'secondary', onTap: () => S.onBack() });
     if (!s.trio && !s.face) for (const d of s.dogs) { // a name under each dog
       const q = gfx.toLogical(new THREE.Vector3(d.root.position.x, 0, d.root.position.z + d.height * 0.35)); if (q.behind) continue;
-      text(ctx, d.isNew || d.tag === 'Today' ? d.tag : 'New (not loaded)', q.x, q.y + 34, { size: 22, color: PAL.ink, stroke: '#fff7ea' });
+      text(ctx, d.isNew || d.tag === 'Old' ? d.tag : 'New (not loaded)', q.x, q.y + 34, { size: 22, color: PAL.ink, stroke: '#fff7ea' });
     }
     if (!s.ready) return;
     const bw = 124, bh = 50, g = 8, x0 = (W - bw * 4 - g * 3) / 2, y0 = H - 2 * (bh + g) - 14;

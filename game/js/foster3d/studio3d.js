@@ -130,7 +130,7 @@ export function createStudio(now = null) {
         built = true;
         try {
           const pic = compose(p.spec, p.w / p.h), cw = Math.min(W * k, p.w * k * 1.0), chh = cw * p.h / p.w;
-          shoot(r, pic, 0, 0, cw, chh);
+          gfx.photograph(() => shoot(r, pic, 0, 0, cw, chh));
           const pr = r.getPixelRatio(), c = document.createElement('canvas'); c.width = Math.max(2, Math.round(cw * pr)); c.height = Math.max(2, Math.round(chh * pr));
           c.getContext('2d').drawImage(r.domElement, 0, 0, c.width, c.height, 0, 0, c.width, c.height); p.img = c; pic.dispose();
         } catch (e) { console.error('foster photo', e); }
