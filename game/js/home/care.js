@@ -221,7 +221,7 @@ export function createBrush(env) {
   const tufts = coatInstances(a, tuftGeometry(), tuftMat, 220);
   const ang0 = Math.atan2(env.camera.position.x - spot.x, env.camera.position.z - spot.z);
   const b = {
-    kind: 'brush', spot, progress: 0, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean, t: 0,
+    kind: 'brush', actor: a, spot, progress: 0, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean, t: 0,
     cells: null, bliss: 0, kick: 0, kickT: 0, shook: false, last: null, hit: null, upT: 0,
     stages: [
       { pose: 'sit', face: 0, label: 'Chest and ears', keep: h => h.region !== 'chin' },
@@ -400,7 +400,7 @@ export function createBath(env) {
   const splash = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 28), splashMat); splash.rotation.x = -Math.PI / 2; splash.renderOrder = 5; splash.visible = false; scene.add(splash);
   const from = { x: a.x, z: a.z };
   const bath = {
-    kind: 'bath', spot: { x: T.x, z: T.z }, phase: 'enter', t: 0, progress: 0, rinseP: 0, blobs: [], cells: null, done: false, startClean: a.dog.needs.clean,
+    kind: 'bath', actor: a, spot: { x: T.x, z: T.z }, phase: 'enter', t: 0, progress: 0, rinseP: 0, blobs: [], cells: null, done: false, startClean: a.dog.needs.clean,
     last: null, down: false, snd: 0, nozzle: null, idleT: 0, total: 0, shakeT: 0, splats: [], hit: null, towelT: 0,
     start() {
       a.plan([]); a.noFloorClamp = true;
