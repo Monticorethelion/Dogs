@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -109,6 +109,22 @@ const parts = {
       ok(r.arms === 'arms' && r.phase === 'cert' && r.worn === 'collar_red' && r.end === 'hub', `adoption ${i + 1} ${JSON.stringify(r)}`);
     }
     await p.done('adoption');
+  },
+  async ready() { // a dog that is ready, then hungry, then ready again: one letter, and its button follows the dog
+    const p = await open('ready');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, m = s.dogs[1], out = [], fill = v => { for (const k of ['hunger', 'thirst', 'clean', 'fun']) m.needs[k] = v; g.debug.advanceHours(0.01); g.ui.dialogStack.length = 0; };
+      const letters = () => s.mail.filter(x => x.title === `Families want to meet ${m.name}!`), read = () => { g.go('foster', { view: 'letter', mailId: letters().at(-1).id }); __go(0.3); };
+      const taps = id => { const had = __press(id); __go(0.6); return `${had ? '' : 'no button, '}${g.scene._S.view}, ${g.ui.buttons.filter(b => /^choose_/.test(b.id)).length} families to choose`; };
+      fill(95); read(); out.push(['ready: the letter leads to the families', taps('mail_meet'), 'apply, 3 families to choose']);
+      fill(20); out.push(['then hungry: not ready', String(m.readyForHome), 'false']);
+      read(); const id = g.ui.buttons.find(b => /^mail_/.test(b.id))?.id; out.push(['its letter leads to what the dog still needs', taps(id), 'dog, 0 families to choose']);
+      for (let i = 0; i < 4; i++) { fill(20); fill(95); } out.push(['ready again', String(m.readyForHome), 'true']);
+      out.push(['letters about it after five times ready', String(letters().length), '1']); read(); out.push(['the letter leads to the families again', taps('mail_meet'), 'apply, 3 families to choose']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `ready: ${what} -> ${got}`);
+    await p.done('ready');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
