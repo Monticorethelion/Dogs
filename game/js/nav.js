@@ -206,7 +206,7 @@ export function openSettings() {
       // extra pages
       const bw = (rw - 20) / 3, bh = 50;
       const pages = [
-        ['settings_intro', 'Intro', 'play', () => confirmReplayIntro()],
+        ['settings_intro', 'Help', 'info', () => openHelp()],
         ['settings_credits', 'Credits', 'star', () => ui.dialog({ title: 'Credits', icon: 'heart', body: CREDITS, w: 470, buttons: [{ id: 'credits_ok', label: 'Lovely!' }], dismissable: true })],
         ['settings_save', 'My save', 'house', () => ui.dialog({ title: 'Your save', icon: 'house', body: saveInfoText(), w: 470, buttons: [{ id: 'saveinfo_ok', label: 'OK' }], dismissable: true })],
       ];
@@ -223,6 +223,21 @@ export function openSettings() {
       ui.button(ctx, { id: 'settings_newdogs', x: lx, y: ry, w: rw, h: bh, label: 'Try the new dogs (test)', icon: 'paw', style: 'secondary', size: 18, onTap: () => { ui.dialogStack.length = 0; game.go('newdogs'); } });
     },
   });
+}
+
+// Two short pages, so the text also fits a small phone with Large text.
+const HELP = [`Care: fill the lowest bar first. The buttons under your dog feed, wash and play with them. Stroke them to build Bond.
+
+Tricks: lift, circle or drag the treat as shown. Later you draw a sign instead. At home, hold a finger on the empty floor, then draw it.`,
+`Walks: trace a loop on the map that starts and ends at Home. You can sell what you find at the Swap cart.
+
+Contests: bring a rested dog and win coins. Practice first: it uses no entry.
+
+Foster Centre: when all five ticks are done, families ask to meet your dog.`];
+function openHelp(page = 0) {
+  ui.dialog({ title: 'How to play', icon: 'paw', body: HELP[page], w: 490, dismissable: true,
+    buttons: page ? [{ id: 'help_intro', label: 'Replay intro', style: 'secondary', onTap: () => confirmReplayIntro() }, { id: 'help_ok', label: 'Got it' }]
+      : [{ id: 'help_close', label: 'Close', style: 'secondary' }, { id: 'help_next', label: 'Next', onTap: () => openHelp(1) }] });
 }
 
 function confirmReplayIntro() {
