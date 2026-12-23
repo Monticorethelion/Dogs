@@ -267,7 +267,18 @@ export function parseSaveCode(code) {
   if (!s || typeof s !== 'object' || !Array.isArray(s.dogs)) throw new Error('not a DogGame save');
   return s;
 }
-function keepLocalCopy() { try { localStorage.setItem(LOCAL_KEY + '.backup.' + Date.now(), JSON.stringify(game.state)); } catch { } }
+// What only playing changes. Time alone changes the rest (needs, offers, letters), and lets a bond fall but never rise.
+const madeBy = s => JSON.stringify([s.money, s.pawPoints, s.fosterStars, s.inventory, s.decor, s.alumni?.length,
+  s.dogs.map(d => d && [d.id, d.name, d.tricks, { ...d.stats, daysCared: 0 }, d.headwear || 0, d.accessory || 0, Object.values(d.skills || {}).filter(Boolean)])]);
+const bondSum = s => s.dogs.reduce((n, d) => n + (d?.bond || 0), 0);
+const isNew = s => !s.dogs.length && !s.flags?.introDone;
+const unplayed = s => isNew(s) || (!!s.restored && s.restored.made === madeBy(s) && bondSum(s) <= s.restored.bond);
+// A game nobody played since it was started or restored must not hide the real one. Undo does keep it, so an undo can be undone.
+function keepLocalCopy(undo) {
+  const kept = lastCopy();
+  if (!undo && kept && !isNew(parseSaveCode(kept)) && unplayed(game.state)) return;
+  try { localStorage.setItem(LOCAL_KEY + '.backup.' + Date.now(), JSON.stringify(game.state)); } catch { }
+}
 function closeAllDialogs() { ui.dialogStack.length = 0; ui.pressed = null; }
 
 // A small DOM sheet over the canvas: canvas text cannot be selected, copied or pasted into.
@@ -322,25 +333,35 @@ export function restoreSave(value = '') {
         const names = s.dogs.map(d => d && d.name).filter(Boolean).slice(0, 3).join(', ');
         ui.dialog({ title: 'Restore this save?', icon: 'house', w: 470, dismissable: true,
           body: `Found ${s.dogs.length} dog${s.dogs.length === 1 ? '' : 's'}${names ? ' (' + names + ')' : ''} and ${s.money ?? 0} coins. Your current game will be replaced (a copy of it is kept on this phone).`,
-          buttons: [{ id: 'restore_no', label: 'Cancel', onTap: () => restoreSave(ta.value) }, { id: 'restore_yes', label: 'Restore', icon: 'check', onTap: () => applySave(s) }] });
+          buttons: [{ id: 'restore_no', label: 'Cancel', onTap: () => restoreSave(ta.value) }, { id: 'restore_yes', label: 'Restore', icon: 'check', onTap: () => applySave(s, ta.value === lastCopy()) }] });
       } }] });
 }
-function applySave(s) {
-  keepLocalCopy();
+function applySave(s, undo) {
+  keepLocalCopy(undo);
   const now = game.now();
   game.state = migrate(s, now);
   try { simulateTime(game.state, now); } catch { }
+  if (!undo) game.state.restored = { made: madeBy(game.state), bond: bondSum(game.state) };
   game.save(); closeAllDialogs();
   game.go('title');
   ui.toast('Save restored. Welcome back!', { icon: 'heart', important: true });
 }
 // Restoring and resetting keep a copy of the game they replace. The Restore box can bring the latest one back.
-const lastCopy = () => { try { return Object.keys(localStorage).filter(k => k.startsWith(LOCAL_KEY + '.backup.')).sort().pop(); } catch { return null; } };
+// The latest that can be read, as a code: loadState also keeps saves here that it couldn't read.
+function lastCopy() {
+  try {
+    for (const k of Object.keys(localStorage).filter(k => k.startsWith(LOCAL_KEY + '.backup.')).sort().reverse()) {
+      const raw = localStorage.getItem(k); try { parseSaveCode(raw); } catch { continue; }
+      return SAVE_PREFIX + btoa(unescape(encodeURIComponent(raw)));
+    }
+  } catch { }
+  return null;
+}
 function addCopyButton(card, ta) {
-  const key = lastCopy(); if (!key) return;
+  const code = lastCopy(); if (!code) return;
   const el = document.createElement('button'); el.textContent = 'Use the copy kept on this phone';
   el.style.cssText = 'width:100%;min-height:44px;margin-top:8px;border:2px solid #5a3d31;border-radius:12px;background:#fff;color:#3b2a22;font:800 15px Nunito,sans-serif';
-  el.onclick = () => { game.audio && game.audio.play('tap'); ta.value = SAVE_PREFIX + btoa(unescape(encodeURIComponent(localStorage.getItem(key)))); el.textContent = 'Copy added. Now tap Restore.'; };
+  el.onclick = () => { game.audio && game.audio.play('tap'); ta.value = code; el.textContent = 'Copy added. Now tap Restore.'; };
   card.insertBefore(el, card.lastChild);
 }
 export function confirmReset() {
