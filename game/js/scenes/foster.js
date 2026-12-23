@@ -1106,7 +1106,7 @@ export const foster = {
       ui.button(ctx, { id: 'mail_dog', x: W / 2 - 150, y: by, w: 300, h: 70, label: 'Readiness list', style: 'secondary', onTap: () => this.setView('dog', { dogId: m.dogId }) });
     } else if (m.action === 'meet' && s.dogs.some(d => d.id === m.dogId && d.status === 'foster')) {
       ui.button(ctx, { id: 'mail_meet', x: W / 2 - 150, y: by, w: 300, h: 70, icon: 'house', label: 'Meet the families', color: PAL.sage, onTap: () => this.setView('apply', { dogId: m.dogId }) });
-    } else if (m.action === 'offers' && s.foster.offers.some(o => o.id === m.offerId)) {
+    } else if (m.action === 'offers' && s.foster.offers.some(o => o.id === m.offerId || m.names?.includes(o.name))) { // (a merged letter lists every dog by name)
       ui.button(ctx, { id: 'mail_offers', x: W / 2 - 150, y: by, w: 300, h: 70, icon: 'heart', label: 'See foster offers', onTap: () => this.setView('hub', { tab: 'offers' }) });
     } else {
       ui.button(ctx, { id: 'mail_ok', x: W / 2 - 120, y: by, w: 240, h: 70, label: 'Back to mail', style: 'secondary', onTap: () => this.setView('hub', { tab: 'mail' }) });
