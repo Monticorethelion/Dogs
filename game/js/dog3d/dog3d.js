@@ -118,6 +118,7 @@ function shareOut() {
 }
 function detail(body, hair, M, U, D) {
   const thick = D.fur !== 'short', gb = body.geometry, gh = hair.geometry, me = { M, f: 0, n: 2, lv: 1, passes: body.castShadow ? 2 : 1, got: -9 }; let lv = 0;
+  if (M.idx[1]) { gb.setIndex(M.idx[1]); gh.setIndex(M.furIdx[1]); }                                      // (its very first frame is drawn before it knows its size)
   hair.onBeforeRender = (r, s, cam) => {
     if (!cam.isPerspectiveCamera) return;
     if (herd.frame !== gfx.frame) { shareOut(); herd.frame = gfx.frame; }
