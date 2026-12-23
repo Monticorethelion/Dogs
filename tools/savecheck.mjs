@@ -1,6 +1,6 @@
 // Save checks on a stepped clock: resets and restores by their real buttons, then Settings, Restore, "Use the copy kept on this phone".
 // Fails if that doesn't bring back the game that was really played, and on console errors.
-// Usage: node tools/savecheck.mjs [--part reset|restore|look|again|played|reload|damaged]
+// Usage: node tools/savecheck.mjs [--part reset|restore|look|again|played|reload|damaged|sheet]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -74,6 +74,12 @@ const parts = {
   async damaged(p) {
     await p.ev(() => __reset()); await p.page.goto(p.url + 'fonts/OFL-Nunito.txt'); await p.page.evaluate(() => { localStorage['doggame.save.v1'] = '{"dogs":[{"na'; }); await p.load('');
     await p.is(REAL, 'a damaged save kept after the real game, undo');
+  },
+  async sheet(p) {
+    const says = () => { const m = document.querySelector('#dg-sheet .dg-msg'); return m.textContent + (m.classList.contains('bad') ? ' (red)' : ''); };
+    await p.ev(() => { __reset(); __settings('settings_restore'); __sheet('Restore'); }); await p.is('Paste your backup code first. (red)', 'Restore with nothing in the box', says);
+    await p.ev(() => __sheet('Use the copy kept on this phone')); await p.is('', 'then "Use the copy": nothing is asked for any more', says);
+    await p.ev(() => { __sheet('Restore'); __press('dlg_restore_yes'); }); await p.is(REAL, 'and Restore', () => __now());
   },
 };
 await Promise.all((args.part ? [args.part] : Object.keys(parts)).map(async k => { try { const p = await open(); await parts[k](p); await p.done(k); } catch (e) { ok(false, `${k}: ${e.message.split('\n')[0]}`); } }));
