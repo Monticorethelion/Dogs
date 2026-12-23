@@ -4,13 +4,14 @@
 //   --root measures another checkout with the same checks; --all 1 lists every pose change instead of the worst ten.
 // Speeds are in dog heights per second (h/s), so a puppy and a big dog compare fairly.
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
-const root = path.join(path.resolve(args.root || new URL('..', import.meta.url).pathname), 'game');
+const root = path.join(path.resolve(args.root || fileURLToPath(new URL('..', import.meta.url))), 'game');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split('?')[0]), f = path.join(root, u === '/' ? 'index.html' : u);
@@ -36,16 +37,19 @@ async function open(dogs) {
   await page.addInitScript(`(${clock.toString().replace('SEED', Number(args.seed || 7))})()`); await page.goto(url);
   await page.waitForFunction(() => window.__game && window.__game.scene, null, { polling: 100 });
   await page.evaluate(async dogs => {
-    const { makeDog } = await import('./js/state.js'), g = window.__game; window.THREE_ = (await import('./js/gfx/gfx.js')).THREE;
+    const { makeDog } = await import('./js/state.js'), { Animator } = await import('./js/dog3d/anim.js'), g = window.__game; window.THREE_ = (await import('./js/gfx/gfx.js')).THREE;
     window.makeD = async d => (await import('./js/dog3d/dog3d.js')).createDog3D(makeDog({ ...d, personality: { energy: 0.6, cuddly: 0.6, smart: 0.6, shy: 0.2 } }, g.now()), { now: g.now() });
     g.state.dogs = dogs.map(d => makeDog({ ...d, bond: 60, personality: { energy: 0.7, cuddly: 0.6, smart: 0.6, shy: 0.2 } }, g.now()));
     g.state.activeDogId = g.state.dogs[0].id; g.state.home.poops = []; g.go('home'); window.__step(1);
+    // which pose each followed dog is really in, its own fidgets included
+    let now = null; const step = Animator.prototype.update; Animator.prototype.update = function (...a) { if (now) now.pose = this.override ? this.override.name : this.eff; return step.apply(this, a); };
     // follows one dog: feed it once per frame, read the worst sudden changes back
     window.Track = class {
-      constructor(d3) { this.d3 = d3; this.rest = {}; this.p = {}; this.v = {}; this.reset(); }
-      reset() { this.pop = 0; this.where = null; this.skate = 0; this.planted = 0; this.pops = 0; this.jolts = 0; this.flips = 0; this.sunk = 0; this.n = 0; }
+      constructor(d3) { const up = d3.update; d3.update = (...a) => { now = this; up.apply(d3, a); now = null; }; this.d3 = d3; this.rest = {}; this.p = {}; this.v = {}; this.reset(); }
+      reset() { this.pop = 0; this.where = null; this.skate = 0; this.planted = 0; this.pops = 0; this.jolts = 0; this.shakes = 0; this.flips = 0; this.sunk = 0; this.n = 0; }
       frame(dt = 1 / 60) {
         const { d3 } = this, h = d3.height; d3.root.updateWorldMatrix(true, true); this.n++;
+        this.shaking = this.pose === 'shakeoff' ? 0.5 : Math.max(0, (this.shaking || 0) - dt); // (and half a second to settle)
         for (const b of d3.meshes[0].skeleton.bones) { // a leg bone that turns more than 35 degrees in one frame has flipped over
           if (!/^(arm|fore|shin|thigh|meta|hock)/.test(b.name)) continue;
           const q = this.q ??= {}, w = b.getWorldQuaternion(new THREE_.Quaternion()); if (q[b.name] && q[b.name].angleTo(w) > 0.6) this.flips++; q[b.name] = w;
@@ -56,7 +60,7 @@ async function open(dogs) {
           const v = p.clone().sub(q).divideScalar(dt * h), u = this.v[k]; this.v[k] = v;
           if (k.startsWith('paw')) { // on the floor in this frame and the last: it should stay put
             const lo = this.rest[k] = Math.min(this.rest[k] ?? 1e9, Math.max(p.y, 0)); if (Math.max(p.y, q.y) < lo + h * 0.006) { this.planted++; if (Math.hypot(v.x, v.z) > 0.35) this.skate++; }
-          } else if (u && k !== 'tail') { const j = v.distanceTo(u); if (j > 0.45) this.pops++; if (j > 1.5) this.jolts++; if (j > this.pop) { this.pop = j; this.where = k; } }
+          } else if (u && k !== 'tail') { const j = v.distanceTo(u); if (j > 0.45) this.pops++; if (j > 1.5) this.shaking ? this.shakes++ : this.jolts++; if (j > this.pop) { this.pop = j; this.where = k; } }
         }
       }
     };
@@ -107,8 +111,9 @@ async function life(id, dogs) {
   const r = await page.evaluate(secs => {
     const h = window.__game.scene, T = h.list.map(a => new Track(a.d3)), by = {}; h.overview(); window.__step(1, () => T.forEach(x => x.frame())); T.forEach(x => x.reset());
     window.__step(secs, () => T.forEach((x, i) => { const n = x.pops; x.frame(); if (x.pops > n) { const a = h.list[i], k = `${a._lastA || ''}>${a.d3.action}${a.moving ? ' moving' : ''}`; by[k] = (by[k] || 0) + 1; } h.list[i]._lastA = h.list[i].d3.action; }));
-    return { legFlipsPerMin: +(T.reduce((s, x) => s + x.flips, 0) / T.length / secs * 60).toFixed(1), joltsPerMin: +(T.reduce((s, x) => s + x.jolts, 0) / T.length / secs * 60).toFixed(1), popFramesPerMin: Math.round(T.reduce((s, x) => s + x.pops, 0) / T.length / secs * 60), worst: +Math.max(...T.map(x => x.pop)).toFixed(2), skatePct: Math.round(T.reduce((s, x) => s + x.skate, 0) / T.reduce((s, x) => s + x.planted, 0) * 100), by: Object.fromEntries(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 6)) };
+    return { legFlipsPerMin: +(T.reduce((s, x) => s + x.flips, 0) / T.length / secs * 60).toFixed(1), joltsPerMin: +(T.reduce((s, x) => s + x.jolts, 0) / T.length / secs * 60).toFixed(1), shakeOffJolts: T.reduce((s, x) => s + x.shakes, 0), popFramesPerMin: Math.round(T.reduce((s, x) => s + x.pops, 0) / T.length / secs * 60), worst: +Math.max(...T.map(x => x.pop)).toFixed(2), skatePct: Math.round(T.reduce((s, x) => s + x.skate, 0) / T.reduce((s, x) => s + x.planted, 0) * 100), by: Object.fromEntries(Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 6)) };
   }, Number(args.secs || 60));
+  // (one shake-off jolts the head about 65 times on purpose, so those are counted apart)
   report(!errors.length && r.joltsPerMin < 10, id + ' a minute at home', r); // (it was about 80 to 100 before the smoothing pass) if (errors.length) console.log(errors);
   await page.close();
 }

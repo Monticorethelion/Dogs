@@ -12,13 +12,14 @@
 //             every moment over by itself, never on the road off a crossing; free roam by real touches (drag, tap) then
 //             back to the route after a short pause; every choice gives up and carries on after ~9 s
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
-const root = path.resolve(new URL('..', import.meta.url).pathname, 'game');
+const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)), 'game');
 const out = args.out || '/tmp/wcheck'; fs.mkdirSync(out, { recursive: true });
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
 const server = http.createServer((req, res) => {

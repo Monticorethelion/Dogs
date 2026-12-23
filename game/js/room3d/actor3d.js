@@ -17,7 +17,7 @@ import { createDog3D } from '../dog3d/dog3d.js';
 import { moodOf, stageOf } from '../state.js';
 import { PAL } from '../ui.js';
 import { drawBubbleIcon } from '../dog/actor.js';
-import { ROOM, standSpot, wayRound } from './layout.js';
+import { ROOM, standSpot, wayRound, noseOut } from './layout.js';
 import { toyMesh } from './props.js';
 import { ITEMS } from '../data/items.js';
 
@@ -55,6 +55,7 @@ export class Actor3D {
   get len() { return this.d3.length || this.h * 1.4; }
   get rad() { return Math.max(0.1, this.len * 0.42); }
   get walkSpeed() { return 0.3 + 0.55 * this.h; }
+  get topSpeed() { return 5.2 * this.h; } // any faster and the shortest legs (corgi and pug puppies) step in a blur
   stage(now) { return stageOf(this.dog, now).id; }
 
   // ---------------------------------------------------------- task API (same shape as DogActor)
@@ -129,7 +130,7 @@ export class Actor3D {
         const way = t.free ? { x: tx, z: tz } : wayRound(this.x, this.z, tx, tz, this.len, t.way ??= {}, opts);
         const dx = way.x - this.x, dz = way.z - this.z, dw = Math.hypot(dx, dz) || 1e-4;
         const run = typeof t.run === 'function' ? t.run(this) : t.run;
-        const sp = this.walkSpeed * (run ? 2.6 : 1) * (t.speedMul || 1) * (n.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
+        const sp = Math.min(this.topSpeed, this.walkSpeed * (run ? 2.6 : 1) * (t.speedMul || 1)) * (n.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
         const stop = typeof t.stop === 'function' ? t.stop(this) : (t.stop ?? 0.06);
         if (d > stop) {
           this.swerve += ((d > 0.25 ? this.swerveT : 0) - this.swerve) * Math.min(1, dt * 6); // bending round another dog (home.js steer)
@@ -138,8 +139,12 @@ export class Actor3D {
           // it goes where it is facing: turning round first, then curving in, instead of sliding sideways
           const left = wrap(want - this.heading), align = d < 0.12 ? Math.max(0.3, Math.cos(left)) : Math.max(0, Math.cos(left)) ** 2;
           const dir = d < 0.12 ? want : this.heading + clamp(left, -0.2, 0.2);
-          this.speed = Math.min(sp, this.speed + sp * 3 * dt, Math.max(0.15, d * 3));
+          const was = this.speed; this.speed = Math.min(sp, this.speed + sp * 3 * dt, Math.max(0.15, d * 3));
           if (this.yielding) this.speed = Math.max(this.speed - sp * 6 * dt, sp * 0.1);
+          if (!t.free) { // about to run its nose into a wall or the furniture: brake first
+            const deep = this.noseIn(this.heading, was * 0.25);
+            if (deep > this.noseIn(this.heading)) this.speed = Math.min(this.speed, Math.max(was - sp * 8 * dt, sp * Math.max(0.25, 1 / (1 + deep * 12))));
+          }
           const step = Math.min(dw, this.speed * align * dt);
           this.x += Math.sin(dir) * step; this.z += Math.cos(dir) * step;
           this.moving = true;
@@ -206,8 +211,21 @@ export class Actor3D {
     this.sync(dt, world, now);
   }
 
-  // turn by `diff` at up to `max` rad/s, easing into it and out of it
-  _turn(diff, max, dt) { this._turned = true; const v = Math.sign(diff) * Math.min(max, Math.abs(diff) * 9, Math.sqrt(50 * Math.abs(diff))); this.turnV += clamp((v - this.turnV) * Math.min(1, dt * 18), -32 * dt, 32 * dt); this.heading += this.turnV * dt; }
+  // how deep its nose would be in a wall or the furniture, facing `heading` and `ahead` metres further on (head turned as it is now)
+  noseIn(heading, ahead = 0) {
+    if (this.noFloorClamp || this.isDoing('held')) return 0;
+    const H = this.holder, n = this.anchor('nose', _v), nx = n.x - H.position.x, nz = n.z - H.position.z, r = Math.hypot(nx, nz), to = heading + Math.atan2(nx, nz) - H.rotation.y;
+    const p = noseOut(this.x + Math.sin(heading) * ahead + Math.sin(to) * r, this.z + Math.cos(heading) * ahead + Math.cos(to) * r, this.len, solidSkip(this));
+    return Math.hypot(p.x, p.z);
+  }
+
+  // turn by `diff` at up to `max` rad/s, easing into it and out of it, and slower while that swings its head into something solid
+  _turn(diff, max, dt) {
+    this._turned = true;
+    const deep = this.noseIn(this.heading + Math.sign(diff) * Math.min(Math.abs(diff), Math.max(1.2, Math.abs(this.turnV)) * 0.2));
+    if (deep > this.noseIn(this.heading)) max = Math.max(1.2, max / (1 + deep * 40));
+    const v = Math.sign(diff) * Math.min(max, Math.abs(diff) * 9, Math.sqrt(50 * Math.abs(diff))); this.turnV += clamp((v - this.turnV) * Math.min(1, dt * 18), -32 * dt, 32 * dt); this.heading += this.turnV * dt;
+  }
 
   // push the simulation state into the 3D dog
   sync(dt, world = {}, now) {

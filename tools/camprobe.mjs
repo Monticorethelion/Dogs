@@ -6,13 +6,14 @@
 //            off:<route> (dropped across the road near a junction and left to the walk-back).
 // Writes <out>/<tag>_<scen>.json (every frame) and prints a one-line summary; tools/camprobe_sum.py tabulates them.
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
-const root = path.resolve(args.root || path.join(new URL('..', import.meta.url).pathname), 'game');
+const root = path.resolve(args.root || path.join(fileURLToPath(new URL('..', import.meta.url))), 'game');
 const out = args.out || '/tmp/camprobe'; fs.mkdirSync(out, { recursive: true });
 const tag = args.tag || 'now', scen = args.scen || 'loop:AEHLKGEA', maxSec = Number(args.sec || 180);
 const shots = (args.shots || '').split(',').filter(Boolean).map(Number).sort((a, b) => a - b);
