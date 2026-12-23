@@ -27,6 +27,23 @@ export function lureMove(L, p, now) {
 }
 export function lureUp(L) { L.down = false; L.hist = []; L.last = null; L.anchor = null; L.started = false; L.dir = 0; }
 
+// What went wrong when the finger lifts before the dog is in the pose (null: nothing useful to say).
+const HOLDS = ['above', 'high', 'floor', 'paw', 'pawhigh', 'still'];
+export function lureMiss(type, L, g) {
+  const { gy, bh } = g;
+  if (L.progress > 0.15) return HOLDS.includes(type) ? 'Almost! Hold it there a little longer.' : 'Good start! Keep going, all the way.';
+  switch (type) {
+    case 'above': return L.y > gy - bh * 0.9 ? 'Higher! Right up over the head, then hold.' : L.y < gy - bh * 1.7 ? 'A little lower: just over the head, then hold.' : 'Closer! Hold it right over the head.';
+    case 'high': return L.y > gy - bh * 1.28 ? 'Higher! Well above the head, then hold.' : 'Closer! Hold it high, right over {name}.';
+    case 'floor': return L.y < gy - bh * 0.27 ? 'Lower! Right down to the floor, then hold.' : 'Closer! Hold it on the floor by the front paws.';
+    case 'over': case 'drag': case 'push': return L.started ? 'Good start! Keep going, all the way.' : 'Start right at {name}\'s nose.';
+    case 'flick': return 'Start at the nose, then flick up faster.';
+    case 'orbit': return 'Keep going, all the way around {name}.';
+    case 'wiggle': return 'Stay close to the nose and keep swinging.';
+    default: return null;
+  }
+}
+
 // Crawl / back up: how far the treat must travel (a share of the dog's size, but never more than the room left
 // between where the lure started and the screen edge it moves toward, so a big dog can always finish along the guide)
 const EDGE = 26;

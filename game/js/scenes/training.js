@@ -20,7 +20,7 @@ import { FX, Trail, drawSparkle } from '../training/fx.js';
 import { drawYard, drawButterfly, drawTreat, drawHandLure, drawRosette } from '../training/yard.js';
 import { trickLock, masteryLabel, learnFactors, gainFor, applyLearning, tireDog, learnLeft, trainingDay, DAILY_CAP, KNOWN, RELIABLE } from '../training/learn.js';
 import { performTrick } from '../training/perform.js';
-import { lureGeom, newLure, lureMove, lureUp, lureUpdate, lureGuide } from '../training/teach.js';
+import { lureGeom, newLure, lureMove, lureMiss, lureUp, lureUpdate, lureGuide } from '../training/teach.js';
 import { unknownReaction, qualityWord } from '../training/anywhere.js';
 
 const play = (n) => game.audio && game.audio.play(n);
@@ -674,7 +674,7 @@ function onUp(p) {
   if (S.mode === 'list') { if (tap) listTap(p, d); return; }
   if (S.mode === 'teach') {
     const T = S.T;
-    if (T.phase === 'lure') lureUp(T.lure);
+    if (T.phase === 'lure') { const m = T.lure.down && !T.butterfly && !T.distracted && lureMiss(TRICKS[T.id].lure, T.lure, geom(d, layout())); if (m) say(nameFill(m, d)); lureUp(T.lure); }
     else if (T.phase === 'name' && S.trail.down) { S.trail.add(p, S.fx); S.trail.end(game.time); judgeName(d); }
     else if (T.phase === 'cue' && S.trail.down) { S.trail.add(p, S.fx); S.trail.end(game.time); judgeCue(d); }
     else if (T.phase === 'reward' && tap && press) { const b = dogBox(); if (inBox(p, b, 20)) giveReward('pet'); }

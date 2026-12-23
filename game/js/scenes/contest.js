@@ -185,7 +185,14 @@ function tryEnter(type, practice = false) {
     return;
   }
   S.type = type; S.cls = cls0; S.practice = practice;
-  if (practice) { S.field = []; startEvent(); return; }
+  if (practice) {
+    S.field = [];
+    // practice goes straight to the field, so the first time the controls are explained before the clock starts
+    const seen = ((s.flags ??= {}).rulesSeen ??= {});
+    if (seen[type]) { startEvent(); return; }
+    ui.dialog({ title: CONTESTS[type].name, h: 1, body: CONTESTS[type].rules, buttons: [{ id: 'rules_ok', label: "Let's go!", onTap: () => { seen[type] = 1; game.save(); startEvent(); } }] });
+    return;
+  }
   S.field = makeField(type, S.cls, now, `${dog.id}|${entriesUsed(s, now, dog)}`);
   S.mode = 'intro'; S.t = 0; S.introSpare = null; ui.announce(`${CONTESTS[type].name}. ${CONTESTS[type].rules}`);
   audio.play('whistle');

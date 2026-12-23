@@ -479,7 +479,10 @@ export const home = {
       if (!a) return;
       if (this.mode !== 'room') this.setMode('room');
       if (a.dog.hiding) { this.coaxTap(a); return; }
-      this.summon(a, { keep: true }); audio.play('pant'); return;
+      this.summon(a, { keep: true }); audio.play('pant');
+      const fl = (game.state.flags ??= {}); // the first few times, say what to do now
+      if ((fl.cuddleTip || 0) < 2) { fl.cuddleTip = (fl.cuddleTip || 0) + 1; ui.toast(`Stroke ${a.dog.name} gently with your finger`, { icon: 'heart' }); }
+      return;
     }
     if (mode !== 'room' && mode !== prev && ['throw', 'tug', 'brush', 'bath'].includes(mode) && this.hidingBlock()) return;
     if (this.pet.active) this.pet.end(true);
