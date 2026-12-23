@@ -221,7 +221,7 @@ const POSES = {
     for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.0 : 0.12) * c.h; }
     P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
     P.tailSide = 1.3; P.tailUp -= 0.25;
-    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : c.L.tailTight ? 4.5 : 1.0; P.roll = 0.05; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.12; for (const i of [0, 1]) { P.legs[i].z -= 0.22 * c.lgF; P.legs[i].x += 0.10 * c.h; } }
+    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : c.L.tailTight ? 4.5 : 1.0; P.roll = 0.05; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.12; for (const i of [0, 1]) { P.legs[i].z -= 0.1 * c.lgF; P.legs[i].x += 0.10 * c.h; } }
     P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt ? (c.L.earType === 'fold' ? 0.5 : c.L.earType === 'prick' ? -0.15 : -0.2) : -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;

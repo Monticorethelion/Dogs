@@ -189,6 +189,7 @@ export class Rig {
         rz = s * (up < 0 ? up * 0.55 : 0) + sz * s * 0.5;
         fold = P.earFold;
       }
+      if (hang) rx += 0.4 * this.earLay[k]; // (an ear on the floor also sweeps back)
       _e.set(rx, 0, rz, 'YXZ'); bs[E.i0].quaternion.setFromEuler(_e);
       _e.set((hang ? sx * 0.8 : fold), 0, hang ? s * (sz * 0.8 + this.earLay[k]) : -s * fold * 0.15, 'YXZ'); bs[E.i1].quaternion.setFromEuler(_e);
     }
@@ -296,7 +297,7 @@ export class Rig {
     const wrist = R.front && R.idx.length > 3;
     let S = this.reach(R, A, goal, pole, pq), qw = null;
     if (wrist) for (let n = 0; n < 4; n++) {
-      if (Math.cos(P.roll) > 0.8) { const low = Math.max(0, 0.075 - S.K.y / this.L.withers); pole.y += 2 * low; pole.x += 6 * low * R.side; } // (an elbow that meets the floor slides outward along it, it does not go through)
+      if (Math.cos(P.roll) > 0.8) pole.x += 5 * R.side * Math.max(0, 0.075 - S.K.y / this.L.withers); // (an elbow that meets the floor slides outward along it, it does not go through)
       qw = (qw || Q()).copy(S.q2).slerp(pawQ(S.q2), 0.5 * smooth((S.q2.angleTo(_q) - 0.3) / 0.7));
       goal = _d.copy(T).sub(_c.copy(R.P[3]).sub(R.P[2]).applyQuaternion(qw));
       S = this.reach(R, A, goal, pole, pq);
