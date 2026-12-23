@@ -211,10 +211,11 @@ export class Actor3D {
     this.sync(dt, world, now);
   }
 
-  // how deep its nose would be in a wall or the furniture, facing `heading` and `ahead` metres further on
+  // how deep its nose would be in a wall or the furniture, facing `heading` and `ahead` metres further on (head turned as it is now)
   noseIn(heading, ahead = 0) {
     if (this.noFloorClamp || this.isDoing('held')) return 0;
-    const r = this.len * 0.68 + ahead, p = noseOut(this.x + Math.sin(heading) * r, this.z + Math.cos(heading) * r, this.len, solidSkip(this));
+    const H = this.holder, n = this.anchor('nose', _v), nx = n.x - H.position.x, nz = n.z - H.position.z, r = Math.hypot(nx, nz), to = heading + Math.atan2(nx, nz) - H.rotation.y;
+    const p = noseOut(this.x + Math.sin(heading) * ahead + Math.sin(to) * r, this.z + Math.cos(heading) * ahead + Math.cos(to) * r, this.len, solidSkip(this));
     return Math.hypot(p.x, p.z);
   }
 
