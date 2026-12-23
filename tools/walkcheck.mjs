@@ -4,6 +4,7 @@
 //           - every crossing can be walked across (kerb to kerb) under the same rules as the game (clampWalk)
 //           - both pavements of every street are linked to each other on foot
 //           - flood fill of everything you can stand on: any island that is cut off from the streets is listed
+//  map:     - real touches: "Last walk" takes every loop this dog could draw, and refuses one that is too long for it
 //  live:    - a loop past the Waggle Café with its bowl across the road: you go over on a zebra crossing, drink, and
 //             walk back over it on your own; then the walk carries on to home
 //           - dropped on the far pavement mid-street, or in the middle of the park, standing still: you're walked back
@@ -145,6 +146,48 @@ report('across any street from anywhere: linked, and no silly detours', !st.edge
 console.log(`INFO  ground you can stand on: main area ${st.mainArea} m²${st.islands.length ? '; cut-off islands nothing can take you to (the sand past the grass verge of Shore Road): ' + JSON.stringify(st.islands) : ', no islands'}`);
 }
 
+// ------------------------------------------------------------------ the map, with real touches
+{
+  const q = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, hasTouch: true });
+  q.on('pageerror', e => errors.push(String(e))); await q.goto(`http://localhost:${port}/index.html?demo=basic&scene=walk`);
+  await q.waitForFunction(() => window.__game && window.__game.scene);
+  const loops = await q.evaluate(async () => {
+    const T = window.__town = await import('/js/walk/town.js'), { makeDog } = await import('/js/state.js'), g = window.__game, H = T.HOME;
+    g.state.dogs = [['Pip', 2], ['Rex', 30]].map(([name, ageMonths]) => makeDog({ name, breed: 'mutt', ageMonths }, g.now())); g.state.activeDogId = g.state.dogs[0].id; g.go('walk');
+    // loops a finger can draw for the puppy (1520 m at most) that only pass the limit on the way home: by the last street, or by the
+    // last two when a quick finger skips the corner; and a loop that is over the limit well before the way home
+    const r = {}, far = q => T.routeMetres(q) > 1520;
+    const grow = q => {
+      const last = q.at(-1), home = T.hasEdge(last, H) ? [H] : T.shortestPath(last, H).slice(1), all = [...q, ...home];
+      if (q.length > 3 && !far(q) && home.length < 3 && far(all)) { if (home.length < 2) r.street ??= all; else if (far([...q, home[0]])) r.corner ??= all; }
+      if (q.length > 4 && far(q.slice(0, -1)) && T.routeMetres(all) < 3000 && home.length < 2) r.long ??= all;
+      if (q.length < 9 && T.routeMetres(q) < 2600) for (const n of T.ADJ[last]) if (!q.includes(n)) grow([...q, n]);
+    };
+    grow([H]); return r;
+  });
+  const css = p => q.evaluate(([x, y]) => { const g = window.__game, c = g.canvas.getBoundingClientRect(); return { x: c.left + x / 540 * c.width, y: c.top + y / g.H * c.height }; }, p);
+  const frames = () => q.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const tapAt = async p => { const c = await css(p); await q.touchscreen.tap(c.x, c.y); await frames(); };
+  const spot = async id => { await q.waitForFunction(id => window.__game.ui.buttons.some(b => b.id === id && !b.disabled), id, { timeout: 9000 }); return q.evaluate(id => { const b = window.__game.ui.buttons.find(b => b.id === id); return [b.x + b.w / 2, b.y + b.h / 2]; }, id); };
+  const tap = async id => tapAt(await spot(id)), dog = i => q.evaluate(i => { const c = window.__game.scene._s.chips[i]; return [c.x + c.w / 2, c.y + c.h / 2]; }, i).then(tapAt);
+  const route = () => q.evaluate(() => window.__game.scene._s.route.join('')), said = () => q.evaluate(() => (window.__game.scene._s.note || {}).msg || '');
+  const cdp = await q.context().newCDPSession(q), send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const draw = async ids => { // from corner to corner on the map (the same place as mapRect() in scenes/walk.js)
+    const pts = await q.evaluate(ids => { const T = window.__town, top = 190, room = window.__game.H - 104 - 132 - top, s = Math.min(520 / T.MAP_W, room / T.MAP_H); return ids.map(id => [(540 - T.MAP_W * s) / 2 + T.NODES[id].x * s, top + (room - T.MAP_H * s) / 2 + T.NODES[id].y * s]); }, ids);
+    for (const [i, p] of pts.entries()) { await send(i ? 'touchMove' : 'touchStart', [await css(p)]); await frames(); }
+    await send('touchEnd', []); await frames();
+  };
+  // set off on the loop just drawn, turn back at the door (the map still shows the loop) and clear the map
+  const setOff = async () => { await tap('walk_go'); await tap('walk_end'); await tap('dlg_home'); await tap('walk_clear'); };
+  for (const [how, ids] of [['by the last street', loops.street], ['past a skipped corner', loops.corner]]) {
+    await dog(0); await draw(how.includes('skipped') ? [...ids.slice(0, -2), ids.at(-1)] : ids); const drawn = await route(); await setOff(); await tap('walk_last'); const again = await route();
+    report(`"Last walk" takes the loop this dog has just set off on (over the limit only on the way home, ${how})`, drawn === ids.join('') && again === drawn, JSON.stringify({ drawn, again, said: await said() }));
+    if (again) await tap('walk_clear');
+  }
+  await dog(1); await draw(loops.long); const long = await route(); await setOff(); await dog(0); await tap('walk_last');
+  report('"Last walk" still refuses a loop that is too long for a younger dog', long === loops.long.join('') && !await route() && /too long for Pip/.test(await said()), JSON.stringify({ long, said: await said() }));
+  await q.close();
+}
 // ------------------------------------------------------------------ live
 if (args.live !== '0') {
   await page.evaluate(async () => {
