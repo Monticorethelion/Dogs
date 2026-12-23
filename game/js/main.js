@@ -52,12 +52,23 @@ function toLogical(e) {
   const r = canvas.getBoundingClientRect();
   return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, id: e.pointerId };
 }
+// A finger belongs to whoever took its press, the kit (a button, a dialog) or the scene, until it lifts.
+const sceneFingers = new Set();
+function fingerDown(p) {
+  if (ui.pointerDown(p)) return;
+  sceneFingers.add(p.id);
+  game.scene && game.scene.onDown && game.scene.onDown(p);
+}
+function fingerUp(p) {
+  if (!sceneFingers.delete(p.id)) { ui.pointerUp(p); return; }
+  if (ui.dialogStack.length) { game.scene && game.scene.onCancel && game.scene.onCancel(p); return; } // a dialog opened over it: let go, do nothing
+  game.scene && game.scene.onUp && game.scene.onUp(p);
+}
 canvas.addEventListener('pointerdown', e => {
   audio.unlock();
   canvas.setPointerCapture(e.pointerId);
   const p = toLogical(e); Object.assign(game.pointer, p, { down: true });
-  if (ui.pointerDown(p)) return;
-  game.scene && game.scene.onDown && game.scene.onDown(p);
+  fingerDown(p);
 });
 canvas.addEventListener('pointermove', e => {
   const p = toLogical(e); Object.assign(game.pointer, p);
@@ -66,14 +77,13 @@ canvas.addEventListener('pointermove', e => {
 });
 const up = e => {
   const p = toLogical(e); Object.assign(game.pointer, p, { down: false });
-  if (ui.pointerUp(p)) return;
-  game.scene && game.scene.onUp && game.scene.onUp(p);
+  fingerUp(p);
 };
 canvas.addEventListener('pointerup', up);
 // The system took the touch away (an edge swipe, a call): let go without pressing anything.
 canvas.addEventListener('pointercancel', e => {
   const p = toLogical(e); Object.assign(game.pointer, p, { down: false });
-  if (ui.pointerCancel()) return;
+  if (!sceneFingers.delete(p.id)) { ui.pointerCancel(); return; }
   game.scene && game.scene.onCancel && game.scene.onCancel(p);
 });
 // Android back button (sent by the native shell) and Escape key
@@ -134,17 +144,16 @@ game.debug = {
   setState(fn) { fn(game.state); game.save(); },
   tap(x, y) {
     const p = { x, y, id: 1 };
-    if (!ui.pointerDown(p)) game.scene.onDown && game.scene.onDown(p);
-    if (!ui.pointerUp(p)) game.scene.onUp && game.scene.onUp(p);
+    fingerDown(p); fingerUp(p);
   },
   drag(points) { // [[x,y],...]
     const [x0, y0] = points[0];
     const p0 = { x: x0, y: y0, id: 1 };
-    if (!ui.pointerDown(p0)) game.scene.onDown && game.scene.onDown(p0);
+    fingerDown(p0);
     for (const [x, y] of points.slice(1)) { const p = { x, y, id: 1 }; ui.pointerMove(p); game.scene.onMove && game.scene.onMove(p); }
     const [xl, yl] = points[points.length - 1];
     const pl = { x: xl, y: yl, id: 1 };
-    if (!ui.pointerUp(pl)) game.scene.onUp && game.scene.onUp(pl);
+    fingerUp(pl);
   },
   buttons() { return ui.buttons.map(b => ({ id: b.id, label: b.label, x: b.x + b.w / 2, y: b.y + b.h / 2 })); },
   pressButton(id) { const b = ui.buttons.find(b => b.id === id || b.label === id); if (b) { b.onTap(); return true; } return false; },
