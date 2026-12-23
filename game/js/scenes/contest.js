@@ -317,7 +317,7 @@ function drawHub(ctx) {
   });
 
   // venues
-  const shelfH = H < 1000 ? 84 : 118;
+  const shelfH = H < 1000 ? 98 : 118;
   const dog = selDog();
   let vy0 = py + ph + 16;
   if (H > 1040 && dog) { recordStrip(ctx, dog, 20, vy0, W - 40, 46); vy0 += 60; }
@@ -521,15 +521,15 @@ function shelf(ctx, x, y, w, h) {
   ctx.fillStyle = '#9b6234'; roundRect(ctx, x + 10, sy, w - 20, 12, 5); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
   ctx.fillStyle = '#7a4a2b'; ctx.fillRect(x + 30, sy + 12, 10, 8); ctx.fillRect(x + w - 40, sy + 12, 10, 8);
   if (!tr.length) {
-    ctx.save(); ctx.globalAlpha = 0.18; drawTrophy(ctx, x + w * (h < 90 ? 0.38 : 0.5), sy, h < 90 ? 0.6 : 0.75, 1, 0); ctx.restore();
+    ctx.save(); ctx.globalAlpha = 0.18; drawTrophy(ctx, x + w * (h < 110 ? 0.38 : 0.5), sy, h < 110 ? 0.6 : 0.75, 1, 0); ctx.restore();
     return;
   }
   const show = tr.slice(-9);
-  const step = Math.min(56, (w - 40) / show.length);
+  const step = Math.min(56, (w - 40) / show.length), k = Math.min(1, (h - 62) / 56); // (a low shelf: smaller prizes, so they stand below its words)
   show.forEach((r, i) => {
     const tx = x + 30 + step * i + step / 2 - 6;
-    if (r.kind === 'cup' || r.place === 1) drawTrophy(ctx, tx, sy, 0.62 + r.cls * 0.04, 1, game.time + i);
-    else drawRosette(ctx, tx, sy - 36, 0.68, r.place, game.time + i);
+    if (r.kind === 'cup' || r.place === 1) drawTrophy(ctx, tx, sy, (0.62 + r.cls * 0.04) * k, 1, game.time + i);
+    else drawRosette(ctx, tx, sy - 36 * k, 0.68 * k, r.place, game.time + i);
   });
 }
 
