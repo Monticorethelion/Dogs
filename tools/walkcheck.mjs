@@ -4,7 +4,8 @@
 //           - every crossing can be walked across (kerb to kerb) under the same rules as the game (clampWalk)
 //           - both pavements of every street are linked to each other on foot
 //           - flood fill of everything you can stand on: any island that is cut off from the streets is listed
-//  map:     - real touches: "Last walk" takes every loop this dog could draw, and refuses one that is too long for it
+//  map:     - real touches: "Last walk" takes every loop this dog could draw, and refuses one that is too long for it;
+//             a double tap on "Last walk" or "Surprise" leaves the loop alone
 //  live:    - a loop past the Waggle Café with its bowl across the road: you go over on a zebra crossing, drink, and
 //             walk back over it on your own; then the walk carries on to home
 //           - dropped on the far pavement mid-street, or in the middle of the park, standing still: you're walked back
@@ -186,6 +187,15 @@ console.log(`INFO  ground you can stand on: main area ${st.mainArea} m²${st.isl
   }
   await dog(1); await draw(loops.long); const long = await route(); await setOff(); await dog(0); await tap('walk_last');
   report('"Last walk" still refuses a loop that is too long for a younger dog', long === loops.long.join('') && !await route() && /too long for Pip/.test(await said()), JSON.stringify({ long, said: await said() }));
+  // a double tap: the first tap fills the map, and the button that takes its place must not get the second one
+  await dog(1);
+  for (const [id, name, next] of [['walk_last', 'Last walk', 'walk_undo'], ['walk_clear', 'Surprise', 'walk_clear']]) {
+    const c = await css(await spot(id)); await q.touchscreen.tap(c.x, c.y); await frames(); const once = await route(); await q.waitForTimeout(80); await q.touchscreen.tap(c.x, c.y); await frames(); const twice = await route();
+    await q.waitForTimeout(700); await tap(next); const later = await route();
+    report(`a double tap on "${name}" keeps the whole loop, and ${next === 'walk_undo' ? 'Undo' : 'Clear'} works a moment later`, once.length > 3 && twice === once && later === (next === 'walk_undo' ? once.slice(0, -1) : ''), JSON.stringify({ once, twice, later }));
+    if (later) await tap('walk_clear');
+    await q.waitForTimeout(700);
+  }
   await q.close();
 }
 // ------------------------------------------------------------------ live
