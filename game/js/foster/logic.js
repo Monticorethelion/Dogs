@@ -175,6 +175,10 @@ export function sendToFamily(state, dogId, familyId, now) {
   dog.status = 'homed'; dog.applicants = []; dog.readyForHome = false;
   const alum = { dog, family: familyId, homedAt: now, match: pct, letters: [], nextLetterAt: now + LETTER_DAYS[0] * DAY, letterIdx: 0 };
   state.alumni.push(alum);
+  for (const d of state.dogs) { // this family has its dog now: another one asks for the dogs that also had it on their list
+    const k = (d.applicants || []).findIndex(a => a.family === familyId); if (k < 0) continue;
+    d.applicants.splice(k, 1, ...pickApplicants(state, d, now).filter(a => !d.applicants.some(b => b.family === a.family)).slice(0, 1));
+  }
   state.pawPoints += r.pawPoints; state.fosterStars += r.stars; state.money += r.coins;
   state.foster.homed++;
   pruneMail(state);
