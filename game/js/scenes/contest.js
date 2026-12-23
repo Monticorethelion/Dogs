@@ -109,7 +109,7 @@ export const contest = {
   update(dt) {
     S.t += dt; S.fx.update(dt);
     syncView();
-    if (S.mode === 'event' && S.event) S.event.update(dt);
+    if (S.mode === 'event' && S.event && !ui.dialogStack.length) S.event.update(dt); // (the event waits while "Leave?" is open)
     if (S.mode === 'results') resultsUpdate(dt);
     if (S.mode === 'practice') practiceUpdate(dt);
     syncView();
@@ -123,6 +123,7 @@ export const contest = {
     else if (S.mode === 'intro') drawIntro(ctx);
     else if (S.mode === 'event' && S.event) {
       S.event.draw(ctx);
+      ui.button(ctx, { id: 'event_leave', x: 24, y: 32, w: 46, h: 54, icon: 'back', style: 'secondary', onTap: () => this.onBack() }); // (on the score bar)
       if (S.fadeIn > 0) { ctx.save(); ctx.globalAlpha = 0.9 * Math.pow(S.fadeIn / FADE_IN, 1.5); ctx.fillStyle = '#fdf0dc'; ctx.fillRect(0, 0, W, H); ctx.restore(); }
     }
     else if (S.mode === 'results') drawResults(ctx);
@@ -145,7 +146,7 @@ export const contest = {
   onBack() {
     if (S.mode === 'event') {
       ui.dialog({ title: S.practice ? 'Stop practising?' : 'Leave the contest?', h: 1,
-        body: S.practice ? 'This practice run will not count.' : 'Your entry for today is already used. Your dog will be a little disappointed!',
+        body: S.practice ? 'This practice run will not count.' : 'This entry is already used up. Your dog will be a little disappointed!',
         buttons: [{ label: 'Stay' }, { label: 'Leave', onTap: () => { S.mode = 'hub'; S.event = null; } }] });
       return true;
     }

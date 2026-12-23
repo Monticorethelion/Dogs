@@ -469,10 +469,10 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
 
   function hud(ctx, t) {
     panel(ctx, 14, 14, W - 28, 92, { fill: PAL.cream, r: 22 });
-    ctx.font = DISPLAY_FONT(24); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(practice ? 'Rehearsal' : 'Manners', 34, 42, 140);
-    text(ctx, C.classes[cls], 34, 76, { size: 16, color: PAL.cocoa, align: 'left', maxWidth: 170 });
+    ctx.font = DISPLAY_FONT(24); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(practice ? 'Rehearsal' : 'Manners', 82, 42, 112);
+    text(ctx, C.classes[cls], 82, 76, { size: 16, color: PAL.cocoa, align: 'left', maxWidth: 118 });
     // cue pips (one per cue, plus a star for the freestyle finale), in the band between title and score
-    const x0 = 196, x1 = W - 128, cnt = n + 1, sp = Math.min(30, (x1 - x0) / cnt), r = Math.min(12, sp * 0.42);
+    const x0 = 204, x1 = W - 128, cnt = n + 1, sp = Math.min(30, (x1 - x0) / cnt), r = Math.min(12, sp * 0.42);
     const pipX = (i) => x0 + (x1 - x0 - sp * (cnt - 1)) / 2 + i * sp;
     for (let i = 0; i < n; i++) {
       const m = S.marks[i], x = pipX(i);

@@ -327,8 +327,8 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
 
   function hud(ctx) {
     panel(ctx, 14, 14, W - 28, 92, { fill: PAL.cream, r: 22 });
-    ctx.font = DISPLAY_FONT(26); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(practice ? 'Practice run' : 'Clover Dash', 34, 42);
-    text(ctx, practice ? `${C.classes[cls]} · practice` : C.classes[cls], 34, 76, { size: 17, color: PAL.cocoa, align: 'left', maxWidth: 236 });
+    ctx.font = DISPLAY_FONT(26); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(practice ? 'Practice run' : 'Clover Dash', 82, 42);
+    text(ctx, practice ? `${C.classes[cls]} · practice` : C.classes[cls], 82, 76, { size: 17, color: PAL.cocoa, align: 'left', maxWidth: 200 });
     text(ctx, `${S.time.toFixed(1)}s`, 330, 46, { size: 32, color: PAL.ink });
     text(ctx, 'time', 330, 77, { size: 14, color: PAL.cocoa });
     text(ctx, String(S.faults), W - 66, 46, { size: 32, color: S.faults ? PAL.coral : '#2f7a45' });

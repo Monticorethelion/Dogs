@@ -574,8 +574,8 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   function hud(ctx) {
     panel(ctx, 14, 14, W - 28, 92, { fill: PAL.cream, r: 22 });
     ctx.font = DISPLAY_FONT(26); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(practice ? 'Practice' : `${C.name}`, 34, 42);
-    text(ctx, practice ? `${C.classes[cls]} field` : C.classes[cls], 34, 76, { size: 17, color: PAL.cocoa, align: 'left' });
+    ctx.fillText(practice ? 'Practice' : `${C.name}`, 82, 42);
+    text(ctx, practice ? `${C.classes[cls]} field` : C.classes[cls], 82, 76, { size: 16, color: PAL.cocoa, align: 'left', maxWidth: 134 });
     // throws
     for (let i = 0; i < THROWS; i++) {
       const s = S.scores[i]; const x = 268 + i * 34;
