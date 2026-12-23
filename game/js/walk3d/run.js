@@ -268,7 +268,7 @@ function endEvent(w, e) {
 // drag, hold or tap to explore (free roam); let go and, after a short breather, you're walked back to the route and on.
 const ROAM_GRACE = 2.5;  // s after reaching where you tapped (or dragged you on to) before the route takes over again
 export const CHOICE_T = 9; // s a choice waits (park, bench, market, friend chat, which way) before it carries on for you
-const choiceT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return (typeof c === 'function' ? c(w, e) : c) || CHOICE_T; }; // a moment can ask for less (a follow-up offer)
+const choiceT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return ((typeof c === 'function' ? c(w, e) : c) || CHOICE_T) * (ui.assist ? 4 : 1); }; // a moment can ask for less (a follow-up offer)
 function autoWalk(w, dt) {
   const e = w.active;
   if (w.leadByPlayer && !w.leadTo) { w.leadByPlayer = false; w.roamEnd = w.t; } // got where you tapped
@@ -314,6 +314,7 @@ export function choiceOpen(e) {
 }
 function choiceTimeout(w, e, dt) {
   if (!choiceOpen(e)) { e.chT = 0; return; }
+  if (!e.chT) ui.announce({ friend: 'A dog to meet! Play, or wave bye?', park: 'The park! Off-leash, or keep walking?', bench: 'A bench. Rest, or keep walking?', fork: 'Which way?', gift: 'The market! Visit after the walk?' }[e.type]);
   e.chT = (e.chT || 0) + dt; // one steady clock: a finger on the screen doesn't freeze it
   if (e.chT < choiceT(e, w)) return;
   e.timedOut = true;
@@ -2047,7 +2048,7 @@ function drawHud(ctx, w) {
     ctx.restore();
   });
   ui.button(ctx, { id: 'walk_end', x: 22, y: 26, w: 60, h: 60, icon: 'back', style: 'secondary', onTap: () => w.hooks.confirmEnd() });
-  ui.button(ctx, { id: 'walk_cam', x: 20, y: 120, w: 112, h: 40, label: CAMS[w.camMode].name, icon: 'camera', size: 16, style: 'secondary', onTap: () => camCycle(w) });
+  ui.button(ctx, { id: 'walk_cam', x: 20, y: 120, w: 112, h: 40, label: CAMS[w.camMode].name, name: `Change the camera, now ${CAMS[w.camMode].name}`, icon: 'camera', size: 16, style: 'secondary', onTap: () => camCycle(w) });
   if (w.banner) {
     const a = Math.min(1, w.banner.t * 4, (3 - w.banner.t) * 2);
     ctx.save(); ctx.globalAlpha = a; ctx.font = font(26); const bw = ctx.measureText(w.banner.text).width + 60, by = 196 - (1 - Math.min(1, w.banner.t * 4)) * 20;

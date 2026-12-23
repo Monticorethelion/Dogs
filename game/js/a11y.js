@@ -87,7 +87,7 @@ export function initA11y(canvas) {
     }
     for (const [id, el] of els) if (!seen.has(id)) { el.remove(); els.delete(id); }
     // whoever moves by keyboard or screen reader never loses their place when the page changes
-    if (focused && (back || !els.has(focused))) { const el = els.get(back) || els.values().next().value; if (el) el.focus(); }
+    if (focused && (back || !els.has(focused))) { const el = els.get(back) || [...els.values()].find(e => !/_(end|leave)$/.test(e._id)); if (el) el.focus(); }
     const d = game.state && activeDog(game.state), n = d && d.needs;
     const now = !d ? 'No dogs at home yet.' : `${d.name}: ` + (n ? ['hunger', 'thirst', 'clean', 'energy', 'fun'].filter(k => k in n).map(k => `${{ hunger: 'food', thirst: 'water' }[k] || k} ${Math.round(n[k] / 10) * 10}%`).join(', ') : '') + `, bond ${Math.round(d.bond || 0)}%. ${game.state.money || 0} coins.`;
     if (status.textContent !== now) status.textContent = now;
