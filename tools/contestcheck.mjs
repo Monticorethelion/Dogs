@@ -1,6 +1,7 @@
 // Manners Showcase checks on a stepped clock: enters by the real buttons and follows the guide drawn on the cue mat with a real
 // pointer. Whatever signs a dog has learnt, copying the guide must be read as the trick the judge called, at the first try.
-// Usage: node tools/contestcheck.mjs [--shots <folder>]
+// Also: a full trophy shelf leaves its own title and count readable on every kind of phone.
+// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -85,6 +86,25 @@ async function show(name, { stroke = () => null, look = () => {} } = {}) {
 }
 // Read as the trick that was called: done (6 and up) or "A brave try!" (2). Any other trick is 1, a stroke that isn't read gets nothing.
 const fair = (name, res) => { ok(Object.keys(res).length === 5, `${name}: five cues ${Object.keys(res).join(', ')}`); for (const [id, r] of Object.entries(res)) ok(r.read && r.pts >= 2, `${name}: the guide for ${id} is read as ${id} "${r.line}"`); };
+
+// The words on the shelf look the same whatever stands on it: rosettes of another colour, cups of another size.
+for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (const size of ['normal', 'large']) {
+  await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 });
+  const r = await ev(async size => {
+    const g = __game, c = g.canvas.getContext('2d', { willReadFrequently: true }), draw = c.fillText, k = () => g.pixelRatio; g.ui.setPref('textSize', size); let box = [], cup = false;
+    const show = (place, cls) => {
+      g.state.trophies = Array.from({ length: 9 }, (_, i) => ({ type: 'disc', cls, place, dog: 'Pip', kind: place === 1 ? 'cup' : 'rosette', at: i })); g.go('contest'); __go(0.4); box = [];
+      c.fillText = function (s, x, y) { if (s === 'Dandelion Cup') cup = true; if (/Trophy shelf|rosettes? /.test(s)) { const q = this.measureText(s), w = q.width; box.push([this.textAlign === 'right' ? x - w : x, y - q.actualBoundingBoxAscent, w, q.actualBoundingBoxAscent + q.actualBoundingBoxDescent]); } return draw.apply(this, arguments); };
+      __go(0.05); c.fillText = draw; return box.map(b => c.getImageData(...b.map(v => Math.round(v * k()))).data);
+    };
+    const diff = (a, b) => a.map((d, i) => { let n = 0; for (let j = 0; j < d.length; j += 4) if (Math.abs(d[j] - b[i][j]) + Math.abs(d[j + 1] - b[i][j + 1]) + Math.abs(d[j + 2] - b[i][j + 2]) > 30) n++; return n; });
+    return { cup, rosettes: diff(show(2, 0), show(3, 0)), cups: diff(show(1, 0), show(1, 4)), box: box.map(b => b.map(Math.round)) };
+  }, size);
+  if (args.shots) await page.screenshot({ path: path.join(args.shots, `shelf_${w}x${h}_${size}.png`) });
+  ok(r.box.length === 2 && ![...r.rosettes, ...r.cups].some(n => n), `shelf ${w}x${h} ${size}: nothing stands in front of its words (covered pixels: rosettes ${r.rosettes}, cups ${r.cups})`); if (h === 640) ok(r.cup, `shelf ${w}x${h} ${size}: the cards above it keep the name of their cup`);
+}
+await ev(() => { __game.ui.setPref('textSize', 'normal'); __game.state.trophies = []; }); await page.setViewportSize({ width: 412, height: 915 });
+if (args.part === 'shelf') { await browser.close(); server.close(); console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0); }
 
 await newDog({ sit: 100, shake: 60 });
 fair('no own signs', await show('plain'));
