@@ -139,7 +139,7 @@ const _dp2 = new THREE.Vector3();
 let proxyGeo = null;
 function proxySphere() { if (!proxyGeo) proxyGeo = new THREE.SphereGeometry(1, 10, 8); return proxyGeo; }
 
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
+const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
 const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 
@@ -164,6 +164,8 @@ function floorSamples(M) {
     for (let a = 0; a < 3; a++) out.p[j * 3 + a] = P[i * 3 + a];
     for (let a = 0; a < 4; a++) { out.b[j * 4 + a] = SI[i * 4 + a]; out.w[j * 4 + a] = SW[i * 4 + a]; }
   }
+  let zm = 0; for (let j = 0; j < out.n; j++) if (out.g[j] === 3) zm = Math.max(zm, out.p[j * 3 + 2]);
+  out.tipZ = L.sculpt ? L.N1[2] + 0.6 * (zm - L.N1[2]) : 1e9; // (the front of the muzzle)
   // the lowest point of each hanging ear, seen from the joint that carries it
   if (L.sculpt && !/prick|tipped|fold/.test(L.earType)) out.ears = ['earL1', 'earR1'].map(name => {
     const b = M.boneDefs.findIndex(d => d.name === name), r = M.rest[name], tip = [0, 0, 0];
@@ -173,9 +175,9 @@ function floorSamples(M) {
   out.res = { all: 0, head: 0, front: 0, rear: 0, zf: 0, zr: 0 };
   return out;
 }
-function floorMeasure(F, rig) {
+function floorMeasure(F, rig, under = null) { // (under: the height of whatever lies beneath a point of the head, such as a front leg)
   const mm = rig.mm, R = F.res;
-  let all = 1e9, hd = 1e9, fr = 1e9, re = 1e9, zf = 0, zr = 0;
+  let all = 1e9, hd = 1e9, tip = 1e9, fr = 1e9, re = 1e9, zf = 0, zr = 0;
   for (let j = 0; j < F.n; j++) {
     const px = F.p[j * 3], py = F.p[j * 3 + 1], pz = F.p[j * 3 + 2];
     let y = 0, z = 0;
@@ -189,9 +191,15 @@ function floorMeasure(F, rig) {
     if (y < all) all = y;
     const g = F.g[j];
     if (g === 0) { if (y < re) { re = y; zr = z; } }
-    else if (g === 1) { if (y < fr) { fr = y; zf = z; } } else if (g === 3 && y < hd) hd = y;
+    else if (g === 1) { if (y < fr) { fr = y; zf = z; } } else if (g === 3) {
+      if (under) {
+        let x = 0; for (let a = 0; a < 4; a++) { const w = F.w[j * 4 + a]; if (w <= 0) continue; const bi = F.b[j * 4 + a], e = mm[bi].elements, r = F.B[bi]; x += w * (e[0] * (px - r[0]) + e[4] * (py - r[1]) + e[8] * (pz - r[2]) + e[12]); }
+        y -= under(_u.set(x, y, z)); if (pz > F.tipZ && y < tip) tip = y;
+      }
+      if (y < hd) hd = y;
+    }
   }
-  R.all = all; R.head = hd; R.front = fr; R.rear = re; R.zf = zf; R.zr = zr;
+  R.all = all; R.head = hd; R.tip = tip; R.front = fr; R.rear = re; R.zf = zf; R.zr = zr;
   return R;
 }
 
@@ -733,12 +741,13 @@ export function createDog3D(dog, opts = {}) {
       }
       if (!sculpt) return;
       // asleep, the chin comes to rest on the floor whatever the length of the neck: the neck is lowered (or raised) a little until it does
-      const L = rig.L, on = name === 'sleep' ? fw : 0, chinTo = () => { if (Math.abs(st.chin) > 1e-3) { P.neckP += st.chin; P.headP -= st.chin; rig.apply(P, sec); } };
+      const L = rig.L, on = name === 'sleep' ? fw : 0, chinTo = () => { if (Math.abs(st.chin) > 1e-3 || st.nod > 1e-3) { P.neckP += st.chin; P.headP -= st.chin + st.nod; rig.apply(P, sec); } };
       if (on > 0.5) {
-        st.chin = st.chin || 0; chinTo();
-        const chin = floorMeasure(F, rig).head + 0.004 * L.withers; // (measured on the skin itself: a chin that sinks in loses the mouth)
-        st.chin = clamp(st.chin - (chin / (Math.hypot(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]) + 0.1 * L.withers)) * Math.min(1, dt * 5), -0.6, 0.4);
-      } else { st.chin = (st.chin || 0) * Math.exp(-dt * 6); chinTo(); }
+        st.chin = st.chin || 0; st.nod = st.nod || 0; chinTo();
+        const m = floorMeasure(F, rig, p => Math.max(rig.overForeleg(0, p), rig.overForeleg(1, p)) * 0.82), up = m.head + 0.004 * L.withers; // (measured on the skin itself: the head lies on top of a front paw, or on the floor beside it, and never sinks in)
+        st.chin = clamp(st.chin - (up / (Math.hypot(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]) + 0.1 * L.withers)) * Math.min(1, dt * 5), -0.6, 1.2);
+        st.nod = clamp(st.nod + ((m.tip - m.head) / (F.tipZ - L.N1[2]) - 0.02) * Math.min(1, dt * 4), 0, 0.5); // (the nose sinks until the chin itself lies down, not only the throat)
+      } else { st.chin = (st.chin || 0) * Math.exp(-dt * 6); st.nod = (st.nod || 0) * Math.exp(-dt * 6); chinTo(); }
       // with the head on the floor a long ear lies down on it, turned outward from its middle, instead of hanging through
       if (F.ears) F.ears.forEach((E, k) => {
         const tip = _v.fromArray(E.tip).applyMatrix4(rig.mm[E.b]), y = tip.y - Math.max(0.012 * L.withers, rig.overForeleg(k, tip)), len = Math.hypot(...E.tip); // (or on the front leg beside it)

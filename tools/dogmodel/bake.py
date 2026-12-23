@@ -22,6 +22,7 @@ def one(breed, age, V, T, A, src):
     names = [b[0] for b in sk]
     d, g = S.grad(X)
     W, tag, wj = skin.body_weights(S, X, names)
+    W = skin.flanks(skin.knees(W, X, names, L), X, names, L)
     for _ in range(3): W = .5 * W + .5 * (A @ W)
     ao = coat.occlusion(S, X, g)
     e = eye_frame(P, L); re = np.linalg.norm(np.abs(X) * [1, 0, 0] + X * [0, 1, 1] - e['c'], axis=1) / e['r']

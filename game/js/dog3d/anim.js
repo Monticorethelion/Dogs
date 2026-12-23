@@ -16,7 +16,7 @@ const fract = (x) => x - Math.floor(x);
 const wrapA = (a) => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
 const bump = (t, a, b) => sm((t - a) / ((b - a) * 0.3)) * sm((b - t) / ((b - a) * 0.3)); // 0..1 plateau between a..b
 
-export const CH = ['px', 'py', 'pz', 'pitch', 'yaw', 'roll', 'arch', 'bend', 'twist', 'breath', 'neckP', 'neckY', 'headP', 'headY', 'headR', 'headPush', 'neckX',
+export const CH = ['px', 'py', 'pz', 'pitch', 'yaw', 'roll', 'arch', 'bend', 'twist', 'breath', 'neckP', 'neckY', 'headP', 'headY', 'headR', 'headPush', 'neckX', 'neckS',
   'jaw', 'tongue', 'droop', 'lap', 'sniff', 'scapL', 'scapR', 'eyeY', 'eyeP', 'lidUL', 'lidUR', 'lidDL', 'lidDR', 'browL', 'browR', 'browIn',
   'earUp', 'earL', 'earR', 'earFold', 'tailUp', 'tailCurl', 'tailSide', 'wag', 'wagHz', 'quiet', 'breathK', 'lipUp', 'lipW'];
 const ANGLES = { yaw: 1, roll: 1 };
@@ -209,7 +209,7 @@ const POSES = {
     }
     for (const i of [2, 3]) {
       const l = P.legs[i], r = restLeg(c, i), H = L.hind[0];
-      if (L.sculpt) { l.z = H.H[2] + 0.16 * c.h + Math.hypot(...H.Hk.map((v, k) => v - H.A[k])); l.x = r[0] * 1.7; l.y = r[1] * 0.75; l.hk = 1.45 - th; } // (the hock right under the hip)
+      if (L.sculpt) { l.z = H.H[2] + 0.16 * c.h + Math.hypot(...H.Hk.map((v, k) => v - H.A[k])); l.x = r[0] * 1.35 - Math.sign(r[0]) * L.tuckIn; l.y = r[1] * 0.75; l.hk = 1.45 - th; } // (the hock right under the hip, the thighs upright, not flaring out at the floor)
       else { l.z = r[2] + 0.5 * H.H[1]; l.x = r[0] * 1.75; l.y = r[1] * 1.1; l.hk = 1.45; l.pt = 0.3; }
     }
     P.neckP = -th * 0.4 + 0.08; P.headP = -0.05;
@@ -220,13 +220,17 @@ const POSES = {
     P.roll += 0.22; P.px -= 0.02 * c.h;
     P.neckP -= 0.75; P.headP -= 0.25; P.neckY = 0.35; P.headR = 0.25;
     if (c.L.sculpt) {
-      // the chest sinks into the bed, the neck is laid down until the chin rests on the floor, the head level on it
-      const L = c.L, low = c.L.tailDir[1] < 0.2; P.py -= 0.03 * c.h; P.arch = 0.1;
+      // the chest sinks into the bed and the back runs down over the shoulders into the neck in one line (no hump), because
+      // the head does not hang to the floor: it is turned a little aside and its chin lies on top of that front paw
+      const L = c.L, low = L.tailDir[1] < 0.2, bl = Math.max(1, (L.zC - L.zR) / c.h / 0.72), dn = 0.12 / bl ** 2; P.pitch -= dn; for (const i of [2, 3]) P.legs[i].hk += dn; P.arch = 0.22 / bl; // (less in a long dog, or its rump stands up)
+      // (long dogs have short legs: the neck draws in so the nose does not reach past the paw; in the longest the chin lies beside it)
+      const lo = clamp((bl - 1) / 0.5, 0, 1), vl = clamp((bl - 1.55) / 0.4, 0, 1); P.neckX = -0.3 * lo + 0.1 * vl;
       const a = bodyPt(c, P, L.N0), vy = L.N1[1] - L.N0[1], vz = L.N1[2] - L.N0[2], r = Math.hypot(vy, vz);
-      P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + (0.06 + 0.075 * (1 - c.D.pp)) * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
-      P.headP = -(P.neckP + P.pitch - P.arch) - 0.2; P.roll = 0.03; P.bend = 0.06; P.neckY = 0.05; P.headY = 0.04; P.headR = -0.03;
-      // a front paw on each side of the head, far enough out to clear the cheeks
-      for (const i of [0, 1]) { const l = P.legs[i]; l.x = (i ? -1 : 1) * (L.hR * 0.9 + L.paw) + (i ? 0 : 0.05 * c.h); l.z -= (i ? 0.08 : 0.14) * c.lgF; l.str = 0.6; }
+      P.neckS = 0.1; // (less of the bend at the root of the neck; it is shared by two joints, so the neck as a whole turns by (1 + 0.4) / 2 of it)
+      P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + (0.06 + 0.075 * (1 - c.D.pp)) * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.7;
+      P.headP = -(P.neckP + P.pitch - P.arch) - 0.3; P.roll = 0.05; P.bend = 0.2; P.neckY = 0.22 - 0.12 * vl; P.headY = 0.12 - 0.07 * vl; P.headR = -0.06;
+      // (the left paw under the chin, the right one stretched out beside the head, never crossed under it: a crossed leg twists its wrist thin)
+      for (const i of [0, 1]) { const l = P.legs[i]; l.z += (i ? 0 : 0.02) * c.h; l.x += (i ? -0.05 : 0.06 + 0.07 * lo + 0.03 * vl) * c.h; l.str = 0.3; l.elb = 0.15; }
       P.tailUp = low ? -0.1 : -0.75; P.tailCurl = low ? 0.2 : L.tailTight ? 4.5 : 1.0;
     } else {
       for (const i of [2, 3]) P.legs[i].x += 0.12 * c.h;

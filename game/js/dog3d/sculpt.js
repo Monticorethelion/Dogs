@@ -122,6 +122,10 @@ export function buildSculpt(D0) {
   const eyeGeo = eyeballs(L, B), hlGeo = null;
   const fm = FACE[D.pattern]; L.headP = [...U.head, (fm && typeof fm === 'object' ? fm[D0.breed] : fm) || 0]; L.lidK = D0.breed === 'pug' ? 0.45 : D0.breed === 'husky' ? 0.8 : dark ? 0.35 : D.pattern === 'solid' ? 0.1 : 0; L.blaze = BLAZE[D0.breed] || 0.03; L.curl = D.fur === 'curly' ? 1 : 0; L.sadC = pal.saddle.map(lin); L.eyeP = U.eyeP; L.phil = U.phil; L.noseP = U.nose; L.smile = U.smile; L.noseC = nose.map(lin); L.sheen = dark ? 2.2 : choc ? 0.9 : 0.5; L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
   L.body = { vcount: H.bodyVerts, icount: H.groups.body[1] * 3, vtag: a.tag, TAGS: tags };
+  // (how far out the haunch reaches, standing: a lying dog tucks a wide one in against its body)
+  const ti = H.bones.map(b => /^(thigh|hip|knee)L$/.test(b[0])); L.haunch = 0;
+  for (let i = 0; i < H.bodyVerts; i++) { let w = 0; for (let j = 0; j < 4; j++) if (ti[a.skinIndex[i * 4 + j]]) w += a.skinWeight[i * 4 + j]; if (w > 153) L.haunch = Math.max(L.haunch, pos[i * 3]); }
+  L.tuckIn = Math.max(0, L.haunch * 1.23 - Math.max(L.cRx * 1.1, 0.28 * L.withers));
   L.tailV = { v0: H.bodyVerts, tf: 0.12, t: Array.from({ length: 21 * 14 + 1 }, (_, i) => Math.min(1, -0.1 + 1.1 * Math.floor(i / 14) / 20)) };
   L.tris = a.index.length / 3 + eyeGeo.index.count / 3; L.furTris = fi[0].count / 3; L.bodyTris = L.body.icount / 3; L.buildMs = performance.now() - t0;
   return { geo, idx, furIdx: fi, eyeGeo, hlGeo, shell, boneDefs, B, rest, L, D };
