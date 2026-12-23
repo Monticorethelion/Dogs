@@ -3,7 +3,7 @@ import { stageOf, clamp } from '../state.js';
 import { MS_PER_DOG_MONTH } from '../config.js';
 import { BREEDS, defaultCoat } from '../data/breeds.js';
 import { ITEMS } from '../data/items.js';
-import { PAL, roundRect, text, font } from '../ui.js';
+import { ui, PAL, roundRect, text, font } from '../ui.js';
 import {
   CONTESTS, CONTEST_TYPES, RIVAL_TIERS, PROMOTE_PODIUMS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION,
   PLACE_COLORS, PLACE_DARK,

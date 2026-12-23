@@ -3,7 +3,7 @@
 // Buttons are registered each frame while drawn; taps hit-test against the latest frame.
 //
 // Exports (stable): PAL, FONT, DISPLAY_FONT, font, displayFont, tpx, roundRect, text, wrapText, panel,
-// icon, ICONS, ui, needBar, shade.
+// icon, ICONS, ui, needBar, shade, measureWrap.
 // ui.button styles: 'primary' | 'secondary' | 'round' | 'ghost'. Optional: color, size, disabled, badge
 // (true or a number: draws a notification dot), sound (sfx name on tap, default 'tap'; false = silent).
 // ui.dialog({ title, body, icon?, buttons: [{label, onTap, style, id}], draw?(ctx,x,y,w,h), w?, h?, dismissable? })
@@ -26,6 +26,8 @@
 // Text size: Settings > Text size 'large' scales EVERY font()/text()/wrapText()/header size by 1.3
 //   (ui.textScale). tpx(px) gives the scaled pixel size for line spacing.
 // Toasts are drawn beneath a dialog's dim layer, so floating messages never sit on top of a dialog.
+// Small screens: no text is drawn under 11 CSS px and small buttons react to a 44 CSS px area (ui.fit, called on resize).
+// ui.button extras: sub (a small second line under the label), name (spoken instead of the label), on (chosen or not). ui.reduceMotion follows the phone's setting.
 // PAL.primary is the default primary-button fill (white label passes WCAG AA, 5.4:1).
 import { W, H } from './config.js';
 
@@ -33,13 +35,21 @@ export const PAL = {
   cream: '#fff6ea', paper: '#fbe8d3', peach: '#f7b98b', coral: '#ef8a6a', terracotta: '#c8644a',
   cocoa: '#5a3d31', ink: '#3b2a22', sage: '#9cc5a1', mint: '#cfe9d2', sky: '#a9d6f0', butter: '#ffd97a',
   rose: '#f4a7b9', lilac: '#c7b6e8', white: '#ffffff', shadow: 'rgba(59,42,34,0.18)', primary: '#b04a33',
+  badge: '#c8402c', // red dot behind white numbers (5:1)
+  good: '#2f7a45', // success: gains, "yes", ready (4.9:1 on cream, 5.3:1 behind white)
 };
+// Accent colours too pale for small words on cream (under 4.5:1): text() swaps in the darker twin below 28px.
+const SMALL_INK = { '#c8644a': '#a3432d', '#ef8a6a': '#a3432d', '#3f8f5f': '#2f7349', '#b8862b': '#8a5f14' };
+const inkFor = (c, px, stroke) => (px < 28 && !stroke && SMALL_INK[c]) || c;
 // Nunito and Baloo 2 are bundled in game/fonts (OFL) and loaded by index.html before boot.
 export const FONT = '"Nunito", "Varela Round", "Quicksand", "Trebuchet MS", system-ui, sans-serif';
 export const DISPLAY_FONT = '"Baloo 2", "Nunito", "Trebuchet MS", system-ui, sans-serif';
 // Text size setting (Settings > Text size): every size scales by the same ratio (1.3 for 'large'). Applies to
 // font(), so measuring and drawing always agree; text() shrinks / wraps anything that would overflow.
-export const tpx = (px) => textScale === 1 ? px : Math.round(px * textScale * 2) / 2;
+// Nothing is ever drawn smaller than textFloor: 11 CSS px on this screen, 13 with large text (main.js calls ui.fit on every resize).
+let textFloor = 0, cssScale = 0;
+const setFloor = () => { textFloor = cssScale ? Math.round((textScale > 1 ? 13 : 11) / cssScale * 2) / 2 : 0; fitCache.clear(); };
+export const tpx = (px) => Math.max(textFloor, textScale === 1 ? px : Math.round(px * textScale * 2) / 2);
 export const font = (px, weight = 800) => `${weight} ${tpx(px)}px ${FONT}`;
 export const displayFont = (px) => `800 ${px}px ${DISPLAY_FONT}`;
 
@@ -67,7 +77,7 @@ const prefs = (() => { let p = {}; try { p = JSON.parse(localStorage.getItem(PRE
 const TEXT_SCALES = { normal: 1, large: 1.3 };
 let textScale = TEXT_SCALES[prefs.textSize] || 1;
 
-const MIN_TEXT = 14; // smallest size text() will shrink to before wrapping
+const MIN_TEXT = 14; // smallest size text() will shrink to before wrapping (or a little under the floor, if that is larger)
 const fitCache = new Map();
 // Fit str into maxWidth: shrink the font (down to 14px), then wrap. Never condenses glyphs horizontally,
 // except a single unbreakable word that is wider than maxWidth even at 14px.
@@ -75,7 +85,7 @@ function fitText(ctx, str, px, weight, mw) {
   const key = px + '|' + weight + '|' + mw + '|' + str;
   let r = fitCache.get(key); if (r) return r;
   ctx.font = `${weight} ${px}px ${FONT}`;
-  const w = ctx.measureText(str).width, floor = Math.min(px, MIN_TEXT);
+  const w = ctx.measureText(str).width, floor = Math.min(px, Math.max(MIN_TEXT, textFloor * 0.92));
   if (w <= mw) r = { px, lines: [str] };
   else {
     const fit = Math.floor(px * mw / w * 2) / 2;
@@ -91,11 +101,13 @@ function fitText(ctx, str, px, weight, mw) {
   if (fitCache.size > 600) fitCache.clear();
   fitCache.set(key, r); return r;
 }
-export function text(ctx, str, x, y, { size = 22, color = PAL.ink, align = 'center', baseline = 'middle', weight = 800, maxWidth, stroke } = {}) {
+export function text(ctx, str, x, y, { size = 22, color = PAL.ink, align = 'center', baseline = 'middle', weight = 800, maxWidth, stroke, oneLine } = {}) {
   str = String(str ?? '');
   let px = tpx(size), lines = [str];
-  if (maxWidth > 0) ({ px, lines } = fitText(ctx, str, px, weight, maxWidth));
-  ctx.font = `${weight} ${px}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = baseline;
+  if (maxWidth > 0 && oneLine) { // tight spots: always one line, shrunk as far as it takes
+    ctx.font = `${weight} ${px}px ${FONT}`; px = Math.min(px, Math.floor(px * maxWidth / ctx.measureText(str).width * 2) / 2);
+  } else if (maxWidth > 0) ({ px, lines } = fitText(ctx, str, px, weight, maxWidth));
+  ctx.font = `${weight} ${px}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = baseline; color = inkFor(color, px, stroke);
   const lh = px * 1.08, n = lines.length;
   const y0 = n === 1 ? y : baseline === 'top' || baseline === 'hanging' ? y : baseline === 'middle' ? y - (n - 1) * lh / 2 : y - (n - 1) * lh;
   lines.forEach((l, i) => {
@@ -111,7 +123,7 @@ export function text(ctx, str, x, y, { size = 22, color = PAL.ink, align = 'cent
 
 // Word-wrap text into lines within maxWidth. Returns the height used.
 export function wrapText(ctx, str, x, y, maxWidth, { size = 20, lineH = 1.3, color = PAL.ink, align = 'left', weight = 700 } = {}) {
-  ctx.font = font(size, weight); ctx.textAlign = align; ctx.textBaseline = 'top'; ctx.fillStyle = color;
+  ctx.font = font(size, weight); ctx.textAlign = align; ctx.textBaseline = 'top'; ctx.fillStyle = inkFor(color, tpx(size));
   let yy = y;
   for (const para of String(str ?? '').split('\n')) {
     let line = '';
@@ -366,8 +378,8 @@ export const ui = {
   beginFrame() { this.buttons = this._frame; this._frame = []; },
 
   // Draws and registers a button. style: 'primary' | 'secondary' | 'round' | 'ghost'
-  button(ctx, { id, x, y, w, h, label = '', icon: ic, onTap, style = 'primary', disabled = false, color, size, badge, sound, iconColor, center = false }) {
-    const b = { id: id || label, x, y, w, h, label, onTap, disabled, sound };
+  button(ctx, { id, x, y, w, h, label = '', icon: ic, onTap, style = 'primary', disabled = false, color, size, badge, sound, iconColor, center = false, sub, name, on }) {
+    const b = { id: id || label, x, y, w, h, label, onTap, disabled, sound, icon: ic, name, on };
     this._frame.push(b);
     const isDown = !!(this.pressed && this.pressed.id === b.id && !disabled && this.pressedInside);
     // smooth press amount + release bounce
@@ -414,12 +426,13 @@ export const ui = {
     } else if (ic) {
       icon(ctx, ic, x + w / 2, cy, Math.min(w, h) * 0.55, disabled ? '#b8aca0' : iconColor);
     } else {
-      label_(x + w / 2, cy + 1, { size: size || Math.min(26, h * 0.44), color: tc, maxWidth: w - 20 });
+      label_(x + w / 2, cy + 1 - (sub ? 10 : 0), { size: size || Math.min(26, h * 0.44), color: tc, maxWidth: w - 20 });
+      if (sub) text(ctx, sub, x + w / 2, cy + 14, { size: 14, color: tc, weight: 700, maxWidth: w - 10, oneLine: true }); // a small second line
     }
     if (badge) {
       const bx = x + w - 6, by = y + dy + 6, pulse = 1 + Math.sin(this.time * 5) * 0.08;
       ctx.beginPath(); ctx.arc(bx, by, (typeof badge === 'number' ? 12 : 9) * pulse, 0, Math.PI * 2);
-      ctx.fillStyle = '#e8563f'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.white; ctx.stroke();
+      ctx.fillStyle = PAL.badge; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.white; ctx.stroke();
       if (typeof badge === 'number') text(ctx, badge > 9 ? '9+' : String(badge), bx, by + 1, { size: 14, color: PAL.white, weight: 900 });
     }
     ctx.restore();
@@ -429,19 +442,32 @@ export const ui = {
   hit(p) {
     for (let i = this.buttons.length - 1; i >= 0; i--) {
       const b = this.buttons[i];
-      if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y - 4 && p.y <= b.y + b.h + 6) return b;
+      if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) return b;
     }
-    return null;
+    // a near miss: small buttons reach out to a finger-sized area (minTouch), the closest one wins
+    let best = null, bd = 1e9;
+    for (const b of this.buttons) {
+      if (b.disabled || !b.onTap) continue;
+      const mx = Math.max(0, (this.minTouch - b.w) / 2), my = Math.max(0, (this.minTouch - b.h) / 2, 6);
+      const dx = Math.max(b.x - p.x, 0, p.x - b.x - b.w), dy = Math.max(b.y - p.y, 0, p.y - b.y - b.h);
+      if (dx <= mx && dy <= my && dx + dy < bd) { best = b; bd = dx + dy; }
+    }
+    return best;
   },
   pointerDown(p) {
     this.pressedInside = true;
-    if (this.dialogStack.length) { const b = this.hit(p); this.pressed = b && !b.disabled ? b : null; return true; }
-    const b = this.hit(p); if (b && !b.disabled) { this.pressed = b; return true; } return false;
+    const b = this.hit(p); this.pressed = b && !b.disabled ? b : null;
+    if (this.pressed && b.onDrag) b.onDrag(p); // (a slider follows the finger from the first touch)
+    return !!this.pressed || this.dialogStack.length > 0;
   },
   pointerMove(p) {
     if (!this.pressed) return;
+    if (this.pressed.onDrag) return this.pressed.onDrag(p);
     const b = this.hit(p); this.pressedInside = !!(b && b.id === this.pressed.id);
   },
+  // Fits the kit to the screen: cssPx = CSS pixels per logical pixel. Text stays 11 CSS px or larger, touch areas 44.
+  minTouch: 0,
+  fit(cssPx) { cssScale = cssPx; this.minTouch = 44 / cssPx; setFloor(); },
   pointerUp(p) {
     const pressed = this.pressed; this.pressed = null; this.pressedInside = true;
     if (pressed) {
@@ -471,7 +497,7 @@ export const ui = {
   get prefs() { return prefs; },
   setPref(k, v) {
     prefs[k] = v; try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { }
-    if (k === 'textSize') textScale = TEXT_SCALES[v] || 1;
+    if (k === 'textSize') { textScale = TEXT_SCALES[v] || 1; setFloor(); }
   },
   get textScale() { return textScale; },
   // Short vibration for tactile moments (ms or a pattern array). Respects the Vibration setting.
@@ -542,7 +568,7 @@ export const ui = {
     });
     let by = y + (lines.length - 1) * lh + size * 1.05;
     if (subtitle) {
-      text(ctx, subtitle, tx + 2, by + 2, { size: 16, weight: 800, color: PAL.cocoa, align: 'left', baseline: 'top', maxWidth: mw });
+      text(ctx, subtitle, tx + 2, by + 2, { size: 16, weight: 800, color: PAL.cocoa, align: 'left', baseline: 'top', maxWidth: mw, stroke: { color: 'rgba(255,246,234,0.9)', width: 5 } }); // (reads over a 3D scene too)
       const fitted = fitText(ctx, String(subtitle), tpx(16), 800, mw);
       by += 6 + fitted.px * 1.08 * fitted.lines.length;
     }
@@ -650,7 +676,9 @@ export const ui = {
       d._top = top;
       let h = d.h || 360;
       if (d.body && !d.draw) { // fit height to the text (never a big empty band); d.h acts as a minimum
-        const fit = top + (d.icon ? 6 : 0) + measureWrap(ctx, d.body, w - 60, 21) + 22 + 88;
+        // long texts get smaller words before they could run under the buttons
+        d._fs = 21; while (d._fs > 11 && top + 116 + measureWrap(ctx, d.body, w - 60, d._fs) > H - 80) d._fs -= 0.5;
+        const fit = top + (d.icon ? 6 : 0) + measureWrap(ctx, d.body, w - 60, d._fs) + 22 + 88;
         h = Math.min(H - 80, d.h ? Math.max(d.h, fit) : Math.max(220, fit));
       } else if (!d.body && !d.draw && !d.h) h = top + 100;
       else if (d.draw) h = Math.min(H - 40, h + extraT); // custom content is shifted below a wrapped title
@@ -673,8 +701,9 @@ export const ui = {
         ty += 30;
       }
       tl.forEach((l, i) => text(ctx, l, W / 2, ty + i * tlh, { size: tfs, color: PAL.terracotta }));
+      if (d.closeX) this.button(ctx, { id: 'dlg_close', x: x + w - 60, y: y + 12, w: 48, h: 48, label: '×', name: 'Close', size: 30, style: 'round', color: PAL.cream, onTap: () => this.closeDialog() });
       if (d.draw) d.draw(ctx, x, y + extraT, w, h - extraT);
-      if (d.body) wrapText(ctx, d.body, x + 30, y + top + (d.icon ? 6 : 0), w - 60, { size: 21 });
+      if (d.body) wrapText(ctx, d.body, x + 30, y + top + (d.icon ? 6 : 0), w - 60, { size: d._fs || 21 });
       const bs = d.buttons || [{ label: 'OK' }];
       const bw = Math.min(200, (w - 40 - (bs.length - 1) * 14) / bs.length);
       bs.forEach((bb, i) => {

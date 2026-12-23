@@ -6,7 +6,7 @@ import { drawDog, dogBounds } from '../dog/render.js';
 import { ageLabel, stageOf, moodOf } from '../state.js';
 import { drawBowl, drawToy } from '../room.js';
 
-export const HUD_H = 184;
+export const HUD_H = 192;
 
 // An invisible tap target that behaves like a ui.button (swallows taps, debug-pressable by id).
 export function hitZone(id, x, y, w, h, onTap) { ui._frame.push({ id, x, y, w, h, label: '', onTap, disabled: false }); }
@@ -74,7 +74,7 @@ export function drawHud(ctx, scene) {
   const hf = rewardState(scene, dog, bars, t);
   const cw = (W - 44) / 3;
   bars.forEach(([key, v, ic, c, label], i) => {
-    const x = 20 + (i % 3) * cw, y = 111 + Math.floor(i / 3) * 35, bw = cw - 12;
+    const x = 20 + (i % 3) * cw, y = 112 + Math.floor(i / 3) * 37, bw = cw - 12;
     const pu = hf.pulse[key] || 0;
     if (pu > 0.01) { // warm glow + a little swell when the bar grows
       ctx.save(); ctx.globalAlpha = pu * 0.75; ctx.fillStyle = PAL.butter;

@@ -10,7 +10,7 @@
 // overlays (HUD, course map, rhythm lane, prompts, number chips and sparkles at projected positions). ev.dispose().
 import { game } from '../game.js';
 import { W, H } from '../config.js';
-import { PAL, text, panel, roundRect } from '../ui.js';
+import { ui, PAL, text, panel, roundRect } from '../ui.js';
 import { audio } from '../audio.js';
 import { CONTESTS } from './data.js';
 import { dogAbility, skillMul, skillOf, Particles, DISPLAY_FONT, agilityObstacleCount, agilityLabel, star, makeRng } from './common.js';

@@ -7,7 +7,7 @@
 // it onto the field and follows it with a smooth camera. Overlays (arc, labels, trail, particles) use projected points.
 import { game } from '../game.js';
 import { W, H } from '../config.js';
-import { PAL, text, panel, roundRect, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, font } from '../ui.js';
 import { dogBounds, dogAnchors } from '../dog/render.js';
 import { createDiscStage } from '../contest3d/disc3d.js';
 import { audio } from '../audio.js';

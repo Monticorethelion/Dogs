@@ -1,7 +1,7 @@
 // Scene: contest. Hub (venues, dog picker, trophy shelf) -> venue intro -> event -> results podium.
 // Events live in js/contest/: disc.js (Disc Dash), obedience.js (Manners Showcase), agility.js (Clover Dash).
 import { game } from '../game.js';
-import { ui, PAL, text, panel, roundRect, wrapText, icon, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, wrapText, measureWrap, icon, font, tpx } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { drawDog, dogBounds } from '../dog/render.js';

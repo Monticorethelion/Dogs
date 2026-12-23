@@ -1,5 +1,5 @@
 // Shared drawing helpers for fostering: dog fitting, photo scenes, polaroids, rings, chips, particles, grew-up card.
-import { PAL, font, text, roundRect, icon, wrapText } from '../ui.js';
+import { ui, PAL, font, text, roundRect, icon, wrapText } from '../ui.js';
 import { drawDog, dogBounds, dogAnchors } from '../dog/render.js';
 import { stageOf } from '../state.js';
 import { STAGES, MS_PER_DOG_MONTH } from '../config.js';

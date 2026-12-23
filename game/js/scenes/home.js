@@ -1448,7 +1448,7 @@ export const home = {
       ctx.save(); if (!ok) ctx.globalAlpha = 0.45;
       actionIcon(ctx, id, x + bw / 2, y + bh * 0.4 + dy, 0.9, t);
       ctx.restore();
-      text(ctx, label, x + bw / 2, y + bh - 13 + dy, { size: 13, color: ok ? PAL.cocoa : 'rgba(90,61,49,0.5)', weight: 900 });
+      text(ctx, label, x + bw / 2, y + bh - 13 + dy, { size: 13, color: ok ? PAL.cocoa : 'rgba(90,61,49,0.5)', weight: 900, maxWidth: bw - 8, oneLine: true });
       if (id === 'bath' && ok) badge(ctx, x + bw - 10, y + 8, st.inventory.shampoo);
     });
   },

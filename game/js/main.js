@@ -37,6 +37,7 @@ function resize() {
   canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
   canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
   game.pixelRatio = (cw * dpr) / W;
+  ui.fit(cw / W);
   gfx.resize(game.offX, game.offY, cw, ch, dpr);
 }
 window.addEventListener('resize', resize);

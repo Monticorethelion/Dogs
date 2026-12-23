@@ -12,6 +12,7 @@
 // Pointer helper: rig.gesture handles 1- and 2-finger input if you forward onDown/onMove/onUp with p.id:
 //   rig.gesture.down(p) / move(p) / up(p) -> returns true while it is consuming a camera gesture.
 import { THREE } from './gfx.js';
+import { ui } from '../ui.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 

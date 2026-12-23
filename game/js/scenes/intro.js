@@ -295,7 +295,7 @@ export const intro = {
   },
 
   drawKeyboard(ctx, y0, field) {
-    const kw = 42, kh = 54, gap = 5;
+    const kw = 45, kh = 56, gap = 3;
     KEYS.forEach((row, r) => {
       const rw = row.length * (kw + gap) - gap + (r === 2 ? kw * 1.6 + gap : 0);
       let x = (W - rw) / 2;

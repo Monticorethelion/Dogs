@@ -1,6 +1,6 @@
 // Bramblewick: our original little town. Street graph, places, daily "?" spots, and the hand-drawn map.
 // Map coordinates are in design units (MAP_W x MAP_H); the walk scene scales them to the screen.
-import { PAL, font, text } from '../ui.js';
+import { PAL, FONT, font, text, tpx } from '../ui.js';
 
 export const MAP_W = 500, MAP_H = 700;
 export const M_PER_UNIT = 1.7;          // metres per map unit (shown as route length)

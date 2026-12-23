@@ -2,7 +2,7 @@
 // before the timer runs out. The dog's performance comes from training/perform.js.
 import { game } from '../game.js';
 import { W, H } from '../config.js';
-import { PAL, text, panel, roundRect, wrapText } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, wrapText } from '../ui.js';
 import { drawDog, dogAnchors } from '../dog/render.js';
 import { audio } from '../audio.js';
 import { TRICKS, GESTURES } from '../data/tricks.js';

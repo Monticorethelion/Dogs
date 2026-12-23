@@ -1,5 +1,5 @@
 // Particles and the magic finger trail for the training scene.
-import { PAL, font, icon } from '../ui.js';
+import { ui, PAL, font, icon } from '../ui.js';
 
 const SPARK_COLORS = ['#fff3a8', '#ffd97a', '#ffb4c8', '#bfe6ff', '#d9c8ff', '#ffffff'];
 const CONFETTI = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose, PAL.lilac, '#ffffff'];

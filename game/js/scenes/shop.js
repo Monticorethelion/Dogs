@@ -3,7 +3,7 @@
 // board, the wallet HUD and the bag view.
 // Params: game.go('shop', { shop: 'pantry'|'boutique'|'home', mode: 'street'|'sell'|'bag', tab: 'swap'|'found'|'spare', item: itemId })
 import { game } from '../game.js';
-import { ui, PAL, text, wrapText, icon, roundRect, font } from '../ui.js';
+import { ui, PAL, text, wrapText, measureWrap, icon, roundRect, font, tpx } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { audio } from '../audio.js';

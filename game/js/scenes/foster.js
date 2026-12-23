@@ -2,7 +2,7 @@
 // families applying (match %), farewell ceremony, "adopt myself" celebration, letters with photos.
 // Open sub-views directly with game.go('foster', { view: 'dog'|'apply'|'letter', dogId, mailId, tab }).
 import { game } from '../game.js';
-import { ui, PAL, text, wrapText, panel, roundRect, icon, font } from '../ui.js';
+import { ui, PAL, text, wrapText, measureWrap, panel, roundRect, icon, font, tpx } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H, MAX_DOGS_AT_HOME, MS_PER_DOG_MONTH, STAGES } from '../config.js';
 import { ageLabel, stageOf, moodOf } from '../state.js';

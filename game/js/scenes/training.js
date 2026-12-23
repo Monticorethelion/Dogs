@@ -7,7 +7,7 @@
 // game logic still keeps the dog's place as a logical x / facing / pose, and every overlay (signs, sparkles, bubbles,
 // lure rings, tap tests) is placed from projected 3D anchors.
 import { game } from '../game.js';
-import { ui, PAL, text, panel, roundRect, icon, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, icon, font, tpx } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { stageOf, growthOf, activeDog, hasItem, useItem, clamp } from '../state.js';
