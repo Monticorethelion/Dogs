@@ -43,6 +43,7 @@ export function addMail(state, m) {
   if (m.kind === 'growth') state.mail = state.mail.filter(x => !(x.kind === 'growth' && x.dogId === m.dogId && !x.read));
   const mail = { id: uid('m'), at: m.at, read: false, kind: 'notice', from: RESCUE.coordinatorFull, ...m };
   state.mail.unshift(mail);
+  state.mail.sort((a, b) => b.at - a.at); // a letter can be older than the mail before it: the ones from your time away arrive all at once
   if (state.mail.length > 80) state.mail.length = 80;
   return mail;
 }
