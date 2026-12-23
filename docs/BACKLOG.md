@@ -70,6 +70,9 @@ shows on the fluffier breeds, the dachshund's ears spread like wings asleep, and
 earlier: belly up 7 against 4, begging 7 against 3, trotting 7 against 5. Still marked down there: a stiff back when begging, and the same leg layout
 belly up on every breed.
 
+**Walk check, now and then (Dec 23):** in one full `walkcheck.mjs` run, two hands-off walks (AEHLHEA, ACFIHLHEA) got home with one planned
+moment not played ("unresolved 1"). The same walks then passed 15 of 15 repeats, and the cause was not found.
+
 **New dogs in the whole game (Dec 23, critic 7.5 for the dogs, 7 for worn items, 6 for consistency; the old game got 4, 3
 and 4):** hats, the leash clip, muddy feet and knit hems were fixed after that score. Still open: small drawn portraits (the
 dog chips at the top, the gallery) keep the old look; the far ear can look like a thin spike; the chin covers neckwear in some
