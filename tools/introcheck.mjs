@@ -1,7 +1,7 @@
 // Title and intro checks on a stepped clock: the title with 1, 2 and 3 of your own dogs of any size, tapping them, Continue; a new
 // game from Start through Mari's welcome, your name, meeting, tapping and stroking the three dogs, naming one, to home; Skip at every
 // step. Fails on console errors, a pup off the screen, an over-budget frame or leaked 3D memory.
-// Usage: node tools/introcheck.mjs [--part title|story|skip|leak]
+// Usage: node tools/introcheck.mjs [--part title|story|skip|leak|names] [--shots <folder>]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -93,6 +93,24 @@ const parts = {
     const p = await open(); await p.ev(fresh);
     const mem = await p.ev(() => { const out = [], r = __game.gfx.renderer; for (let i = 0; i < 5; i++) { __game.go('title'); __go(3, 0.5); __game.go('intro'); __go(2); const I = __game.scene; for (let q = 0; q < 9; q++) { if (q === 5) I.typeKey('A'); I.next(); __go(2, 0.3); } __game.go('shop'); __go(4); out.push([r.info.memory.geometries, r.info.memory.textures, r.info.programs.length].join('/')); } return out; });
     ok(mem[4] === mem[2], `leak: five rounds of title and intro leave the same 3D memory (${mem.join('  ')})`); await p.done('leak');
+  },
+  async names() { // naming the dog: the name stays on its tag and Mari's tip on its card, however long and wide the name is
+    const p = await open(); if (args.shots) fs.mkdirSync(args.shots, { recursive: true });
+    for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (const size of ['normal', 'large']) for (const name of ['', 'Mwmwmwmwmwmw']) {
+      await p.page.setViewportSize({ width: w, height: h }); await p.page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 }); await p.ev(fresh);
+      const r = await p.ev(([size, name]) => {
+        const g = __game; g.ui.setPref('textSize', size); g.go('intro'); const I = g.scene; for (let i = 0; i < 20 && I.cur.type !== 'dogname'; i++) { if (I.cur.type === 'name') for (const k of 'Mona') I.typeKey(k); I.next(); }
+        __go(2); if (name) { __press('dname_type'); __go(1); for (const k of name) I.typeKey(k); __go(1); I.onBack(); } __go(3, 0.5);
+        const c = g.canvas.getContext('2d'), draw = c.fillText, l = [];
+        c.fillText = function (s, x, y, mw) { const m = this.getTransform(), k = g.pixelRatio, q = this.measureText(s), wd = Math.min(mw || 1e9, q.width), a = this.textAlign === 'center' ? wd / 2 : 0; l.push({ s, x0: (m.a * (x - a) + m.e) / k, x1: (m.a * (x - a + wd) + m.e) / k, y1: (m.d * (y + q.actualBoundingBoxDescent) + m.f) / k }); return draw.apply(this, arguments); };
+        __go(1); c.fillText = draw; const at = l.findIndex(t => t.s === 'Tip from Mari'), tag = l.filter(t => !/:|Keep|Hello/.test(t.s))[1];
+        return { tag, tip: at < 0 ? null : l.slice(at).filter(t => Math.abs(t.x0 - 150) < 3).map(t => ({ s: t.s, x1: t.x1, y1: t.y1 })), H: g.H };
+      }, [size, name]);
+      if (args.shots) await p.page.screenshot({ path: path.join(args.shots, `name_${name.slice(0, 3)}_${w}x${h}_${size}.png`) });
+      const tag = r.tag && (!name || r.tag.s.trim().toLowerCase() === name.toLowerCase()) && r.tag.x0 > 104 && r.tag.x1 < 416, tip = !r.tip || r.tip.length > 1 && r.tip.every(t => t.y1 < r.H - 14 && t.x1 < 514) && /two!$/.test(r.tip.at(-1).s);
+      ok(tag, `names: ${name || 'the shelter name'} on the tag ${w}x${h} ${size}: ${r.tag && [r.tag.s, Math.round(r.tag.x0), Math.round(r.tag.x1)]} (tag 100..420)`); if (r.tip) ok(tip, `names: Mari's tip ${w}x${h} ${size}: ends at ${Math.round(r.tip.at(-1).y1)} of ${r.H - 8}`);
+    }
+    await p.done('names');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) { try { await parts[k](); } catch (e) { ok(false, `${k}: ${e.message.split('\n')[0]}`); } }
