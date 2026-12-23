@@ -49,7 +49,8 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   edit the `.dog` files. `createDog3D(dog, { sculpt: true })` picks them; without it a dog looks as it always has. Shapes are our own: no
   outside models or textures. When a hind leg folds (sitting, lying, sleeping), two hip muscle bones (`hipL`, `hipR`, moved in
   `rig.js`) swell the haunch. Each breed's shape is one entry in `shape.py` (ears can stand, `fold` over or hang), its body marks are in
-  `coat.py`, and its tail carriage, natural colour and face marks are tables at the top of `sculpt.js`. A model is about 590 KB
+  `coat.py`; the front line is set by `breast`, `breastY`, `throatY`, `throatZ` and `neckZ`, and on long dogs by the rib length
+  `ribL` (too long and the ribs bulge out in front). Its tail carriage, natural colour and face marks are tables at the top of `sculpt.js`. A model is about 590 KB
   (5.7 MB for all ten), fetched only when it is needed. Small or far dogs use lighter meshes from the same file.
 - **Phone budget per 3D scene:** under 120k triangles, under 150 draw calls, one shadow light (1024 map), and no
   post-processing.

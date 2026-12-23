@@ -20,7 +20,10 @@ art, music or look.
   then went through many more critic rounds at Monti's request (PR 21). The last fresh critic gave the side profiles 7,
   against 5.5 for the second pass (pass mark 8, not reached). Two rounds in a row stayed at 7, so Monti's stop rule applied.
   Monti's phone check: "Side views look decent. I got 120 frames during run animation." The other eight breeds followed, in
-  three critic rounds: 6.4 on average in the last one, against 3.4 for today's dogs.
+  three critic rounds: 6.4 on average in the last one, against 3.4 for today's dogs (PR 24, merged Dec 22).
+  On Dec 23 Monti asked for a pass over all ten first, about the bump on the chest and the front and side shapes. Six
+  critic rounds later the best round gave 6.8 for the side and 6.7 for the front (5 and 4.8 for the shapes before), the last,
+  stricter one 6.4 and 6.1 (4.9 and 4.2 before). Pass mark 8, not reached. Waiting for Monti's OK to merge.
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Earlier:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A
@@ -36,8 +39,8 @@ art, music or look.
 
 1. Monti checks the Dec 22 builds on a phone (room, furniture, animation, bath, fostering, shop, title and intro).
 2. Monti switches GitHub's default branch to main in GitHub's settings (confirmed Dec 22; Claude can't change it).
-3. Monti looks at all ten new dogs on a phone (Settings, "Try the new dogs (test)", Prev and Next), then decides whether they
-   replace today's dogs in the whole game. See [BACKLOG](BACKLOG.md).
+3. Monti looks at the reshaped dogs on a phone (Settings, "Try the new dogs (test)", Prev and Next). Monti wants this pass
+   "first"; moving the new dogs into the whole game comes after it and still needs Monti's go. See [BACKLOG](BACKLOG.md).
 
 ## Links
 
