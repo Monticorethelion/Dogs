@@ -209,7 +209,7 @@ const POSES = {
     }
     for (const i of [2, 3]) {
       const l = P.legs[i], r = restLeg(c, i), H = L.hind[0];
-      if (L.sculpt) { l.z = H.H[2] + 0.11 * c.h + Math.hypot(...H.Hk.map((v, k) => v - H.A[k])); l.x = r[0] * 1.6; l.y = r[1] * 0.75; l.hk = 1.45 - th; } // (the hock right under the hip)
+      if (L.sculpt) { l.z = H.H[2] + 0.16 * c.h + Math.hypot(...H.Hk.map((v, k) => v - H.A[k])); l.x = r[0] * 1.7; l.y = r[1] * 0.75; l.hk = 1.45 - th; } // (the hock right under the hip)
       else { l.z = r[2] + 0.5 * H.H[1]; l.x = r[0] * 1.75; l.y = r[1] * 1.1; l.hk = 1.45; l.pt = 0.3; }
     }
     P.neckP = -th * 0.4 + 0.08; P.headP = -0.05;
@@ -221,7 +221,7 @@ const POSES = {
     P.neckP -= 0.75; P.headP -= 0.25; P.neckY = 0.35; P.headR = 0.25;
     if (c.L.sculpt) {
       // the chest sinks into the bed, the neck is laid down until the chin rests on the floor, the head level on it
-      const L = c.L, dn = 0.06, low = c.L.tailDir[1] < 0.2; P.py += 0.03 * c.h; P.pitch -= dn; P.arch = 0.1; for (const i of [2, 3]) P.legs[i].hk += dn;
+      const L = c.L, low = c.L.tailDir[1] < 0.2; P.py -= 0.03 * c.h; P.arch = 0.1;
       const a = bodyPt(c, P, L.N0), vy = L.N1[1] - L.N0[1], vz = L.N1[2] - L.N0[2], r = Math.hypot(vy, vz);
       P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + (0.06 + 0.075 * (1 - c.D.pp)) * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
       P.headP = -(P.neckP + P.pitch - P.arch) - 0.12; P.roll = 0.03; P.bend = 0.06; P.neckY = 0.05; P.headY = 0.04; P.headR = -0.03;

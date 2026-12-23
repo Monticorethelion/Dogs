@@ -132,7 +132,7 @@ export class Rig {
     // (sculpted dogs: a folded hind leg carries its thigh out beside the flank, the round haunch of a sitting dog)
     if (this.L.sculpt) for (const i of [2, 3]) {
       const l = P.legs[i], b = this.legs[i].idx[0], f = clamp01(((l.hk || 0) + Math.max(0, P.pitch) - 0.6) / 0.8), k = f * f * (3 - 2 * f) * clamp01(Math.cos(P.roll) * 2 - 1) * clamp01(l.flat ?? 1), h = this.L.withers, e = k * Math.min(0.55, 1 - clamp01(P.pitch / 0.6)); // (e: lying, not sitting)
-      bs[b].position.copy(rp[b]).add(_t.set((i === 2 ? 1 : -1) * (0.035 * k + 0.015 * e) * h, (0.03 * k + 0.02 * e - 0.02 * (k - e) * this.pp) * h, 0.05 * k * h)); bs[b].scale.set(1 + 0.15 * k, 1, 1 + 1.0 * k + 0.2 * e);
+      bs[b].position.copy(rp[b]).add(_t.set((i === 2 ? 1 : -1) * (0.035 * k - 0.02 * e) * h, (0.03 * k + 0.02 * e - 0.02 * (k - e) * this.pp) * h, 0.05 * k * h)); bs[b].scale.set(1 + 0.15 * k + 0.4 * e, 1, 1 + 1.0 * k + 0.2 * e);
       this.legs[i].fold = k; this.legs[i].rest = e; this.legs[i].spread = 0.5 * (k - e) * this.pp; this.legs[i].low = 2.4 * (k - e) * this.pp; // (at rest the knees fall outward)
       const shin = bs[this.legs[i].idx[1]]; shin.matrixAutoUpdate = false; shin.unscale = bs[b].scale;
       this.mm[b].multiplyMatrices(this.mm[this.parent[b]], _m.compose(bs[b].position, bs[b].quaternion, bs[b].scale));
@@ -286,7 +286,7 @@ export class Rig {
     const T = _t.set(leg.x, leg.y, leg.z);
     // body frame (yaw/pitch/roll of the parent) for poles and hinge
     const pq = this.modelQuat(parentIdx, _q3);
-    const pole = _p.set(R.side * (R.spread || 0), -0.25 + 0.4 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
+    const pole = _p.set(R.side * (R.spread || 0), -0.25 + 0.2 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
     // paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
     const pawQ = (lower) => {
       _q.setFromAxisAngle(Y, P.yaw).slerp(lower, 1 - (leg.flat ?? 1));
