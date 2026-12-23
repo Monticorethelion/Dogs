@@ -1,6 +1,7 @@
 // Home room checks: runs the real home scene on a stepped clock (no waiting for frames) and reports how the room
 // works for one puppy and for three big dogs. Exits 1 if something is broken.
 // Usage: node tools/roomcheck.mjs [--root path/to/repo] [--mins 4] [--seed 7] [--shots /tmp/dir]
+//        [--part bowls|life|care|corners|passing]
 //   --root lets you measure another checkout (e.g. the old room) with the same checks; --shots saves key moments.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -210,6 +211,30 @@ async function passing(id) {
   }
   report(id, 'console errors', errors, !errors.length); await page.close();
 }
-await Promise.all([passing('big3'), ...Object.keys(PACKS).flatMap(id => [life(id), care(id)]), corners('big3')]);
+// every breed, small and grown, eats and drinks with its mouth over the bowl, whatever it was doing when it was called
+async function bowls(breeds) {
+  const { page, errors } = await open(PACKS.puppy);
+  for (const breed of breeds) for (const age of [2, 30]) {
+    const r = await page.evaluate(async ([breed, age]) => {
+      const { makeDog } = await import('./js/state.js'), g = window.__game, out = {};
+      for (const [kind, was] of [['food', 'just loaded'], ['food', 'sit'], ['water', 'just loaded'], ['water', 'lie']]) {
+        const eat = kind === 'food', b = L.ROOM[kind], d = makeDog({ name: 'Pip', breed, ageMonths: age, bond: 60 }, g.now()); Object.assign(d.needs, { hunger: 30, thirst: 30, energy: 90 });
+        g.state.dogs = [d]; g.state.activeDogId = d.id; g.state.home.poops = []; g.state.home.food = { item: 'kibble', amount: 100, happy: 0 }; g.state.home.water = 100; g.go('home');
+        const h = g.scene, a = h.activeActor(), off = []; if (was !== 'just loaded') { a.hold(was); window.__step(2); }
+        (eat ? B.goEat : B.goDrink)(a, h.makeWorld(), { fromPlayer: true });
+        window.__step(20, () => { if (a.pose === (eat ? 'eat' : 'drink') && a.cur && a.cur.age > 1.2) { const m = a.mouth(); off.push(Math.hypot(m.x - b.x, m.z - b.z)); } return off.length > 20; });
+        out[`${kind}, ${was}`] = off.length ? Math.round(off.sort((p, q) => p - q)[off.length >> 1] * 100) : null;
+      }
+      return out;
+    }, [breed, age]);
+    report(breed, `mouth to bowl middle, ${age} mo (cm)`, r, Object.values(r).every(cm => cm != null && cm <= 13)); // (the bowl is 13 cm from middle to rim)
+  }
+  report(breeds[0], 'console errors', errors, !errors.length); await page.close();
+}
+const parts = {
+  bowls: () => [['mutt', 'lab', 'corgi'], ['shiba', 'dachshund', 'poodle'], ['husky', 'beagle'], ['pug', 'collie']].map(bowls),
+  passing: () => [passing('big3')], life: () => Object.keys(PACKS).map(life), care: () => Object.keys(PACKS).map(care), corners: () => [corners('big3')],
+};
+await Promise.all((args.part ? [args.part] : Object.keys(parts)).flatMap(k => parts[k]()));
 await browser.close(); server.close();
 console.log(bad ? `\n${bad} problem(s)` : '\nall good'); process.exit(bad ? 1 : 0);
