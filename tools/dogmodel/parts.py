@@ -39,7 +39,7 @@ def ear(P, L):
     """a cupped leaf with real thickness, grown out of the skull. Side = +1; mirrored by the caller"""
     HL, hp = P['HL'], L['hp']
     nu, nv = 14, 13
-    v = np.linspace(0, 1, nv) ** .9
+    v = np.linspace(0, 1, nv) ** .9 if P['ear'] == 'prick' else 1 - (1 - np.linspace(0, 1, nv)) ** 1.45
     base = hp(P['earX'], P['earY'], P['earZ'])
     l, w = P['earL'] * HL, P['earW'] * HL
     if P['ear'] == 'prick':
@@ -209,6 +209,7 @@ def teeth(P, L):
     out = []
     spec = [('head', .40, .80, -.040, .0130), ('head', .24, .885, -.017, .0090), ('head', .085, .905, -.017, .0095)]
     spec += [('jaw', .30, .66, .030, .0115), ('jaw', .17, .70, .012, .0080), ('jaw', .06, .71, .012, .0080)]
+    if mL < .1: spec = spec[1:3]                                                      # (a pug shows no fangs)
     for b, x, t, ln, r in spec:
         y = yu if b == 'head' else yl
         p = hp(w1 * x * 1.05, y, z(t))

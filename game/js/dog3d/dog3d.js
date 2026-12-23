@@ -400,7 +400,7 @@ export function createDog3D(dog, opts = {}) {
     if (sculpt) detail(body, hl, M, coatU, D);
     root.add(body, eyes, hl);
     furMat.userData.u.uScale.value = D.sc;
-    if (sculpt) furMat.userData.u.uPhil.value.fromArray(M.L.phil), furMat.userData.u.uNose.value.fromArray(M.L.noseP), furMat.userData.u.uNoseC.value.setRGB(...M.L.noseC, THREE.LinearSRGBColorSpace), furMat.userData.u.uCurl.value = M.L.curl, furMat.userData.u.uBlaze.value = M.L.blaze, furMat.userData.u.uSadC.value.setRGB(...M.L.sadC, THREE.LinearSRGBColorSpace), furMat.userData.u.uSheen.value = M.L.sheen, furMat.userData.u.uSmile.value.set(M.L.smile[0], M.L.smile[1], M.L.smile[2] - M.L.smile[0], M.L.smile[3]), furMat.userData.u.uSmileB.value = M.L.smile[4], furMat.userData.u.uJaw.value = M.B.jaw, furMat.userData.u.uHead.value.fromArray(M.L.headP), furMat.userData.u.uEyeP.value.fromArray(M.L.eyeP), furMat.userData.u.uCell.value = 185 / M.L.withers, coatU.uLidB.value.set(M.B.lidUL, M.B.lidUR, 0, 0), coatU.uEyeF.value.set(...M.L.eyes[0].f, M.B.head);
+    if (sculpt) furMat.userData.u.uPhil.value.fromArray(M.L.phil), furMat.userData.u.uNose.value.fromArray(M.L.noseP), furMat.userData.u.uNoseC.value.setRGB(...M.L.noseC, THREE.LinearSRGBColorSpace), furMat.userData.u.uCurl.value = M.L.curl, furMat.userData.u.uLidK.value = M.L.lidK, furMat.userData.u.uBlaze.value = M.L.blaze, furMat.userData.u.uSadC.value.setRGB(...M.L.sadC, THREE.LinearSRGBColorSpace), furMat.userData.u.uSheen.value = M.L.sheen, furMat.userData.u.uSmile.value.set(M.L.smile[0], M.L.smile[1], M.L.smile[2] - M.L.smile[0], M.L.smile[3]), furMat.userData.u.uSmileB.value = M.L.smile[4], furMat.userData.u.uJaw.value = M.B.jaw, furMat.userData.u.uHead.value.fromArray(M.L.headP), furMat.userData.u.uEyeP.value.fromArray(M.L.eyeP), furMat.userData.u.uCell.value = 185 / M.L.withers, coatU.uLidB.value.set(M.B.lidUL, M.B.lidUR, 0, 0), coatU.uEyeF.value.set(...M.L.eyes[0].f, M.B.head);
     if (sculpt) furMat.userData.u.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0);
     else { const fu = furMat.userData.u; M.L.eyes.forEach((e, i) => { fu.uEyeC.value[i].fromArray(e.c); fu.uEyeX.value[i].fromArray(e.x); fu.uEyeY.value[i].fromArray(e.y); fu.uEyeF.value[i].fromArray(e.f); }); fu.uRe.value = M.L.re; fu.uMud.value.set(M.L.front[0].E[1] / D.sc * 1.1, M.L.yc / D.sc, M.L.cRy / D.sc, 0); }
     const rig = new Rig(M, bones, D.pp);
@@ -695,10 +695,21 @@ export function createDog3D(dog, opts = {}) {
       const torso = Math.min(m.front, m.rear);
       const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly' || name === 'lie') ? (name === 'sleep' ? 0.11 : name === 'lie' ? 0.08 : 0.035) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
       const dy = ease('y', (fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all)) - sink, -m.all > G.y ? 34 : 16); // up out of the floor quickly, down onto it softly
-      if (Math.abs(dy) < 1e-5) return;
-      P.py += dy;
-      for (const l of P.legs) if ((l.flat ?? 1) < 0.5) l.y += dy;
-      rig.apply(P, sec);
+      if (Math.abs(dy) >= 1e-5) {
+        P.py += dy;
+        for (const l of P.legs) if ((l.flat ?? 1) < 0.5) l.y += dy;
+        rig.apply(P, sec);
+      }
+      if (!sculpt) return;
+      // asleep, the chin comes to rest on the floor whatever the length of the neck: the neck is lowered (or raised) a little until it does
+      const L = rig.L, on = name === 'sleep' ? fw : 0;
+      if (on > 0.5) {
+        rig.modelQuat(inst.M.B.head, _q); rig.modelPos(inst.M.B.head, _v);
+        const low = (p, r) => _v2.fromArray(p).sub(_v3.fromArray(inst.M.rest.head)).applyQuaternion(_q).add(_v).y - r;
+        const chin = Math.min(low(L.chin, L.chinR[1] * 0.9), low(L.noseTip, L.chinR[1] * 1.5));
+        st.chin = clamp((st.chin || 0) - (chin / (Math.hypot(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]) + 0.1 * L.withers)) * Math.min(1, dt * 5), -0.6, 0.4);
+      } else st.chin = (st.chin || 0) * Math.exp(-dt * 6);
+      if (Math.abs(st.chin) > 1e-3) { P.neckP += st.chin; P.headP -= st.chin; rig.apply(P, sec); }
     },
 
     // Closed eyes are part of the face, not lids painted on a ball: as the lids close the eyeball sinks under the skin

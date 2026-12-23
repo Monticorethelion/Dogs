@@ -246,7 +246,7 @@ export class Rig {
     const T = _t.set(leg.x, leg.y, leg.z);
     // body frame (yaw/pitch/roll of the parent) for poles and hinge
     const pq = this.modelQuat(parentIdx, _q3);
-    const pole = _p.set(R.side * (R.spread || 0), -0.25 - (1.5 - 0.7 * (R.pup || 0)) * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq);
+    const pole = _p.set(R.side * (R.spread || 0), -0.25 - (1.5 - 0.7 * (R.pup || 0)) * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
     let hockT = null;
     if (!R.front) {
       // hock position: ankle + rest metatarsal vector rotated by hk about the body side axis

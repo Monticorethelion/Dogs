@@ -58,7 +58,7 @@ export function buildSculpt(D0) {
   const U = blend(mix.map(([k, w]) => [H.layout[k], w])), h = U.H, n = H.verts;       // U: layout in withers heights
   const D = { ...D0, sc: h, legR: U.legR, paw: U.paw, look: { ...D0.look, ...TAIL[D0.breed], fluffBum: false }, sculpt: true };
   const L = scaled(U, h);
-  Object.assign(L, { H: h, earType: H.ear === 'fold' ? 'fold' : D.earType, NT: 8, tailDir: U.tailDir, nDir: U.nDir, jawK: 0.74, tailCurly: false, sculpt: true });
+  Object.assign(L, { H: h, earType: H.ear === 'fold' ? 'fold' : D.earType, NT: 8, tailDir: U.tailDir, nDir: U.nDir, jawK: H.breed === 'pug' ? 0.5 : 0.74, tailCurly: false, sculpt: true });
   L.collar.axis = U.collar.axis; L.collar.front = U.collar.front;
   L.tailR = { r: U.tailRad, rMax: U.tailRad }; delete L.tailRad;
   L.tongue.ty = 0; L.tongue.tz0 = 0; L.tongue.slide = L.tongue.tl * 0.46; L.tongue.lift = L.tongue.tt * 3.1;
@@ -120,7 +120,7 @@ export function buildSculpt(D0) {
   const NS = 16, lay = new Float32Array(NS); for (let i = 0; i < NS; i++) lay[i] = i; shell.setAttribute('aShell', new THREE.InstancedBufferAttribute(lay, 1));
 
   const eyeGeo = eyeballs(L, B), hlGeo = null;
-  const fm = FACE[D.pattern]; L.headP = [...U.head, (fm && typeof fm === 'object' ? fm[D0.breed] : fm) || 0]; L.blaze = BLAZE[D0.breed] || 0.03; L.curl = D.fur === 'curly' ? 1 : 0; L.sadC = pal.saddle.map(lin); L.eyeP = U.eyeP; L.phil = U.phil; L.noseP = U.nose; L.smile = U.smile; L.noseC = nose.map(lin); L.sheen = dark ? 2.2 : choc ? 0.9 : 0.5; L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
+  const fm = FACE[D.pattern]; L.headP = [...U.head, (fm && typeof fm === 'object' ? fm[D0.breed] : fm) || 0]; L.lidK = dark ? 1.1 : D.pattern === 'solid' || D.pattern === 'mask' && D0.breed === 'pug' ? 0.1 : 0; L.blaze = BLAZE[D0.breed] || 0.03; L.curl = D.fur === 'curly' ? 1 : 0; L.sadC = pal.saddle.map(lin); L.eyeP = U.eyeP; L.phil = U.phil; L.noseP = U.nose; L.smile = U.smile; L.noseC = nose.map(lin); L.sheen = dark ? 2.2 : choc ? 0.9 : 0.5; L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
   L.body = { vcount: H.bodyVerts, icount: H.groups.body[1] * 3, vtag: a.tag, TAGS: tags };
   L.tailV = { v0: H.bodyVerts, tf: 0.12, t: Array.from({ length: 21 * 14 + 1 }, (_, i) => Math.min(1, -0.1 + 1.1 * Math.floor(i / 14) / 20)) };
   L.tris = a.index.length / 3 + eyeGeo.index.count / 3; L.furTris = fi[0].count / 3; L.bodyTris = L.body.icount / 3; L.buildMs = performance.now() - t0;

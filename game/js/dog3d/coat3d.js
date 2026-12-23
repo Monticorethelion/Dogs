@@ -14,11 +14,11 @@ function strandTexture() {
 
 export function coatUniforms() {
   return { uDirt: { value: 0 }, uScale: { value: 1 }, uSheen: { value: 0.5 }, uMud: { value: new THREE.Vector4() }, uStrand: { value: strandTexture() }, uCell: { value: 270 }, uLayers: { value: 8 }, uFluff: { value: 1 }, uPhil: { value: new THREE.Vector4(0, 0, 0, 0) }, uSmile: { value: new THREE.Vector4() }, uSmileB: { value: 0 }, uJaw: { value: -1 }, uNose: { value: new THREE.Vector3() }, uNoseC: { value: new THREE.Color(0, 0, 0) },
-    uCurl: { value: 0 }, uBlaze: { value: 0.03 }, uSadC: { value: new THREE.Color(0, 0, 0) }, uHead: { value: new THREE.Vector4(1, 0, 0, 0) }, uEyeP: { value: new THREE.Vector3() }, uGrin: { value: 0 }, uLidB: { value: new THREE.Vector4(-9, -9, 0, 0) }, uEyeF: { value: new THREE.Vector4(0, 0, 1, 0) } };
+    uCurl: { value: 0 }, uLidK: { value: 0.1 }, uBlaze: { value: 0.03 }, uSadC: { value: new THREE.Color(0, 0, 0) }, uHead: { value: new THREE.Vector4(1, 0, 0, 0) }, uEyeP: { value: new THREE.Vector3() }, uGrin: { value: 0 }, uLidB: { value: new THREE.Vector4(-9, -9, 0, 0) }, uEyeF: { value: new THREE.Vector4(0, 0, 1, 0) } };
 }
 
 const COMMON = `
-uniform float uCurl, uBlaze; uniform vec3 uSadC;
+uniform float uCurl, uBlaze, uLidK; uniform vec3 uSadC;
 uniform float uDirt, uScale, uSheen, uCell, uLayers; uniform vec4 uMud, uPhil; uniform vec4 uSmile; uniform float uSmileB; uniform vec3 uNose, uNoseC, uEyeP; uniform vec4 uHead; uniform float uGrin; uniform mediump sampler3D uStrand;
 varying vec3 vAux2; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid; varying vec3 vMask;
 #define vAux vAux2.x
@@ -42,7 +42,7 @@ float faceMark(vec3 q, float x, float ex, float ey, float lid) {
     return max(max(low - 0.02, mz), mix(-0.2, 0.027 - length(b * vec2(0.85, 1.2)), f));
   }
   if (uHead.w < 5.5) {                                                       // pug: black muzzle, dark round the eyes, creases on the forehead
-    float d = 0.200 - length(vec3(x * 0.95, (q.y + 0.155) * 1.05, (q.z - 0.33) * 0.9)), e = 0.094 - length(vec2((x - ex + 0.010) * 0.95, q.y - ey + 0.016));
+    float d = 0.200 - length(vec3(x * 0.95, (q.y + 0.155) * 1.05, (q.z - 0.33) * 0.9)) - 0.6 * max(0.0, -0.285 - q.y), e = 0.094 - length(vec2((x - ex + 0.010) * 0.95, q.y - ey + 0.016));
     return max(d, mix(-0.2, e, f));
   }
   float edge = -0.085 - 0.10 * smoothstep(0.12, 0.0, x) * smoothstep(0.45, 0.30, q.z);        // mixed breed: a cream lower face
@@ -108,7 +108,7 @@ export function coatMaterial(u, shell) {
   float hairy = smoothstep(0.001, 0.004, vFur.w / uScale) * (1.0 - vAux);
   float tuft = n3(rp * 26.0);
   {
-    float thr = 0.5 + (streak - 0.5) * 0.85 * hairy + (tuft - 0.5) * 0.34 * hairy, aw = min(fwidth(vColB.a), 0.1) + 0.05, pal = vColB.a;
+    float thr = 0.5 + (streak - 0.5) * 0.70 * hairy + (tuft - 0.5) * 0.26 * hairy, aw = min(fwidth(vColB.a), 0.1) + 0.11, pal = vColB.a;
     if (uHead.w > 0.5) { vec3 hq = (vMask / uScale - vec3(0.0, uHead.yz)) / uHead.x;
       float on = smoothstep(-0.10, -0.02, hq.z) * smoothstep(-0.42, -0.34, hq.y) * smoothstep(0.42, 0.36, hq.y) * (1.0 - vJaw) * vAux2.z;
       if (on > 0.0) { float fm = faceMask(hq, smoothstep(0.0, 0.05, vLid)); pal = mix(pal, clamp(0.5 + fm / 0.05, 0.0, 1.0), on); aw = mix(aw, min(fwidth(fm) * 14.0, 0.2) + 0.12, on); thr = mix(thr, 0.5 + (streak - 0.5) * 0.7 * hairy, on); } }
@@ -137,7 +137,7 @@ export function coatMaterial(u, shell) {
     float w = uPhil.x * mix(0.5, 1.15, smoothstep(-0.32, 0.1, t))${shell ? ' * 2.0' : ''}, sl = (1.0 - smoothstep(w * 0.5, w, abs(rp.y - y - w * 0.6))) * smoothstep(mix(-0.17, -0.34, uGrin), mix(-0.05, -0.24, uGrin), t) * (1.0 - smoothstep(0.75, 1.0, t)) * step(uPhil.x * 4.0, abs(rp.x)) * (1.0 - smoothstep(0.35, 0.6, vJaw) * smoothstep(-0.05, 0.08, t));
     ${shell ? 'if (sl > 0.06) discard;' : ''}                                                               // (no hair over the line, or it frays)
     diffuseColor.rgb = mix(diffuseColor.rgb, uNoseC * 1.6, 0.85 * sl * (1.0 - smoothstep(0.22, 0.4, vAux))); }
-  diffuseColor.rgb *= 1.0 + (uHead.w > 0.5 ? 0.0 : 0.10) * smoothstep(0.1, 0.6, vLid) * (1.0 - vAux);
+  diffuseColor.rgb *= 1.0 + uLidK * smoothstep(0.1, 0.6, vLid) * (1.0 - vAux);
   float mudK = 0.0;
   if (uDirt > 0.001) {
     // mud: paws and lower legs first, then the underside, then splashes on the flanks; dark and wet inside, paler at the rim
@@ -153,12 +153,12 @@ export function coatMaterial(u, shell) {
       .replace('#include <opaque_fragment>', `{
   // light catching the soft tips along the outline
   float fres = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.4);
-  outgoingLight += uSheen * fres * (diffuseColor.rgb * 0.7 + vec3(0.05, 0.043, 0.035)) * hairy;
+  outgoingLight += (uSheen + 1.2 * vAux2.y * (1.0 - vColB.a)) * fres * (diffuseColor.rgb * 0.7 + vec3(0.05, 0.043, 0.035)) * hairy;
   outgoingLight += diffuseColor.rgb * 0.06;
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-20';
+  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-22';
   return m;
 }
 

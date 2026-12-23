@@ -62,7 +62,7 @@ def face_mask(P, q):
     if k == 'beagle': return np.maximum(low, blaze(.034))
     if k == 'collie': return np.maximum(low, blaze(.040))
     if k == 'dachshund': return np.where(z > .06, np.minimum(-.085 - y, z - .10), -.2 - y - .5 * np.clip(-z, 0, 1))
-    if k == 'pug': return np.maximum(.25 - np.sqrt((x / 1.0) ** 2 + ((y + .13) / .95) ** 2 + ((z - .30) / 1.0) ** 2), np.where(z > .12, -.12 - y, -.2))
+    if k == 'pug': return np.maximum(.25 - np.sqrt((x / 1.0) ** 2 + ((y + .13) / .95) ** 2 + ((z - .30) / 1.0) ** 2), np.where(z > .12, -.12 - y, -.2) - .5 * np.maximum(0, -.30 - y))
     if k == 'mutt': return np.where(z > .05, -.095 - y, -.21 - y)
     return np.full(len(q), -.2)
 
@@ -102,7 +102,7 @@ def patterns(S, P, L, p, n, tag, head, part=None, along=None, under=None):
         out['light'] = np.clip(under * .7 + .2, 0, 1); out['dark'] = .25 * (1 - np.clip(under + .5, 0, 1))
         return out
     if part == 'ear':
-        out['mask'] = np.full(len(p), float(br == 'pug')); out['mask2'] = no; out['light'] = np.zeros(len(p)); out['dark'] = np.full(len(p), .55 if P['ear'] == 'flop' else .25)
+        out['mask'] = np.full(len(p), float(br == 'pug')); out['mask2'] = no; out['light'] = np.zeros(len(p)); out['dark'] = np.full(len(p), (.95 if P['breed'] == 'dachshund' else .55) if P['ear'] == 'flop' else .25)
         return out
     # body: pale underneath; the edge runs along the lower flank and climbs over the shoulder to the throat
     t = np.clip((z - zH) / (zF - zH), 0, 1.4)
@@ -123,7 +123,7 @@ def patterns(S, P, L, p, n, tag, head, part=None, along=None, under=None):
     out['mask'] = a_b * (1 - head) + a_h * head
     l = np.where(legs | thigh, .25, .75 * ramp(b, .30))
     out['light'] = l * (1 - head) + head * np.clip(.55 * sm(.18, .32, q[:, 2]) + .45 * sm(-.02, -.16, q[:, 1]), 0, 1)
-    out['dark'] = (1 - head) * .35 * sm(.80, .97, y)
+    out['dark'] = (1 - head) * (.8 * sm(.62, .97, y) if br == 'dachshund' else .35 * sm(.80, .97, y))
     return out
 
 
@@ -144,9 +144,9 @@ def markings(P, L, p, q, n, tag, under, t, legs, thigh, N0, ax, fr):
         return np.maximum.reduce([np.where(thigh | hind, np.maximum(hk + .03 - y, np.minimum(under, .30 - y)), under + .01), sock(eb + .10, hk + .03), bib(-.01), ring]), none, none
     if br == 'collie':
         ring = np.where(fore, .085 - np.abs(a - .10) + .25 * np.clip(f, -.1, .3), -.2)
-        return np.maximum.reduce([np.where(thigh | hind, hk - .02 - y, under - .02), sock(eb + .06, hk - .02), bib(.02), ring + wob]), none, none
+        return np.maximum.reduce([np.where(thigh | hind, hk - .10 - y, under - .02), sock(eb + .06, hk - .10), bib(.02), ring + wob]), none, none
     if br == 'beagle':
-        w = np.maximum.reduce([np.where(thigh | hind, hk + .10 + .25 * np.clip(z - L['zH'], 0, .2) - y, under + .015), sock(eb + .12, hk + .10), bib(-.02)])
+        w = np.maximum.reduce([np.where(thigh | hind, hk - .02 - y, under + .015), sock(eb + .12, hk - .02), bib(-.02)])
         s = np.minimum.reduce([y - (P['tuck'] + .11 + .10 * np.sin(np.clip(t, 0, 1) * np.pi) * 0 + .12 * sm(.75, 1.05, t)) + 1.6 * wob, (L['zF'] - .02 - z) * .8 + .2 * (y - .9) + wob, (z - L['zH'] + .22)])
         return w, np.minimum(s, -w * 1.5), none
     if br == 'dachshund':
@@ -156,7 +156,7 @@ def markings(P, L, p, q, n, tag, under, t, legs, thigh, N0, ax, fr):
     if br == 'mutt':
         chest = np.where((z > L['zF'] - .05) & (n[:, 2] > -.2), .5 * (.13 + wob - np.sqrt((x / 1.1) ** 2 + ((y - .66) / 1.7) ** 2)), -.2)
         belly = np.where((n[:, 1] < -.55) & ~legs, .02, -.2)
-        return np.maximum.reduce([sock(.17 + wob, .20 + wob), chest, belly]), none, np.maximum(.8 * chest, sock(.045, .045))
+        return np.maximum.reduce([sock(.17 + wob, .16 + wob), chest, belly]), none, np.maximum(.8 * chest, sock(.045, .045))
     return none, none, none                                                       # (pug: the face and ears do it all)
 
 
