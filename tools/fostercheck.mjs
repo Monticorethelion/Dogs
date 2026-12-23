@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|grew] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|grew|keys] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -186,6 +186,24 @@ const parts = {
     });
     for (const [what, got, want] of r) ok(got === want, `grew: ${what} -> ${got}`);
     await p.done('grew');
+  },
+  async keys() { // by keyboard: Tab goes to every letter and every dog on the wall, also further down, and Enter opens it
+    const p = await open('alumni'), { page, ev } = p;
+    for (const [tab, n] of [['mail', 20], ['alumni', 9]]) {
+      await ev(([tab, n]) => {
+        const s = __game.state, m = s.mail[0], a = s.alumni[0]; document.activeElement.blur(); s.dogs.forEach(d => { d.readyForHome = false; });
+        s.mail = Array.from({ length: 20 }, (_, i) => ({ ...m, id: 'k' + i, title: 'Letter ' + i, at: __game.now() - i * 1000 })); s.alumni = Array.from({ length: 9 }, (_, i) => ({ ...a, dog: { ...a.dog, name: 'Dog ' + i } })); __game.go('foster', { tab }); __go(0.3, 2);
+      }, [tab, n]);
+      await page.waitForTimeout(500); const seen = new Set(), hidden = []; let last = '';
+      for (let i = 0; i < n + 25 && seen.size < n; i++) {
+        await page.keyboard.press('Tab'); await ev(() => __go(0.1)); await page.waitForTimeout(280);
+        const at = await ev(() => { const e = document.activeElement || {}, z = __game.ui.zones.find(z => z.id === e._id); return { name: e.textContent, id: e._id, row: /^row_/.test(e._id || ''), out: !!z && (z.y + 40 < 226 || z.y + 40 > __game.H - 116) }; });
+        if (at.row) { seen.add(at.id); last = at.name; if (at.out) hidden.push(at.name); }
+      }
+      ok(seen.size === n, `keys: Tab reaches ${seen.size} of ${n} in ${tab}, last "${last}"`); ok(!hidden.length, `keys: ${tab} scrolls along with the focus ${hidden.join(', ')}`);
+      if (tab === 'mail') { await page.keyboard.press('Enter'); await ev(() => __go(0.3, 2)); const got = await ev(() => { const S = __game.scene._S, m = __game.state.mail.find(m => m.read && m.id === S.mailId); return S.view + (m ? ' ' + m.title : ''); }); ok(got === 'letter ' + last.replace(/^Unread\. /, '').split(',')[0], `keys: Enter opens it -> ${got}`); }
+    }
+    await p.done('keys');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
