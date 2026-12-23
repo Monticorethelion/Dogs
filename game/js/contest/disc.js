@@ -244,7 +244,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     const extras = [`(${CATCH_BASE} + ${dist.toFixed(1)} m) x${mult}`];
     if (risk > 1) extras.push(`edge of reach x${risk.toFixed(2)}`);
     if (inZone) extras.push('zone x1.4'); if (ringed) extras.push('ring +10');
-    S.result = { title: `${kind} +${pts.toFixed(1)}`, sub: extras.join(' · '), color: '#2f7a45' };
+    S.result = { title: `${kind} +${pts.toFixed(1)}`, sub: extras.join(' · '), color: PAL.good };
     const above = (dy, str, c, sz) => () => { if (!stage) return; calloutW(stage.wHead(), dy, str, c, sz); };
     if (risk >= 1.2) setTimeout(above(90, 'Edge of reach!', '#c4762b', 24), 150);
     if (inZone) setTimeout(above(130, 'Bonus zone x1.4!', '#c4762b', 26), 250);
@@ -252,7 +252,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     S.phase = 'caught'; S.t = 0; S.excite = 1;
     // (stars and the points pop ride on the catch spot in the world; the full catch name lives on the result card)
     fxAt(stage.wMouth(), f => f.burst(0, 0, 'star', 14));
-    fxAt(stage.wHead, f => f.text(0, -50, `+${pts.toFixed(1)}`, '#2f7a45', 24));   // (rides above the dog's head)
+    fxAt(stage.wHead, f => f.text(0, -50, `+${pts.toFixed(1)}`, PAL.good, 24));   // (rides above the dog's head)
     audio.play('success'); setTimeout(() => audio.play('coin'), 220);
   }
 
@@ -395,8 +395,8 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
           const off = q.x > W - 20 || q.y < 170;
           const str = off ? `${dog.name}'s reach ${S.reachM} m ›` : `${dog.name}'s reach ${S.reachM} m`; ctx.save(); ctx.font = font(15, 800);
           const tw = ctx.measureText(str).width + 22, x = Math.max(16 + tw / 2, Math.min(W - 16 - tw / 2, q.x)), y = Math.max(170, Math.min(H - 262, q.y - 18));
-          panel(ctx, x - tw / 2, y - 14, tw, 28, { fill: 'rgba(241,250,233,0.95)', r: 14, shadow: false, border: '#2f7a45' });
-          text(ctx, str, x, y + 1, { size: 15, color: '#2f7a45' }); ctx.restore();
+          panel(ctx, x - tw / 2, y - 14, tw, 28, { fill: 'rgba(241,250,233,0.95)', r: 14, shadow: false, border: PAL.good });
+          text(ctx, str, x, y + 1, { size: 15, color: PAL.good }); ctx.restore();
         }
       }
       // bonus zone label on the grass
@@ -423,7 +423,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       }
       // aim preview: how far this swipe goes, on the landing ring
       if (S.aim && S.preview) {
-        const pv = S.preview, q = stage.groundPx(pv.x), c = pv.ok ? '#2f7a45' : PAL.coral;
+        const pv = S.preview, q = stage.groundPx(pv.x), c = pv.ok ? PAL.good : PAL.coral;
         if (!q.behind) text(ctx, `${pv.m.toFixed(0)} m`, clampX(q.x, 40), q.y - 28, { size: 19, color: c, stroke: { color: '#fff', width: 5 } });
       }
       // disc trail: a short warm ribbon that tapers and fades behind the flying disc (a smooth spline through the samples)
@@ -477,7 +477,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         const pg = ctx.createLinearGradient(30, 0, 230, 0); pg.addColorStop(0, PAL.sage); pg.addColorStop(0.6, PAL.butter); pg.addColorStop(1, PAL.coral);
         ctx.fillStyle = pg; roundRect(ctx, 33, my + 3, Math.max(20, 194 * p), 20, 10); ctx.fill();
         text(ctx, ok ? `Power ${Math.round(p * 100)}%` : 'Aim up-right', 130, my + 14, { size: 16 });
-        if (ok && S.preview) text(ctx, S.preview.ok ? `${dog.name} can get it!` : 'Too far!', 244, my + 14, { size: 16, align: 'left', color: S.preview.ok ? '#2f7a45' : PAL.coral, stroke: { color: '#fff', width: 4 } });
+        if (ok && S.preview) text(ctx, S.preview.ok ? `${dog.name} can get it!` : 'Too far!', 244, my + 14, { size: 16, align: 'left', color: S.preview.ok ? PAL.good : PAL.coral, stroke: { color: '#fff', width: 4 } });
       }
       { const q = stage.dogPx();
         if ((q.x < 6 || q.x > W - 6) && S.phase === 'flight') { // dog is sprinting in from off-screen
@@ -489,7 +489,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
 
       // HUD
       hud(ctx);
-      if (S.phase === 'ready' && !S.aim) hint(ctx, S.throwN === 0 ? `Swipe up & right. ${dog.name} can reach ~${S.reachM} m` : `${dog.name} can reach ~${S.reachM} m. Longer = more points!`, t);
+      if (S.phase === 'ready' && !S.aim) hint(ctx, S.throwN === 0 ? `Swipe up & right. ${dog.name} can reach ~${S.reachM} m` : `${dog.name} can reach ~${S.reachM} m. Go long!`, t);
       if (S.phase === 'return' || S.phase === 'fetch') hint(ctx, S.hurry ? `${dog.name} is hurrying back!` : `${dog.name} brings the disc back · tap to hurry`, t);
       if (S.phase === 'flight' && S.tapHintT > 0 && S.dg.leaps === 0) {
         // (low, by the thumb and under the dog; it pulses between two strong looks, never fading out)
@@ -596,7 +596,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       panel(ctx, x, y, cw, 84, { fill: s ? (s.pts ? '#f1fae9' : '#f6e9e2') : cur ? '#fff8e0' : 'rgba(255,246,234,0.75)', r: 16, border: cur ? PAL.terracotta : PAL.cocoa });
       text(ctx, `Throw ${i + 1}`, x + cw / 2, y + 18, { size: 14, color: PAL.cocoa });
       if (s) {
-        text(ctx, s.pts ? `${s.dist.toFixed(1)} m` : 'Miss', x + cw / 2, y + 44, { size: 22, color: s.pts ? '#2f7a45' : PAL.coral });
+        text(ctx, s.pts ? `${s.dist.toFixed(1)} m` : 'Miss', x + cw / 2, y + 44, { size: 22, color: s.pts ? PAL.good : PAL.coral });
         text(ctx, s.pts ? `${s.kind.replace('!', '')} · ${s.pts.toFixed(1)}` : 'no points', x + cw / 2, y + 68, { size: 12, color: PAL.cocoa, weight: 700, maxWidth: cw - 10 });
       } else text(ctx, cur ? 'Your turn' : '-', x + cw / 2, y + 50, { size: 18, color: cur ? PAL.terracotta : 'rgba(90,61,49,0.4)' });
     }

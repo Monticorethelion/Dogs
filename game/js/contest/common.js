@@ -209,7 +209,7 @@ export function settleContest(state, dog, type, cls, result, field, now) {
     const a = entrants[i], b = entrants[i + 1];
     if (Math.abs(a.result.score - b.result.score) < 0.05) {
       a.tie = b.tie = true;
-      a.tieNote = (a.result.tb ?? 0) !== (b.result.tb ?? 0) ? `tie-break: ${a.result.tbLabel || 'judges'} (${a.result.tb} v ${b.result.tb})` : "tie-break: judges' call";
+      a.tieNote = (a.result.tb ?? 0) !== (b.result.tb ?? 0) ? `tie: ${(a.result.tbLabel || 'judges').replace(/^(more|longer) /, '')} ${a.result.tb} v ${b.result.tb}` : "tie: judges' call";
     }
   }
   const place = entrants.findIndex(e => e.you) + 1;

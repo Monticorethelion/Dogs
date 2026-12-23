@@ -2031,7 +2031,7 @@ function drawHud(ctx, w) {
   icon(ctx, 'house', x1 + 2, y - 18, 16);
   text(ctx, `${fmtDist(Math.round(prog * w.routeM / 10) * 10)} of ${fmtDist(w.routeM)}`, x0, y + 30, { size: 16, align: 'left', color: PAL.cocoa });
   const n = curNeeds(w), mx = W - 210;
-  for (const [i, [ic, v, col]] of [['bolt', n.energy, PAL.butter], ['heart', n.fun, PAL.rose]].entries()) {
+  for (const [i, [ic, v, col]] of [['bolt', n.energy, PAL.butter], ['ball', n.fun, PAL.rose]].entries()) {
     const yy = y + 22, xx = mx + i * 96;
     icon(ctx, ic, xx, yy + 8, 18);
     ctx.fillStyle = 'rgba(90,61,49,0.18)'; roundRect(ctx, xx + 12, yy + 3, 64, 11, 5); ctx.fill();
@@ -2039,7 +2039,7 @@ function drawHud(ctx, w) {
     ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, xx + 12, yy + 3, 64, 11, 5); ctx.stroke();
   }
   const cy = 136, inFlight = w.trophies.filter(tr => !tr.hit).reduce((a, tr) => a + tr.n, 0);
-  [['sparkle', w.res.finds.length - inFlight, PAL.lilac], ['heart', w.res.friends.length, PAL.coral]].forEach(([ic, v, c], i) => {
+  [['sparkle', w.res.finds.length - inFlight, PAL.lilac], ['dog', w.res.friends.length, undefined]].forEach(([ic, v, c], i) => {
     const cx = CHIP_X() + i * 72, sc = i === 0 ? 1 + w.chipBump * 0.35 : 1;
     ctx.save(); ctx.translate(cx + 31, cy); ctx.scale(sc, sc); ctx.translate(-cx - 31, -cy);
     panel(ctx, cx, cy - 18, 62, 36, { fill: i === 0 && w.chipBump > 0 ? PAL.butter : 'rgba(255,255,255,0.9)', r: 18, shadow: false });

@@ -275,12 +275,12 @@ function drawSummary(ctx) {
   if (s.lost) { text(ctx, `${s.lost} find${s.lost === 1 ? '' : 's'} rolled away (tap faster!)`, cx + 34, y - 8, { size: 16, align: 'left', color: PAL.terracotta }); y += 42; }
   row('Friends met', friendsL);
   if (visited.length) row('Visited', visited);
-  if (s.nose) row(`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, '#3c7a46');
-  if (s.scooped || s.missed) row('Good citizen', s.missed ? `${s.scooped} scooped, ${s.missed} missed` : `${s.scooped} scooped!`, s.missed ? PAL.terracotta : '#3c7a46');
-  if (s.tags) row('Park chase', `${s.tags} tag${s.tags === 1 ? '' : 's'} with new pals`, '#3c7a46');
-  if (s.heel || s.dragged) row('Leash manners', [s.heel ? `${s.heel} good heel${s.heel === 1 ? '' : 's'}` : '', s.dragged ? `pulled ahead ${s.dragged}x` : ''].filter(Boolean).join(', '), s.dragged > s.heel ? PAL.terracotta : '#3c7a46');
+  if (s.nose) row(`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, PAL.good);
+  if (s.scooped || s.missed) row('Good citizen', s.missed ? `${s.scooped} scooped, ${s.missed} missed` : `${s.scooped} scooped!`, s.missed ? PAL.terracotta : PAL.good);
+  if (s.tags) row('Park chase', `${s.tags} tag${s.tags === 1 ? '' : 's'} with new pals`, PAL.good);
+  if (s.heel || s.dragged) row('Leash manners', [s.heel ? `${s.heel} good heel${s.heel === 1 ? '' : 's'}` : '', s.dragged ? `pulled ahead ${s.dragged}x` : ''].filter(Boolean).join(', '), s.dragged > s.heel ? PAL.terracotta : PAL.good);
   y += 6;
-  const deltas = [['Bond', 'heart', s.d.bond, PAL.coral], ['Fun', 'star', s.d.fun, PAL.butter], ['Energy', 'bolt', s.d.energy, '#f2c14e'], ['Thirst', 'drop', s.d.thirst, '#6cb7e6']];
+  const deltas = [['Bond', 'heart', s.d.bond, PAL.coral], ['Fun', 'ball', s.d.fun, undefined], ['Energy', 'bolt', s.d.energy, '#f2c14e'], ['Water', 'drop', s.d.thirst, '#6cb7e6']];
   if (s.d.clean < -4) deltas.push(['Clean', 'sparkle', s.d.clean, PAL.sky]);
   for (const [lab, ic, v, col] of deltas) {
     icon(ctx, ic, cx + 46, y, 22, col);
@@ -291,7 +291,7 @@ function drawSummary(ctx) {
     ctx.fillStyle = v >= 0 ? '#7fc28a' : PAL.coral; if (v >= 0) ctx.fillRect(mid, y - 7, len, 14); else ctx.fillRect(mid - len, y - 7, len, 14);
     ctx.fillStyle = PAL.cocoa; ctx.fillRect(mid - 1, y - 10, 2, 20);
     const r = Math.round(v);
-    text(ctx, (r > 0 ? '+' : '') + r, cx + cw - 34, y, { size: 19, align: 'right', color: v >= 0 ? '#3c7a46' : PAL.terracotta });
+    text(ctx, (r > 0 ? '+' : '') + r, cx + cw - 34, y, { size: 19, align: 'right', color: v >= 0 ? PAL.good : PAL.terracotta });
     y += 32 + squeeze;
   }
   // care alerts: never pretend everything is fine

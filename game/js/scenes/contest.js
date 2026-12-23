@@ -270,9 +270,9 @@ function drawHub(ctx) {
   const lw = Math.min(250, ctx.measureText(lbl).width);
   text(ctx, lbl, 24, 116, { size: 17, color: PAL.cocoa, align: 'left', maxWidth: 250 });
   for (let i = 0; i < ENTRIES_PER_DAY; i++) {
-    const x = 24 + lw + 22 + i * 30, on = i < left;
-    ctx.save(); ctx.globalAlpha = on ? 1 : 0.3; icon(ctx, 'bolt', x, 116, 24, on ? PAL.butter : '#bbb'); ctx.restore();
-    ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(90,61,49,0.4)'; ctx.beginPath(); ctx.arc(x, 116, 13, 0, 7); ctx.stroke();
+    const x = 24 + lw + 20 + i * 26, on = i < left; // (the same dots as on the dog cards; the bolt is Energy)
+    ctx.fillStyle = on ? PAL.butter : 'rgba(90,61,49,0.15)'; ctx.strokeStyle = on ? PAL.cocoa : 'rgba(90,61,49,0.4)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, 116, 9, 0, 7); ctx.fill(); ctx.stroke();
   }
   if (cur && !left) text(ctx, 'Back tomorrow!', 24 + lw + 22 + ENTRIES_PER_DAY * 30, 116, { size: 15, color: PAL.coral, align: 'left' });
 
@@ -360,7 +360,7 @@ function skillBar(ctx, type, v, x, y, w, t) {
   ctx.fillStyle = 'rgba(90,61,49,0.13)'; roundRect(ctx, bx, y - 5, bw, 10, 5); ctx.fill();
   if (v > 0) { ctx.fillStyle = C.color; roundRect(ctx, bx, y - 5, Math.max(10, bw * v / 100), 10, 5); ctx.fill(); }
   ctx.lineWidth = 1.5; ctx.strokeStyle = C.dark; roundRect(ctx, bx, y - 5, bw, 10, 5); ctx.stroke();
-  text(ctx, String(Math.round(v)), x + w - 12, y + 1, { size: 13, color: C.dark });
+  text(ctx, String(Math.round(v)), x + w - 12, y + 1, { size: 13, color: PAL.cocoa });
 }
 
 function recordStrip(ctx, dog, x, y, w, h) {
@@ -451,7 +451,7 @@ function vignette(ctx, type, x, y, w, h, t) {
     ctx.beginPath(); ctx.moveTo(mx - 9, my + 12); ctx.lineTo(mx - 5, my - 18); ctx.lineTo(mx + 5, my - 18); ctx.lineTo(mx + 9, my + 12); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#c9604a'; ctx.beginPath(); ctx.moveTo(mx - 7, my - 17); ctx.lineTo(mx, my - 26); ctx.lineTo(mx + 7, my - 17); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.save(); ctx.translate(mx, my - 18); ctx.rotate(t * 1.2);
-    for (let k = 0; k < 4; k++) { ctx.rotate(Math.PI / 2); ctx.fillStyle = '#fff6ea'; ctx.fillRect(-2.5, -24, 5, 22); ctx.strokeRect(-2.5, -24, 5, 22); }
+    for (let k = 0; k < 4; k++) { ctx.rotate(Math.PI / 2); ctx.fillStyle = PAL.cream; ctx.fillRect(-2.5, -24, 5, 22); ctx.strokeRect(-2.5, -24, 5, 22); }
     ctx.restore();
     blob(x + w * 0.85, y + h * 0.95, w * 0.75, h * 0.3, '#93cc72');
     // fence
@@ -459,7 +459,7 @@ function vignette(ctx, type, x, y, w, h, t) {
     ctx.beginPath(); ctx.moveTo(x, y + h * 0.76); ctx.lineTo(x + w, y + h * 0.73); ctx.moveTo(x, y + h * 0.82); ctx.lineTo(x + w, y + h * 0.79); ctx.stroke();
     for (let k = 0; k < 6; k++) { const fx = x + 8 + k * w / 5.5; ctx.beginPath(); ctx.moveTo(fx, y + h * 0.7); ctx.lineTo(fx, y + h * 0.87); ctx.stroke(); }
     ctx.fillStyle = '#86c265'; ctx.fillRect(x, y + h * 0.86, w, h);
-    for (let k = 0; k < 9; k++) { const dx = x + 8 + ((k * 37) % (w - 12)), dy = y + h * (0.9 + (k % 3) * 0.03); blob(dx, dy, 3, 3, k % 2 ? '#fff6ea' : '#ffd97a'); }
+    for (let k = 0; k < 9; k++) { const dx = x + 8 + ((k * 37) % (w - 12)), dy = y + h * (0.9 + (k % 3) * 0.03); blob(dx, dy, 3, 3, k % 2 ? PAL.cream : PAL.butter); }
     // the disc in a long arc with a dotted trail
     const u = (t * 0.35) % 1, arc = (q) => ({ px: x + 10 + q * (w - 20), py: y + h * 0.62 - Math.sin(q * Math.PI) * h * 0.42 });
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
@@ -483,7 +483,7 @@ function vignette(ctx, type, x, y, w, h, t) {
       const lx = x + w * (0.14 + i * 0.24), ly = y + 18 + Math.sin(i / 3 * Math.PI) * 9 + Math.sin(t * 1.5 + i) * 1.5;
       const gl = ctx.createRadialGradient(lx, ly + 8, 1, lx, ly + 8, 20); gl.addColorStop(0, 'rgba(255,220,150,0.5)'); gl.addColorStop(1, 'rgba(255,220,150,0)');
       ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(lx, ly + 8, 20, 0, 7); ctx.fill();
-      blob(lx, ly + 8, 8, 10, ['#ffd97a', '#f7b98b', '#f4a7b9', '#fff0c8'][i]);
+      blob(lx, ly + 8, 8, 10, [PAL.butter, PAL.peach, PAL.rose, '#fff0c8'][i]);
     }
     // curtains with folds
     for (const side of [0, 1]) {
@@ -512,10 +512,10 @@ function vignette(ctx, type, x, y, w, h, t) {
     ctx.fillStyle = '#f2c14e'; for (let k = 0; k < 4; k++) ctx.fillRect(tx + 8 + k * tw / 4.3, ty, tw * 0.07, th);
     ctx.fillStyle = '#2f3f66'; ctx.beginPath(); ctx.ellipse(tx + 5, ty + th / 2, 6, th / 2 - 2, 0, 0, 7); ctx.fill();
     // weave poles
-    for (let k = 0; k < 5; k++) { const px = x + w * 0.1 + k * 9, py = y + h * 0.9; ctx.fillStyle = k % 2 ? '#fff6ea' : PAL.coral; ctx.fillRect(px - 1.8, py - h * 0.3, 3.6, h * 0.3); }
+    for (let k = 0; k < 5; k++) { const px = x + w * 0.1 + k * 9, py = y + h * 0.9; ctx.fillStyle = k % 2 ? PAL.cream : PAL.coral; ctx.fillRect(px - 1.8, py - h * 0.3, 3.6, h * 0.3); }
     // hurdle
     const hx = x + w * 0.48, hy = y + h * 0.88;
-    ctx.fillStyle = '#fff6ea'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.5;
+    ctx.fillStyle = PAL.cream; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.5;
     ctx.fillRect(hx, hy - 30, 4, 30); ctx.fillRect(hx + 40, hy - 30, 4, 30);
     ctx.fillStyle = PAL.coral; ctx.fillRect(hx, hy - 20, 44, 5); ctx.strokeRect(hx, hy - 20, 44, 5);
   }
@@ -824,10 +824,9 @@ function drawResults(ctx) {
     text(ctx, ordinal(i + 1), 58, ry, { size: 16, color: i < 3 ? PAL.terracotta : PAL.cocoa });
     text(ctx, e.dog, 96, ry, { size: 17, align: 'left', maxWidth: 150 });
     if (e.sig) star(ctx, 84, ry - 9, 6, PAL.butter);
-    text(ctx, e.you ? 'you' : e.owner, 250, ry, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 110 });
-    text(ctx, e.result.label, W - 40, ry - (e.tie ? 6 : 0), { size: 16, align: 'right' });
-    if (e.tieNote) text(ctx, e.tieNote, W - 40, ry + 9, { size: 10, align: 'right', color: PAL.terracotta, weight: 700, maxWidth: 200 });
-    else if (e.tie) text(ctx, 'tied, lost tie-break', W - 40, ry + 9, { size: 10, align: 'right', color: PAL.cocoa, weight: 700 });
+    // a tie says how it was settled where the owner's name goes (a second line would run into the next row)
+    text(ctx, e.tieNote || (e.tie ? 'lost the tie' : e.you ? 'you' : e.owner), 250, ry, { size: 14, align: 'left', color: e.tieNote ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: e.tieNote ? 172 : 110, oneLine: !!e.tieNote });
+    text(ctx, e.result.label, W - 40, ry, { size: 16, align: 'right' });
   });
   y = prizeY;
   // prizes
@@ -856,7 +855,7 @@ function drawResults(ctx) {
       }
     }
     ctx.save(); ctx.translate(prog ? W / 2 : W - 40, y + (prog ? 58 : 29)); ctx.scale(promoK, promoK);
-    text(ctx, note, 0, 0, { size: sm.promoted ? 18 : 15, color: sm.promoted ? '#2f7a45' : sm.demoted || sm.warning ? PAL.coral : PAL.cocoa, align: prog ? 'center' : 'right', maxWidth: prog ? W - 80 : 205 });
+    text(ctx, note, 0, 0, { size: sm.promoted ? 18 : 15, color: sm.promoted ? PAL.good : sm.demoted || sm.warning ? PAL.coral : PAL.cocoa, align: prog ? 'center' : 'right', maxWidth: prog ? W - 80 : 205 });
     ctx.restore();
   }
   if (sm.gain && sm.gain.gain > 0) {
@@ -867,7 +866,7 @@ function drawResults(ctx) {
     ctx.fillStyle = 'rgba(90,61,49,0.13)'; roundRect(ctx, bx, y + ph - 28, bw, 12, 6); ctx.fill();
     ctx.fillStyle = CONTESTS[g.type].color; roundRect(ctx, bx, y + ph - 28, Math.max(12, bw * S.skillShown / 100), 12, 6); ctx.fill();
     ctx.lineWidth = 1.5; ctx.strokeStyle = CONTESTS[g.type].dark; roundRect(ctx, bx, y + ph - 28, bw, 12, 6); ctx.stroke();
-    text(ctx, `${Math.round(S.skillShown)} (+${g.gain.toFixed(1)})`, W - 40, y + ph - 22, { size: 13, color: '#2f7a45', align: 'right' });
+    text(ctx, `${Math.round(S.skillShown)} (+${g.gain.toFixed(1)})`, W - 40, y + ph - 22, { size: 13, color: PAL.good, align: 'right' });
   } else if (sm.detail) text(ctx, sm.detail, W / 2, y + ph - 22, { size: 13, color: PAL.cocoa, weight: 700, maxWidth: W - 70 });
   // buttons
   const left = entriesLeft(st(), now, selDog());
@@ -914,7 +913,7 @@ function drawPractice(ctx) {
     ctx.fillStyle = 'rgba(90,61,49,0.13)'; roundRect(ctx, bx, by, bw, 22, 11); ctx.fill();
     ctx.fillStyle = C.color; roundRect(ctx, bx, by, Math.max(22, bw * S.skillShown / 100), 22, 11); ctx.fill();
     ctx.lineWidth = 2.5; ctx.strokeStyle = C.dark; roundRect(ctx, bx, by, bw, 22, 11); ctx.stroke();
-    text(ctx, `+${gn.gain.toFixed(1)} skill`, W / 2, by + 52, { size: 24, color: '#2f7a45' });
+    text(ctx, `+${gn.gain.toFixed(1)} skill`, W / 2, by + 52, { size: 24, color: PAL.good });
     const fl = practiceFullLeft(dog, sm.type, now);
     text(ctx, gn.tapered ? `${dog.name} is getting tired of drills: gains are small until tomorrow.` : fl ? `${fl} more full-value practice${fl === 1 ? '' : 's'} today. Contests teach the most!` : 'That was the last full-value practice today.',
       W / 2, by + 92, { size: 14, color: gn.tapered ? PAL.coral : PAL.cocoa, maxWidth: W - 90 });
@@ -924,7 +923,7 @@ function drawPractice(ctx) {
   } else {
     const tr = sm.gain.tricks || [];
     text(ctx, tr.length ? 'Rehearsing sharpened:' : 'No trick gains this time.', W / 2, py + 112, { size: 18, color: C.dark });
-    text(ctx, tr.length ? tr.map(r => `${TRICKS[r.id].name} +${r.gain}`).join('  ·  ') : 'Train tricks at home to score higher at shows.', W / 2, py + 146, { size: 16, color: '#2f7a45', maxWidth: W - 90 });
+    text(ctx, tr.length ? tr.map(r => `${TRICKS[r.id].name} +${r.gain}`).join('  ·  ') : 'Train tricks at home to score higher at shows.', W / 2, py + 146, { size: 16, color: PAL.good, maxWidth: W - 90 });
   }
   const by = H - 90;
   ui.button(ctx, { id: 'practice_done', x: 24, y: by, w: 240, h: 62, label: 'Back to grounds', style: 'secondary', onTap: toHub });
@@ -937,7 +936,7 @@ function participationRibbon(ctx, x, y, s, t) {
   ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa;
   for (const sx of [-1, 1]) { ctx.fillStyle = PAL.lilac; ctx.beginPath(); ctx.moveTo(sx * 4, 4); ctx.lineTo(sx * 16, 44); ctx.lineTo(sx * 9, 38); ctx.lineTo(sx * 4, 46); ctx.lineTo(sx * -4, 8); ctx.closePath(); ctx.fill(); ctx.stroke(); }
   ctx.fillStyle = PAL.lilac; ctx.beginPath(); for (let i = 0; i <= 24; i++) { const a = i / 24 * Math.PI * 2, r = i % 2 ? 19 : 23; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r - 8); } ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#fff6ea'; ctx.beginPath(); ctx.arc(0, -8, 13, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = PAL.cream; ctx.beginPath(); ctx.arc(0, -8, 13, 0, 7); ctx.fill(); ctx.stroke();
   icon(ctx, 'heart', 0, -7, 15, PAL.coral);
   ctx.restore();
 }

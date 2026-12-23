@@ -46,7 +46,9 @@ function nameFill(str, d) {
 function treats() { return game.state.inventory.treat || 0; }
 function say(msg, short) { S.coach = short && compact() ? short : msg; S.coachT = 0; }
 // Short coaching line for a trick's lure (compact chip).
-function coaxShort(t, d) { return nameFill((LURE_TIPS[t.lure] || 'Coax with the treat').replace(/ around$/, ' around {name}') + '.', d); }
+// the words for luring with an empty hand, when there are no treats
+const byHand = str => treats() ? str : str.replace(/the treat/g, 'your hand').replace(/^Treat/, 'Hand');
+function coaxShort(t, d) { return nameFill(byHand((LURE_TIPS[t.lure] || 'Coax with the treat').replace(/ around$/, ' around {name}') + '.'), d); }
 function stageId(d) { return stageOf(d, game.now()).id; }
 
 function newAnim(x) { return { x, tx: x, facing: 1, pose: 'stand', poseT: 0, expr: 'happy', wag: 0.6, look: null, sqT: 9, tilt: 0, tiltT: 0, bubble: null, bubbleT: 0, motion: null, crouch: 0, flash: 0, perkT: 9, lean: 0, reach: 0, spinT: null, act: null, mix: null, clickT: 9, freezeT: null }; }
@@ -217,8 +219,8 @@ function startTeach(id) {
   setPose(t.start || 'stand'); S.a.sqT = 9;
   if (canCue(d, id)) { startCue(d); return; }
   const f = learnFactors(d, game.now());
-  let msg = nameFill(t.coax, d);
-  if (!treats()) msg = 'No treats left, so lure with your hand (slower). ' + msg;
+  let msg = nameFill(byHand(t.coax), d);
+  if (!treats()) msg = 'You have no treats, so use an empty hand (slower). ' + msg;
   else if (f.energy < 1) msg = nameFill('{name} is sleepy, so learning is slow. ', d) + msg;
   say(msg, (treats() ? '' : 'No treats: use your hand. ') + coaxShort(t, d));
 }
@@ -405,14 +407,14 @@ function updateTeach(dt, d) {
     if (!T.butterfly && !T.distracted && stageId(d) === 'puppy' && lure.down && lure.progress > 0.2 && a.pose === (t.start || 'stand') && !a.motion && Math.random() < dt * 0.5) { // (never mid-trick: not while it turns in a lured spin)
       const fromLeft = Math.random() < 0.5;
       T.butterfly = { x: fromLeft ? -20 : W + 20, y: g.head.y - 70, vx: fromLeft ? 150 : -150, t: 0 }; T.distracted = true;
-      say(nameFill('Ooh, a butterfly! Puppies get distracted. Keep the treat close to win {him} back.', d));
+      say(nameFill(byHand('Ooh, a butterfly! Puppies get distracted. Keep the treat close to win {him} back.'), d));
       play('yip');
     }
     if (T.butterfly) {
       const b = T.butterfly; b.t += dt; b.x += b.vx * dt; b.y += Math.sin(b.t * 5) * 40 * dt;
       a.look = { x: b.x, y: b.y }; a.expr = 'curious'; a.wag = 0.9;
       lure.progress = Math.max(0, lure.progress - dt * 0.45);
-      if (b.x < -40 || b.x > W + 40) { T.butterfly = null; say(nameFill(t.coax, d), coaxShort(t, d)); }
+      if (b.x < -40 || b.x > W + 40) { T.butterfly = null; say(nameFill(byHand(t.coax), d), coaxShort(t, d)); }
       return;
     }
     const f = learnFactors(d, game.now());
@@ -1027,7 +1029,7 @@ function dogPicker(ctx, d, y) {
   const w = Math.min(160, (W - 32 - gap * (n - 1)) / n); let x = (W - (n * w + (n - 1) * gap)) / 2;
   dogs.forEach((dd, i) => {
     const sel = dd.id === d.id;
-    ui.button(ctx, { id: 'dog_' + i, x, y, w, h: 48, label: dd.name, style: sel ? 'primary' : 'secondary', color: sel ? PAL.butter : undefined, size: 20,
+    ui.button(ctx, { id: 'dog_' + i, x, y, w, h: 48, label: dd.name, on: sel, style: sel ? 'primary' : 'secondary', color: sel ? PAL.butter : undefined, size: 20,
       onTap: () => { if (sel) return; S.dogId = dd.id; game.state.activeDogId = dd.id; trainingDay(dd, game.now()); dd.tricks ??= {}; dd.signs ??= {}; toList(); play('yip'); game.save(); } });
     x += w + gap;
   });
@@ -1081,7 +1083,8 @@ function trickCard(ctx, d, id, x, y, w, h) {
   ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(x + 20, gy, 14, 0, 7); ctx.fill();
   if (lock) drawLock(ctx, x + 20, gy + 1);
   else signGlyph(ctx, d, id, x + 20, gy, 10, { width: 3, color: PAL.terracotta });
-  text(ctx, t.name, x + 40, gy, { size: 15, align: 'left', maxWidth: w - 44 });
+  ctx.globalAlpha = 1; // (the name stays readable on a locked card)
+  text(ctx, t.name, x + 38, gy, { color: lock || resting ? '#6d5a4e' : PAL.ink, size: 15, align: 'left', maxWidth: w - 42, oneLine: ui.prefs.textSize === 'large' || !t.name.includes(' ') });
   ctx.restore();
   if (lock) {
     text(ctx, lock.short, x + w / 2, y + dy + h - 22, { size: 12, color: PAL.terracotta, maxWidth: w - 12, weight: 800, oneLine: true });
@@ -1146,7 +1149,7 @@ function drawTeach(ctx, d) {
   const T = S.T, t = TRICKS[T.id], L = layout();
   // top: title + mastery
   const m = T.meter;
-  topBar(ctx, t.name, `${masteryLabel(d.tricks[T.id] || 0)} · ${d.name} · reps ${T.reps}`, d);
+  topBar(ctx, t.name, `${masteryLabel(d.tricks[T.id] || 0)} · ${d.name}${T.reps ? ` · done ${T.reps}x` : ''}`, d);
   panel(ctx, W - 186, 16, 170, 54, { fill: 'rgba(255,250,240,0.94)', r: 16, shadow: false, border: 'rgba(90,61,49,0.5)' });
   text(ctx, `Mastery ${Math.round(m)}%`, W - 101, 32, { size: 15, color: PAL.cocoa });
   meter(ctx, W - 176, 46, 150, 14, m, { glow: true });
@@ -1199,7 +1202,7 @@ function drawTeach(ctx, d) {
   } else if (T.phase === 'cue') {
     chip(ctx, 16, by + 22, T.cue.fired ? 'It clicked!' : S.trail.down ? `${d.name} is watching your finger` : `${d.name} is watching you`, { ic: 'star', size: 16, fill: T.cue.fired ? PAL.butter : 'rgba(255,250,240,0.95)' });
     if (!T.cue.fired && !S.trail.down) ui.button(ctx, { id: 'cue_coax', x: W - 196, y: by + 12, w: 180, h: 56, label: 'Coax instead', icon: 'bone', style: 'secondary', size: 18,
-      onTap: () => { T.phase = 'lure'; T.lure = newLure(); T.cue = null; say(nameFill(t.coax, d), coaxShort(t, d)); } });
+      onTap: () => { T.phase = 'lure'; T.lure = newLure(); T.cue = null; say(nameFill(byHand(t.coax), d), coaxShort(t, d)); } });
   } else if (T.phase === 'reward') {
     const pulse = 1 + Math.sin(game.time * 6) * 0.03;
     ctx.save(); ctx.translate(W / 2, by + 40); ctx.scale(pulse, pulse); ctx.translate(-W / 2, -by - 40);

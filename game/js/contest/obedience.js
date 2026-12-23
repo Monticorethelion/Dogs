@@ -291,7 +291,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       f.pts += add; f.log.push({ id, add });
       S.pose = res.pose || TRICKS[id].pose; S.expression = 'excited'; S.applause = Math.min(1, S.applause + 0.4);
       S.judgeLine = fresh ? `${TRICKS[id].name}! Bravo!` : `${TRICKS[id].name} again!`;
-      { const q = dogFx(), q2 = dogFx(-H * 0.06); S.fx.burst(q.x, q.y, 'star', fresh ? 10 : 4); S.fx.text(q2.x, q2.y, `+${add}`, '#2f7a45', 30); }
+      { const q = dogFx(), q2 = dogFx(-H * 0.06); S.fx.burst(q.x, q.y, 'star', fresh ? 10 : 4); S.fx.text(q2.x, q2.y, `+${add}`, PAL.good, 30); }
       audio.play(fresh ? 'success' : 'pop');
     } else {
       f.log.push({ id, add: 0 }); S.pose = res.pose || 'stand'; S.expression = 'curious';
@@ -456,7 +456,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     const k = Math.min(1, S.card.t * 6), e = 1 - Math.pow(1 - k, 2), cy = cy0 - 16 * e, sc = 0.7 + 0.3 * e;
     ctx.save(); ctx.globalAlpha = e; ctx.translate(cx, cy); ctx.rotate(-0.08); ctx.scale(sc, sc);
     panel(ctx, -44, -36, 88, 72, { fill: '#fff', r: 10 });
-    text(ctx, S.card.pts.toFixed(1), 0, 2, { size: 34, color: S.card.pts >= 8 ? '#2f7a45' : S.card.pts >= 5 ? PAL.terracotta : '#8f6a5a' });
+    text(ctx, S.card.pts.toFixed(1), 0, 2, { size: 34, color: S.card.pts >= 8 ? PAL.good : S.card.pts >= 5 ? PAL.terracotta : '#8f6a5a' });
     ctx.restore();
   }
   // wobble in a Stay: little shake marks either side of the dog and a "!" by its head
@@ -508,7 +508,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
         ctx.lineWidth = 16; ctx.strokeStyle = 'rgba(122,98,168,0.15)'; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
         ctx.strokeStyle = PAL.sage; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + u * Math.PI * 2); ctx.stroke();
         if (S.hold) { ctx.fillStyle = 'rgba(122,98,168,0.25)'; ctx.beginPath(); ctx.arc(S.hold.x, S.hold.y, 34 + Math.sin(t * 6) * 3, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(122,98,168,0.5)'; ctx.lineWidth = 2; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.arc(S.hold.x, S.hold.y, 22, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
-        ctx.font = DISPLAY_FONT(44); ctx.fillStyle = S.hold ? '#2f7a45' : 'rgba(90,61,49,0.35)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.font = DISPLAY_FONT(44); ctx.fillStyle = S.hold ? PAL.good : 'rgba(90,61,49,0.35)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(S.hold ? Math.max(0, it.secs - S.hold.t).toFixed(1) : 'Hold', cx, cy);
         if (S.hold && S.hold.wobbled) text(ctx, S.hold.wobbled > 1 ? `${S.hold.wobbled} wobbles: keep still!` : 'A wobble! Keep still...', cx, cy + R + 30, { size: 17, color: PAL.coral });
         else if (!S.hold) text(ctx, `${dog.name}'s steadiness: ${['shaky', 'wobbly', 'steady', 'rock solid'][Math.min(3, Math.floor(steadiness() * 4))]}`, cx, cy + R + 30, { size: 16, color: 'rgba(90,61,49,0.6)' });
@@ -523,7 +523,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
           ctx.fillStyle = S.step === 0 ? C.dark : 'rgba(122,98,168,0.4)'; ctx.textAlign = 'left'; ctx.fillText(names[0], x0, y + 44);
           ctx.fillStyle = S.step === 1 ? C.dark : 'rgba(122,98,168,0.4)'; ctx.fillText(names[1], x0 + w0 + gap, y + 44);
           text(ctx, '→', x0 + w0 + gap / 2, y + 44, { size: 24, color: PAL.cocoa });
-          if (S.part[0]) text(ctx, S.part[0].ok ? '✓' : '×', x0 + w0 / 2, y + 16, { size: 18, color: S.part[0].ok ? '#2f7a45' : PAL.coral });
+          if (S.part[0]) text(ctx, S.part[0].ok ? '✓' : '×', x0 + w0 / 2, y + 16, { size: 18, color: S.part[0].ok ? PAL.good : PAL.coral });
           text(ctx, `Chain, cue ${S.step + 1} of 2` + (showLabel ? ' · ' + gestureLabel(tr.gesture) : ''), W / 2, y + 78, { size: 18, color: PAL.cocoa });
         } else {
           ctx.fillStyle = C.dark; ctx.fillText(tr.name, W / 2, y + 44);
@@ -555,7 +555,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
         if (cy + chH > y + h - 80) return;
         const done = f && f.seen[id];
         panel(ctx, cx, cy, cw, chH, { fill: done ? '#eaf6e4' : '#fff', r: 16, shadow: false, border: done ? '#5fae6e' : 'rgba(122,98,168,0.5)' });
-        text(ctx, (done ? '✓ ' : '') + TRICKS[id].name, cx + cw / 2, cy + (showLabel ? 15 : 16), { size: 15, color: done ? '#2f7a45' : PAL.ink, maxWidth: cw - 12 });
+        text(ctx, (done ? '✓ ' : '') + TRICKS[id].name, cx + cw / 2, cy + (showLabel ? 15 : 16), { size: 15, color: done ? PAL.good : PAL.ink, maxWidth: cw - 12 });
         if (showLabel) text(ctx, gestureLabel(TRICKS[id].gesture), cx + cw / 2, cy + 33, { size: 11, color: PAL.cocoa, maxWidth: cw - 12 });
         lastY = cy + chH;
       });
@@ -564,7 +564,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
         ctx.strokeStyle = `rgba(122,98,168,${0.5 * (1 - pulse)})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(W / 2, my, 20 + pulse * 40, 0, 7); ctx.stroke();
         text(ctx, 'Draw cues here, as fast as you like!', W / 2, my, { size: 17, color: 'rgba(90,61,49,0.5)' });
       }
-      text(ctx, `+${f ? f.pts : 0} bonus`, x + 40, y + h - 62, { size: 20, color: '#2f7a45', align: 'left' });
+      text(ctx, `+${f ? f.pts : 0} bonus`, x + 40, y + h - 62, { size: 20, color: PAL.good, align: 'left' });
       text(ctx, `${left.toFixed(1)} s`, x + w - 40, y + h - 62, { size: 20, color: left < 3 ? PAL.coral : PAL.cocoa, align: 'right' });
       const u = left / FREE_SECS, bx = x + 30, bw = w - 60, by = y + h - 40;
       ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, bx, by, bw, 16, 8); ctx.fill();
@@ -572,7 +572,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, bx, by, bw, 16, 8); ctx.stroke();
     } else if (S.phase === 'perform') {
       const m = S.marks[S.marks.length - 1];
-      ctx.font = DISPLAY_FONT(40); ctx.fillStyle = m.ok ? '#2f7a45' : PAL.terracotta; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = DISPLAY_FONT(40); ctx.fillStyle = m.ok ? PAL.good : PAL.terracotta; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(`+${m.pts.toFixed(1)}`, W / 2, y + h / 2 - 10);
       text(ctx, m.ok ? `${m.name} done!` : 'Keep practising at home', W / 2, y + h / 2 + 34, { size: 20, color: PAL.cocoa });
     } else if (S.phase === 'intro') {

@@ -92,7 +92,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     const a = Math.abs(dt);
     b.res = a <= perfect ? 'perfect' : 'good';
     S.combo++; S.best = Math.max(S.best, S.combo);
-    if (b.res === 'perfect') { S.perfects++; S.boost = Math.min(0.12, S.boost + 0.04); pop('Perfect!', '#2f7a45'); audio.play('sparkle'); }
+    if (b.res === 'perfect') { S.perfects++; S.boost = Math.min(0.12, S.boost + 0.04); pop('Perfect!', PAL.good); audio.play('sparkle'); }
     else { S.goods++; S.boost = Math.min(0.12, S.boost + 0.015); pop('Good', PAL.terracotta); audio.play('pop'); }
     S.fx.burst(S.dogX, gY() - 60, 'star', b.res === 'perfect' ? 8 : 4);
     if (b.o.type === 'hurdle') { S.jump = { x0: S.dogX, x1: S.dogX + 190, h: 40 }; audio.play('yip'); }
@@ -138,7 +138,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       S.callout = { str: f.auto ? `${dog.name} guessed wrong: off course!` : 'Wrong course!', t: 0, c: PAL.coral };
       audio.play('fail');
       if (f.decoy === 'hurdle') S.jump = { x0: o.x + decoyDX(f) - 105, x1: o.x + decoyDX(f) + 85, h: 40 };
-    } else if (f.auto) pop(`${dog.name} found the line`, '#2f7a45');
+    } else if (f.auto) pop(`${dog.name} found the line`, PAL.good);
   }
 
   // ---- where the dog is on the obstacles (world units) ----
@@ -268,7 +268,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
         const k = Math.min(1, S.callout.t * 6), a = Math.min(1, (1.6 - S.callout.t) * 4);
         ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, laneY() - 26); ctx.scale(0.7 + 0.3 * k, 0.7 + 0.3 * k);
         panel(ctx, -170, -22, 340, 44, { fill: '#fff1ec', border: PAL.coral, r: 22, shadow: false });
-        text(ctx, S.callout.str + '  +5 s', 0, 1, { size: 21, color: '#c4513a' });
+        text(ctx, S.callout.str + '  +5 s', 0, 1, { size: 21, color: '#a83e2a' });
         ctx.restore();
       }
       const midY = MAP_Y + MAP_H + 150;
@@ -313,7 +313,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     const pulse = locked ? 0 : Math.sin(t * 8) * 0.04;
     ctx.save(); ctx.translate(cx, cy); ctx.scale(1 + pulse, 1 + pulse);
     panel(ctx, -230, -34, 460, 68, { fill: 'rgba(255,250,240,0.96)', r: 22, border: '#3f7fa6', shadow: false });
-    text(ctx, `Fork! Next is #${o.i + 1}`, 0, -16, { size: 18, color: '#3f7fa6' });
+    text(ctx, `Fork! Next is #${o.i + 1}`, 0, -16, { size: 18, color: '#2b6489' });
     const pick = f.taken || f.pick;
     const chip = (x, dir, lbl) => {
       const on = pick === dir;
@@ -322,7 +322,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     };
     chip(-110, 'far', farLbl); chip(110, 'near', nearLbl);
     ctx.restore();
-    if (!locked && !f.pick) text(ctx, 'Swipe up or down to steer!', cx, cy + 50, { size: 15, color: '#3f7fa6', stroke: { color: '#fff', width: 4 } });
+    if (!locked && !f.pick) text(ctx, 'Swipe up or down to steer!', cx, cy + 50, { size: 15, color: '#2b6489', stroke: { color: '#fff', width: 4 } });
   }
 
   function hud(ctx) {
@@ -331,8 +331,8 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     text(ctx, practice ? `${C.classes[cls]} · practice` : C.classes[cls], 82, 76, { size: 17, color: PAL.cocoa, align: 'left', maxWidth: 200 });
     text(ctx, `${S.time.toFixed(1)}s`, 330, 46, { size: 32, color: PAL.ink });
     text(ctx, 'time', 330, 77, { size: 14, color: PAL.cocoa });
-    text(ctx, String(S.faults), W - 66, 46, { size: 32, color: S.faults ? PAL.coral : '#2f7a45' });
-    text(ctx, 'faults', W - 66, 77, { size: 14, color: PAL.cocoa });
+    text(ctx, String(S.faults), W - 66, 46, { size: 32, color: S.faults ? '#a83e2a' : PAL.good });
+    text(ctx, S.faults === 1 ? 'fault' : 'faults', W - 66, 77, { size: 14, color: PAL.cocoa });
   }
 
   // Compact top-down course strip: the winding route, numbered obstacles (ring = obstacle type),
@@ -346,7 +346,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     ctx.fillStyle = 'rgba(255,255,255,0.13)'; for (let x = fx; x < fx + fw; x += 36) ctx.fillRect(x, fy, 18, fh);
     ctx.restore();
     ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, fx, fy, fw, fh, 14); ctx.stroke();
-    ctx.font = DISPLAY_FONT(17); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Course', mx + 14, my + 16);
+    ctx.font = DISPLAY_FONT(17); ctx.fillStyle = PAL.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('Course', mx + 14, my + 16);
     const nx = obs.findIndex(o => !o.done);
     text(ctx, nx >= 0 ? `Next: ${nx + 1} ${OB_NAME[obs[nx].type]}${obs[nx].fork && !obs[nx].fork.taken ? ' (fork!)' : ''}` : 'Home stretch!', mx + mw - 14, my + 16, { size: 14, color: PAL.cocoa, align: 'right' });
     const pt = (u) => ({ x: fx + fw * (0.06 + 0.88 * u), y: fy + fh * (0.5 - 0.27 * Math.sin(u * Math.PI * 3)) });
@@ -440,12 +440,12 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       text(ctx, j.str, 0, 0, { size: 26, color: j.c, stroke: { color: '#fff', width: 6 } });
       ctx.restore();
     }
-    if (S.combo >= 2) text(ctx, `${S.combo} in a row!`, W - 100, ty - 48, { size: 18, color: '#2f7a45' });
+    if (S.combo >= 2) text(ctx, `${S.combo} in a row!`, W - 100, ty - 48, { size: 18, color: PAL.good });
     const lgY = ty + 64;
     if (lgY + 20 < H) {
       text(ctx, 'Tap on the ring for jumps, weaves & seesaw', W / 2, lgY, { size: 18, color: PAL.cocoa });
-      text(ctx, obs.some(o => o.fork) ? 'Swipe right for tunnels · up/down at forks' : 'Swipe right for tunnels', W / 2, lgY + 28, { size: 18, color: '#6f8fc9' });
-      if (lgY + 64 < H) text(ctx, `Agility skill ${Math.round(skill)} · practise to run faster`, W / 2, lgY + 58, { size: 14, color: 'rgba(90,61,49,0.6)' });
+      text(ctx, obs.some(o => o.fork) ? 'Swipe right for tunnels · up/down at forks' : 'Swipe right for tunnels', W / 2, lgY + 28, { size: 18, color: '#2b4a80' });
+      if (lgY + 64 < H) text(ctx, `Agility skill ${Math.round(skill)} · practise to run faster`, W / 2, lgY + 58, { size: 14, color: PAL.cocoa });
     }
   }
   return ev;

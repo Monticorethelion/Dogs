@@ -1427,7 +1427,7 @@ export const home = {
         ctx.fillStyle = this.mode === 'bath' ? '#8fd0f2' : PAL.coral; roundRect(ctx, 30, y0 + h - 34, Math.max(10, (W - 230) * pg), 10, 5); ctx.fill();
       }
       if (rinseBtn) ui.button(ctx, { id: 'rinse', x: W - 300, y: y0 + 18, w: 120, h: h - 36, label: 'Rinse', color: '#8fd0f2', onTap: () => this.ctrl.rinse() });
-      ui.button(ctx, { id: 'done', x: W - 168, y: y0 + 18, w: 140, h: h - 36, label: this.mode === 'bath' && c && !['out', 'sparkle', 'towel'].includes(c.phase) ? 'Stop' : 'Done', style: 'primary', onTap: () => this.setMode('room') });
+      ui.button(ctx, { id: 'done', x: W - 168, y: y0 + 18, w: 140, h: h - 36, label: c && (this.mode === 'bath' ? !['out', 'sparkle', 'towel'].includes(c.phase) : this.mode === 'brush' && !c.done) ? 'Stop' : 'Done', style: 'primary', onTap: () => this.setMode('room') });
       return;
     }
     const acts = [
@@ -1586,7 +1586,7 @@ export const home = {
 };
 
 function badge(ctx, x, y, n) {
-  ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill();
+  ctx.fillStyle = PAL.cocoa; ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill(); // (how many are left: a count, not an alert)
   ctx.lineWidth = 2; ctx.strokeStyle = PAL.white; ctx.stroke();
   text(ctx, String(n), x, y + 1, { size: 13, color: PAL.white });
 }

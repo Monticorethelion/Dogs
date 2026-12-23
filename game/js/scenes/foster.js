@@ -248,7 +248,7 @@ export const foster = {
       ui.button(ctx, { on: sel, name: badge[tb.id] ? `${tb.label}, ${badge[tb.id]} waiting` : undefined, id: 'tab_' + tb.id, x: x + 3, y, w: tw - 6, h: 42, label: tb.label, size: 17, style: sel ? 'primary' : 'secondary', color: sel ? PAL.coral : PAL.cream,
         onTap: () => { S.tab = tb.id; S.viewT = 0; sfx('tap'); } });
       const n = badge[tb.id];
-      if (n) { ctx.fillStyle = tb.id === 'dogs' ? PAL.sage : PAL.terracotta; ctx.beginPath(); ctx.arc(x + tw - 10, y + 2, 12, 0, 7); ctx.fill(); ctx.strokeStyle = PAL.white; ctx.lineWidth = 2.5; ctx.stroke();
+      if (n) { ctx.fillStyle = tb.id === 'dogs' ? PAL.good : PAL.badge; ctx.beginPath(); ctx.arc(x + tw - 10, y + 2, 12, 0, 7); ctx.fill(); ctx.strokeStyle = PAL.white; ctx.lineWidth = 2.5; ctx.stroke();
         text(ctx, String(n), x + tw - 10, y + 3, { size: 14, color: PAL.white }); }
     });
   },

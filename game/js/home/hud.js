@@ -29,7 +29,7 @@ export function drawPortrait(ctx, dog, cx, cy, r, { active = false, t = 0, now }
   const n = dog.needs;
   if (Math.min(n.hunger, n.thirst, n.clean, n.energy, n.fun) < 25) {
     const ax = cx + r * 0.72, ay = cy - r * 0.72, pulse = 1 + 0.12 * Math.sin(t * 6);
-    ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(ax, ay, 9 * pulse, 0, 7); ctx.fill();
+    ctx.fillStyle = PAL.badge; ctx.beginPath(); ctx.arc(ax, ay, 9 * pulse, 0, 7); ctx.fill();
     ctx.lineWidth = 2; ctx.strokeStyle = PAL.white; ctx.stroke();
     text(ctx, '!', ax, ay + 1, { size: 14, color: PAL.white });
   }
@@ -55,12 +55,12 @@ export function drawHud(ctx, scene) {
   const nw = ctx.measureText(dog.name).width;
   text(ctx, dog.name, nameX, 38, { size: ns, align: 'left', color: PAL.ink, weight: 900 });
   const adopted = dog.status === 'adopted';
-  const tag = adopted ? 'Adopted' : 'Foster';
+  const tag = adopted ? 'Family' : 'Foster'; // (words and colours as in the Foster Centre)
   ctx.font = font(15, 900); const tw = ctx.measureText(tag).width + 22 + (adopted ? 10 : 0);
   const tx = nameX + nw + 10;
-  ctx.fillStyle = adopted ? PAL.sage : PAL.rose; roundRect(ctx, tx, 26, tw, 25, 12.5); ctx.fill();
+  ctx.fillStyle = adopted ? PAL.rose : PAL.mint; roundRect(ctx, tx, 26, tw, 25, 12.5); ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
-  if (adopted) icon(ctx, 'heart', tx + 13, 38.5, 12, PAL.white);
+  if (adopted) icon(ctx, 'heart', tx + 13, 38.5, 12, PAL.coral);
   text(ctx, tag, tx + tw / 2 + (adopted ? 5 : 0), 39.5, { size: 15, color: PAL.ink });
   const sex = dog.sex === 'girl' ? '♀' : '♂';
   const sub = `${sex} ${ageLabel(dog, now)} · ${stageOf(dog, now).label}` + (dog.hiding ? ' · hiding' : '');
@@ -169,7 +169,7 @@ function rewardState(scene, dog, bars, t) {
   hf.ticks = hf.ticks.filter(tk => tk.t < 1.8);
   return hf;
 }
-const shadeDark = c => ({ '#e8b25a': '#b07a1e', '#6cb7e6': '#2f7fb8', '#8fd0f2': '#2f8fc0', '#ffd34d': '#b8900a', '#a6cf5a': '#5d9426', '#f27a96': '#d2456a' }[c] || PAL.terracotta);
+const shadeDark = c => ({ '#e8b25a': '#825610', '#6cb7e6': '#1f5f8e', '#8fd0f2': '#22678c', '#ffd34d': '#785c00', '#a6cf5a': '#436e17', '#f27a96': '#a82f4f' }[c] || PAL.terracotta);
 
 // ---- action icons (drawn on top of ui.button) ----
 export function actionIcon(ctx, name, x, y, s = 1, t = 0) {

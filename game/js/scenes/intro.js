@@ -312,7 +312,7 @@ export const intro = {
     panel(ctx, 50, y, W - 100, 70, { fill: PAL.white, r: 20 });
     const caret = Math.floor(S.t * 2) % 2 === 0;
     if (value) text(ctx, value + (caret ? '|' : ' '), W / 2, y + 37, { size: 34, color: PAL.ink });
-    else text(ctx, placeholder + (caret ? '|' : ''), W / 2, y + 37, { size: 26, color: 'rgba(90,61,49,0.4)' });
+    else text(ctx, placeholder + (caret ? '|' : ''), W / 2, y + 37, { size: 26, color: 'rgba(90,61,49,0.75)' });
   },
 
   drawNameEntry(ctx, prompt, field, sugg, { placeholder = 'Type your name', done = "That's me!" } = {}) {
