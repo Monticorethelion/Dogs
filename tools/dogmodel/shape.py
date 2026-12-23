@@ -54,7 +54,7 @@ BREEDS = {
     'dachshund': {
         'adult': dict(H=.245, HL=.900, headY=1.290, headZ=1.030, skW=.232, skH=.196, dome=.55, mL=.430, mW0=.122, mW1=.082, mD=.104, stop=.8, brow=.044, eyeSlant=-.08, eyeR=.062, noseS=.84, mTop=-.020, eyeX=.112,
                       BL=1.92, legZ=.62, neck0=.225, neck1=.165, neckF=.92, napeY=.46, withers=.14, bend=.44, crest=.012, dip=.040, chestW=.250, brisket=.265, breast=1.7, elbow=.345, loinW=.190, loinD=.215, tuck=.430, rumpW=.205, rumpD=.215, croup=.14, hockY=.170, hockZ=.030, kneeF=.030, thigh=1.12, stance=.165, stanceH=.165,
-                      legF=1.95, legH=1.85, paw=1.62, ear='flop', earTaper=.16, earL=.41, earW=.32, earX=.158, earY=.080, earZ=-.075, earWide=.62, earPath=[(-.100, -.060, .0), (-.016, -.020, .000), (.030, -.052, .004), (.052, -.130, .010), (.054, -.240, .014), (.040, -.340, .016)], tail='otter', tailL=.98, tailR0=.070, tailR1=.020, tailFluff=.0, tailY=.0, tailRise=.05, butt=1.15),
+                      legF=1.95, legH=1.85, paw=1.62, ear='flop', earTaper=.16, earL=.56, earW=.34, earX=.158, earY=.080, earZ=-.050, earWide=.62, earPath=[(-.100, -.060, .0), (-.016, -.020, .000), (.032, -.052, .004), (.056, -.140, .012), (.060, -.300, .024), (.044, -.480, .036)], tail='otter', tailL=.98, tailR0=.070, tailR1=.020, tailFluff=.0, tailY=.0, tailRise=.05, butt=1.15),
         'puppy': dict(HL=.93, BL=1.46, headY=1.190, headZ=.750, legZ=.76, brisket=.300, elbow=.355, tuck=.450, loinD=.180, rumpD=.175, hockY=.180, chestW=.250, loinW=.215, rumpW=.212, neck0=.190, neck1=.158, stance=.160, stanceH=.155, legF=2.0, legH=1.9, paw=1.80),
     },
     # a poodle in a simple lamb trim: woolly all over, a round topknot, a pompom at the end of the tail
@@ -72,7 +72,7 @@ BREEDS = {
     'pug': {
         'adult': dict(H=.29, HL=.790, headY=1.045, headZ=.575, skW=.320, skH=.262, skL=.28, dome=.55, mL=.070, mW0=.166, mW1=.146, mD=.128, mTop=-.020, stop=1.25, brow=.050, lip=1.25, eyeX=.158, eyeY=.006, eyeZ=.170, eyeR=.084, eyeOpen=1.04, eyeSlant=-.10, noseS=.92, jawW=1.08, jawL=1.05, cheek=1.15, browY=.115,
                       BL=.95, neck0=.225, neck1=.182, neckF=.96, napeY=.36, withers=.09, bend=.22, crest=.014, chestW=.262, brisket=.370, elbow=.420, loinW=.215, loinD=.195, tuck=.470, rumpW=.212, rumpD=.165, croup=.07, thigh=1.06, stance=.158, stanceH=.140, hockY=.215,
-                      legF=1.75, legH=1.66, paw=1.24, wrinkle=1., ear='fold', earL=.31, earW=.29, earX=.226, earY=.150, earZ=-.030, earOut=1.0, earBack=-.05, earFace=1.1, earThick=.038, earFold=.30, earFoldW=.30, earFoldA=2.35, tail='sickle', tailL=.74, tailR0=.046, tailR1=.034, tailFluff=.35, tailY=.060, dip=.034, legZ=.85),
+                      legF=1.75, legH=1.66, paw=1.24, wrinkle=1., ear='fold', earL=.31, earW=.29, earX=.226, earY=.150, earZ=-.030, earOut=1.0, earBack=-.05, earFace=1.1, earThick=.038, earFold=.30, earFoldW=.30, earFoldA=2.35, tail='sickle', tailL=.68, tailR0=.046, tailR1=.034, tailFluff=.35, tailY=.060, dip=.034, legZ=.85),
         'puppy': dict(HL=.99, mL=.050, mD=.125, mTop=-.040, eyeX=.150, eyeY=-.012, BL=.84, headZ=.545, legF=1.75, legH=1.60, chestW=.245, loinW=.205, rumpW=.200, elbow=.355, brisket=.330, tuck=.470, hockY=.200, legZ=.85, headY=1.03),
     },
     # the sheepdog: long coat, deep ruff, feathered legs, a low plume of a tail

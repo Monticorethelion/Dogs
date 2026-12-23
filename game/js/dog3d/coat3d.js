@@ -28,7 +28,7 @@ float faceMark(vec3 q, float x, float ex, float ey, float lid) {
   float f = smoothstep(0.04, 0.12, q.z), low = -0.17 - q.y;
   vec2 b = vec2(x - ex * 0.80, q.y - ey - uEyeP.z); b = mat2(0.94, 0.34, -0.34, 0.94) * b;
   if (uHead.w < 2.5) {                                                       // shiba: cream cheeks and sides of the muzzle, a soft dot over each eye
-    float edge = ey - 0.075 + 0.035 * smoothstep(0.0, 0.06, x - ex) - 0.30 * max(0.0, 0.10 - q.z) - 0.045 * smoothstep(0.16, 0.26, q.z) * smoothstep(0.075, 0.03, x) * smoothstep(0.50, 0.34, q.z);
+    float edge = ey - 0.092 + 0.035 * smoothstep(0.0, 0.06, x - ex) - 0.30 * max(0.0, 0.10 - q.z) - 0.045 * smoothstep(0.16, 0.26, q.z) * smoothstep(0.075, 0.03, x) * smoothstep(0.50, 0.34, q.z);
     return max(max(low, edge - q.y), mix(-0.2, 0.026 - length(b * vec2(0.85, 1.15)), f));
   }
   if (uHead.w < 3.5) {                                                       // a white blaze that opens into a white muzzle
@@ -42,7 +42,7 @@ float faceMark(vec3 q, float x, float ex, float ey, float lid) {
     return max(max(low - 0.02, mz), mix(-0.2, 0.027 - length(b * vec2(0.85, 1.2)), f));
   }
   if (uHead.w < 5.5) {                                                       // pug: black muzzle, dark round the eyes, creases on the forehead
-    float d = 0.200 - length(vec3(x * 0.95, (q.y + 0.155) * 1.05, (q.z - 0.33) * 0.9)) - 0.6 * max(0.0, -0.285 - q.y), e = 0.094 - length(vec2((x - ex + 0.010) * 0.95, q.y - ey + 0.016));
+    float d = 0.200 - length(vec3(x * 0.95, (q.y + 0.155) * 1.05, (q.z - 0.33) * 0.9)) - 0.6 * max(0.0, -0.285 - q.y), e = (lid > 0.5 ? 0.2 : 0.104) - length(vec2((x - ex + 0.010) * 0.95, q.y - ey + 0.016));
     return max(d, mix(-0.2, e, f));
   }
   float edge = -0.085 - 0.10 * smoothstep(0.12, 0.0, x) * smoothstep(0.45, 0.30, q.z);        // mixed breed: a cream lower face
@@ -158,7 +158,7 @@ export function coatMaterial(u, shell) {
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-23';
+  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-24';
   return m;
 }
 

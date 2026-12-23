@@ -201,7 +201,7 @@ function tailColliders(M, D, rig) {
   const kR = (D.tailType === 'plume' && D.fur === 'long' && !L.tailCurly) || L.sculpt ? 0.5 : 1; // (sculpted dogs: the root swells into the croup, so only the core counts)
   const rad = [], radF = []; for (let i = 0; i <= NT; i++) { rad.push((rs ? rs[i] : D.tailR0) * sc * kR); radF.push((rm ? rm[i] : D.tailR0 * 1.2) * sc); }
   const tip = new THREE.Vector3(...L.tailDir).multiplyScalar(L.tLen / NT);
-  return { E, C, bonesUsed, inv, rad, radF, tip, rest: M.rest, B, n: NT, ids: rig.tail, stub: D.tailType === 'stub', curly: !!L.tailCurly };
+  return { E, C, bonesUsed, inv, rad, radF, tip, rest: M.rest, B, n: NT, ids: rig.tail, stub: D.tailType === 'stub', curly: !!(L.tailCurly || L.tailTight) };
 }
 const _tp = new THREE.Vector3(), _tq = new THREE.Vector3(), _tj = new THREE.Vector3(), _tc = new THREE.Vector3(), _td0 = new THREE.Vector3(), _td = new THREE.Vector3();
 const _tcp = new THREE.Vector3(), _tqa = new THREE.Quaternion(), _tqb = new THREE.Quaternion(), _tm = new THREE.Matrix4();
@@ -597,7 +597,7 @@ export function createDog3D(dog, opts = {}) {
     _wagRange(P) {
       const D = inst.D, c = Math.abs(D.look.tailCurl || 0);
       let k = WAG_RANGE[D.tailType] ?? 1;
-      if (inst.M.L.tailCurly) k = clamp(0.36 - 0.06 * (c - 2), 0.16, 0.36); // husky ~0.35, shiba ~0.23, pug ~0.2
+      if (inst.M.L.tailCurly || inst.M.L.tailTight) k = clamp(0.36 - 0.06 * (c - 2), 0.16, 0.36); // husky ~0.35, shiba ~0.23, pug ~0.2
       const w = st.tailW; if (w && k > 0.9) k *= 1 - 0.25 * w.sit;
       return k;
     },
@@ -786,7 +786,7 @@ export function createDog3D(dog, opts = {}) {
       const n = sec.tail.length, kn = 5 / Math.max(1, n - 1); // (tuned for 6 bones: same sweep with more joints)
       // a curled tail moves as one closed curl: the wag only rocks it at the root (no travelling wave that would
       // unroll it), and bounce barely flexes it
-      const curly = I.M.L.tailCurly;
+      const curly = I.M.L.tailCurly || I.M.L.tailTight;
       for (let i = 0; i < n; i++) {
         const s = sec.tail[i];
         const ft = -sec.pa.y * 0.03 * (i ? 0.5 * kn : 1) * (curly ? 0.25 : 1);

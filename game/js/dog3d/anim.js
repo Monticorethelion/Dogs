@@ -113,7 +113,7 @@ export function gait(c, P, dt, w = 1) {
   const gw = sm(Math.max(v, vt) / (lg * 0.35)); // 0 = standing still
   st.gw = gw;
   const ph = st.gph;
-  const lift = lg * (0.17 + 0.08 * gt + 0.12 * gg) * gw * (1 + 0.25 * c.D.pp) * (1 - 0.4 * c.D.sen); // seniors shuffle
+  const lift = lg * (0.17 + 0.08 * gt + 0.12 * gg) * gw * (1 + 0.25 * c.D.pp) * (1 - 0.4 * c.D.sen) * (L.sculpt ? clamp((L.yc - L.cRy) / (0.42 * c.h), 0.45, 1) : 1); // seniors shuffle; under a deep, low chest there is little room to lift a paw
   for (let i = 0; i < 4; i++) {
     const o = mixPhase(mixPhase(OFF.walk[i], OFF.trot[i], gt), OFF.gallop[i], gg);
     const phi = fract(ph + o);
@@ -214,7 +214,7 @@ const POSES = {
     for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.0 : 0.12) * c.h; }
     P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
     P.tailSide = 1.3; P.tailUp -= 0.25;
-    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : 1.0; P.roll = 0.10; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.03; for (const i of [0, 1]) { P.legs[i].z -= 0.72 * c.lgF; P.legs[i].x += 0.16 * c.h; } }
+    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : c.L.tailTight ? 4.5 : 1.0; P.roll = 0.10; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.03; for (const i of [0, 1]) { P.legs[i].z -= 0.22 * c.lgF; P.legs[i].x += 0.10 * c.h; } }
     P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt ? (c.L.earType === 'fold' ? 0.5 : c.L.earType === 'prick' ? -0.15 : -0.6) : -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;
@@ -462,16 +462,17 @@ const POSES = {
     P.px += 0.01 * c.h * Math.sin(c.T * 7);
   },
   dig(c, P) {
-    POSES._headDown(c, P, 0.6);
+    const room = c.L.sculpt ? clamp((c.L.yc - c.L.cRy) / (0.42 * c.h), 0.45, 1) : 1;                    // (a low chest leaves less room to bow down and to swing a paw)
+    POSES._headDown(c, P, 0.6 * room * room); P.neckP -= 0.5 * (1 - room); P.headP -= 0.9 * (1 - room);
     const ph = c.T * TAU * 2.4;
     for (const i of [0, 1]) {
       const p = ph + (i ? Math.PI : 0);
       const s = fract(p / TAU);
       const z = s < 0.5 ? lerp(0.35, -0.25, s * 2) : lerp(-0.25, 0.35, (s - 0.5) * 2);
       const y = s < 0.5 ? 0 : Math.sin((s - 0.5) * 2 * Math.PI) * 0.35;
-      const l = P.legs[i]; l.z += z * c.lgF; l.y += y * c.lgF; l.flat = 1 - y * 2; l.pt = -y * 2;
+      const l = P.legs[i]; l.z += z * c.lgF * room; l.y += y * c.lgF * room; l.flat = 1 - y * 2; l.pt = -y * 2;
     }
-    P.pitch -= 0.1; P.tailUp += 0.35; P.wag = 0.8; P.earUp = 0.3; P.scapL = 0.2 * Math.sin(ph); P.scapR = -0.2 * Math.sin(ph);
+    P.pitch -= 0.1 * room; P.tailUp += 0.35; P.wag = 0.8; P.earUp = 0.3; P.scapL = 0.2 * Math.sin(ph); P.scapR = -0.2 * Math.sin(ph);
   },
   sniff(c, P) {
     const T = c.T;
