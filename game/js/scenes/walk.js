@@ -2,7 +2,7 @@
 // (walk3d/run.js): you lead your dog around the real streets of the loop on a physical leash, with moments
 // (walk3d/events3d.js) along the way. Step 3: a summary card over the dog sitting at your front door.
 import { game } from '../game.js';
-import { ui, PAL, text, panel, roundRect, wrapText, icon, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, wrapText, measureWrap, icon, font, tpx } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { stageOf, activeDog, clamp } from '../state.js';
@@ -243,9 +243,12 @@ function drawSummary(ctx) {
   const extras = [];
   if (s.shopAfter) extras.push({ id: 'walk_to_market', label: 'Market Lane', icon: 'bag', onTap: () => leaveSummary('shop') });
   if (s.alerts.length) extras.push({ id: 'walk_to_care', label: 'Care at home', icon: 'house', onTap: () => leaveSummary('home') });
-  const full = 236 + 34 + findRows * 50 + nRows * 34 + extraLines * 24 + 6 + nD * 32 + s.alerts.length * 40 + 50 + 100 + (extras.length ? 66 : 0);
+  const rest = `${s.dog.name} needs about ${Math.round(s.restMin)} minutes of rest before the next walk.`;
+  const lh = Math.max(24, tpx(18) * 1.12), rowFull = Math.max(34, lh + 8); // a line of a row, and a whole row, as high as their words
+  const full = 236 + 34 + findRows * 50 + nRows * rowFull + extraLines * lh + 6 + nD * 32 + s.alerts.length * 40 + measureWrap(ctx, rest, cw - 68, 16) + 8 + 100 + (extras.length ? 66 : 0);
   const ch = Math.min(H - 30, full), cx = (W - cw) / 2, cy = (H - ch) / 2 + 10 + (1 - ease) * 80;
-  const squeeze = full > H - 30 ? (H - 30 - full) / Math.max(1, nRows + nD + s.alerts.length) : 0; // tall summaries tighten up on short phones
+  // tall summaries tighten up on short phones, but never closer than their words; what still doesn't fit is scrolled
+  const squeeze = full > H - 30 ? Math.max(lh + 1 - rowFull, (H - 30 - full) / Math.max(1, nRows + nD + s.alerts.length)) : 0;
   ctx.save(); ctx.globalAlpha = ease;
   panel(ctx, cx, cy, cw, ch, { fill: PAL.cream, r: 28 });
   // ribbon header
@@ -271,12 +274,15 @@ function drawSummary(ctx) {
   panel(ctx, cx + 200, cy + 154, 180, 48, { fill: PAL.butter, r: 24, shadow: false });
   icon(ctx, 'paw', cx + 224, cy + 178, 22); text(ctx, `+${s.pp} Paw Points`, cx + 304, cy + 179, { size: 19, maxWidth: 140 });
 
-  let y = cy + 236;
-  const rowH = 34 + squeeze;
+  const by = cy + ch - 86, top = cy + 212, room = by - (extras.length ? 72 : 8) - top;
+  s.scroll = clamp(s.scroll || 0, 0, s.maxScroll || 0); s.area = { y0: top, y1: top + room };
+  ctx.save(); ctx.beginPath(); ctx.rect(cx + 4, top, cw - 8, room); ctx.clip();
+  let y = cy + 236 - s.scroll;
+  const rowH = rowFull + squeeze;
   const row = ([label, lines, col]) => {
-    label.forEach((l, i) => text(ctx, l, cx + 34, y + i * 24, { size: 19, align: 'left', color: PAL.cocoa }));
-    lines.forEach((l, i) => text(ctx, l, cx + cw - 34, y + i * 24, { size: 18, align: 'right', color: col || PAL.ink, maxWidth: valW }));
-    y += rowH + (Math.max(label.length, lines.length) - 1) * 24;
+    label.forEach((l, i) => text(ctx, l, cx + 34, y + i * lh, { size: 19, align: 'left', color: PAL.cocoa }));
+    lines.forEach((l, i) => text(ctx, l, cx + cw - 34, y + i * lh, { size: 18, align: 'right', color: col || PAL.ink, maxWidth: valW }));
+    y += rowH + (Math.max(label.length, lines.length) - 1) * lh;
   };
   text(ctx, `Finds (${s.finds.length})`, cx + 34, y, { size: 19, align: 'left', color: PAL.cocoa });
   y += 34;
@@ -285,7 +291,7 @@ function drawSummary(ctx) {
       const col = i % 2, fx = cx + 24 + col * (cw - 48) / 2, fy = y + Math.floor(i / 2) * 50, cwid = (cw - 48) / 2 - 8;
       ctx.fillStyle = 'rgba(199,182,232,0.28)'; roundRect(ctx, fx, fy - 22, cwid, 44, 14); ctx.fill();
       drawItemArt(ctx, id, fx + 26, fy, 0.95);
-      text(ctx, itemName(id) + (n > 1 ? ` x${n}` : ''), fx + 50, fy + 1, { size: 17, align: 'left', color: PAL.ink, maxWidth: cwid - 56 });
+      text(ctx, itemName(id) + (n > 1 ? ` x${n}` : ''), fx + 50, fy + 1, { size: 17, align: 'left', color: PAL.ink, maxWidth: cwid - 56, oneLine: true });
     });
     y += Math.ceil(findList.length / 2) * 50;
   } else { text(ctx, 'Nothing picked up this time', cx + 34, y, { size: 17, align: 'left', color: PAL.cocoa }); y += 50; }
@@ -304,7 +310,7 @@ function drawSummary(ctx) {
     ctx.fillStyle = PAL.cocoa; ctx.fillRect(mid - 1, y - 10, 2, 20);
     const r = Math.round(v);
     text(ctx, (r > 0 ? '+' : '') + r, cx + cw - 34, y, { size: 19, align: 'right', color: v >= 0 ? PAL.good : PAL.terracotta });
-    y += 32 + squeeze;
+    y += Math.max(lh + 1, 32 + squeeze);
   }
   // care alerts: never pretend everything is fine
   for (const [ic, msg, col] of s.alerts) {
@@ -312,13 +318,19 @@ function drawSummary(ctx) {
     ctx.save(); ctx.translate(W / 2, y + 4); ctx.scale(pulse, pulse); ctx.translate(-W / 2, -y - 4);
     panel(ctx, cx + 30, y - 14, cw - 60, 36, { fill: '#fde3d8', r: 18, border: PAL.terracotta, shadow: false });
     icon(ctx, ic, cx + 54, y + 4, 24, col);
-    text(ctx, msg, cx + 74, y + 5, { size: 18, align: 'left', color: PAL.terracotta, maxWidth: cw - 120 });
+    text(ctx, msg, cx + 74, y + 5, { size: 18, align: 'left', color: PAL.terracotta, maxWidth: cw - 120, oneLine: true });
     ctx.restore();
-    y += 40 + squeeze;
+    y += Math.max(39, 40 + squeeze);
   }
-  wrapText(ctx, `${s.dog.name} needs about ${Math.round(s.restMin)} minutes of rest before the next walk.`, cx + 34, y + 2, cw - 68, { size: 16, color: PAL.cocoa, weight: 700 });
-  ctx.restore();
-  const by = cy + ch - 86;
+  y += 2 + wrapText(ctx, rest, cx + 34, y + 2, cw - 68, { size: 16, color: PAL.cocoa, weight: 700 });
+  s.maxScroll = Math.max(0, y + s.scroll - top - room);
+  if (s.maxScroll > 0) { // more below (or above): the shop's scroll bar and fade
+    const bh = Math.max(40, room * room / (room + s.maxScroll));
+    ctx.fillStyle = 'rgba(90,61,49,0.3)'; roundRect(ctx, cx + cw - 14, top + (room - bh) * s.scroll / s.maxScroll, 5, bh, 3); ctx.fill();
+    if (s.scroll < s.maxScroll - 4) { const g = ctx.createLinearGradient(0, top + room - 26, 0, top + room); g.addColorStop(0, 'rgba(59,42,34,0)'); g.addColorStop(1, 'rgba(59,42,34,0.16)'); ctx.fillStyle = g; ctx.fillRect(cx + 4, top + room - 26, cw - 8, 26); }
+    ui.zone('walk_more', cx, top, cw, room, 'Show the rest of the walk', () => { s.scroll = s.scroll >= s.maxScroll ? 0 : s.scroll + room * 0.8; });
+  }
+  ctx.restore(); ctx.restore();
   if (extras.length) {
     const ew = (cw - 80 - (extras.length - 1) * 10) / extras.length;
     extras.forEach((b, i) => ui.button(ctx, { ...b, x: cx + 40 + i * (ew + 10), y: by - 64, w: ew, h: 56, size: 19, style: 'secondary' }));
@@ -525,16 +537,20 @@ export const walk = {
       return;
     }
     if (S.mode === 'walk' && S.w) walkDown(S.w, p);
+    const m = S.mode === 'summary' && S.sum; if (m && m.maxScroll > 0 && p.y > m.area.y0 && p.y < m.area.y1) m.drag = { id: p.id, y: p.y + m.scroll };
   },
   onMove(p) {
     if (S.mode === 'map' && S.drawing) { mapPoint(p); return; }
     if (S.mode === 'walk' && S.w) walkMove(S.w, p);
+    const m = S.mode === 'summary' && S.sum; if (m && m.drag && m.drag.id === p.id) m.scroll = clamp(m.drag.y - p.y, 0, m.maxScroll);
   },
   onUp(p) {
     if (S.mode === 'map') { S.drawing = false; S.trace = []; if (routeComplete()) { const n = routeSpots(); note(`Route ready! ${n ? n + ' sparkle spot' + (n === 1 ? '' : 's') + ' on the way' : 'Tap "Let\'s go!"'}`); } return; }
     if (S.mode === 'walk' && S.w) walkUp(S.w, p);
+    if (S.sum) S.sum.drag = null;
   },
   onCancel(p) {
+    if (S.sum) S.sum.drag = null;
     if (S.mode === 'map') { S.drawing = false; S.trace = []; }
     const f = S.mode === 'walk' && S.w && S.w.ptrs.get(p.id ?? 1);
     if (f) { f.used = true; walkUp(S.w, p); } // (a used finger lifts without flicking, tugging or leading)
