@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|grew] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -171,6 +171,21 @@ const parts = {
     ok(r.some(m => m[0] === 'letter' && m[1] === 96) && r.some(m => m[1] === 0), `order: there is new mail and a letter from 4 days ago`);
     ok(r.every((m, i) => !i || r[i - 1][1] <= m[1]), `order: from the top ${r.map(m => `${m[0]} ${m[1]} h ago`).join(', ')}`);
     await p.done('order');
+  },
+  async grew() { // the letter's small old photo says what the dog was before
+    const p = await open('alumni');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, d = s.dogs[0], day = 864e5, out = [], c = document.getElementById('game').getContext('2d'), o = c.fillText; let said = [];
+      c.fillText = function (t, ...a) { said.push(String(t)); return o.call(this, t, ...a); };
+      const old = m => { g.go('foster', { view: 'letter', mailId: m.id }); said = []; __go(0.4, 3); return [...new Set(said.filter(t => /^(Puppy|Young dog|Adult|Senior)$/.test(t)))].join(); };
+      const grow = (was, from, to) => { s.mail = []; d.status = 'foster'; d.arrivedAt = g.now() - day; d.lastStageSeen = was; d.birthAt = g.now() - from * day; g.debug.advanceHours((to - from) * 24); s.foster.pendingCards = []; g.ui.dialogStack.length = 0; return s.mail.find(m => m.kind === 'growth'); };
+      const m = grow('young', 11.5, 12.5); out.push(['young dog to adult', old(m), 'Young dog']);
+      for (const k in m) if (!['id', 'at', 'read', 'kind', 'from', 'dogId', 'to', 'title', 'body'].includes(k)) delete m[k]; out.push(['the same letter in an older save', old(m), 'Young dog']);
+      out.push(['puppy to young dog', old(grow('puppy', 5.5, 6.5)), 'Puppy']); out.push(['puppy to adult while you were away', old(grow('puppy', 5.5, 13)), 'Puppy']); out.push(['adult to senior', old(grow('adult', 95.5, 96.5)), 'Adult']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `grew: ${what} -> ${got}`);
+    await p.done('grew');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
