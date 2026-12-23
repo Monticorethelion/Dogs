@@ -67,12 +67,8 @@ simHooks.push((state, now, dtH) => {
 });
 // Neglect end point (dogs are never deleted): a dog left hungry or thirsty for many hours hides in a corner
 // and won't play until it has been fed, watered and gently coaxed out (see coaxTap / onPetUnit).
-simHooks.push((state, now, dtH) => {
-  for (const d of state.dogs || []) {
-    const n = d.needs; if (!n) continue;
-    if (Math.min(n.hunger, n.thirst) < 12) d.lowH = (d.lowH || 0) + dtH; else d.lowH = Math.max(0, (d.lowH || 0) - dtH * 2);
-    if (!d.hiding && d.lowH >= HIDE_AFTER_H) d.hiding = { at: now, coax: 0 };
-  }
+simHooks.push((state, now) => {
+  for (const d of state.dogs || []) if (!d.hiding && d.lowH >= HIDE_AFTER_H) d.hiding = { at: now, coax: 0 }; // lowH is counted in state.js
 });
 
 export const home = {
