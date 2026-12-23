@@ -361,7 +361,7 @@ function addCopyButton(card, ta) {
   const code = lastCopy(); if (!code) return;
   const el = document.createElement('button'); el.textContent = 'Use the copy kept on this phone';
   el.style.cssText = 'width:100%;min-height:44px;margin-top:8px;border:2px solid #5a3d31;border-radius:12px;background:#fff;color:#3b2a22;font:800 15px Nunito,sans-serif';
-  el.onclick = () => { game.audio && game.audio.play('tap'); ta.value = code; el.textContent = 'Copy added. Now tap Restore.'; };
+  el.onclick = () => { game.audio && game.audio.play('tap'); ta.value = code; ta.dispatchEvent(new Event('input')); el.textContent = 'Copy added. Now tap Restore.'; };
   card.insertBefore(el, card.lastChild);
 }
 export function confirmReset() {

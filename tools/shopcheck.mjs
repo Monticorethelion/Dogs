@@ -1,6 +1,6 @@
 // Shop checks on a stepped clock: the street's taps, every page and tab, buying, wearing, placing, swapping and selling by their
 // real buttons, and the item card of every item. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/shopcheck.mjs [--part flow|cards|leak] [--of 1/2]   (--of splits the item cards, so parts can run side by side)
+// Usage: node tools/shopcheck.mjs [--part flow|cards|leak|deal] [--of 1/2]   (--of splits the item cards, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -100,6 +100,23 @@ const parts = {
     });
     const [a, b] = [mem[1], mem[2]].map(x => x.split('/').map(Number)); ok(b.every((v, i) => v <= a[i] + 2), `3D memory (shapes/pictures/programs) after leaving 1, 2 and 7 times: ${mem.join(' -> ')}`);
     await p.done('leak');
+  },
+  async deal() { // one deal a day: what the board says is sold out is what was bought, also when new paw points open up more deals
+    const p = await open();
+    const r = await p.ev(async () => {
+      const g = __game, s = g.state, S = g.scene, { ITEMS } = await import('./js/data/items.js'), { dailyDeal } = await import('./js/shop/economy.js'), out = [], c = document.getElementById('game').getContext('2d'), o = c.fillText; let said = [];
+      c.fillText = function (t, ...a) { said.push(String(t)); return o.call(this, t, ...a); };
+      const board = () => { g.go('shop'); __ready(); said = []; __go(2); const i = said.indexOf("Today's Deal"); return said[i + 1] + (said[i + 2] === 'Sold out!' ? ', sold out' : ''); };
+      const id = pp => dailyDeal(g.now(), { pawPoints: pp }).id; s.money = 9000; s.inventory = {};
+      for (let i = 0; i < 20 && (id(20) === id(35) || id(35) === id(125)); i++) g.debug.advanceHours(24); g.ui.dialogStack.length = 0;
+      s.pawPoints = 20; const name = ITEMS[id(20)].name; out.push(['the deal', board(), name]);
+      g.go('shop', { item: id(20) }); __ready(); const m = s.money; __press('d_buy'); __go(3, 2); out.push(['bought at its price', String(m - s.money), String(dailyDeal(g.now(), { pawPoints: 20 }).price)]);
+      for (const pp of [20, 35, 125]) { s.pawPoints = pp; out.push([`the board at ${pp} paw points`, board(), name + ', sold out']); }
+      g.debug.advanceHours(24); g.ui.dialogStack.length = 0; out.push(['the board the next day', board(), ITEMS[id(125)].name]);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `deal: ${what} -> ${got}`);
+    await p.done('deal');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
