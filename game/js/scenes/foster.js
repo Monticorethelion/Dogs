@@ -1102,6 +1102,8 @@ export const foster = {
     if (m.gift && !m.giftClaimed) {
       ui.button(ctx, { id: 'gift', x: W / 2 - 150, y: by, w: 300, h: 70, icon: 'coin', label: `Thank-you gift: ${m.gift}`, color: PAL.butter, onTap: () => {
         m.giftClaimed = true; s.money += m.gift; game.save(); sfx('coin'); S.fx.burst(W / 2, by, 14, 'coin', { size: 22 }); ui.toast(`+${m.gift} coins`, { icon: 'coin' }); } });
+    } else if (m.action === 'meet' && s.dogs.some(d => d.id === m.dogId && d.status === 'foster' && !d.readyForHome)) { // not ready any more: show what it needs
+      ui.button(ctx, { id: 'mail_dog', x: W / 2 - 150, y: by, w: 300, h: 70, label: 'Readiness list', style: 'secondary', onTap: () => this.setView('dog', { dogId: m.dogId }) });
     } else if (m.action === 'meet' && s.dogs.some(d => d.id === m.dogId && d.status === 'foster')) {
       ui.button(ctx, { id: 'mail_meet', x: W / 2 - 150, y: by, w: 300, h: 70, icon: 'house', label: 'Meet the families', color: PAL.sage, onTap: () => this.setView('apply', { dogId: m.dogId }) });
     } else if (m.action === 'offers' && s.foster.offers.some(o => o.id === m.offerId)) {
