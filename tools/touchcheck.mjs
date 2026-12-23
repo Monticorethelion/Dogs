@@ -92,7 +92,7 @@ async function home(how) {
   await rub(G); const pet = await G.ev(() => !!g.scene.info().pet); await G.up(1); report(who, 'petting', { pet }, pet);
   await G.press('act_brush'); for (let k = 0; k < 15 && !await G.ev(() => g.scene.ctrl.ready()); k++) await G.step(1); // (it comes over and sits down)
   await G.step(1);
-  for (let k = 0; k < 4; k++) { const q = await G.dog(); await G.down(1, [q[0] - 40, q[1]]); for (let j = -40; j <= 40; j += 10) await G.move(1, [q[0] + j, q[1] + j / 4]); await G.up(1); }
+  for (let k = -2; k <= 2; k++) { const q = await G.dog(), y = q[1] + k * 35; await G.down(1, [q[0] - 70, y]); for (let j = -70; j <= 70; j += 10) await G.move(1, [q[0] + j, y + j / 4]); await G.up(1); } // (all over the body: one line can miss the coat)
   const brushed = await G.ev(() => +g.scene.ctrl.progress.toFixed(4)); report(who, 'brushing', { brushed }, brushed > 0);
   await G.press('done'); await G.step(1); await takeBall(G); const ball = await flick(G); report(who, 'throwing the ball', { ball }, ball === 'air');
   report(who, 'console errors', G.errors, !G.errors.length); await G.close();
