@@ -59,7 +59,7 @@ export function buildSculpt(D0) {
   const D = { ...D0, sc: h, legR: U.legR, paw: U.paw, look: { ...D0.look, ...TAIL[D0.breed], fluffBum: false }, sculpt: true };
   const L = scaled(U, h);
   Object.assign(L, { H: h, earType: H.ear === 'fold' ? 'fold' : D.earType, NT: 8, tailDir: U.tailDir, nDir: U.nDir, jawK: 0.66, tailCurly: false, tailTight: H.breed === 'pug', sculpt: true });
-  L.collar.axis = U.collar.axis; L.collar.front = U.collar.front;
+  L.collar.axis = U.collar.axis; L.collar.front = U.collar.front.map(v => -v);
   L.tailR = { r: U.tailRad, rMax: U.tailRad }; delete L.tailRad;
   L.tongue.ty = 0; L.tongue.tz0 = 0; L.tongue.slide = L.tongue.tl * (D0.breed === 'pug' ? 0.72 : 0.46); L.tongue.lift = L.tongue.tt * (D0.breed === 'pug' ? 1.7 : 3.1);
   L.front = [L.front, mirrorAll(L.front)]; L.hind = [L.hind, mirrorAll(L.hind)];

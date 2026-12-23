@@ -66,6 +66,7 @@ import { Animator, ONE_SHOTS } from './anim.js';
 import { Face, EXPR } from './face.js';
 import { Petting, REGIONS } from './petting.js';
 import { buildAccessories } from './accessories.js';
+import { fitNeck } from './neckfit.js';
 import { hasSculpt, buildSculpt } from './sculpt.js';
 import { createContact } from './contact.js';
 import { coatUniforms, coatMaterial, ballMaterial } from './coat3d.js';
@@ -101,6 +102,8 @@ function releaseModel(e) {
 // the phone is struggling. Each dog has its own view of the shared arrays, so two dogs of one litter can differ.
 function ownGeo(g) { const o = g.isInstancedBufferGeometry ? new THREE.InstancedBufferGeometry() : new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(g.index); o.boundingSphere = g.boundingSphere; o.boundingBox = g.boundingBox; return o; }
 const _dp = new THREE.Vector3();
+// (frees what belongs to this dog alone: the arrays it shares with others of its breed stay on the graphics chip)
+function freeOwn(g, fur) { for (const k in g.attributes) if (g.attributes[k] !== fur) g.deleteAttribute(k); g.setIndex(null); g.dispose(); }
 function detail(body, hair, M, U, D) {
   const thick = D.fur !== 'short', gb = body.geometry, gh = hair.geometry; let lv = 0;
   hair.onBeforeRender = (r, s, cam) => {
@@ -346,8 +349,8 @@ const ANG_CH = new Set(['roll', 'yaw']);
 export function createDog3D(dog, opts = {}) {
   const root = new THREE.Group();
   root.name = 'dog3d';
-  // opts.sculpt: the sculpted model (sculpt.js) where the breed has one and its file is loaded
-  const sculpt = !!opts.sculpt && hasSculpt(dog.breed), coatU = sculpt ? coatUniforms() : null;
+  // the sculpted model (sculpt.js) wherever its file is loaded; opts.sculpt = false asks for the older code-built one
+  const sculpt = opts.sculpt !== false && hasSculpt(dog.breed), coatU = sculpt ? coatUniforms() : null;
   const furMat = sculpt ? coatMaterial(coatU, false) : makeFurMaterial(), hairMat = sculpt ? coatMaterial(coatU, true) : null;
   if (sculpt) furMat.userData.u = coatU;
   const contact = sculpt && opts.shadows !== false ? createContact(root) : null;
@@ -436,7 +439,7 @@ export function createDog3D(dog, opts = {}) {
     const tl = 'tail' + (L.NT - 1); const tr = rest[tl];
     anc('tail', tl, [tr[0] + L.tailDir[0] * L.tLen / L.NT, tr[1] + L.tailDir[1] * L.tLen / L.NT, tr[2] + L.tailDir[2] * L.tLen / L.NT]);
     anc('back', 'spine2', [0, L.yc + L.cRy * 0.98, (L.zC + L.zR) / 2]);
-    anc('collar', 'neck1', [L.collar.c[0] - L.collar.front[0] * L.collar.r, L.collar.c[1] - L.collar.front[1] * L.collar.r, L.collar.c[2] - L.collar.front[2] * L.collar.r]);
+    { const nk = fitNeck(M), p = nk.at(0, nk.d0, 0.015 * L.withers); anc('collar', nk.boneAt(p, M.boneDefs), p); }
     anc('belly', 'belly', [0, (L.yR + L.yc) / 2 - (L.rRy + L.cRy) / 2 * 0.9, (L.zR + L.zC) / 2 + (L.zC - L.zR) * 0.1]);
     anc('chin', 'jaw', [0, L.chin[1] - L.sR * 0.7, L.chin[2] - L.sR * 0.3]);
     anc('chest', 'spine3', L.chestFront);
@@ -445,6 +448,7 @@ export function createDog3D(dog, opts = {}) {
     anc('pawHL', 'pawHL', L.hind[0].Pc); anc('pawHR', 'pawHR', L.hind[1].Pc);
     // accessories
     const acc = buildAccessories(dog, M, bones, skeleton, body.bindMatrix, { accessory: opts.accessory, headwear: opts.headwear, gear: opts.gear, parent: root });
+    if (acc.fur) { body.geometry.setAttribute('furD', acc.fur); hl.geometry.setAttribute('furD', acc.fur); }
     inst = { D, entry, M, bones, skeleton, body, eyes, hl, eyeM, rig, proxies, anchors, anchorRest, acc, worn: wornKey(), coatKey: D.key, floor: floorSamples(M), tcol: tailColliders(M, D, rig) };
     if (!animator) { animator = new Animator(D, L, rest, dog.personality); face = new Face(animator.pers, D); }
     else { animator.setLayout(D, L, rest); face.D = D; }
@@ -467,6 +471,7 @@ export function createDog3D(dog, opts = {}) {
     inst.acc.dispose();
     root.remove(inst.body, inst.eyes, inst.hl);
     inst.skeleton.dispose();
+    if (sculpt) for (const m of [inst.body, inst.hl]) freeOwn(m.geometry, inst.acc.fur);
     inst.eyeM.release();
     releaseModel(inst.entry);
     inst = null;

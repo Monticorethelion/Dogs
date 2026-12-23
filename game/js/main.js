@@ -8,6 +8,7 @@ import { audio } from './audio.js';
 import { scenes } from './scenes/index.js';
 import './foster-sim.js';
 import { gfx } from './gfx/gfx.js';
+import { loadSculpts } from './dog3d/sculpt.js';
 
 const canvas = document.getElementById('game');
 gfx.init(canvas);
@@ -142,5 +143,6 @@ if (params.has('demo')) {
   const { applyDemo } = await import('./demo.js');
   applyDemo(game.state, params.get('demo'), game.now());
 }
+await Promise.race([loadSculpts(), new Promise(r => setTimeout(r, 6000))]); // the dog models: read once, before any scene builds a dog
 game.go(params.get('scene') || 'title');
 requestAnimationFrame(frame);
