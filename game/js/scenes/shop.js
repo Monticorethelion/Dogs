@@ -54,6 +54,15 @@ function fakeButton(ctx, r, label, { color = PAL.coral, textColor = PAL.white, s
   text(ctx, label, r.x + r.w / 2, r.y + r.h / 2 + dy + 1, { size, color: disabled ? PAL.cocoa : textColor, maxWidth: r.w - 12 });
 }
 
+// Tap the wallet: every way to earn coins and paw points, with buttons to go there.
+export function earnDialog() {
+  const st = game.state;
+  const lines = [...EARN_TIPS.coins.map(t => '\u2022 ' + t.line), '', ...EARN_TIPS.paw.map(t => '\u2022 ' + t.line)];
+  ui.dialog({ title: 'Earning coins & paw points', icon: 'coin', dismissable: true, w: 480,
+    body: `You have ${st.money || 0} coins and ${st.pawPoints || 0} paw points.\n\nCoins:\n${lines.slice(0, 3).join('\n')}\n\nPaw points (unlock more shop items):\n${lines.slice(4).join('\n')}`,
+    buttons: [{ id: 'earn_d_contest', label: 'Contests', onTap: () => game.go('contest') }, { id: 'earn_d_walk', label: 'Walk', color: PAL.sage, onTap: () => game.go('walk') }, { id: 'earn_d_foster', label: 'Foster', color: PAL.lilac, onTap: () => game.go('foster') }] });
+}
+
 export const shop = {
   mode: 'street', shopId: 'pantry', tab: 'all', bagTab: 'all', sellTab: 'found',
   scroll: 0, scrollV: 0, maxScroll: 0, drag: null, cells: [], rows: [],
@@ -67,6 +76,7 @@ export const shop = {
     this.money = game.state.money;
     if (params.mode === 'sell') this.sellTab = params.tab || 'swap';
     this.setMode(params.mode || (params.shop ? 'store' : 'street'), params.shop || 'pantry');
+    if (this.mode === 'store' && SHOPS[this.shopId].tabs.some(t => t[0] === params.tab)) this.tab = params.tab;
     if (params.item && ITEMS[params.item]) {
       const s = shopOf(params.item); if (s && !params.mode) this.setMode('store', s);
       this.openDetail(params.item);
@@ -943,16 +953,8 @@ export const shop = {
     if (this.pawFlash > 0) { ctx.globalAlpha = Math.min(1, this.pawFlash); ctx.lineWidth = 4; ctx.strokeStyle = PAL.coral; roundRect(ctx, wr.x - 3, wr.y - 3, wr.w + 6, wr.h + 6, wr.h / 2 + 3); ctx.stroke(); }
     ctx.restore();
     this._wallet = wr;
-    if (!this.detail && !this.trans) ui._frame.push({ id: 'shop_wallet', x: wr.x, y: wr.y, w: wr.w, h: wr.h, onTap: () => this.earnDialog() });
+    if (!this.detail && !this.trans) ui._frame.push({ id: 'shop_wallet', x: wr.x, y: wr.y, w: wr.w, h: wr.h, onTap: earnDialog });
     return wr;
-  },
-  // Tap the wallet: every way to earn coins and paw points, with buttons to go there.
-  earnDialog() {
-    const st = game.state;
-    const lines = [...EARN_TIPS.coins.map(t => '\u2022 ' + t.line), '', ...EARN_TIPS.paw.map(t => '\u2022 ' + t.line)];
-    ui.dialog({ title: 'Earning coins & paw points', icon: 'coin', dismissable: true, w: 480,
-      body: `You have ${st.money || 0} coins and ${st.pawPoints || 0} paw points.\n\nCoins:\n${lines.slice(0, 3).join('\n')}\n\nPaw points (unlock more shop items):\n${lines.slice(4).join('\n')}`,
-      buttons: [{ id: 'earn_d_contest', label: 'Contests', onTap: () => game.go('contest') }, { id: 'earn_d_walk', label: 'Walk', color: PAL.sage, onTap: () => game.go('walk') }, { id: 'earn_d_foster', label: 'Foster', color: PAL.lilac, onTap: () => game.go('foster') }] });
   },
   drawBagButton(ctx) {
     const st = game.state;

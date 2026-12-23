@@ -350,8 +350,9 @@ function drawMapScene(ctx) {
   ctx.font = font(16); const sub = `Trace a loop around ${town.TOWN_NAME}`;
   ui.header(ctx, 'Walkies!', { subtitle: ctx.measureText(sub).width > 300 ? 'Trace a loop' : sub, wallet: { money: st.money || 0, pawPoints: st.pawPoints || 0 } });
   if (!st.dogs.length) {
-    panel(ctx, 40, 260, W - 80, 200);
-    wrapText(ctx, 'No dogs to walk yet. Visit the Foster Centre to welcome your first pup!', 70, 300, W - 140, { size: 22, align: 'left' });
+    panel(ctx, 40, 260, W - 80, 230);
+    wrapText(ctx, 'No dogs to walk yet. Visit the Foster Centre to welcome your first pup!', 70, 290, W - 140, { size: 22, align: 'left' });
+    ui.button(ctx, { id: 'go_foster', x: W / 2 - 130, y: 406, w: 260, h: 60, label: 'Find a foster', icon: 'heart', onTap: () => game.go('foster') });
     drawNav(ctx, 'walk'); return;
   }
   drawDogChips(ctx);

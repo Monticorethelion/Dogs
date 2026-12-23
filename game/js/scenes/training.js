@@ -204,7 +204,11 @@ function idleLine(d) {
 function startTeach(id) {
   const d = dog(); if (!d) return;
   const lock = trickLock(d, id, game.now());
-  if (lock) { ui.dialog({ title: 'Not yet!', body: lock.long, h: 300 }); play('fail'); return; }
+  if (lock) {
+    const need = lock.needs && !trickLock(d, lock.needs, game.now()) ? lock.needs : null; // the trick that opens this one
+    ui.dialog({ title: 'Not yet!', body: lock.long, h: 1, buttons: need ? [{ label: 'Not now' }, { id: 'teach_first', label: `Teach ${TRICKS[need].name}`, onTap: () => startTeach(need) }] : undefined });
+    play('fail'); return;
+  }
   if (learnLeft(d, game.now()) <= 0) {
     ui.dialog({ title: 'Head full of tricks', body: `${d.name} has learnt lots today! New learning sinks in overnight, so lessons resume tomorrow. Practising known tricks is still fun.`, h: 340,
       buttons: [{ label: 'OK', style: 'secondary' }, { label: 'Practice', onTap: () => startPractice() }] });
@@ -1084,7 +1088,7 @@ function drawList(ctx, d) {
   ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, 12, L.yardTop, W - 24, L.yardBot - L.yardTop, 24); ctx.stroke();
   // practice (top-right of the yard, clear of the dog and the treat jar) + treat count
   const anyKnown = TRICK_IDS.some(id => (d.tricks[id] || 0) > 0);
-  ui.button(ctx, { id: 'practice', x: W - 182, y: L.yardTop + 12, w: 158, h: 52, label: 'Practice', icon: 'star', disabled: !anyKnown, onTap: startPractice });
+  ui.button(ctx, { id: 'practice', x: W - 182, y: L.yardTop + 12, w: 158, h: 52, label: 'Practice', icon: 'star', style: anyKnown ? 'primary' : 'secondary', onTap: anyKnown ? startPractice : () => ui.toast(`Teach ${d.name} a trick first.`, { icon: 'star' }) });
   ctx.font = font(16); const tw = ctx.measureText(`${treats()} treats`).width + 44;
   chip(ctx, W - 24 - tw, L.yardTop + 74, `${treats()} treats`, { ic: 'bone', size: 16, fill: 'rgba(255,250,240,0.93)' });
   // trick cards

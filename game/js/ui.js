@@ -554,7 +554,7 @@ export const ui = {
     const y = this.HEADER_Y, size = Math.min(40, tpx(this.HEADER_SIZE));
     x = Math.max(14, x);
     let ww = 0;
-    if (wallet) ww = this.wallet(ctx, W - 14, this.WALLET_Y, { ...wallet, align: 'right' }).w + 12;
+    if (wallet) { const r = this.wallet(ctx, W - 14, this.WALLET_Y, { ...wallet, align: 'right' }); this.walletTap(r); ww = r.w + 12; }
     ctx.save();
     let tx = x;
     if (hic) { // round badge with the scene icon
@@ -611,6 +611,9 @@ export const ui = {
     ctx.restore();
     return { x: x0, y, w, h };
   },
+
+  // Tapping the wallet opens the ways to earn, on every page (main.js sets onWallet).
+  walletTap(r) { if (this.onWallet) this._frame.push({ id: 'wallet', x: r.x, y: r.y, w: r.w, h: r.h, onTap: this.onWallet }); },
 
   // ---- Modal dialog: { title, body, buttons: [{label, onTap, style}], draw?(ctx, x, y, w, h) } ----
   dialog(d) { this.announce([d.title, d.body].filter(Boolean).join('. ')); d._t = 0; this.dialogStack.push(d); this.pressed = null; this.audio && this.audio.play('open'); },
