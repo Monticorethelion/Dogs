@@ -283,7 +283,7 @@ function drawHub(ctx) {
     S.cards.push({ id: d.id, x, y: py, w: cw, h: ph });
     ui.zone('pick_' + d.id, x, py, cw, ph, `${d.name}: ${entriesLeft(s, now, d)} entries left`, () => { S.dogId = d.id; }, sel);
     const sy = py + (sel ? -4 : 0);
-    const art = ph - 80;
+    const art = cardsL[i].art;
     if (is3) {
       // the art area is a window onto the 3D show ground (the dog stands there on its little stand)
       ctx.save(); ctx.fillStyle = 'rgba(59,42,34,0.16)'; roundRect(ctx, x + 2, sy + art + 6, cw, ph - art, 20); ctx.fill(); ctx.restore();
@@ -304,15 +304,16 @@ function drawHub(ctx) {
         expression: sel ? 'excited' : 'happy', tailWag: sel ? 1 : 0.4 });
       ctx.restore();
     }
-    text(ctx, d.name, x + cw / 2, sy + art + 10, { size: 19, maxWidth: cw - 12 });
-    // age (a puppy may only enter the beginner class) and this dog's own entries left today, in words
-    const dl = entriesLeft(s, now, d), es = dl ? `${dl} ${dl === 1 ? 'entry' : 'entries'}` : 'Back tomorrow', age = isPuppy(d, now) ? 'Beginner' : stageOf(d, now).label;
-    ctx.font = font(13); const line = dl ? `${age} · ${es}` : es;
-    text(ctx, ctx.measureText('Young dog · 3 entries').width > cw - 10 ? es : line, x + cw / 2, sy + art + 29, { size: 13, color: dl ? PAL.cocoa : PAL.terracotta, maxWidth: cw - 10 });
-    skillBar(ctx, 'disc', skillOf(d, 'disc'), x + 10, sy + art + 46, cw - 20, t);
-    skillBar(ctx, 'agility', skillOf(d, 'agility'), x + 10, sy + art + 64, cw - 20, t);
+    // name, age (a puppy may only enter the beginner class), this dog's own entries left today, skills
+    const row = k => sy + art + 10 + k * 20, pup = isPuppy(d, now), dl = entriesLeft(s, now, d), sz = small(13);
+    text(ctx, d.name, x + cw / 2, row(0), { size: 19, maxWidth: cw - 12 });
+    ctx.font = font(sz); const pl = 'Puppy · Beginner only';
+    text(ctx, !pup ? stageOf(d, now).label : ctx.measureText(pl).width > cw - 10 ? 'Beginner only' : pl, x + cw / 2, row(1), { size: sz, color: pup ? PAL.coral : PAL.cocoa, maxWidth: cw - 10 });
+    text(ctx, dl ? `${dl} ${dl === 1 ? 'entry' : 'entries'} left` : 'Back tomorrow', x + cw / 2, row(2), { size: sz, color: dl ? PAL.cocoa : PAL.terracotta, maxWidth: cw - 10 });
+    skillBar(ctx, 'disc', skillOf(d, 'disc'), x + 10, row(3), cw - 20);
+    skillBar(ctx, 'agility', skillOf(d, 'agility'), x + 10, row(4), cw - 20);
     const e = d.needs?.energy ?? 100;
-    if (e < ENTRY_ENERGY + 3) text(ctx, 'Sleepy', x + cw - 30, sy + 18, { size: 13, color: PAL.coral });
+    if (e < ENTRY_ENERGY + 3) text(ctx, 'Sleepy', x + cw - 12, sy + 20, { size: small(13), color: PAL.coral, align: 'right' });
   });
 
   // venues
@@ -330,26 +331,30 @@ function drawHub(ctx) {
 }
 
 // Picker card geometry (shared by the 2D cards and the 3D dogs standing behind their windows).
-const HUB_CARDS = { py: 108, ph: 180 };
+const HUB_CARDS = { py: 108, ph: 218 };
 function hubCards() {
   const dogs = st().dogs, { py, ph } = HUB_CARDS;
   const n = Math.max(1, dogs.length), gap = 10, cw = Math.min(170, (W - 40 - gap * (n - 1)) / n);
   const x0 = (W - (cw * n + gap * (n - 1))) / 2;
-  return dogs.map((d, i) => ({ id: d.id, dog: d, x: x0 + i * (cw + gap), y: py, w: cw, art: ph - 80 }));
+  return dogs.map((d, i) => ({ id: d.id, dog: d, x: x0 + i * (cw + gap), y: py, w: cw, art: ph - 108 }));
 }
 
 // The 3D side paints 10 px past each window's top, so it gets windows that start 10 px lower and stay behind the cards.
 const hubWindows = () => hubCards().map(c => ({ ...c, y: c.y + 10, art: c.art - 10 }));
 
+// The smallest print on this page: never under 12 CSS px, where ui.js stops at 11 (font() enlarges it further for the Large text setting).
+const small = (px) => (tpx(100) > 100 ? px : Math.max(px, tpx(0) * 1.1));
+
 // Compact skill meter: name, bar, number.
-function skillBar(ctx, type, v, x, y, w, t) {
-  const C = CONTESTS[type];
-  text(ctx, type === 'disc' ? 'Disc' : 'Agility', x, y + 1, { size: 12, color: PAL.cocoa, align: 'left', weight: 700, maxWidth: 52 });
-  const bx = x + 56, bw = w - 82;
+function skillBar(ctx, type, v, x, y, w) {
+  const C = CONTESTS[type], size = small(12);
+  ctx.font = font(size, 700); const nw = ctx.measureText('Agility').width + 8;
+  ctx.font = font(size); const bw = w - nw - ctx.measureText('100').width - 6, bx = x + nw;
+  text(ctx, type === 'disc' ? 'Disc' : 'Agility', x, y + 1, { size, color: PAL.cocoa, align: 'left', weight: 700 });
   ctx.fillStyle = 'rgba(90,61,49,0.13)'; roundRect(ctx, bx, y - 5, bw, 10, 5); ctx.fill();
   if (v > 0) { ctx.fillStyle = C.color; roundRect(ctx, bx, y - 5, Math.max(10, bw * v / 100), 10, 5); ctx.fill(); }
   ctx.lineWidth = 1.5; ctx.strokeStyle = C.dark; roundRect(ctx, bx, y - 5, bw, 10, 5); ctx.stroke();
-  text(ctx, String(Math.round(v)), x + w - 12, y + 1, { size: 13, color: PAL.cocoa });
+  text(ctx, String(Math.round(v)), x + w, y + 1, { size, color: PAL.cocoa, align: 'right' });
 }
 
 function recordStrip(ctx, dog, x, y, w, h) {
@@ -383,35 +388,36 @@ function venueCard(ctx, type, x, y, w, h, dog, left) {
   // text
   const tx = x + vw + 22;
   ctx.font = display(short ? 23 : 28); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(C.name, tx, y + h * (short ? 0.24 : 0.2), tw);
-  if (!short) text(ctx, C.venue, tx, y + h * 0.39, { size: 16, color: PAL.cocoa, align: 'left', weight: 700, maxWidth: tw });
+  // rows: name, venue (tall cards), the class's own name (not on the shortest cards), its level, podiums
+  const at = !short ? [0.17, 0.34, 0.51, 0.68, 0.85] : h > 124 ? [0.18, 0, 0.41, 0.62, 0.83] : [0.24, 0, 0, 0.52, 0.8], ry = k => y + h * at[k];
+  ctx.fillText(C.name, tx, ry(0), tw);
+  if (!short) text(ctx, C.venue, tx, ry(1), { size: 16, color: PAL.cocoa, align: 'left', weight: 700, maxWidth: tw });
   if (dog) {
-    const cur = dogClass(st(), dog, type), ent = entryClass(st(), dog, type, now);
-    const cs = short ? 16 : 19, cy = y + h * (short ? 0.52 : 0.58);
-    text(ctx, `${C.classes[ent]}`, tx, cy, { size: cs, color: PAL.ink, align: 'left', maxWidth: tw });
-    ctx.font = font(cs); const cnw = Math.min(tw, ctx.measureText(C.classes[ent]).width);
-    ctx.font = font(12); const shw = ctx.measureText(`· ${CLASS_SHORT[ent]}`).width;
-    if (cnw + 8 + shw < tw) text(ctx, `· ${CLASS_SHORT[ent]}`, tx + cnw + 8, cy + 1, { size: 12, color: PAL.cocoa, align: 'left' });
+    const cur = dogClass(st(), dog, type), ent = entryClass(st(), dog, type, now), cs = short ? 16 : 19, sz = small(12), sy = ry(4);
+    const line = { size: sz, color: PAL.cocoa, align: 'left', maxWidth: tw };
+    if (at[2]) text(ctx, C.classes[ent], tx, ry(2), { size: small(cs), color: PAL.ink, align: 'left', maxWidth: tw });
+    text(ctx, `${CLASS_SHORT[ent]} class`, tx, ry(3), line);
     // promotion progress: podium finishes in the current class
-    if (cur < 4) {
-      const pr = classProgress(st(), dog, type), sy = y + h * 0.78, why = isPuppy(dog, now) && cur >= 1 ? 'next class when grown' : `${pr}/${PROMOTE_PODIUMS} podiums`;
+    if (cur > ent) text(ctx, `${CLASS_SHORT[cur]} when grown`, tx, sy, { ...line, weight: 700 });
+    else if (cur < 4) {
+      const pr = classProgress(st(), dog, type);
       for (let k = 0; k < PROMOTE_PODIUMS; k++) {
         const on = k < pr;
         star(ctx, tx + 9 + k * 20, sy, 9, on ? PAL.butter : 'rgba(90,61,49,0.16)');
         if (on) { ctx.lineWidth = 1.2; ctx.strokeStyle = '#b8862b'; ctx.stroke(); }
       }
-      text(ctx, why, tx + 66, sy + 1, { size: 12, color: PAL.cocoa, align: 'left', weight: 700, maxWidth: tw - 66 });
-    } else text(ctx, 'Top class!', tx, y + h * 0.78, { size: 13, color: PAL.terracotta, align: 'left' });
+      text(ctx, `${pr}/${PROMOTE_PODIUMS} podiums`, tx + 66, sy + 1, { ...line, weight: 700, maxWidth: tw - 66 });
+    } else text(ctx, 'Top class!', tx, sy, { ...line, color: PAL.terracotta });
   }
   const needDisc = type === 'disc' && !hasItem(st(), 'disc');
   // the small line under each label: what practice is still worth today, and the tricks this class calls
   const fl = dog && type !== 'obedience' ? practiceFullLeft(dog, type, now) : null;
   const need = dog && type === 'obedience' ? classTricks(entryClass(st(), dog, type, now)).length : 0, known = need ? knownForClass(dog, entryClass(st(), dog, type, now)).length : 0;
   const bw = short ? 97 : 116, bh = short ? Math.min(66, h - 24) : Math.min(62, (h - 30) / 2), bx = x + w - bw - 12;
-  const at = short ? [{ x: bx - bw - 8, y: y + (h - bh) / 2 - 2 }, { x: bx, y: y + (h - bh) / 2 - 2 }] : [{ x: bx, y: y + h / 2 - bh - 4 }, { x: bx, y: y + h / 2 + 5 }];
-  ui.button(ctx, { id: 'enter_' + type, ...at[0], w: bw, h: bh, label: needDisc ? 'Need disc' : 'Enter', name: needDisc ? `${C.name} needs a disc` : `Enter ${C.name}`, size: needDisc ? 16 : 20, sub: need ? `${known}/${need} tricks` : undefined,
+  const bat = short ? [{ x: bx - bw - 8, y: y + (h - bh) / 2 - 2 }, { x: bx, y: y + (h - bh) / 2 - 2 }] : [{ x: bx, y: y + h / 2 - bh - 4 }, { x: bx, y: y + h / 2 + 5 }];
+  ui.button(ctx, { id: 'enter_' + type, ...bat[0], w: bw, h: bh, label: needDisc ? 'Need disc' : 'Enter', name: needDisc ? `${C.name} needs a disc` : `Enter ${C.name}`, size: needDisc ? 16 : 20, sub: need ? `${known}/${need} tricks` : undefined,
     disabled: !dog, color: !left ? '#e7d6c6' : needDisc ? PAL.cream : undefined, style: needDisc || !left ? 'secondary' : 'primary', onTap: () => tryEnter(type) });
-  ui.button(ctx, { id: 'practice_' + type, ...at[1], w: bw, h: bh, label: 'Practice', name: `Practice ${C.name}`, size: 18, sub: fl == null || needDisc ? undefined : fl ? `${fl} full gain${fl === 1 ? '' : 's'}` : 'small gains',
+  ui.button(ctx, { id: 'practice_' + type, ...bat[1], w: bw, h: bh, label: 'Practice', name: `Practice ${C.name}`, size: 18, sub: fl == null || needDisc ? undefined : fl ? `${fl} full gain${fl === 1 ? '' : 's'}` : 'small gains',
     disabled: !dog || needDisc, style: 'secondary', onTap: () => tryEnter(type, true) });
 }
 
@@ -509,7 +515,7 @@ function shelf(ctx, x, y, w, h) {
   ctx.font = display(22); ctx.fillStyle = PAL.cocoa; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText('Trophy shelf', x + 18, y + 22);
   const cups = tr.filter(r => r.place === 1).length;
-  text(ctx, tr.length ? `${cups} cup${cups === 1 ? '' : 's'} · ${tr.length - cups} rosette${tr.length - cups === 1 ? '' : 's'}  ›` : 'Win a top-3 place to fill it!', x + w - 18, y + 22, { maxWidth: w - 190, size: 15, color: PAL.cocoa, align: 'right' });
+  text(ctx, tr.length ? `${cups} cup${cups === 1 ? '' : 's'} · ${tr.length - cups} rosette${tr.length - cups === 1 ? '' : 's'}  ›` : 'Win a top-3 place to fill it!', x + w - 18, y + 22, { maxWidth: w - 190, size: small(15), color: PAL.cocoa, align: 'right' });
   // plank
   const sy = y + h - 22;
   ctx.fillStyle = '#9b6234'; roundRect(ctx, x + 10, sy, w - 20, 12, 5); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
