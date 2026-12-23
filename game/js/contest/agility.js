@@ -10,7 +10,7 @@
 // overlays (HUD, course map, rhythm lane, prompts, number chips and sparkles at projected positions). ev.dispose().
 import { game } from '../game.js';
 import { W, H } from '../config.js';
-import { ui, PAL, text, panel, roundRect } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, font } from '../ui.js';
 import { audio } from '../audio.js';
 import { CONTESTS } from './data.js';
 import { dogAbility, skillMul, skillOf, Particles, DISPLAY_FONT, agilityObstacleCount, agilityLabel, star, makeRng } from './common.js';
@@ -267,8 +267,9 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       if (S.callout) {
         const k = Math.min(1, S.callout.t * 6), a = Math.min(1, (1.6 - S.callout.t) * 4);
         ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, laneY() - 26); ctx.scale(0.7 + 0.3 * k, 0.7 + 0.3 * k);
-        panel(ctx, -170, -22, 340, 44, { fill: '#fff1ec', border: PAL.coral, r: 22, shadow: false });
-        text(ctx, S.callout.str + '  +5 s', 0, 1, { size: 21, color: '#a83e2a' });
+        const msg = S.callout.str + '  +5 s'; ctx.font = font(21); const pw = Math.min(W - 24, Math.max(340, ctx.measureText(msg).width + 40)); // (as wide as its words)
+        panel(ctx, -pw / 2, -22, pw, 44, { fill: '#fff1ec', border: PAL.coral, r: 22, shadow: false });
+        text(ctx, msg, 0, 1, { size: 21, color: '#a83e2a', maxWidth: pw - 32, oneLine: true });
         ctx.restore();
       }
       const midY = MAP_Y + MAP_H + 150;

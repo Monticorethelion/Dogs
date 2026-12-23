@@ -219,7 +219,7 @@ function drawSummary(ctx) {
   const cw = 500, valW = cw - 200;
   ctx.font = font(18);
   const visited = s.places.length ? lineWrap(ctx, s.places.join(', '), valW) : [];
-  const friendsL = lineWrap(ctx, s.friends.length ? s.friends.join(', ') : 'nobody out today', valW);
+  const friendsL = lineWrap(ctx, s.friends.length ? s.friends.join(', ') : 'none this time', valW);
   const extraLines = Math.max(0, visited.length - 1) + Math.max(0, friendsL.length - 1);
   const nRows = 1 + (s.places.length ? 1 : 0) + (s.scooped || s.missed ? 1 : 0) + (s.heel || s.dragged ? 1 : 0) + (s.tags ? 1 : 0) + (s.nose ? 1 : 0), nD = 4 + (s.d.clean < -4 ? 1 : 0);
   const extras = [];
@@ -231,7 +231,7 @@ function drawSummary(ctx) {
   ctx.save(); ctx.globalAlpha = ease;
   panel(ctx, cx, cy, cw, ch, { fill: PAL.cream, r: 28 });
   // ribbon header
-  ctx.fillStyle = PAL.coral; roundRect(ctx, cx + 40, cy - 22, cw - 80, 58, 18); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = PAL.primary; roundRect(ctx, cx + 40, cy - 22, cw - 80, 58, 18); ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; ctx.stroke();
   text(ctx, s.early ? 'Home a bit early' : 'Back home!', W / 2, cy + 8, { size: 30, color: '#fff' });
   // the dog itself, live in 3D on your doorstep, seen through a round window in the card
   const wr = 76, wx = cx + 104, wy = cy + 130; // ring clears the Finds header below
@@ -271,7 +271,7 @@ function drawSummary(ctx) {
       text(ctx, itemName(id) + (n > 1 ? ` x${n}` : ''), fx + 50, fy + 1, { size: 17, align: 'left', color: PAL.ink, maxWidth: cwid - 56 });
     });
     y += Math.ceil(findList.length / 2) * 50;
-  } else { text(ctx, 'Nothing picked up this time', cx + 34, y, { size: 17, align: 'left', color: '#9a8a80' }); y += 50; }
+  } else { text(ctx, 'Nothing picked up this time', cx + 34, y, { size: 17, align: 'left', color: PAL.cocoa }); y += 50; }
   if (s.lost) { text(ctx, `${s.lost} find${s.lost === 1 ? '' : 's'} rolled away (tap faster!)`, cx + 34, y - 8, { size: 16, align: 'left', color: PAL.terracotta }); y += 42; }
   row('Friends met', friendsL);
   if (visited.length) row('Visited', visited);

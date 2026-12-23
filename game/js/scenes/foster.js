@@ -237,7 +237,7 @@ export const foster = {
     text(ctx, lv.next != null ? `${lv.next - s.fosterStars} ★ to ${lv.nextTitle}` : 'Highest honour!', 96, y + 58, { size: 12, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: W - 250 });
     const nAdopted = s.dogs.filter(d => d.status === 'adopted').length, nHomed = s.alumni.length;
     text(ctx, `${nHomed} homed · ${nAdopted} adopted`, W - 34, y + 20, { size: 13, align: 'right', color: PAL.cocoa, weight: 700 });
-    ui.button(ctx, { id: 'f_titles', x: W - 140, y: y + 35, w: 108, h: 33, label: 'Titles', size: 16, style: 'secondary', color: PAL.butter, onTap: () => this.showTitles() });
+    ui.button(ctx, { id: 'f_titles', x: W - 140, y: y + 30, w: 108, h: 38, label: 'Titles', size: 16, style: 'secondary', color: PAL.butter, onTap: () => this.showTitles() });
   },
 
   drawTabs(ctx) {
@@ -290,7 +290,7 @@ export const foster = {
       if (adopted) {
         text(ctx, `Yours forever · ${Math.max(0, Math.floor((now - (d.adoptedAt || d.arrivedAt)) / DAY))} days`, x, y + 110, { size: 15, align: 'left', color: PAL.terracotta });
       } else {
-        text(ctx, r.ready ? 'Ready for a forever home!' : `Readiness ${r.count}/${r.total}`, x, y + 110, { size: 15, align: 'left', color: r.ready ? '#3f8f5f' : PAL.ink });
+        text(ctx, r.ready ? 'Ready for a forever home!' : `Readiness ${r.count}/${r.total}`, x, y + 110, { size: 15, align: 'left', color: r.ready ? PAL.good : PAL.ink });
         r.checks.forEach((c, k) => { tick(ctx, x + 12 + k * 30, y + 136, c.ok, 11, c.p); });
       }
       if (ch >= 206) {
@@ -324,7 +324,7 @@ export const foster = {
     const room = hasRoom(s);
     const nextH = Math.max(0, (s.foster.nextArrivalAt - now) / HOUR);
     text(ctx, room ? `You have room for ${MAX_DOGS_AT_HOME - s.dogs.length} more dog${MAX_DOGS_AT_HOME - s.dogs.length > 1 ? 's' : ''}` : `Home full (${s.dogs.length}/${MAX_DOGS_AT_HOME}). Rehome or wait to take more.`,
-      W / 2, TOP + 16, { size: 16, color: room ? '#3f8f5f' : PAL.terracotta, maxWidth: W - 40 });
+      W / 2, TOP + 16, { size: 16, color: room ? PAL.good : PAL.terracotta, maxWidth: W - 40 });
     if (!offers.length) {
       S.st.window(ctx, 'mari', { x: W / 2 - 130, y: TOP + 40, w: 260, h: 320, r: 24 }, { set: 'kennel', mari: true, wave: true });
       ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, W / 2 - 130, TOP + 40, 260, 320, 24); ctx.stroke();
@@ -354,7 +354,7 @@ export const foster = {
       ctx.save(); ctx.translate(30 + pw / 2, y + 44); ctx.rotate(Math.sin(S.t * 1.5 + i) * 0.03);
       ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-22, -16); ctx.lineTo(0, -30); ctx.lineTo(22, -16); ctx.stroke();
       ctx.fillStyle = '#c99a6b'; roundRect(ctx, -56, -16, 112, 34, 8); ctx.fill(); ctx.stroke();
-      text(ctx, o.name.toUpperCase(), 0, 2, { size: 15, color: '#fffaf0', maxWidth: 100 });
+      text(ctx, o.name.toUpperCase(), 0, 2, { size: 15, color: PAL.ink, maxWidth: 100 });
       ctx.restore();
       ctx.restore(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, 30, y + 10, pw, ch - 20, 16); ctx.stroke();
       const x = 30 + pw + 14, rw = W - 36 - x;
@@ -610,25 +610,25 @@ export const foster = {
     const rowH = Math.min(86, (avail - 64) / 5);
     panel(ctx, 18, y, W - 36, 56 + rowH * 5, { fill: PAL.white, r: 22 });
     ring(ctx, 56, y + 30, 18, r.count / r.total, r.ready ? PAL.sage : PAL.coral, `${r.count}`, { lw: 6, size: 16 });
-    text(ctx, r.ready ? 'Ready for a forever home!' : 'Forever-home readiness', 86, y + 30, { size: 21, align: 'left', color: r.ready ? '#3f8f5f' : PAL.terracotta });
+    text(ctx, r.ready ? 'Ready for a forever home!' : 'Forever-home readiness', 86, y + 30, { size: 21, align: 'left', color: r.ready ? PAL.good : PAL.terracotta });
     r.checks.forEach((c, k) => {
       const yy = y + 56 + k * rowH;
       ctx.fillStyle = k % 2 ? 'rgba(251,232,211,0.5)' : 'rgba(255,255,255,0)'; ctx.fillRect(24, yy, W - 48, rowH);
       tick(ctx, 52, yy + rowH / 2, c.ok, 15, c.p);
       icon(ctx, c.icon, 88, yy + rowH / 2 - (rowH > 70 ? 12 : 0), 22);
       text(ctx, c.label, 108, yy + (rowH > 70 ? 22 : rowH / 2 - 8), { size: 18, align: 'left' });
-      text(ctx, c.detail, W - 40, yy + (rowH > 70 ? 22 : rowH / 2 - 8), { size: 14, align: 'right', color: c.ok ? '#3f8f5f' : PAL.cocoa, maxWidth: 190 });
+      text(ctx, c.detail, W - 40, yy + (rowH > 70 ? 22 : rowH / 2 - 8), { size: 14, align: 'right', color: c.ok ? PAL.good : PAL.cocoa, maxWidth: 190 });
       if (!c.ok) {
         bar(ctx, 108, yy + (rowH > 70 ? 38 : rowH / 2 + 4), W - 150, 10, c.p, PAL.butter);
         if (rowH > 70) text(ctx, c.hint, 108, yy + 64, { size: 13, align: 'left', color: PAL.terracotta, weight: 700, maxWidth: W - 150, oneLine: true });
-      } else text(ctx, 'Done!', 108, yy + (rowH > 70 ? 48 : rowH / 2 + 10), { size: 14, align: 'left', color: '#3f8f5f' });
+      } else text(ctx, 'Done!', 108, yy + (rowH > 70 ? 48 : rowH / 2 + 10), { size: 14, align: 'left', color: PAL.good });
     });
     const tipY = y + 56 + rowH * 5 + 18, tipH = H - 110 - tipY;
     if (tipH > 90) {
       const todo = r.checks.find(c => !c.ok);
       panel(ctx, 18, tipY, W - 36, Math.min(150, tipH), { fill: '#eaf5ec', r: 22 });
       S.st.window(ctx, 'tip', { x: 30, y: tipY + 12, w: 98, h: Math.min(150, tipH) - 24, r: 16 }, { set: 'kennel', mari: true, bust: true });
-      text(ctx, 'Tip from Mari', 140, tipY + 28, { size: 17, align: 'left', color: '#3f8f5f' });
+      text(ctx, 'Tip from Mari', 140, tipY + 28, { size: 17, align: 'left', color: PAL.good });
       wrapText(ctx, r.ready ? `${d.name} is ready! Meet the families, adopt ${d.name} yourself, or simply wait. Every choice is a good one.` : todo.hint, 140, tipY + 46, W - 180, { size: 15, lineH: 1.3 });
     }
     // actions
@@ -681,7 +681,7 @@ export const foster = {
         const okc = w.score >= 0.75 ? PAL.mint : w.score >= 0.4 ? '#fff0c2' : '#f8d9d2';
         chip(ctx, w.label, x, yy, { color: okc, size: 13, h: 24 });
         ctx.font = font(13); const cw = ctx.measureText(w.label).width + 20;
-        text(ctx, w.score >= 0.75 ? '✓' : w.score >= 0.4 ? '~' : '✗', x + cw + 12, yy + 13, { size: 16, color: w.score >= 0.75 ? '#3f8f5f' : w.score >= 0.4 ? '#b8862b' : PAL.terracotta });
+        text(ctx, w.score >= 0.75 ? '✓' : w.score >= 0.4 ? '~' : '✗', x + cw + 12, yy + 13, { size: 16, color: w.score >= 0.75 ? PAL.good : w.score >= 0.4 ? '#b8862b' : PAL.terracotta });
       });
       const qy = wy + m.wishes.length * wh + 4, quote = `"${fam.blurb}"`;
       const qw = [rw + 84, rw - 14].find((ww, k) => qy + measureWrap(ctx, quote, ww, 12, 1.3, 700) < y + ch - (k ? 8 : 60));
@@ -689,7 +689,7 @@ export const foster = {
       // match ring + choose
       const mc = m.pct >= 80 ? '#5fae74' : m.pct >= 60 ? '#e9a23b' : PAL.coral;
       ring(ctx, W - 66, y + 54, 34, m.pct / 100 * Math.min(1, S.viewT * 1.5), mc, `${Math.round(m.pct * Math.min(1, S.viewT * 1.5))}%`, { lw: 9, size: 20 });
-      text(ctx, isBest ? 'Best match' : 'match', W - 66, y + 104, { size: 12, color: isBest ? '#3f8f5f' : PAL.cocoa, maxWidth: 88, oneLine: true });
+      text(ctx, isBest ? 'Best match' : 'match', W - 66, y + 104, { size: 12, color: isBest ? PAL.good : PAL.cocoa, maxWidth: 88, oneLine: true });
       ctx.restore();
       ui.button(ctx, { id: 'choose_' + i, x: W - 124, y: y + ch - 56, w: 100, h: 44, label: 'Choose', name: `Choose ${fam.name}, ${Math.round(m.pct)}% match`, size: 18, color: isBest ? PAL.sage : undefined, onTap: () => this.confirmSend(d, fam, m) });
     });
@@ -890,7 +890,7 @@ export const foster = {
     text(ctx, `Thank you, ${st().playerName || 'friend'}`, W / 2, cy + 38, { size: 28, color: PAL.terracotta });
     wrapText(ctx, `Because of you, ${dog.name} has a family. ${fam.name} sent a donation to ${RESCUE.name} to say thanks, and they promise to write as ${dog.name} grows.`,
       W / 2, cy + 66, W - 130, { size: 17, align: 'center', lineH: 1.4 });
-    text(ctx, `${match}% match${match >= 85 ? ' · a perfect fit' : match >= 65 ? ' · a great fit' : ''}`, W / 2, cy + 176, { size: 17, color: match >= 80 ? '#3f8f5f' : PAL.terracotta });
+    text(ctx, `${match}% match${match >= 85 ? ' · a perfect fit' : match >= 65 ? ' · a great fit' : ''}`, W / 2, cy + 176, { size: 17, color: match >= 80 ? PAL.good : PAL.terracotta });
     ctx.restore();
     const items = [['coin', `+${rw.coins}`, 'donation'], ['paw', `+${rw.pawPoints}`, 'paw points'], ['star', `+${rw.stars}`, 'foster star' + (rw.stars > 1 ? 's' : '')]];
     items.forEach(([ic, v, lb], i) => {

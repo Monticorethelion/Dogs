@@ -67,7 +67,7 @@ export function drawNav(ctx, current) {
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(wob);
     icon(ctx, it.icon, 0, 0, 28 + a * 6);
     ctx.restore();
-    text(ctx, it.label, cx, H - 15, { size: 15, color: sel ? PAL.terracotta : PAL.cocoa, weight: sel ? 900 : 800, maxWidth: bw - 4 });
+    text(ctx, it.label, cx, H - 15, { size: 16.5, color: sel ? PAL.terracotta : PAL.cocoa, weight: sel ? 900 : 800, maxWidth: bw - 4 });
     if (it.id === 'settings' && game.audio && game.audio.muted) { // small muted mark
       const bx = cx + r * 0.72, by = cy - r * 0.72;
       ctx.beginPath(); ctx.arc(bx, by, 11, 0, Math.PI * 2); ctx.fillStyle = PAL.cream; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke();

@@ -1448,7 +1448,7 @@ export const home = {
       ctx.save(); if (!ok) ctx.globalAlpha = 0.45;
       actionIcon(ctx, id, x + bw / 2, y + bh * 0.4 + dy, 0.9, t);
       ctx.restore();
-      text(ctx, label, x + bw / 2, y + bh - 13 + dy, { size: 13, color: ok ? PAL.cocoa : 'rgba(90,61,49,0.5)', weight: 900, maxWidth: bw - 8, oneLine: true });
+      text(ctx, label, x + bw / 2, y + bh - 13 + dy, { size: 16, color: ok ? PAL.cocoa : 'rgba(90,61,49,0.5)', weight: 900, maxWidth: bw - 8, oneLine: true });
       if (id === 'bath' && ok) badge(ctx, x + bw - 10, y + 8, st.inventory.shampoo);
     });
   },
@@ -1461,7 +1461,7 @@ export const home = {
     ui.toastY = Math.max(HUD_H + 40, y - 40); // messages float above the menu, never over it
     panel(ctx, x, y, w, h, { fill: PAL.cream, r: 22 });
     text(ctx, isFood ? 'Pick a meal' : 'Pick a toy', x + 24, y + 30, { size: 22, align: 'left', color: PAL.terracotta });
-    ui.button(ctx, { id: 'menu_close', x: x + w - 54, y: y + 10, w: 42, h: 40, label: '×', style: 'secondary', onTap: () => { this.menu = null; } });
+    ui.button(ctx, { id: 'menu_close', x: x + w - 62, y: y + 7, w: 50, h: 42, label: '×', style: 'secondary', onTap: () => { this.menu = null; } });
     if (!ids.length) { text(ctx, isFood ? 'No food left! Visit the Shop.' : 'No toys yet! Visit the Shop.', W / 2, y + 90, { size: 20 }); return; }
     ids.forEach((id, i) => {
       const it = ITEMS[id], ry = y + 54 + i * (rowH + 8);

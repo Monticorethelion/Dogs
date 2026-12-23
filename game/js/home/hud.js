@@ -133,8 +133,8 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 function statBar(ctx, x, y, w, disp, v, ic, color, label, t) {
   const value = Math.max(0, Math.min(100, +disp || 0)), low = v < 25;
   icon(ctx, ic, x + 12, y + 17 + (low ? Math.sin(t * 8) * 1.5 : 0), 25);
-  text(ctx, label, x + 30, y + 6, { size: 15, align: 'left', color: low ? '#c0392b' : PAL.ink, weight: 900 });
-  const bx = x + 30, by = y + 16, bw = w - 30, bh = 13;
+  text(ctx, label, x + 30, y + 4, { size: 16.5, align: 'left', color: low ? '#c0392b' : PAL.ink, weight: 900 });
+  const bx = x + 30, by = y + 17, bw = w - 30, bh = 13;
   ctx.save();
   ctx.fillStyle = 'rgba(90,61,49,0.14)'; roundRect(ctx, bx, by, bw, bh, bh / 2); ctx.fill();
   const fw = Math.max(bh, bw * value / 100), c = low ? PAL.coral : color;

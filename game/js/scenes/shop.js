@@ -176,7 +176,7 @@ export const shop = {
     // today's rare treasure floats over the cart
     const rare = swapOffers(game.now())[0], r = V.at('rare'), ry = r.y + Math.sin(t * 2) * 3;
     drawItemArt(ctx, rare, r.x, ry, 70, { t, bob: false });
-    ctx.save(); ctx.translate(r.x, ry + 40); ctx.rotate(-0.08); ctx.fillStyle = PAL.butter; roundRect(ctx, -36, -12, 72, 24, 8); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.save(); ctx.translate(r.x, ry + 40); ctx.rotate(-0.08); ctx.fillStyle = PAL.butter; ctx.font = font(13, 900); const sw = ctx.measureText('SWAP ME').width + 12; roundRect(ctx, -sw / 2, -12, sw, 24, 8); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
     text(ctx, 'SWAP ME', 0, 1, { size: 13, weight: 900 }); ctx.restore();
     const finds = sellableIds(st, 'found').reduce((a, id) => a + st.inventory[id], 0);
     if (finds) { const b = V.at('sell'), pul = 1 + Math.sin(t * 5) * 0.08; ctx.save(); ctx.translate(Math.max(24, b.x - 88), b.y - 24); ctx.scale(pul, pul); ell(ctx, 0, 0, 16, 16); ctx.fillStyle = PAL.badge; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke(); text(ctx, String(finds), 0, 1, { size: 16, color: '#fff' }); ctx.restore(); }
