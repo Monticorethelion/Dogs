@@ -815,6 +815,14 @@ if (pages('U')) { // U) the results card after a long, eventful walk: every word
   }
   await normal();
 }
+if (pages('S')) { // S) the map's forecast is told to its end, whatever the dog is called
+  for (const name of ['Biscuit', 'Marshmallow', 'Sir Barksalot', 'Mwmwmwmwmwmw']) for (const wh of SCREENS) for (const size of ['normal', 'large']) {
+    await page.evaluate(name => { const g = window.__game, d = g.state.dogs.at(-1); d.name = name; d.needs.energy = 100; g.state.walk.rest = {}; g.go('walk', { dogId: d.id, route: [...'AEHEA'] }); }, name);
+    const l = await onScreen('forecast_' + name.replace(' ', ''), wh, size), H = await page.evaluate(async () => window.__game.H - (await import('/js/nav.js')).NAV_H), i = l.findIndex(w => /^Uses \d/.test(w.s)), f = i < 0 ? [] : l.slice(i, i + 4).filter(w => w.x0 < 40 && w.y0 > H - 72), said = f.map(w => w.s).join(' ');
+    report(`forecast for ${name} ${wh.join('x')} ${size}`, /rests? .*\d+ min$|\d+ min rest$/.test(said) && f.every(w => w.x1 < 260 && w.y1 < H - 8), said);
+  }
+  await normal();
+}
 // overhead views of the paint, for people to look at: the café's junction (two streets at a tight angle) and the café's
 // own mid-street crossing, from a loop whose bowl is across the road
 if (args.shots && args.live !== '0') {
