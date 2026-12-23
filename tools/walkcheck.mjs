@@ -5,7 +5,8 @@
 //           - both pavements of every street are linked to each other on foot
 //           - flood fill of everything you can stand on: any island that is cut off from the streets is listed
 //  map:     - real touches: "Last walk" takes every loop this dog could draw, and refuses one that is too long for it;
-//             a double tap on "Last walk" or "Surprise" leaves the loop alone
+//             a double tap on "Last walk" or "Surprise" leaves the loop alone;
+//             a finished walk leaves no textures behind
 //  live:    - a loop past the Waggle Café with its bowl across the road: you go over on a zebra crossing, drink, and
 //             walk back over it on your own; then the walk carries on to home
 //           - dropped on the far pavement mid-street, or in the middle of the park, standing still: you're walked back
@@ -196,6 +197,13 @@ console.log(`INFO  ground you can stand on: main area ${st.mainArea} m²${st.isl
     if (later) await tap('walk_clear');
     await q.waitForTimeout(700);
   }
+  // a walk that is over gives its graphics memory back: the same short walk three times, really drawn
+  const kept = [];
+  for (let k = 0; k < 3; k++) {
+    await tap('walk_last'); await tap('walk_go'); await spot('walk_end'); await q.waitForTimeout(1000); await tap('walk_end'); await tap('dlg_home'); await tap('walk_clear');
+    kept.push(await q.evaluate(() => { const m = window.__game.gfx.renderer.info.memory; return { textures: m.textures, geometries: m.geometries }; }));
+  }
+  report('a finished walk leaves no textures behind (after the first and the third walk)', kept[2].textures <= kept[0].textures, JSON.stringify(kept));
   await q.close();
 }
 // ------------------------------------------------------------------ live
