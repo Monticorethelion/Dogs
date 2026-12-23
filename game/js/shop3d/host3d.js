@@ -103,7 +103,7 @@ export function createShopHost(now = Date.now) {
       for (const id of wanted) { if (!first && !left()) break; wanted.delete(id); first = false; try { takeItem(r, id); } catch (e) { console.error('item picture', id, e); items.set(id, null); } }
       while (queue.length && (first || left())) {
         const p = queue.shift(); if (frame - p.seen > 3) { photos.delete(p.k); continue; } first = false;
-        const pic = p.make(p.w / p.h), pr = r.getPixelRatio(), cw = Math.min(W * k, p.w * k * 2), ch = cw * p.h / p.w; shoot(r, pic, 0, 0, cw, ch);
+        const pic = p.make(p.w / p.h), pr = r.getPixelRatio(), cw = Math.min(W * k, p.w * k * 2), ch = cw * p.h / p.w; gfx.photograph(() => shoot(r, pic, 0, 0, cw, ch));
         const c = document.createElement('canvas'); c.width = Math.round(cw * pr); c.height = Math.round(ch * pr); c.getContext('2d').drawImage(r.domElement, 0, 0, c.width, c.height, 0, 0, c.width, c.height); p.img = c; pic.dispose();
       }
       r.setScissorTest(false); r.setViewport(0, 0, W * k, H * k); r.info.reset();

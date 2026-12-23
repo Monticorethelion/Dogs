@@ -123,13 +123,14 @@ function detail(body, hair, M, U, D) {
     if (herd.frame !== gfx.frame) { shareOut(); herd.frame = gfx.frame; }
     const d = _dp.setFromMatrixPosition(body.matrixWorld).distanceTo(cam.getWorldPosition(_dp2)), part = r.getCurrentViewport(_vp).w / Math.max(1, r.domElement.height); // (part: a small window shows a small dog)
     const f = M.L.withers * cam.projectionMatrix.elements[5] / Math.max(0.05, d) * 0.5 * Math.min(1, part);                                                             // height on screen, 1 = full
-    const q = gfx.quality < 1 ? 0.6 : 1, known = me.got >= herd.frame - 1, n = known ? me.n : 3, now = known ? me.lv : 2;                                              // (new in the picture: starts light)
+    const q = gfx.quality < 1 && !gfx.still ? 0.6 : 1, hairs = Math.max(2, Math.round((thick ? 10 : 6) * Math.min(1, 0.12 + f * 1.6) * q));
+    lv = D.lod ? 1 : f * q > (lv ? 0.24 : 0.20) ? 0 : 1; if (f * q < 0.07) lv = 2;
+    const known = me.got >= herd.frame - 1, n = gfx.still ? hairs : known ? me.n : 3, now = gfx.still ? lv : known ? me.lv : 2; // (new in the picture: starts light; a photograph is right at once)
     gh.instanceCount = n; U.uLayers.value = n;
     if (gb.index !== M.idx[now]) { gb.setIndex(M.idx[now]); gh.setIndex(M.furIdx[now]); }                 // (used from the next frame on)
-    if (herd.seen.includes(me)) return;                                                                  // (drawn in a second window: the first one counts)
+    if (gfx.still || herd.seen.includes(me)) return;                                                      // (drawn in a second window: the first one counts)
     herd.drawn += me.passes * M.idx[now].count / 3 + n * M.furIdx[now].count / 3;
-    lv = D.lod ? 1 : f * q > (lv ? 0.24 : 0.20) ? 0 : 1; if (f * q < 0.07) lv = 2;
-    me.f = f; me.lv = lv; me.n = Math.max(2, Math.round((thick ? 10 : 6) * Math.min(1, 0.12 + f * 1.6) * q)); herd.seen.push(me);
+    me.f = f; me.lv = lv; me.n = hairs; herd.seen.push(me);
   };
 }
 const _dp2 = new THREE.Vector3();
@@ -435,12 +436,12 @@ export function createDog3D(dog, opts = {}) {
       bones[B[boneName]].add(m); proxies.push(m); return m;
     };
     const hR = L.hR;
-    prox('head', L.Hc, [hR * 1.05, hR * 1.0, hR * 1.05], 'head', 'head');
+    prox('head', L.Hc, [hR * 1.05, Math.max(hR, (L.headTop[1] - L.Hc[1]) * 1.06), hR * 1.05], 'head', 'head');
     prox('head', [(L.Mb[0] + L.Mt[0]) / 2, (L.Mb[1] + L.Mt[1]) / 2 - L.sR * 0.3, (L.Mb[2] + L.Mt[2]) / 2], [L.sR * 1.25, L.sR * 1.2, Math.max(L.sR, (L.Mt[2] - L.Mb[2]) / 2 + L.sR)], 'muzzle', 'head');
     for (const [i, e] of L.ears.entries()) { const mid = e.pts[Math.floor(e.pts.length / 2)]; prox('ear' + e.n + '0', mid, [hR * 0.35, hR * 0.45, hR * 0.35], 'ear', 'ears'); void i; }
     prox('ribs', [0, L.yc, L.zC], [L.cRx * 1.08, L.cRy * 1.08, L.cRz * 1.15], 'torso', 'back');
     prox('pelvis', [0, L.yR, (L.zR + L.zC) / 2 - (L.zC - L.zR) * 0.2], [L.rRx * 1.08, L.rRy * 1.08, (L.zC - L.zR) * 0.5 + L.rRz * 0.4], 'torso', 'back');
-    prox('neck1', L.collar.c, [L.collar.r * 1.15, L.collar.r * 1.15, L.collar.r * 1.4], 'neck', 'chest');
+    { const nk = fitNeck(M), c = [0, 1, 2].map(k => (nk.at(0, nk.d0)[k] + nk.at(Math.PI, nk.d0)[k]) / 2); prox('neck1', c, [nk.R * 1.08, nk.R * 1.3, nk.R * 1.12], 'neck', 'chest'); }
     const tm = Math.floor(L.NT / 2);
     prox('tail' + tm, rest['tail' + tm], [L.tLen * 0.3 + 0.02, L.tLen * 0.3 + 0.02, L.tLen * 0.3 + 0.02], 'tail', 'tail');
     for (const s of ['L', 'R']) {
@@ -901,7 +902,7 @@ export function createDog3D(dog, opts = {}) {
     // Debug: tail clipping probe. CPU-skins the visible tail vertices and a sample of the torso / leg skin, and
     // reports tail vertices that are behind the body surface (nearest skin point's normal) or under the floor.
     // -> { body: count, bodyMax: metres, floor: count, floorMax: metres, n: tail verts tested } (stub: n 0, stub: true)
-    // Debug / tests: world-space points sampled over the whole posed skin (ears, tail, paws included), CPU-skinned
+    // World-space points sampled over the whole posed skin (ears, tail, paws included), CPU-skinned
     // from the rig's current bone matrices. -> Float32Array [x, y, z, ...] (about n points)
     _surfacePts(n = 600) {
       const I = inst, M = I.M, G = M.geo, mm = I.rig.mm;

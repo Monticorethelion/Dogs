@@ -159,9 +159,14 @@ function sampleCoat(env, a, keep, step = null) {
   const st = step || Math.max(12, Math.sqrt((x1 - x0) * (y1 - y0) / 150));
   const inv = new THREE.Matrix4().copy(a.holder.matrixWorld).invert();
   const nm = new THREE.Matrix3().getNormalMatrix(inv);
+  const skin = a.d3._surfacePts(3000), _s = v3(0, 0, 0), nose = a.anchor('nose', v3(0, 0, 0));
   for (let y = y0; y <= y1; y += st) for (let x = x0; x <= x1; x += st) {
     const h = a.pick({ x, y }); if (!h) continue;
     if (keep && !keep(h)) continue;
+    // the touch areas are rough balls: move the spot onto the coat itself, or drop it when no coat is near
+    let near = Infinity; for (let i = 0; i < skin.length; i += 3) { const d = (skin[i] - h.point.x) ** 2 + (skin[i + 1] - h.point.y) ** 2 + (skin[i + 2] - h.point.z) ** 2; if (d < near) { near = d; _s.set(skin[i], skin[i + 1], skin[i + 2]); } }
+    if (near > (a.h * 0.22) ** 2 || _s.distanceTo(nose) < a.h * 0.13) continue;
+    h.point.copy(_s);
     const local = h.point.clone().applyMatrix4(inv);
     const n = h.normal ? h.normal.clone().applyMatrix3(nm).normalize() : v3(0, 1, 0);
     pts.push({ local, n, region: h.region, v: 0, s: 1 });

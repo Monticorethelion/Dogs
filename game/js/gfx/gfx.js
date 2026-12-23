@@ -23,7 +23,7 @@ const _v = new THREE.Vector3(), _ndc = new THREE.Vector2(), _plane = new THREE.P
 const raycaster = new THREE.Raycaster();
 
 export const gfx = {
-  THREE, renderer: null, canvas: null, view: null, aspect: W / 960, quality: 1, dpr: 1, frame: 0,
+  THREE, renderer: null, canvas: null, view: null, aspect: W / 960, quality: 1, dpr: 1, frame: 0, still: false,
   stats: { fps: 60, calls: 0, tris: 0 },
   _ft: [], _qTimer: 0,
 
@@ -65,6 +65,9 @@ export const gfx = {
     const cam = this.view && this.view.camera;
     if (cam && cam.isPerspectiveCamera) { cam.aspect = this.aspect; cam.updateProjectionMatrix(); }
   },
+
+  // A picture that is drawn once and kept (a photo, a portrait): dogs come out in full detail (the first pass sets it, the second shows it).
+  photograph(draw) { this.still = true; try { draw(); draw(); } finally { this.still = false; } },
 
   use(view) {
     this.view = view || null;

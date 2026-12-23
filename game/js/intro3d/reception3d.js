@@ -144,7 +144,7 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
   const shots = {}, want = new Set();
   function portrait(r, key) {
     want.delete(key); let shot; const p = pups[key], c = new THREE.PerspectiveCamera(22, 100 / 96, 0.1, 20), was = [desk.visible, ken.visible], pr = r.getPixelRatio(), w = 100, h = 96, ch = r.domElement.height / pr; desk.visible = !p; ken.visible = !!p; if (p) { const h = p.d3.anchor('head', new THREE.Vector3()), n = p.d3.anchor('nose', _v), q = p.d3.height, y = h.y - q * 0.2; h.lerp(n, 0.4); c.position.set(h.x + p.face * q * 1.2, y + q * 0.5, h.z + q * 3.3); c.lookAt(h.x, y, h.z); } else { c.position.set(0.1, 1.5, 2.6); c.lookAt(0, 1.4, -0.1); mari.update(0); } c.updateMatrixWorld();
-    r.setScissorTest(true); r.setViewport(0, ch - h, w, h); r.setScissor(0, ch - h, w, h); r.render(scene, c); shot = document.createElement('canvas'); shot.width = Math.round(w * pr); shot.height = Math.round(h * pr); shot.getContext('2d').drawImage(r.domElement, 0, 0, shot.width, shot.height, 0, 0, shot.width, shot.height); shots[key] = shot;
+    r.setScissorTest(true); r.setViewport(0, ch - h, w, h); r.setScissor(0, ch - h, w, h); gfx.photograph(() => r.render(scene, c)); shot = document.createElement('canvas'); shot.width = Math.round(w * pr); shot.height = Math.round(h * pr); shot.getContext('2d').drawImage(r.domElement, 0, 0, shot.width, shot.height, 0, 0, shot.width, shot.height); shots[key] = shot;
     const css = gfx._css; r.setScissorTest(false); r.setViewport(0, 0, css ? css.cssW : W, css ? css.cssH : H); [desk.visible, ken.visible] = was;
   }
 
