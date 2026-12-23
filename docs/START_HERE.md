@@ -13,6 +13,10 @@ art, music or look.
 - **Also Dec 22:** a bigger home room (PR 11), dogs walk around furniture and each other (PR 12),
   the dog hops out of the tub after the rinse (PR 13), and smoother animations (PR 14). Monti's phone checks
   are pending.
+- **Remorce's pull requests (Dec 23):** seven of eight from an outside contributor, combined in one pull request: dogs
+  stay out of walls, progress is kept safe, bigger text, screen reader support, a button on every dead end, gesture tips,
+  a How to play guide, undo for a restore or reset, and a Last walk button. Checked in a browser, not on a phone yet.
+  The eighth, a simpler Contests page (PR 29), is Monti's call: see [BACKLOG](BACKLOG.md).
 - **New dog models, on trial:** all ten breeds are sculpted at every age, seen only in Settings, "Try the new
   dogs (test)". The rest of the game still uses today's dogs. The husky and retriever came first (PR 19). Their second
   pass (PR 20) scored 6.4, 6.3 and 6.5 from three fresh critics, who gave the first version 5.5, 4.8 and 5 beside it (pass mark 8, not reached).
@@ -23,7 +27,7 @@ art, music or look.
   three critic rounds: 6.4 on average in the last one, against 3.4 for today's dogs (PR 24, merged Dec 22).
   On Dec 23 Monti asked for a pass over all ten first, about the bump on the chest and the front and side shapes. Six
   critic rounds later the best round gave 6.8 for the side and 6.7 for the front (5 and 4.8 for the shapes before), the last,
-  stricter one 6.4 and 6.1 (4.9 and 4.2 before). Pass mark 8, not reached. Waiting for Monti's OK to merge.
+  stricter one 6.4 and 6.1 (4.9 and 4.2 before). Pass mark 8, not reached. Merged Dec 23 (PR 31).
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Earlier:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A

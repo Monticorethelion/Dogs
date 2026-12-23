@@ -34,6 +34,24 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 | Shop | 3D | Market Lane (code in `game/js/shop3d/`; checks in `tools/shopcheck.mjs`; hats, bows and knits a dog wears are the shop's own models): Bramble's Pantry, Velvet Ribbon, Burrow & Bloom, Mags' Swap & Sell cart for walk finds, a daily deal, and a bag. Dogs have two outfit slots, headwear and accessory. |
 | Foster centre | 3D | Your dogs and their readiness, offers, mailbox, alumni wall, family applications, farewells and adoption. |
 
+## Help, saves and access
+
+- **Dead ends have a way out.** A message that says something isn't possible has a button to the place that fixes it.
+  Tapping the coins shows how to earn more. Lessons say what to change when a gesture fails, and the first practice of
+  each contest explains the controls.
+- **Settings:** Help opens a two-page How to play guide, which also holds Replay intro (Mari's welcome only; it never
+  changes the save). Restore can load the copy of the game that a restore or reset leaves on the phone.
+- **Back** closes the open message or sheet, then goes back one page. The app closes only from the home room or the title
+  screen. Leaving a contest asks first, and the event waits.
+- **Touches the system takes away** (a call, an edge swipe) press nothing: scenes handle them in `onCancel`.
+- **Small screens:** `ui.fit` keeps text at 11 CSS pixels or more (13 with Large text; `oneLine` labels can go a little
+  under) and small buttons react to a 44 pixel area.
+- **Screen readers and keyboards** (`game/js/a11y.js`): every `ui.button` and `ui.zone` has an invisible HTML twin. Give
+  an icon-only button a `name`, and register anything a scene hit-tests itself with `ui.zone`. Bath, Brush, Play and
+  Cuddle still need a finger. `ui.reduceMotion` follows the phone's setting.
+- **Home:** a dog brakes and turns slower when its nose would reach a wall or furniture (`noseOut` in
+  `room3d/layout.js`), and runs at most 5.2 times its height per second.
+
 ## How it's built
 
 - **Engine:** plain JavaScript ES modules on HTML5 canvas in `game/`, with no build step. The 3D parts use
