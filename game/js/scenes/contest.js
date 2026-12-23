@@ -389,7 +389,7 @@ function venueCard(ctx, type, x, y, w, h, dog, left) {
   const short = h < 150; // short phones and folds: no venue line, Enter and Practice side by side so both stay finger-sized
   const vw = short ? 76 : 146, colW = short ? 202 : 122, tw = w - vw - (short ? 44 : 34) - colW;
   ctx.save(); roundRect(ctx, x + 8, y + 8, vw, h - 16, 16); ctx.clip();
-  vignette(ctx, type, x + 8, y + 8, vw, h - 16, t);
+  vignette(ctx, type, x + 8, y + 8, vw, h - 16, ui.reduceMotion ? 1 : t);
   ctx.restore();
   ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, x + 8, y + 8, vw, h - 16, 16); ctx.stroke();
   // text

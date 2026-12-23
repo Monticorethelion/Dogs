@@ -104,7 +104,7 @@ export const title = {
     if (audio.muted) { ctx.beginPath(); ctx.arc(W - 22, 22, 13, 0, Math.PI * 2); ctx.fillStyle = PAL.cream; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke(); icon(ctx, 'soundOff', W - 22, 22, 17); }
 
     // hint pill, readable on the path
-    { const hy = H - 38, hw = 250; ctx.save(); ctx.globalAlpha = bk * (0.85 + Math.sin(tt * 2) * 0.15);
+    { const hy = H - 38, hw = 250; ctx.save(); ctx.globalAlpha = bk * (ui.reduceMotion ? 1 : 0.85 + Math.sin(tt * 2) * 0.15);
       ctx.fillStyle = 'rgba(255,246,234,0.92)'; roundRect(ctx, W / 2 - hw / 2, hy - 19, hw, 38, 19); ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.35)'; ctx.stroke();
       icon(ctx, 'paw', W / 2 - hw / 2 + 24, hy, 20, PAL.terracotta);
