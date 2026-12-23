@@ -19,7 +19,8 @@ import { ensureShopState, shopItems, dailyDeal, isUnlocked, ownedCount, priceOf,
 
 const INK = PAL.cocoa;
 const TOP = 88;            // HUD height
-const OUTFIT_H = 132;      // bag: 'Wearing now' strip of dog portraits
+const outfitH = () => 132 + outfitTop(); // bag: 'Wearing now' strip of dog portraits
+const outfitTop = () => Math.max(0, Math.round(tpx(13) - 13) * 3); // (bigger words push the portraits down)
 const DETAIL_FOOT = 168;   // card space under the text: notice slot + buttons + 'Need X more'
 const EARN_H = 70;        // 'how to earn' button row in the item card
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -199,15 +200,15 @@ export const shop = {
       ctx.font = font(16, 800); ctx.fillStyle = '#c8c2b5'; const was = String(deal.was), ox = cx - 30; ctx.fillText(was, ox, y(0.88)); const ww = ctx.measureText(was).width; ctx.strokeStyle = PAL.coral; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(ox - ww / 2 - 2, y(0.88)); ctx.lineTo(ox + ww / 2 + 2, y(0.88)); ctx.stroke();
       ctx.font = dfont(24); ctx.fillStyle = PAL.butter; ctx.fillText(deal.price + 'c', cx + 22, y(0.88));
     }
-    ctx.translate(Math.min(W - 28, r.x + r.w + 2), r.y - 6); ctx.rotate(0.25 + Math.sin(t * 3) * 0.05);
-    ctx.beginPath(); for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, q = i % 2 ? 22 : 26; ctx.lineTo(Math.cos(a) * q, Math.sin(a) * q); } ctx.closePath(); ctx.fillStyle = PAL.coral; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+    ctx.translate(Math.min(W - 28, r.x + r.w + 2), r.y + Math.min(-6, r.h * 0.11 - 40)); ctx.rotate(0.25 + Math.sin(t * 3) * 0.05);
+    ctx.beginPath(); for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, q = i % 2 ? 22 : 26; ctx.lineTo(Math.cos(a) * q, Math.sin(a) * q); } ctx.closePath(); ctx.fillStyle = PAL.badge; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
     ctx.font = font(13, 900); ctx.fillStyle = '#fff'; ctx.fillText('-' + deal.off + '%', 0, 1); ctx.restore();
   },
 
   // ---------------- store / bag / sell lists ----------------
   listArea() {
     if (this.mode === 'store') return { y0: TOP + 262, y1: H - NAV_H - 4 };
-    if (this.mode === 'bag') return { y0: TOP + 66 + (this.showOutfits() ? OUTFIT_H : 0), y1: H - NAV_H - 4 };
+    if (this.mode === 'bag') return { y0: TOP + 66 + (this.showOutfits() ? outfitH() : 0), y1: H - NAV_H - 4 };
     if (this.mode === 'sell') return { y0: TOP + 300, y1: H - NAV_H - 4 };
     return null;
   },
@@ -304,7 +305,9 @@ export const shop = {
       text(ctx, label, cx, py + ph / 2 + 1, { size: 16, maxWidth: pw - 10 });
     } else if (locked) {
       ctx.fillStyle = '#e8dccd'; roundRect(ctx, px - 4, py, pw + 8, ph, 15); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(90,61,49,0.6)'; ctx.stroke();
-      text(ctx, `unlocks at ${it.unlock} paw points`, cx, py + ph / 2 + 1, { size: 12.5, color: INK, maxWidth: pw });
+      const why = `unlocks at ${it.unlock} paw points`; ctx.font = font(12.5);
+      if (ctx.measureText(why).width <= pw) text(ctx, why, cx, py + ph / 2 + 1, { size: 12.5, color: INK });
+      else { text(ctx, `unlocks at ${it.unlock}`, cx - 11, py + ph / 2 + 1, { size: 12.5, color: INK, maxWidth: pw - 30 }); icon(ctx, 'paw', px + pw - 12, py + ph / 2, 18, PAL.terracotta); }
     } else if (isOneOff(id) && owned > 0) {
       let label = 'Owned';
       if (it.kind === 'decor' && st.decor[it.slot] === it.decor) label = 'In your home';
@@ -537,7 +540,8 @@ export const shop = {
       text(ctx, nt.str, 0, 0, { size: 17, color: nt.color, maxWidth: nw - 24 });
       ctx.restore();
     }
-    ui.button(ctx, { id: 'd_close', x: R.x + R.w - 50, y: R.y - 14, w: 56, h: 56, label: '×', size: 38, style: 'round', color: PAL.cream, onTap: () => { this.closeDetail(); } });
+    const cs = Math.max(56, ui.minTouch); // (the card behind catches near misses, so the button itself is finger-sized)
+    ui.button(ctx, { id: 'd_close', x: R.x + R.w - 22 - cs / 2, y: R.y + 14 - cs / 2, w: cs, h: cs, label: '×', size: 38, style: 'round', color: PAL.cream, onTap: () => { this.closeDetail(); } });
     // try-on dog switcher
     if (it.kind === 'accessory' && st.dogs.length > 1) {
       const ay = py + ph - 40;
@@ -717,8 +721,8 @@ export const shop = {
       ctx.fillStyle = g; roundRect(ctx, x, y, w, ch, 22); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
       ctx.strokeStyle = '#e2b04a'; ctx.lineWidth = 2; ctx.setLineDash([7, 6]); roundRect(ctx, x + 7, y + 7, w - 14, ch - 14, 16); ctx.stroke(); ctx.setLineDash([]);
       // ribbon
-      ctx.save(); ctx.translate(x + 18, y - 6); ctx.fillStyle = k ? PAL.lilac : PAL.coral; roundRect(ctx, 0, 0, k ? 120 : 160, 28, 8); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
-      text(ctx, k ? 'ALSO TODAY' : "TODAY'S TREASURE", (k ? 120 : 160) / 2, 15, { size: 13.5, color: '#fff', weight: 900 }); ctx.restore();
+      ctx.save(); ctx.translate(x + 18, y - 6); ctx.fillStyle = k ? PAL.lilac : PAL.primary; ctx.font = font(13.5, 900); const rib = k ? 'ALSO TODAY' : "TODAY'S TREASURE", rbw = Math.max(k ? 120 : 160, ctx.measureText(rib).width + 22); roundRect(ctx, 0, 0, rbw, 28, 8); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+      text(ctx, rib, rbw / 2, 15, { size: 13.5, color: k ? INK : '#fff', weight: 900 }); ctx.restore();
       // art on a little velvet cushion
       const ax = x + 88, ay = y + 90;
       ctx.fillStyle = '#7d3a62'; ell(ctx, ax, ay + 46, 62, 14); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
@@ -865,19 +869,19 @@ export const shop = {
   },
   drawOutfits(ctx, y) {
     const st = game.state, t = game.time, dogs = st.dogs;
-    ctx.fillStyle = 'rgba(255,250,240,0.75)'; roundRect(ctx, 10, y, W - 20, OUTFIT_H - 8, 18); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke();
-    text(ctx, 'Wearing now', 22, y + 14, { size: 13, align: 'left', color: 'rgba(59,42,34,0.65)' });
+    ctx.fillStyle = 'rgba(255,250,240,0.75)'; roundRect(ctx, 10, y, W - 20, outfitH() - 8, 18); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke();
+    text(ctx, 'Wearing now', 22, y + 14, { size: 13, align: 'left', color: PAL.cocoa });
     const n = Math.min(dogs.length, 4), cw = (W - 40) / n;
     dogs.slice(0, 4).forEach((dog, i) => {
-      const cx = 20 + cw * i + cw / 2, cy = y + 56, r = 34;
+      const cx = 20 + cw * i + cw / 2, cy = y + 50 + outfitTop(), r = 31;
       this.drawPortrait(ctx, dog, cx, cy, r);
       // one badge per slot: head item top-right, neck item bottom-right
       const worn = wornIds(dog);
       worn.forEach((wid) => { const head = wearSlot(wid) === 'headwear', bx = cx + r * 0.9, by2 = head ? cy - r * 0.68 : cy + r * 0.5; ctx.fillStyle = '#fff'; ell(ctx, bx, by2, 17, 17); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke(); drawItemArt(ctx, wid, bx, by2 - 1, 26, { bob: false }); });
-      text(ctx, dog.name, cx, y + OUTFIT_H - 30, { size: 14, color: PAL.ink, maxWidth: cw - 8 });
+      text(ctx, dog.name, cx, y + outfitH() - 38, { size: 14, color: PAL.ink, maxWidth: cw - 8 });
       const wtxt = worn.length ? worn.map(w => ITEMS[w].name).join(' + ') : 'nothing yet';
-      text(ctx, wtxt, cx, y + OUTFIT_H - 16, { size: 12, weight: 700, color: worn.length ? 'rgba(59,42,34,0.75)' : 'rgba(59,42,34,0.5)', maxWidth: cw - 8 });
-      ui._frame.push({ id: 'outfit_' + i, x: cx - cw / 2, y, w: cw, h: OUTFIT_H - 8, sound: false, onTap: () => { if (worn.length) { this.openDetail(worn[0]); this.detail.dogIdx = st.dogs.indexOf(dog); } else { this.bagTab = 'style'; this.scroll = 0; audio.play('tap'); } } });
+      text(ctx, wtxt, cx, y + outfitH() - 20, { size: 12, weight: 700, color: PAL.cocoa, maxWidth: cw - 8 });
+      ui._frame.push({ id: 'outfit_' + i, name: `${dog.name} is wearing ${wtxt}`, x: cx - cw / 2, y, w: cw, h: outfitH() - 8, sound: false, onTap: () => { if (worn.length) { this.openDetail(worn[0]); this.detail.dogIdx = st.dogs.indexOf(dog); } else { this.bagTab = 'style'; this.scroll = 0; audio.play('tap'); } } });
     });
   },
 
@@ -909,8 +913,9 @@ export const shop = {
     const tyy = subtitle ? 34 : 44;
     ctx.fillStyle = 'rgba(90,61,49,0.28)'; ctx.fillText(title, x0 + 1, tyy + 3);
     ctx.lineWidth = Math.max(5, fs * 0.2); ctx.strokeStyle = PAL.cream; ctx.strokeText(title, x0, tyy);
-    ctx.fillStyle = PAL.terracotta; ctx.fillText(title, x0, tyy); ctx.restore();
-    if (subtitle) { ctx.save(); ctx.font = font(15, 800); let ss = 15; while (ss > 11 && ctx.measureText(subtitle).width > mw) { ss -= 0.5; ctx.font = font(ss, 800); } ctx.fillStyle = PAL.cocoa; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(subtitle, x0 + 2, 64); ctx.restore(); }
+    ctx.fillStyle = '#a3432d'; ctx.fillText(title, x0, tyy); ctx.restore();
+    const long = this.mode === 'store' && measureWrap(ctx, subtitle, mw, 15, 1, 800) > tpx(15) * 2.5; // (the tabs below say the same)
+    if (subtitle && !long) text(ctx, subtitle, x0 + 2, 64, { size: 15, align: 'left', color: PAL.cocoa, maxWidth: mw, ...(this.mode === 'street' || this.mode === 'bag' ? { oneLine: true } : {}) });
     this.drawBagButton(ctx);
   },
   // The shared wallet pill (ui.wallet), with a wobble when you're short and an animated coin count.

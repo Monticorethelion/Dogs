@@ -220,7 +220,7 @@ function startTeach(id) {
   let msg = nameFill(t.coax, d);
   if (!treats()) msg = 'No treats left, so lure with your hand (slower). ' + msg;
   else if (f.energy < 1) msg = nameFill('{name} is sleepy, so learning is slow. ', d) + msg;
-  say(msg, (treats() ? '' : 'No treats: hand lure. ') + coaxShort(t, d));
+  say(msg, (treats() ? '' : 'No treats: use your hand. ') + coaxShort(t, d));
 }
 
 // ---- "It clicked": past CLICK_AT mastery, a rep starts with the sign. The dog watches the fingertip and,
@@ -1076,19 +1076,19 @@ function trickCard(ctx, d, id, x, y, w, h) {
   const dy = pressed ? 3 : 0;
   const fill = lock || resting ? '#eee3d8' : m >= RELIABLE ? '#fff1c2' : m >= KNOWN ? '#e6f4e3' : PAL.cream;
   panel(ctx, x, y + dy, w, h, { fill, r: 16, shadow: !pressed });
-  const gy = y + dy + 22;
+  const gy = y + dy + 19;
   ctx.save(); if (lock) ctx.globalAlpha = 0.55; else if (resting) ctx.globalAlpha = 0.7;
-  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(x + 20, gy, 15, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(x + 20, gy, 14, 0, 7); ctx.fill();
   if (lock) drawLock(ctx, x + 20, gy + 1);
   else signGlyph(ctx, d, id, x + 20, gy, 10, { width: 3, color: PAL.terracotta });
   text(ctx, t.name, x + 40, gy, { size: 15, align: 'left', maxWidth: w - 44 });
   ctx.restore();
   if (lock) {
-    text(ctx, lock.short, x + w / 2, y + dy + h - 22, { size: 12, color: PAL.terracotta, maxWidth: w - 12, weight: 800 });
+    text(ctx, lock.short, x + w / 2, y + dy + h - 22, { size: 12, color: PAL.terracotta, maxWidth: w - 12, weight: 800, oneLine: true });
   } else {
-    text(ctx, resting ? 'Tomorrow' : masteryLabel(m) + (m > 0 && m < 100 ? ` ${Math.round(m)}%` : ''), x + 10, y + dy + h - 35, { size: 12, align: 'left', color: m >= KNOWN ? '#3f7a45' : PAL.cocoa, weight: 800, maxWidth: w - 20 });
-    meter(ctx, x + 9, y + dy + h - 20, w - 18, 11, m, { glow: true });
-    if (m >= RELIABLE) icon(ctx, 'star', x + w - 14, y + dy + h - 36, 18, '#ffb938');
+    text(ctx, resting ? 'Tomorrow' : masteryLabel(m) + (m > 0 && m < 100 ? ` ${Math.round(m)}%` : ''), x + 10, y + dy + h - 28, { size: 12, align: 'left', color: m >= KNOWN ? PAL.good : PAL.cocoa, weight: 800, maxWidth: w - 20, oneLine: true });
+    meter(ctx, x + 9, y + dy + h - 17, w - 18, 11, m, { glow: true });
+    if (m >= RELIABLE) icon(ctx, 'star', x + w - 14, y + dy + h - 30, 18, '#ffb938');
   }
 }
 function drawLock(ctx, x, y) {
@@ -1127,17 +1127,17 @@ function stepper(ctx, phase, y, cueMode = false) {
 // Compact coach: three step dots + the current line, in one slim chip (after the first trick is learnt).
 function coachChip(ctx, x, y, w, phase, cueMode, str) {
   const idx = phase === 'lure' ? 0 : phase === 'name' || phase === 'cue' ? 1 : 2;
-  let size = 16, ls = lines(ctx, str, w - 92, size); if (ls.length > 2) { size = 14; ls = lines(ctx, str, w - 92, size).slice(0, 2); }
-  const h = Math.max(46, ls.length * size * 1.25 + 18), pop = ease(S.coachT * 5);
+  let size = 16, ls = lines(ctx, str, w - 92, size); if (ls.length > 2) { size = 14; ls = lines(ctx, str, w - 92, size).slice(0, 3); }
+  const lh = tpx(size) * 1.25, h = Math.max(46, ls.length * lh + 18), pop = ease(S.coachT * 5);
   ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.scale(0.97 + 0.03 * pop, 0.97 + 0.03 * pop); ctx.translate(-x - w / 2, -y - h / 2);
-  ctx.fillStyle = 'rgba(255,250,240,0.94)'; roundRect(ctx, x, y, w, h, h / 2); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,250,240,0.94)'; roundRect(ctx, x, y, w, h, Math.min(28, h / 2)); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke();
   for (let i = 0; i < 3; i++) {
     const dx = x + 22 + i * 18, act = i === idx, done = i < idx || phase === 'after', skip = cueMode && i === 0;
     ctx.fillStyle = act ? PAL.coral : done && !skip ? PAL.sage : 'rgba(90,61,49,0.22)';
     ctx.beginPath(); ctx.arc(dx, y + h / 2, act ? 7 : 5, 0, 7); ctx.fill();
   }
   ctx.fillStyle = PAL.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = font(size, 700);
-  ls.forEach((l, i) => ctx.fillText(l, x + 76, y + h / 2 + (i - (ls.length - 1) / 2) * size * 1.25 + 1));
+  ls.forEach((l, i) => ctx.fillText(l, x + 76, y + h / 2 + (i - (ls.length - 1) / 2) * lh + 1));
   ctx.restore();
   return h;
 }
@@ -1153,7 +1153,7 @@ function drawTeach(ctx, d) {
   const cueMode = T.phase === 'cue' || ((T.phase === 'reward' || T.phase === 'after') && T.cueRep);
   const signing = T.phase === 'name' || T.phase === 'cue', c = compact();
   let cardY;
-  if (c) { coachChip(ctx, 14, 84, W - 28, T.phase === 'done' ? 'after' : T.phase, cueMode, S.coach); cardY = 140; }
+  if (c) { const y = Math.max(84, ui._headerBottom || 0); cardY = y + 10 + coachChip(ctx, 14, y, W - 28, T.phase === 'done' ? 'after' : T.phase, cueMode, S.coach); }
   else {
     stepper(ctx, T.phase === 'done' ? 'after' : T.phase, 82, cueMode);
     cardY = 128 + coachBubble(ctx, 14, 128, W - 28, S.coach) + 12;
@@ -1308,7 +1308,7 @@ function drawTrail(ctx) {
 function drawPractice(ctx, d) {
   const L = layout();
   topBar(ctx, 'Practice', `${d.name} · draw a sign`, d, true);
-  coachChip(ctx, 14, 84, W - 28, 'name', false, S.coach);
+  coachChip(ctx, 14, Math.max(84, ui._headerBottom || 0), W - 28, 'name', false, S.coach);
   if (L.sheet.ids.length) drawZone(ctx, d, L, { label: S.P && S.P.busy > 0 ? null : `Draw a sign over ${d.name}` });
   drawDogFx(ctx, d, L);
   drawTrail(ctx);

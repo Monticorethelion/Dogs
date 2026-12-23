@@ -341,7 +341,8 @@ export function drawTownMap(ctx, o) {
     }
   }
 
-  // landmark icons + labels
+  // landmark icons + labels (a name that would run into one already drawn steps down below it)
+  const labels = [];
   for (const [id, p] of Object.entries(PLACES)) {
     const n = NODES[p.node];
     const onRoute = route.includes(p.node);
@@ -350,7 +351,14 @@ export function drawTownMap(ctx, o) {
     landmarkIcon(ctx, id, lx, ly, t);
     const al = n.x > 420 ? 'right' : n.x < 70 ? 'left' : 'center';
     const tx = al === 'right' ? n.x + 18 : al === 'left' ? n.x - 18 : n.x;
-    text(ctx, p.name, tx, n.y + 19, { size: 13.5, color: PAL.ink, align: al, stroke: { color: '#fbf0dc', width: 4 } });
+    const px = tpx(13.5) / (o.scale || 1);
+    ctx.font = `800 ${px}px ${FONT}`;
+    const lw = ctx.measureText(p.name).width, x0 = Math.max(6, Math.min(MAP_W - 6 - lw, al === 'right' ? tx - lw : al === 'left' ? tx : tx - lw / 2));
+    let ty = n.y + 19;
+    for (const b of labels) if (x0 < b.x1 + 4 && x0 + lw > b.x0 - 4 && Math.abs(ty - b.y) < px) ty = b.y + px * 1.05;
+    labels.push({ x0, x1: x0 + lw, y: ty });
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = '#fbf0dc'; ctx.strokeText(p.name, x0, ty);
+    ctx.fillStyle = PAL.ink; ctx.fillText(p.name, x0, ty);
   }
 
   // "?" spots

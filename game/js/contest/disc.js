@@ -610,7 +610,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   function hint(ctx, str, t) {
     const y = H - 70 + Math.sin(t * 3) * 3;
     panel(ctx, 40, y - 30, W - 80, 56, { fill: 'rgba(255,246,234,0.94)', r: 28 });
-    text(ctx, str, W / 2, y - 1, { size: 21 });
+    text(ctx, str, W / 2, y - 1, { size: 21, maxWidth: W - 110 });
   }
   function banner(ctx, a, b) {
     const y = H * 0.4;

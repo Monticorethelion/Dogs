@@ -327,8 +327,8 @@ function drawDogChips(ctx) {
     ctx.save(); roundRect(ctx, x + 3, y + 3, cw - 6, h - 6, 18); ctx.clip();
     drawDog(ctx, d, { x: x + 44, y: y + h - 14, scale: 0.36, facing: 1, pose: rest ? 'sleep' : 'sit', t: S.t + i, expression: rest ? 'sleepy' : 'happy', tailWag: sel ? 1 : 0.4, now: game.now() });
     ctx.restore();
-    text(ctx, d.name, x + 86, y + 22, { size: 19, align: 'left', maxWidth: cw - 92 });
-    text(ctx, stageOf(d, game.now()).label, x + 86, y + 44, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: cw - 92 });
+    text(ctx, d.name, x + 82, y + 22, { size: 19, align: 'left', maxWidth: cw - 92, oneLine: true });
+    text(ctx, stageOf(d, game.now()).label, x + 82, y + 44, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: cw - 87, oneLine: true });
     if (rest) {
       ctx.fillStyle = PAL.lilac; roundRect(ctx, x + 84, y + 58, cw - 92, 24, 12); ctx.fill();
       text(ctx, 'zZ ' + fmtTime(rest), x + 84 + (cw - 92) / 2, y + 71, { size: 14, color: PAL.ink });
@@ -361,7 +361,7 @@ function drawMapScene(ctx) {
   ctx.translate(R.x, R.y); ctx.scale(R.s, R.s);
   ctx.save(); roundRect(ctx, 0, 0, town.MAP_W, town.MAP_H, 12); ctx.clip();
   const spots = todaySpots(), used = new Set(st.walk.used);
-  town.drawTownMap(ctx, { t: S.t, route: S.route, spots, usedSpots: used, highlightEdges: routeEdges(), routeColor: routeComplete() ? '#e0573c' : PAL.coral });
+  town.drawTownMap(ctx, { t: S.t, scale: R.s, route: S.route, spots, usedSpots: used, highlightEdges: routeEdges(), routeColor: routeComplete() ? '#e0573c' : PAL.coral });
   // pencil line from the route end to the finger while drawing
   if (S.drawing && S.trace.length && S.route.length) {
     const last = town.NODES[S.route[S.route.length - 1]], f = S.trace[S.trace.length - 1];
@@ -381,8 +381,8 @@ function drawMapScene(ctx) {
   // hint bubble when empty
   if (S.route.length < 2) {
     const hn = town.NODES[town.HOME], hx = R.x + hn.x * R.s, hy = R.y + hn.y * R.s;
-    // narrow, between the Foster Centre and Market Lane labels, so no place name is covered
-    bubble(ctx, 'Trace a loop from Home and back again!', hx, hy - 64, 250, hx);
+    // narrow, between the Foster Centre and Market Lane labels, so no place name is covered (small maps: the panel below says it)
+    if (R.s > 0.9) bubble(ctx, 'Trace a loop from Home and back again!', hx, hy - 64, 250, hx);
     const fp = (S.t * 0.6) % 1, fx = hx + Math.sin(fp * Math.PI * 2) * 40, fy = hy - fp * 70;
     ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = '#f2c9a6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.ellipse(fx + 6, fy + 18, 12, 18, -0.3, 0, 7); ctx.fill(); ctx.stroke();
@@ -414,7 +414,10 @@ function drawMapScene(ctx) {
   } else {
     text(ctx, `${dog.name} · ${STAGE[stageId(dog)] ? STAGE[stageId(dog)].label : ''}`, 30, y0 + 30, { size: 20, align: 'left', maxWidth: 222 });
     text(ctx, `Comfy walk: up to ${fmtDist(params(dog).range)}`, 30, y0 + 58, { size: 16, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222 });
-    text(ctx, 'Longer = more finds, more tired paws', 30, y0 + 84, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222 });
+    if (mapRect().s > 0.9) { // what the marks on the map mean
+      drawSpotIcon(ctx, 40, y0 + 85, 11, S.t, { pin: false });
+      text(ctx, 'marks things to find', 58, y0 + 85, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 194, oneLine: true });
+    } else text(ctx, 'Trace a loop from Home!', 30, y0 + 84, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222 });
   }
   ui.button(ctx, { id: 'walk_clear', x: 262, y: y0 + 14, w: 116, h: 40, label: S.route.length > 1 ? 'Clear' : 'Surprise', size: 18, style: 'secondary',
     onTap: () => {
