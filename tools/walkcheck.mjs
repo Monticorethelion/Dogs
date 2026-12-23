@@ -745,7 +745,7 @@ if (args.live !== '0') {
     report(`dropped ${kind === 'across' ? 'across the road mid-street' : 'in the park'}, standing still: walked back`, !!back && !jay, `start ${JSON.stringify(at)} -> ${JSON.stringify(back || info)} road frames off a crossing ${jay}/${n}`);
   }
 }
-// ---- the pages around the walk, and the choices for people who play by keyboard or screen reader (on their own: --static 0 --live 0 --only QRST) ----
+// ---- the pages around the walk, and the choices for people who play by keyboard or screen reader (on their own: --static 0 --live 0 --only QRSTU) ----
 const SCREENS = [[360, 640], [412, 915], [884, 1104], [915, 412]], pages = k => !args.only || args.only.includes(k);
 // the words of one drawn frame, each with its box in the game's own units
 const words = () => page.evaluate(async () => {
@@ -754,7 +754,13 @@ const words = () => page.evaluate(async () => {
     const m = this.getTransform(), k = g.pixelRatio, q = this.measureText(s), w = Math.min(mw || 1e9, q.width), x0 = x - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
     out.push({ s: String(s), x0: (m.a * x0 + m.e) / k, x1: (m.a * (x0 + w) + m.e) / k, y0: (m.d * (y - q.actualBoundingBoxAscent) + m.f) / k, y1: (m.d * (y + q.actualBoundingBoxDescent) + m.f) / k }); return draw.apply(this, arguments);
   };
-  await frame(); await frame(); c.fillText = draw; return out;
+  // (words scrolled out of sight don't count: follow the clipped areas)
+  const old = { save: c.save, restore: c.restore, rect: c.rect, clip: c.clip }, stack = []; let cut = [-1e9, 1e9], last = null;
+  c.save = function () { stack.push(cut); old.save.call(this); }; c.restore = function () { cut = stack.pop() || cut; old.restore.call(this); };
+  c.rect = function (x, y, w, h) { const m = this.getTransform(), k = g.pixelRatio; last = [(m.d * y + m.f) / k, (m.d * (y + h) + m.f) / k]; old.rect.call(this, x, y, w, h); };
+  c.clip = function () { if (last) cut = [Math.max(cut[0], last[0]), Math.min(cut[1], last[1])]; last = null; old.clip.apply(this, arguments); };
+  const note = out.push.bind(out); out.push = w => { const y0 = Math.max(w.y0, cut[0]), y1 = Math.min(w.y1, cut[1]); if (y1 > y0) note({ ...w, y0, y1, whole: w.y0 >= cut[0] && w.y1 <= cut[1] }); };
+  await frame(); out.length = 0; await frame(); c.fillText = draw; for (const k in old) delete c[k]; return out.slice();
 });
 const onScreen = async (name, wh, size) => { await page.setViewportSize({ width: wh[0], height: wh[1] }); await page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [wh[0], wh[1]], { polling: 50 }); await page.evaluate(s => window.__game.ui.setPref('textSize', s), size); const l = await words(); if (args.shots) await page.screenshot({ path: path.join(out, `${name}_${wh.join('x')}_${size}.png`) }); return l; };
 const normal = async () => { await page.setViewportSize({ width: 412, height: 915 }); await page.evaluate(() => { window.__game.ui.setPref('textSize', 'normal'); window.__game.ui.assist = false; }); };
@@ -776,6 +782,17 @@ if (pages('Q')) { // Q) by screen reader a choice waits four times as long, and 
     report(`choice ${type}, by screen reader, answered after ${wait} s: it still counts`, open && r.there && paid && !/On we go/.test(r.said), JSON.stringify(r));
   }
   await normal(); await page.evaluate(() => { window.__game.timeScale = 1; });
+}
+const clash = l => { const o = []; l.forEach((a, i) => l.slice(i + 1).forEach(b => { if (a.s !== b.s && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 2 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 4) o.push(`"${a.s}" on "${b.s}"`); })); return o; };
+if (pages('R')) { // R) the results card: no words over each other, also with a long name in large text
+  for (const wh of SCREENS.slice(0, 3)) for (const size of ['normal', 'large']) {
+    await page.evaluate(() => {
+      const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s; if (g.sceneName !== 'walk') g.go('walk'); const d = g.state.dogs.at(-1); d.name = 'Butterscotch'; S.dogId = d.id; g.state.walk.rest = {};
+      D.start(); Object.assign(S.w.res, { nose: 1, heel: 2, dragged: 1, scooped: 1, tags: 1 }); S.w.res.finds.push('pinecone', 'shell', 'stick'); D.finish(); S.sum.t = 9;
+    });
+    const l = await onScreen('results', wh, size), bad = clash(l); report(`results card ${wh.join('x')} ${size}: no words over each other`, l.some(w => /good heels/.test(w.s)) && !bad.length, bad.join('; '));
+  }
+  await normal();
 }
 // overhead views of the paint, for people to look at: the café's junction (two streets at a tight angle) and the café's
 // own mid-street crossing, from a loop whose bowl is across the road
