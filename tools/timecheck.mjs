@@ -1,0 +1,30 @@
+// Time away: the same absence costs a dog the same with the app closed (one long gap) as with it open (many small ticks).
+// Runs the game's own simulation in Node, with the home and foster rules hooked in. Exits 1 if something is broken.
+// Usage: node tools/timecheck.mjs
+import { newGame, makeDog, simulateTime } from '../game/js/state.js';
+import '../game/js/scenes/home.js'; // the hiding rule
+import '../game/js/foster-sim.js';
+
+let fails = 0; const ok = (good, what) => { if (!good) fails++; console.log((good ? 'ok    ' : 'FAIL  ') + what); };
+const HOUR = 3600e3, T0 = Date.UTC(2026, 0, 1), near = (a, b, by) => Math.abs(a - b) <= by;
+// One dog, just fed, watered and bathed, then left alone for `hours`, checked on every `tick` hours.
+function away(seed, hours, tick) {
+  const s = newGame(T0), d = makeDog({ ageMonths: 40, bond: 60, personality: { energy: 0.5, cuddly: 0.5, smart: 0.5, shy: 0.5 }, ...seed }, T0);
+  Object.assign(d.needs, { hunger: 100, thirst: 100, clean: 100 }); s.dogs.push(d); s.flags.introDone = true; s.foster.nextArrivalAt = T0 + 1e13;
+  for (let i = 1, n = Math.round(hours / tick); i <= n; i++) simulateTime(s, T0 + i * tick * HOUR);
+  return d;
+}
+const show = d => `trust ${d.bond.toFixed(1)}${d.hiding ? ', hiding' : ''}`;
+
+// This grown dog's water runs below 15 after 103.7 hours, and trust then goes at 0.25 an hour (config.js). It hides after 10 hours below 12.
+for (const [h, trust, hides] of [[96, 60, false], [104, 59.9, false], [116, 56.9, false], [120, 55.9, true], [168, 43.9, true]]) {
+  const d = away({}, h, h); ok(near(d.bond, trust, 0.15) && !!d.hiding === hides, `${h} h closed: ${show(d)} (should be ${trust}${hides ? ', hiding' : ''})`);
+}
+// Closed and open agree, also for a puppy that grows up while you are away and for trust that reaches its floor.
+for (const [what, seed] of [['puppy', { ageMonths: 2 }], ['grown dog', {}], ['old dog', { ageMonths: 95 }], ['adopted dog', { status: 'adopted' }]]) for (const h of [90, 96, 104, 120, 400]) {
+  const a = away(seed, h, h), b = away(seed, h, 0.05);
+  ok(near(a.bond, b.bond, 0.15) && !a.hiding === !b.hiding && near(a.needs.hunger, b.needs.hunger, 0.5), `${what}, ${h} h: closed ${show(a)}, food ${a.needs.hunger.toFixed(0)} | open ${show(b)}, food ${b.needs.hunger.toFixed(0)}`);
+}
+const t = performance.now(), old = away({}, 8760, 8760), ms = performance.now() - t;
+ok(old.bond === 15 && ms < 500, `a year away: ${show(old)}, worked out in ${ms.toFixed(0)} ms`);
+console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0);
