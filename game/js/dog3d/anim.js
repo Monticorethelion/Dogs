@@ -537,13 +537,13 @@ export class Animator {
     this.override = null; // { name, t, dur } internal (idle sit, petting belly...)
     this.idle = { next: 2 + Math.random() * 3, kind: null, t: 0, dur: 0, look: null };
     this.ctx = { L, D, rest, st: this.st, h: L.withers, lg: L.front[0].S[1], lgF: L.front[0].S[1] - L.front[0].W[1], sp: 0, turn: 0, T: 0, t: 0,
-      foldBase: D.earType === 'tipped' ? 1.05 * D.stiff + 0.6 * (1 - D.stiff) : D.earType === 'prick' ? (1 - D.stiff) * 1.5 : 0 };
+      foldBase: L.earType === 'fold' ? 0 : D.earType === 'tipped' ? 1.05 * D.stiff + 0.6 * (1 - D.stiff) : D.earType === 'prick' ? (1 - D.stiff) * 1.5 : 0 };
     this.first = true;
   }
   setLayout(D, L, rest) {
     this.D = D; this.L = L; this.rest = rest;
     Object.assign(this.ctx, { L, D, rest, h: L.withers, lg: L.front[0].S[1], lgF: L.front[0].S[1] - L.front[0].W[1],
-      foldBase: D.earType === 'tipped' ? 1.05 * D.stiff + 0.6 * (1 - D.stiff) : D.earType === 'prick' ? (1 - D.stiff) * 1.5 : 0 });
+      foldBase: L.earType === 'fold' ? 0 : D.earType === 'tipped' ? 1.05 * D.stiff + 0.6 * (1 - D.stiff) : D.earType === 'prick' ? (1 - D.stiff) * 1.5 : 0 });
   }
   setAction(name, o = {}) {
     if (!POSES[name] || name[0] === '_') name = 'stand';

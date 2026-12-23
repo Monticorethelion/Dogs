@@ -172,7 +172,7 @@ export class Rig {
 
   applyEars(P, S) {
     const bs = this.bones, t = this.L.earType;
-    const hang = !(t === 'prick' || t === 'tipped'), hk = this.L.sculpt ? 0.6 : 1;
+    const hang = !(t === 'prick' || t === 'tipped' || t === 'fold'), hk = this.L.sculpt ? 0.6 : 1;
     for (let k = 0; k < 2; k++) {
       const E = this.ear[k], s = E.side;
       const up = P.earUp + (k ? P.earR : P.earL);

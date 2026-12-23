@@ -7,7 +7,7 @@ from shape import params, eye_frame
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'game', 'models', 'dogs')
 AGES = ['puppy', 'young', 'adult', 'senior']
-MASKS = ['nose', 'gum', 'lip', 'rim', 'pad', 'inner', 'tongue', 'tooth', 'claw', 'light', 'dark']
+MASKS = ['nose', 'gum', 'lip', 'rim', 'pad', 'inner', 'tongue', 'tooth', 'claw', 'light', 'dark', 'sad', 'mask2']
 TAGMAP = dict(ribs='chest', back='waist', rump='rump', waist='waist', brisket='brisket', shoulder='shoulder', legF='legF', legH='legH', paw='paw', thigh='thigh', feather='feather', neck='neck', ruff='ruff',
               head='head', brow='head', socket='head', cheek='cheek', muzzle='muzzle', lip='muzzle', nose='nose', nostril='nose', chin='chin', gum='gum')
 tg0 = lambda q: q['tag'] in ('ear', 'tail')
@@ -38,12 +38,12 @@ def one(breed, age, V, T, A, src):
     ln, cb = coat.fur(P, L, pc, n, tag, head, m)
     R = dict(p=[pc], n=[n], W=[W], ao=[ao], ln=[ln], cb=[cb], mask=[pat['mask']], tag=[np.array([TAGS.index(TAGMAP[t]) for t in tag])], M={k: [m.get(k, pat.get(k, np.zeros(len(pc))))] for k in MASKS})
     L['smile'] = smile_line(P, L, T, pc, wj, tag)
-    tris = [T]; base = len(pc); groups = {'body': [0, len(T)]}
+    tris = [T]; base = len(pc); ev = []; groups = {'body': [0, len(T)]}
     for q in parts.all_parts(P, L):
         v = q['v']; f = q['q']; t = np.concatenate([f[:, [0, 1, 2]], f[f[:, 2] != f[:, 3]][:, [0, 2, 3]]]); k = len(v)
         n = master.normals(v, t); n[-1] = coat.unit(v[-1] - v[-15:-1].mean(0)) if tg0(q) else n[-1]; w = np.zeros((k, len(names)))
         for b, x in q['w'].items(): w[:, names.index(b)] = x
-        mm = {a: np.zeros(k) for a in MASKS}; tg = q['tag']; z = np.zeros(k); pt = dict(mask=z, light=z, dark=z); lf, cd = z, np.tile([0., 0, -1], (k, 1)); o = np.ones(k)
+        mm = {a: np.zeros(k) for a in MASKS}; tg = q['tag']; z = np.zeros(k); pt = dict(mask=z, light=z, dark=z, sad=z, mask2=z); lf, cd = z, np.tile([0., 0, -1], (k, 1)); o = np.ones(k)
         if tg == 'tail':
             pt = coat.patterns(S, P, L, v, n, np.full(k, 'tail'), z, 'tail', q['along'], q['under']); lf, cd = coat.fur(P, L, v, n, None, z, {}, 'tail', q['along'], q['dir'])
             o = .72 + .28 * coat.sm(0, .16, q['along'])
@@ -54,15 +54,16 @@ def one(breed, age, V, T, A, src):
         elif tg in mm: mm[tg][:] = 1
         if tg == 'tongue': o = .55 + .45 * coat.sm(.1, .6, q['along'])
         if tg == 'tooth': o = np.full(k, .85)
-        for a in ('light', 'dark'): mm[a] = pt[a]
+        for a in ('light', 'dark', 'sad', 'mask2'): mm[a] = pt.get(a, z)
         for a, x in (('p', v), ('n', n), ('W', w), ('ao', o), ('ln', lf), ('cb', cd), ('mask', pt['mask']), ('tag', np.zeros(k, int))): R[a].append(x)
         for a in MASKS: R['M'][a].append(mm[a])
+        if tg == 'ear': ev.append(base)
         c0 = sum(map(len, tris)); tris.append(t + base); base += k
         key = tg if tg not in ('lidU', 'lidD') else 'lid'
         if key in groups: groups[key][1] += len(t)
         else: groups[key] = [c0, len(t)]
     R = {k: (np.concatenate(v) if k != 'M' else {a: np.concatenate(x) for a, x in v.items()}) for k, v in R.items()}
-    R['T'] = np.concatenate(tris); R['groups'] = groups; R['names'] = names; R['sk'] = sk; R['layout'] = layout(P, L, S, R, names)
+    R['T'] = np.concatenate(tris); R['groups'] = groups; R['names'] = names; R['sk'] = sk; R['ear'] = P['ear']; R['ev'] = [ev[0], 2 * ev[1] - ev[0]]; R['layout'] = layout(P, L, S, R, names)
     return R
 
 
@@ -115,7 +116,7 @@ def pack(breed, G):
     for a, g in zip(AGES, G):
         arrays += [('pos_' + a, np.round((g['p'] - mid) / half * 32767).astype('<i2')), ('nrm_' + a, i8(g['n'])), ('fur_' + a, np.concatenate([i8(g['cb']), i8(g['ln'][:, None] / furMax)], 1)), ('ao_' + a, u8(g['ao']))]
     for k in ['mask'] + MASKS: arrays.append(('m_' + k, u8((R0['mask'] if k == 'mask' else R0['M'][k]))))
-    head = dict(v=1, breed=breed, ages=AGES, verts=nV, mid=mid, half=half, furMax=furMax, tags=TAGS, bodyVerts=G[2]['bv'], groups=R0['groups'], bones=[[b[0], b[1]] for b in R0['sk']], layout={a: g['layout'] for a, g in zip(AGES, G)}, arrays={})
+    head = dict(v=1, breed=breed, ear=G[2]['ear'], ages=AGES, verts=nV, mid=mid, half=half, furMax=furMax, tags=TAGS, earVerts=R0['ev'], bodyVerts=G[2]['bv'], groups=R0['groups'], bones=[[b[0], b[1]] for b in R0['sk']], layout={a: g['layout'] for a, g in zip(AGES, G)}, arrays={})
     blob = b''
     for k, a in arrays:
         blob += b'\0' * (-len(blob) % 4); head['arrays'][k] = [len(blob), a.size, a.dtype.str.strip('<|')]; blob += a.tobytes()

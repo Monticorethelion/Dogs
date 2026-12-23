@@ -14,18 +14,53 @@ function strandTexture() {
 
 export function coatUniforms() {
   return { uDirt: { value: 0 }, uScale: { value: 1 }, uSheen: { value: 0.5 }, uMud: { value: new THREE.Vector4() }, uStrand: { value: strandTexture() }, uCell: { value: 270 }, uLayers: { value: 8 }, uFluff: { value: 1 }, uPhil: { value: new THREE.Vector4(0, 0, 0, 0) }, uSmile: { value: new THREE.Vector4() }, uSmileB: { value: 0 }, uJaw: { value: -1 }, uNose: { value: new THREE.Vector3() }, uNoseC: { value: new THREE.Color(0, 0, 0) },
-    uHead: { value: new THREE.Vector4(1, 0, 0, 0) }, uEyeP: { value: new THREE.Vector3() }, uGrin: { value: 0 }, uLidB: { value: new THREE.Vector4(-9, -9, 0, 0) }, uEyeF: { value: new THREE.Vector4(0, 0, 1, 0) } };
+    uCurl: { value: 0 }, uBlaze: { value: 0.03 }, uSadC: { value: new THREE.Color(0, 0, 0) }, uHead: { value: new THREE.Vector4(1, 0, 0, 0) }, uEyeP: { value: new THREE.Vector3() }, uGrin: { value: 0 }, uLidB: { value: new THREE.Vector4(-9, -9, 0, 0) }, uEyeF: { value: new THREE.Vector4(0, 0, 1, 0) } };
 }
 
 const COMMON = `
+uniform float uCurl, uBlaze; uniform vec3 uSadC;
 uniform float uDirt, uScale, uSheen, uCell, uLayers; uniform vec4 uMud, uPhil; uniform vec4 uSmile; uniform float uSmileB; uniform vec3 uNose, uNoseC, uEyeP; uniform vec4 uHead; uniform float uGrin; uniform mediump sampler3D uStrand;
-varying float vAux; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid; varying vec3 vMask;
+varying vec3 vAux2; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid; varying vec3 vMask;
+#define vAux vAux2.x
 float n3(vec3 p) { return texture(uStrand, p / 48.0).r; }
+// the other breeds' faces, > 0 where the second colour shows
+float faceMark(vec3 q, float x, float ex, float ey, float lid) {
+  float f = smoothstep(0.04, 0.12, q.z), low = -0.17 - q.y;
+  vec2 b = vec2(x - ex * 0.80, q.y - ey - uEyeP.z); b = mat2(0.94, 0.34, -0.34, 0.94) * b;
+  if (uHead.w < 2.5) {                                                       // shiba: cream cheeks and sides of the muzzle, a soft dot over each eye
+    float edge = ey - 0.075 + 0.035 * smoothstep(0.0, 0.06, x - ex) - 0.30 * max(0.0, 0.10 - q.z) - 0.045 * smoothstep(0.16, 0.26, q.z) * smoothstep(0.075, 0.03, x) * smoothstep(0.50, 0.34, q.z);
+    return max(max(low, edge - q.y), mix(-0.2, 0.026 - length(b * vec2(0.85, 1.15)), f));
+  }
+  if (uHead.w < 3.5) {                                                       // a white blaze that opens into a white muzzle
+    float up = q.y - ey, w = uBlaze * mix(1.0, 0.55, smoothstep(0.02, 0.13, up)) + 0.05 * smoothstep(0.02, -0.10, up);
+    float bl = mix(-0.2, w - x - 1.2 * max(0.0, up - 0.17), f);
+    float mz = q.z - 0.235 - 0.55 * max(0.0, x - 0.10) - 0.25 * max(0.0, q.y + 0.10);
+    return max(max(low, bl), mz);
+  }
+  if (uHead.w < 4.5) {                                                       // tan points: sides of the muzzle, a cheek patch, a dot over each eye
+    float mz = min(-0.075 - q.y - 0.16 * smoothstep(0.42, 0.62, q.z) * smoothstep(0.10, 0.0, x), q.z - 0.13);
+    return max(max(low - 0.02, mz), mix(-0.2, 0.027 - length(b * vec2(0.85, 1.2)), f));
+  }
+  if (uHead.w < 5.5) {                                                       // pug: black muzzle, dark round the eyes, creases on the forehead
+    float d = 0.200 - length(vec3(x * 0.95, (q.y + 0.155) * 1.05, (q.z - 0.33) * 0.9)), e = 0.094 - length(vec2((x - ex + 0.010) * 0.95, q.y - ey + 0.016));
+    return max(d, mix(-0.2, e, f));
+  }
+  float edge = -0.085 - 0.10 * smoothstep(0.12, 0.0, x) * smoothstep(0.45, 0.30, q.z);        // mixed breed: a cream lower face
+  return max(low - 0.02, mix(-0.2, edge - q.y, smoothstep(0.10, 0.20, q.z)));
+}
+// soft folds of skin over a pug's brow: how dark, 0..1
+float creases(vec3 q) {
+  float x = abs(q.x), up = q.y - uEyeP.y, w = 0.012;
+  float c1 = abs(up - 0.118 - 0.60 * x + 2.2 * x * x), c2 = abs(up - 0.172 - 0.35 * x + 1.7 * x * x), c3 = max(abs(x - 0.020 - 0.08 * max(0.0, up - 0.05)), abs(up - 0.085) - 0.055), c4 = abs(up - 0.222 - 0.10 * x + 1.2 * x * x);
+  float c = max(max(1.0 - smoothstep(0.0, w, c1), 0.75 * (1.0 - smoothstep(0.0, w, c2))), max(0.8 * (1.0 - smoothstep(0.0, w, c3)), 0.5 * (1.0 - smoothstep(0.0, w, c4))));
+  return c * smoothstep(0.19, 0.11, x) * smoothstep(0.02, 0.08, q.z);
+}
 // the masked face (husky): a dark cap that comes to a point between the eyes, white cheeks and muzzle, two pale brows.
 // Worked out per pixel, so the edges stay clean on any mesh. f > 0 is the pale side; q in head lengths from the skull.
 float faceMask(vec3 q, float lid) {
   if (lid > 0.5) q.z = min(q.z, 0.17);   // (a shut lid stands forward like the muzzle, but belongs to the cap)
   float x = abs(q.x), ex = uEyeP.x, ey = uEyeP.y;
+  if (uHead.w > 1.5) return faceMark(q, x, ex, ey, lid);
   float edge = ey - 0.012 + 0.055 * smoothstep(-0.01, 0.05, x - ex) - 0.40 * max(0.0, x - ex - 0.06 - 0.25 * max(0.0, 0.10 - q.z)) - 0.55 * clamp(0.02 - q.z, 0.0, 0.3);
   float white = edge - q.y - (lid > 0.5 ? 0.05 : 0.0);
   float f = smoothstep(0.06, 0.14, q.z), stripe = (0.012 + 0.70 * clamp(q.y - ey + 0.085, 0.0, 0.2)) * clamp((0.46 - q.z) / 0.20, 0.0, 1.2) - x;
@@ -38,7 +73,7 @@ float faceMask(vec3 q, float lid) {
   return max(max(white, mix(-0.2, brow, f)), mix(-0.2, q.y < ey + 0.01 && lid < 0.5 ? gog : -0.2, f));
 }
 `;
-const VARY = 'attribute float aux; attribute vec4 colB; attribute vec4 furD;\nvarying float vAux; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid; varying vec3 vMask; uniform float uJaw; uniform vec4 uLidB, uEyeF;\n';
+const VARY = 'attribute vec3 aux; attribute vec4 colB; attribute vec4 furD;\nvarying vec3 vAux2; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid; varying vec3 vMask; uniform float uJaw; uniform vec4 uLidB, uEyeF;\n';
 
 export function coatMaterial(u, shell) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
@@ -53,31 +88,35 @@ export function coatMaterial(u, shell) {
   }`).replace('#include <skinning_vertex>', `#include <skinning_vertex>
   // the masked face is painted over whatever lies there: a lid takes the colour of the spot it is drawn over
   vMask = position; if (vLid > 0.01) vMask = (inverse(bindMatrixInverse * getBoneMatrix(uEyeF.w) * bindMatrix) * vec4(transformed, 1.0)).xyz;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-  vRest = position; vAux = aux; vColB = colB; vFur = furD; vH = 0.0; vJaw = dot(skinWeight, vec4(equal(skinIndex, vec4(uJaw))));` + (shell ? `
+  vRest = position; vAux2 = aux; vColB = colB; vFur = furD; vH = 0.0; vJaw = dot(skinWeight, vec4(equal(skinIndex, vec4(uJaw))));` + (shell ? `
   vH = (aShell + 1.0) / uLayers;
   // hair rises from the skin and bends over the way it is combed
   transformed += (normal * (vH * 0.62 - vH * vH * 0.12) + furD.xyz * vH * vH * 0.62) * furD.w * uFluff;` : ''));
     sh.fragmentShader = COMMON + sh.fragmentShader
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-  vec3 rq = vRest * uCell;
-  ${shell ? `vec3 cl = normalize(vFur.xyz + 1e-5);
+  vec3 rq = vRest * uCell * mix(1.0, 0.55, uCurl), rk = vRest / uScale * 26.0;
+  vec3 cw = normalize(vec3(n3(rk + 3.3), n3(rk + 17.1), n3(rk + 31.7)) - 0.5 + 1e-4);                 // (wool: every lock turns its own way)
+  ${shell ? `vec3 cl = normalize(mix(normalize(vFur.xyz + 1e-5), cw * 1.3, uCurl) + 1e-5);
   float lock = 0.5 + ((n3(rq) + n3(rq - cl * 1.5)) * 0.41 + n3(rq * 0.31 + 7.0) * 0.18 - 0.5) * 1.2;   // (each hair is longer than it is wide)
   float cut = mix(0.34, 0.74, vH);
   if (lock < cut || vFur.w < 0.0008 * uScale) discard;` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   vec3 rp = vRest / uScale;
   // streaks: the same locks smeared along the way the hair lies
-  vec3 cd = normalize(vFur.xyz + 1e-5);
+  vec3 cd = normalize(mix(normalize(vFur.xyz + 1e-5), cw * 1.3, uCurl) + 1e-5);
   float streak = (n3(rq * 0.8) + n3(rq * 0.8 + cd * 1.6) + n3(rq * 0.8 + cd * 3.2) + n3(rq * 0.8 + cd * 4.8)) * 0.25;
   float hairy = smoothstep(0.001, 0.004, vFur.w / uScale) * (1.0 - vAux);
   float tuft = n3(rp * 26.0);
   {
     float thr = 0.5 + (streak - 0.5) * 0.85 * hairy + (tuft - 0.5) * 0.34 * hairy, aw = min(fwidth(vColB.a), 0.1) + 0.05, pal = vColB.a;
     if (uHead.w > 0.5) { vec3 hq = (vMask / uScale - vec3(0.0, uHead.yz)) / uHead.x;
-      float on = smoothstep(-0.10, -0.02, hq.z) * smoothstep(-0.42, -0.34, hq.y) * smoothstep(0.42, 0.36, hq.y) * (1.0 - vJaw);
+      float on = smoothstep(-0.10, -0.02, hq.z) * smoothstep(-0.42, -0.34, hq.y) * smoothstep(0.42, 0.36, hq.y) * (1.0 - vJaw) * vAux2.z;
       if (on > 0.0) { float fm = faceMask(hq, smoothstep(0.0, 0.05, vLid)); pal = mix(pal, clamp(0.5 + fm / 0.05, 0.0, 1.0), on); aw = mix(aw, min(fwidth(fm) * 14.0, 0.2) + 0.12, on); thr = mix(thr, 0.5 + (streak - 0.5) * 0.7 * hairy, on); } }
     diffuseColor.rgb = mix(diffuseColor.rgb, vColB.rgb, smoothstep(thr - aw, thr + aw, pal));
   }
+  if (uHead.w > 4.5 && uHead.w < 5.5 && vAux2.z > 0.5) diffuseColor.rgb *= 1.0 - 0.62 * creases((vMask / uScale - vec3(0.0, uHead.yz)) / uHead.x) * (1.0 - vAux);
+  if (vAux2.y > 0.0) { float st = 0.5 + (streak - 0.5) * 0.9 * hairy + (tuft - 0.5) * 0.3; diffuseColor.rgb = mix(diffuseColor.rgb, uSadC, smoothstep(st - 0.12, st + 0.12, vAux2.y) * (1.0 - smoothstep(0.35, 0.65, vColB.a))); }
+  if (uCurl > 0.5) { float cu = n3(rp * 62.0) * 0.6 + n3(rp * 34.0) * 0.4; diffuseColor.rgb *= 1.0 + hairy * (cu - 0.36) * 0.62; }
   diffuseColor.rgb *= 1.0 + hairy * ((streak - 0.5) * 0.80 + (tuft - 0.5) * 0.05);
   diffuseColor.rgb *= mix(vec3(1.0), vec3(1.02, 0.98, 0.94), hairy * clamp(1.1 - streak * 1.6, 0.0, 1.0));   // warm in the depth of the coat
   ${shell ? 'diffuseColor.rgb *= mix(0.80, 1.12, vH);' : 'diffuseColor.rgb *= 1.0 - 0.08 * hairy;'}
@@ -119,7 +158,7 @@ export function coatMaterial(u, shell) {
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-18';
+  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-20';
   return m;
 }
 

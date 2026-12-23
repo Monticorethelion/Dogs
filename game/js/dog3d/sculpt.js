@@ -8,7 +8,7 @@ const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const lin = (c) => { c = clamp(c, 0, 1); return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
 const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-export const SCULPTED = ['husky', 'lab'];
+export const SCULPTED = ['mutt', 'lab', 'corgi', 'shiba', 'dachshund', 'poodle', 'husky', 'beagle', 'pug', 'collie'];
 const TYPES = { u1: Uint8Array, i1: Int8Array, u2: Uint16Array, i2: Int16Array };
 const files = new Map(), loading = new Map();
 
@@ -45,14 +45,20 @@ const scaled = (v, s) => (typeof v === 'number' ? v * s : Array.isArray(v) ? v.m
 
 // tail carriage of the sculpted breeds (radians: lift at the root, curl along the tail, lean to one side)
 const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-const TAIL = { husky: { tailUp: 0.95, tailCurl: 2.5, tailSide: 0.35 }, lab: { tailUp: -0.02, tailCurl: 0.60 } };
+const TAIL = { husky: { tailUp: 0.95, tailCurl: 2.5, tailSide: 0.35 }, lab: { tailUp: -0.02, tailCurl: 0.60 }, mutt: { tailUp: 0.55, tailCurl: 1.5, tailSide: 0.2 }, corgi: { tailUp: 0.1, tailCurl: 0 },
+  shiba: { tailUp: 1.15, tailCurl: 4.2, tailSide: 0.5 }, dachshund: { tailUp: -0.05, tailCurl: 0.5 }, poodle: { tailUp: 0.35, tailCurl: 0.1 }, beagle: { tailUp: 0.55, tailCurl: 0.55 },
+  pug: { tailUp: 1.25, tailCurl: 6.2, tailSide: 0.75 }, collie: { tailUp: -0.12, tailCurl: 1.5 } };
+// natural coat colours the catalogue's bright ones lean toward (last number: how far)
+const TINT = { lab: [0.955, 0.79, 0.56, 0.55], poodle: [1.0, 0.955, 0.865, 0.75], dachshund: [0.52, 0.33, 0.21, 0.8], corgi: [0.80, 0.58, 0.36, 0.4], shiba: [0.80, 0.54, 0.31, 0.4], beagle: [0.72, 0.47, 0.26, 0.45], mutt: [0.76, 0.56, 0.38, 0.3], collie: [0.66, 0.42, 0.25, 0.35], pug: [0.90, 0.78, 0.60, 0.5] };
+// which marks the coat shader draws on the face (see faceMask in coat3d.js), and how wide a blaze is
+const FACE = { mask: { husky: 1, shiba: 2, pug: 5 }, blaze: 3, tricolor: 3, collar: 3, tan: 4, socks: 6 }, BLAZE = { corgi: 0.030, beagle: 0.034, collie: 0.040 };
 
 export function buildSculpt(D0) {
   const t0 = performance.now(), { H, a } = files.get(D0.breed), mix = ageMix(D0);
   const U = blend(mix.map(([k, w]) => [H.layout[k], w])), h = U.H, n = H.verts;       // U: layout in withers heights
   const D = { ...D0, sc: h, legR: U.legR, paw: U.paw, look: { ...D0.look, ...TAIL[D0.breed], fluffBum: false }, sculpt: true };
   const L = scaled(U, h);
-  Object.assign(L, { H: h, earType: D.earType, NT: 8, tailDir: U.tailDir, nDir: U.nDir, jawK: 0.74, tailCurly: false, sculpt: true });
+  Object.assign(L, { H: h, earType: H.ear === 'fold' ? 'fold' : D.earType, NT: 8, tailDir: U.tailDir, nDir: U.nDir, jawK: 0.74, tailCurly: false, sculpt: true });
   L.collar.axis = U.collar.axis; L.collar.front = U.collar.front;
   L.tailR = { r: U.tailRad, rMax: U.tailRad }; delete L.tailRad;
   L.tongue.ty = 0; L.tongue.tz0 = 0; L.tongue.slide = L.tongue.tl * 0.46; L.tongue.lift = L.tongue.tt * 3.1;
@@ -61,9 +67,11 @@ export function buildSculpt(D0) {
   const m = U.eye.M, col = (j) => [m[0][j], m[1][j], m[2][j]], ex = col(0), ey = col(1), ef = col(2);
   L.re = L.eye.r; L.lidOpen = U.eye.open;
   L.eyes = [{ c: L.eye.c, x: ex, y: ey, f: ef, s: 1 }, { c: mirror(L.eye.c), x: [ex[0], -ex[1], -ex[2]], y: mirror(ey), f: mirror(ef), s: -1 }];
-  const plain0 = D.pattern === 'solid', pal = { ...D.pal }, choc = D0.breed === 'lab' && pal.base[0] > pal.base[2] * 1.5 && lum(pal.base) < 0.5;     // (a brown retriever: cooler brown, brown nose)
-  if (choc) pal.base = mixc(pal.base, [0.24, 0.15, 0.115], 0.5); else if (pal.dark) pal.base = mixc(pal.base, [0.34, 0.33, 0.36], 0.12);
-  else if (plain0) pal.base = mixc(pal.base, [0.955, 0.79, 0.56], 0.55);                            // (a warm honey cream rather than mustard)
+  const plain0 = D.pattern === 'solid', pal = { ...D.pal }, brown = plain0 && pal.base[0] > pal.base[2] * 1.5 && lum(pal.base) < (D0.breed === 'poodle' ? 0.62 : 0.5), choc = brown && D0.breed !== 'dachshund', tint = TINT[D0.breed];     // (a brown retriever or poodle: brown nose)
+  if (choc) pal.base = D0.breed === 'lab' ? mixc(pal.base, [0.24, 0.15, 0.115], 0.5) : mixc(pal.base, [0.50, 0.33, 0.22], 0.4); else if (pal.dark) pal.base = mixc(pal.base, [0.34, 0.33, 0.36], 0.12);
+  else if (tint) pal.base = mixc(pal.base, tint, tint[3]);
+  if (D.pattern === 'tan') pal.acc = mixc(pal.acc, [0.66, 0.42, 0.26], 0.6);
+  if (D0.breed === 'pug') pal.acc = mixc(pal.acc, [0.30, 0.25, 0.22], 0.65);                          // (a soft charcoal mask: nose and mouth stay readable)
   L.lidCol = [[pal.base, pal.base], [pal.base, pal.base]].map(p => p.map(c => c.map(lin)));
 
   // skeleton
@@ -81,10 +89,11 @@ export function buildSculpt(D0) {
   for (let i = 0; i < n * 3; i += 3) { const l = Math.hypot(nrm[i], nrm[i + 1], nrm[i + 2]) || 1; nrm[i] /= l; nrm[i + 1] /= l; nrm[i + 2] /= l; }
 
   // colours
-  const color = new Float32Array(n * 3), colB = new Float32Array(n * 4), aux = new Float32Array(n);
+  const color = new Float32Array(n * 3), colB = new Float32Array(n * 4), aux = new Float32Array(n * 3);
   const M = {}; for (const k in a) if (k[1] === '_' && k[0] === 'm') M[k.slice(2)] = a[k];
+  const [ear0, ear1] = H.earVerts;
   const plain = D.pattern === 'solid', dark = pal.dark, tags = H.tags, MZ = tags.indexOf('muzzle'), CH = tags.indexOf('chin'), HD = tags.indexOf('head'), CK = tags.indexOf('cheek');
-  const light = plain ? mixc(pal.base, dark ? [0.36, 0.29, 0.25] : [1, 0.965, 0.9], dark ? 0.35 : 0.62) : mixc(pal.base, [1, 1, 1], 0.12), deep = mixc(pal.base, dark ? [0.05, 0.035, 0.03] : [0.35, 0.2, 0.1], plain ? 0.3 : 0.28);
+  const light = plain ? mixc(pal.base, dark ? [0.36, 0.29, 0.25] : [1, 0.965, 0.9], dark ? 0.35 : D0.breed === 'dachshund' ? 0.16 : choc && D0.breed === 'poodle' ? 0.22 : 0.62) : mixc(pal.base, [1, 1, 1], 0.12), deep = mixc(pal.base, dark ? [0.05, 0.035, 0.03] : [0.35, 0.2, 0.1], plain ? 0.3 : 0.28);
   const nose = choc ? [0.29, 0.17, 0.135] : [0.15, 0.128, 0.132];
   const PARTS = [['inner', mixc([0.90, 0.74, 0.68], plain ? pal.base : pal.acc, dark ? 0.55 : 0.45), 0], ['pad', dark ? [0.16, 0.12, 0.115] : D0.g < 0.4 ? [0.55, 0.36, 0.35] : [0.27, 0.20, 0.195], 0.15], ['lip', dark ? [0.1, 0.075, 0.07] : [0.33, 0.21, 0.19], 0.2], ['rim', dark ? [0.085, 0.06, 0.055] : [0.16, 0.115, 0.10], 0.3], ['gum', [0.62, 0.27, 0.29], 0.7],
     ['tongue', [0.88, 0.45, 0.48], 0.72], ['tooth', [0.96, 0.94, 0.87], 0.7], ['claw', mixc(dark ? [0.13, 0.1, 0.1] : [0.40, 0.33, 0.30], plain ? pal.base : pal.acc, dark ? 0.1 : 0.22), 0.4]];
@@ -95,11 +104,11 @@ export function buildSculpt(D0) {
     for (const [k, col2, gl] of PARTS) { const w = M[k][i] / 255; if (w) { c = mixc(c, col2, w); b = mixc(b, col2, w); g += (gl - g) * w; } }
     const o = 0.42 + 0.58 * ao[i];
     for (let k = 0; k < 3; k++) { color[i * 3 + k] = lin(c[k]) * o; colB[i * 4 + k] = lin(b[k]) * o; }
-    colB[i * 4 + 3] = plain ? 0 : M.mask[i] / 255; aux[i] = g;
+    colB[i * 4 + 3] = plain ? 0 : (D.pattern === 'chest' ? M.mask2 : M.mask)[i] / 255; aux[i * 3] = g; aux[i * 3 + 1] = D.pattern === 'tricolor' ? M.sad[i] / 255 : 0; aux[i * 3 + 2] = i >= ear0 && i < ear1 ? 0 : 1;
   }
 
   const geo = new THREE.BufferGeometry(), at = (k, arr, s, norm) => geo.setAttribute(k, new THREE.BufferAttribute(arr, s, !!norm));
-  at('position', pos, 3); at('normal', nrm, 3); at('color', color, 3); at('colB', colB, 4); at('aux', aux, 1); at('furD', furD, 4); at('skinIndex', a.skinIndex, 4);
+  at('position', pos, 3); at('normal', nrm, 3); at('color', color, 3); at('colB', colB, 4); at('aux', aux, 3); at('furD', furD, 4); at('skinIndex', a.skinIndex, 4);
   const sw = new Float32Array(n * 4); for (let i = 0; i < n * 4; i++) sw[i] = a.skinWeight[i] / 255; at('skinWeight', sw, 4);
   const idx = [a.index, a.index1, a.index2].map(x => new THREE.BufferAttribute(x, 1));
   geo.setIndex(idx[D.lod ? 1 : 0]); geo.computeBoundingSphere(); geo.computeBoundingBox();
@@ -111,7 +120,7 @@ export function buildSculpt(D0) {
   const NS = 16, lay = new Float32Array(NS); for (let i = 0; i < NS; i++) lay[i] = i; shell.setAttribute('aShell', new THREE.InstancedBufferAttribute(lay, 1));
 
   const eyeGeo = eyeballs(L, B), hlGeo = null;
-  L.headP = [...U.head, D.pattern === 'mask' ? 1 : 0]; L.eyeP = U.eyeP; L.phil = U.phil; L.noseP = U.nose; L.smile = U.smile; L.noseC = nose.map(lin); L.sheen = dark ? 2.2 : choc ? 0.9 : 0.5; L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
+  const fm = FACE[D.pattern]; L.headP = [...U.head, (fm && typeof fm === 'object' ? fm[D0.breed] : fm) || 0]; L.blaze = BLAZE[D0.breed] || 0.03; L.curl = D.fur === 'curly' ? 1 : 0; L.sadC = pal.saddle.map(lin); L.eyeP = U.eyeP; L.phil = U.phil; L.noseP = U.nose; L.smile = U.smile; L.noseC = nose.map(lin); L.sheen = dark ? 2.2 : choc ? 0.9 : 0.5; L.withers = h; L.length = L.noseTip[2] - (L.zR - L.rRz);
   L.body = { vcount: H.bodyVerts, icount: H.groups.body[1] * 3, vtag: a.tag, TAGS: tags };
   L.tailV = { v0: H.bodyVerts, tf: 0.12, t: Array.from({ length: 21 * 14 + 1 }, (_, i) => Math.min(1, -0.1 + 1.1 * Math.floor(i / 14) / 20)) };
   L.tris = a.index.length / 3 + eyeGeo.index.count / 3; L.furTris = fi[0].count / 3; L.bodyTris = L.body.icount / 3; L.buildMs = performance.now() - t0;
