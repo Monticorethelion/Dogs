@@ -224,7 +224,7 @@ const POSES = {
       const L = c.L, low = c.L.tailDir[1] < 0.2; P.py -= 0.03 * c.h; P.arch = 0.1;
       const a = bodyPt(c, P, L.N0), vy = L.N1[1] - L.N0[1], vz = L.N1[2] - L.N0[2], r = Math.hypot(vy, vz);
       P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + (0.06 + 0.075 * (1 - c.D.pp)) * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
-      P.headP = -(P.neckP + P.pitch - P.arch) - 0.12; P.roll = 0.03; P.bend = 0.06; P.neckY = 0.05; P.headY = 0.04; P.headR = -0.03;
+      P.headP = -(P.neckP + P.pitch - P.arch) - 0.2; P.roll = 0.03; P.bend = 0.06; P.neckY = 0.05; P.headY = 0.04; P.headR = -0.03;
       // a front paw on each side of the head, far enough out to clear the cheeks
       for (const i of [0, 1]) { const l = P.legs[i]; l.x = (i ? -1 : 1) * (L.hR * 0.9 + L.paw) + (i ? 0 : 0.05 * c.h); l.z -= (i ? 0.08 : 0.14) * c.lgF; l.str = 0.6; }
       P.tailUp = low ? -0.1 : -0.75; P.tailCurl = low ? 0.2 : L.tailTight ? 4.5 : 1.0;

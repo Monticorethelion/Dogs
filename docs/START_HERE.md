@@ -36,7 +36,9 @@ art, music or look.
   The whole-game switch was merged Dec 23 (PR 33).
 - **New dogs' poses (Dec 23, waiting for Monti's OK to merge):** Monti's phone check found wide back ends when lying down, badly bent
   legs belly up, and parts that went missing. Lying, sleeping, belly up, begging and every lifted paw were redone for all ten breeds.
-  The last of three critic rounds gave 6.5 against 4 for the poses before (pass mark 8, not reached).
+  Before merging, Monti sent photos of real dogs ("Hind legs tucked in tight to the body"), so lying and sleeping were rebuilt after them:
+  level back, thighs upright against the flank, head between the paws asleep. Two critics with the photos gave 7 (3.5 and 3 for the
+  dogs on the phone; pass mark 8, not reached).
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Earlier:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A

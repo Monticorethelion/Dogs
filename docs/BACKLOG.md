@@ -61,13 +61,14 @@ perch, and the dog in the rug preview is small. The mouth on dark muzzles looks 
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
 
-**New dogs' poses (Dec 23, three critic rounds, last one 6.5 against 4 for the poses before; pass mark 8, not reached):** lying
-down 7 against 5, sleeping 6 against 4, belly up 7 against 4, begging 7 against 3, trotting 7 against 5, lost parts 6.5 against 3.
-After that round, sleeping ears, front paws and a young beagle's turned-over paw were changed; none of that was rescored.
-`posecheck.mjs` still lists 65 of 1,920 looks (362 before): slightly thin ankles and a hip a little into the floor asleep, a hind paw
-tucked into the belly for a moment while rolling, and wide hips on the seven-month-old dachshund and mixed breed. Still marked down:
-a crease along the pug's thigh, broad rumps on pug, shiba and corgi, a stiff back when begging, and the same leg layout belly up on
-every breed.
+**New dogs' poses (Dec 23):** lying and sleeping were rebuilt after Monti's photos of real dogs. Two critics who saw the photos gave
+them 7 and 7, and the dogs from before all pose work 3.5 and 3 (pass mark 8, not reached). Chins were lowered after that, not rescored.
+Still marked down: the knee makes a pointed ridge seen from behind (retriever, corgi, mixed breed, pug), little of the lower hind leg
+shows on the fluffier breeds, the dachshund's ears spread like wings asleep, and rumps a little high asleep on corgi and pug.
+`posecheck.mjs` lists 57 of 1,920 looks: parts of a leg dipping into the floor for a moment while rolling over, wide hips at seven months
+(up to 1.7 times the chest; dachshund most), and the poodle's topknot belly up. The other poses were last scored one round
+earlier: belly up 7 against 4, begging 7 against 3, trotting 7 against 5. Still marked down there: a stiff back when begging, and the same leg layout
+belly up on every breed.
 
 **New dogs in the whole game (Dec 23, critic 7.5 for the dogs, 7 for worn items, 6 for consistency; the old game got 4, 3
 and 4):** hats, the leash clip, muddy feet and knit hems were fixed after that score. Still open: small drawn portraits (the

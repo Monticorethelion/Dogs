@@ -51,6 +51,7 @@ Dates are in UTC. Quotes are Monti's own words.
 | 2026-12-23 | New dogs in the whole game: "Let's get them in". | They replace the old dogs everywhere, starting with fitting hats, bows and knits. |
 | 2026-12-23 | Merge the new dogs into the whole game (PR 33) and send the APK: picked "Merge and send APK". | All scenes use them from then on. |
 | 2026-12-23 | New dogs' poses: "Poses look a bit weird. Laying down makes their back ends wide. Upside down their paws and legs look bent in a bad way. Pretty standard across all breeds". Then: "We're losing some dog parts to certain poses too". | Seen on the phone, on the "Compare new and old dogs" screen. |
+| 2026-12-23 | Lying and sleeping, with three photos of real dogs: "Laying down still looks like everything is squished out like a water balloon. The paw fixes look okay and the sleeping on paw looks better but still clipping. See reference images for what it should look like. Hind legs tucked in tight to the body." | The photos show a level back, hips up on the folded legs, and a sleeping dog's head between its front paws. |
 
 ## Engineering rules learnt along the way
 
