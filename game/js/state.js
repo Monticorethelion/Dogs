@@ -102,9 +102,22 @@ export const simHooks = [];
 // Advance real-time simulation up to `now`. A long gap is lived through in short steps, so time away counts the same as time
 // with the app open: a need only costs trust from the hour it runs low, and a dog that grows up in between gets hungry at its new pace.
 const STEP_H = 0.25;
+// The phone's clock ran ahead and was put right: times saved meanwhile lie in the future. Move them back by as much as the clock,
+// so nothing waits for it to catch up. A few minutes are just waited out, and so is a clock from before the game existed (that one is wrong now).
+const CLOCK_SLACK = 10 * 60e3, OLDEST_CLOCK = Date.UTC(2026, 0, 1);
+function putClockRight(state, now) {
+  const top = state.lastSim, by = top - now;
+  const back = o => { for (const k in o) { if (o[k] > now && typeof o[k] === 'number') o[k] -= by; else if (o[k] && typeof o[k] === 'object') back(o[k]); } };
+  // (a dog that was here before gets its real age back)
+  for (const d of [...state.dogs, ...(state.alumni || []).map(a => a.dog)]) if (d.arrivedAt > now) d.birthAt -= by;
+  back(state); state.clockTop = top;
+  state.mail?.sort((a, b) => b.at - a.at);
+}
 export function simulateTime(state, now) {
-  const dtH = Math.max(0, (now - state.lastSim) / 3600e3);
-  if (dtH <= 0) return;
+  if (state.lastSim - now > CLOCK_SLACK && now > OLDEST_CLOCK) putClockRight(state, now);
+  // (hours up to clockTop were already lived through once, before the clock was put back)
+  const dtH = (now - (now >= state.clockTop ? Math.max(state.clockTop, state.lastSim) : state.lastSim)) / 3600e3;
+  if (!(dtH > 0)) return;
   for (const d of state.dogs) for (let left = dtH; left > 0; left -= STEP_H) {
     const h = Math.min(left, STEP_H);
     // Each dog has its own metabolism: personality and life stage change decay rates (stable per dog).
