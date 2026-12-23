@@ -50,7 +50,7 @@ export function drawNav(ctx, current) {
     const sel = it.id === current;
     const cx = i * bw + bw / 2;
     const a = anim[it.id] = (anim[it.id] ?? (sel ? 1 : 0)) + ((sel ? 1 : 0) - (anim[it.id] ?? 0)) * 0.25;
-    const b = { id: 'nav_' + it.id, x: i * bw + 3, y: top + 6, w: bw - 6, h: NAV_H - 8, label: it.label, onTap: it.action || (() => { if (!sel) game.go(it.id); }) };
+    const b = { id: 'nav_' + it.id, x: i * bw + 3, y: top + 6, w: bw - 6, h: NAV_H - 8, label: it.label, on: it.action ? undefined : sel, onTap: it.action || (() => { if (!sel) game.go(it.id); }) };
     ui._frame.push(b);
     const down = ui.pressed && ui.pressed.id === b.id && ui.pressedInside;
     const cy = top + 44 - a * 14 + (down ? 3 : 0);
@@ -63,7 +63,7 @@ export function drawNav(ctx, current) {
     ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = sel ? PAL.cocoa : 'rgba(90,61,49,0.55)'; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.ellipse(cx - r * 0.2, cy - r * 0.45, r * 0.5, r * 0.22, -0.2, 0, Math.PI * 2); ctx.fill();
-    const wob = sel ? Math.sin(t * 3) * 0.06 : 0;
+    const wob = sel && !ui.reduceMotion ? Math.sin(t * 3) * 0.06 : 0;
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(wob);
     icon(ctx, it.icon, 0, 0, 28 + a * 6);
     ctx.restore();
@@ -74,8 +74,8 @@ export function drawNav(ctx, current) {
       icon(ctx, 'soundOff', bx, by, 15);
     }
     if (it.id === 'foster' && badgeN > 0) {
-      const bx = cx + r * 0.72, by = cy - r * 0.72, p = 1 + Math.sin(t * 5) * 0.1;
-      ctx.beginPath(); ctx.arc(bx, by, 11 * p, 0, Math.PI * 2); ctx.fillStyle = '#e8563f'; ctx.fill();
+      const bx = cx + r * 0.72, by = cy - r * 0.72, p = ui.reduceMotion ? 1 : 1 + Math.sin(t * 5) * 0.1;
+      ctx.beginPath(); ctx.arc(bx, by, 11 * p, 0, Math.PI * 2); ctx.fillStyle = PAL.badge; ctx.fill();
       ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.white; ctx.stroke();
       text(ctx, badgeN > 9 ? '9+' : String(badgeN), bx, by + 1, { size: 13, color: PAL.white, weight: 900 });
     }
@@ -86,8 +86,8 @@ export function drawNav(ctx, current) {
 // ---- Sound settings dialog (also opened from the title screen) ----
 function slider(ctx, id, x, y, w, value, onSet) {
   const h = 26, steps = 10;
-  ui.button(ctx, { id: id + '_minus', x: x, y: y - 6, w: 38, h: 38, style: 'round', icon: 'minus', color: PAL.cream, sound: false, onTap: () => onSet(Math.max(0, Math.round(value * 10 - 1) / 10)) });
-  ui.button(ctx, { id: id + '_plus', x: x + w - 38, y: y - 6, w: 38, h: 38, style: 'round', icon: 'plus', color: PAL.cream, sound: false, onTap: () => onSet(Math.min(1, Math.round(value * 10 + 1) / 10)) });
+  ui.button(ctx, { id: id + '_minus', x: x - 6, y: y - 9, w: 44, h: 44, style: 'round', icon: 'minus', color: PAL.cream, sound: false, onTap: () => onSet(Math.max(0, Math.round(value * 10 - 1) / 10)) });
+  ui.button(ctx, { id: id + '_plus', x: x + w - 38, y: y - 9, w: 44, h: 44, style: 'round', icon: 'plus', color: PAL.cream, sound: false, onTap: () => onSet(Math.min(1, Math.round(value * 10 + 1) / 10)) });
   const tx = x + 50, tw = w - 100;
   ctx.save();
   ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, tx, y + 2, tw, h - 4, (h - 4) / 2); ctx.fill();
@@ -101,16 +101,16 @@ function slider(ctx, id, x, y, w, value, onSet) {
   ctx.beginPath(); ctx.arc(kx, y + h / 2, 15, 0, Math.PI * 2); ctx.fillStyle = PAL.white; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
   icon(ctx, 'paw', kx, y + h / 2 + 1, 16, PAL.terracotta);
   ctx.restore();
-  for (let i = 0; i <= steps; i++) { // tap anywhere on the track to set the level
-    const sx = tx + tw * (i - 0.5) / steps;
-    ui._frame.push({ id: id + '_seg' + i, x: Math.max(tx - 8, sx), y: y - 6, w: tw / steps + (i === 0 || i === steps ? 8 : 0), h: h + 12, sound: false, onTap: () => onSet(i / steps) });
-  }
+  // touch or drag anywhere on the track to set the level
+  const track = { id: id + '_track', x: tx - 4, y: y - 6, w: tw + 8, h: h + 12, sound: false, onTap() { },
+    onDrag(p) { const v = Math.round(Math.max(0, Math.min(1, (p.x - tx) / tw)) * steps) / steps; if (v !== track.v) { track.v = v; onSet(v); } } };
+  ui._frame.push(track);
 }
 
 // On/off pill switch with a sliding knob.
 function toggleSwitch(ctx, id, x, y, on, onTap) {
   const w = 92, h = 44;
-  ui._frame.push({ id, x: x - 6, y: y - 4, w: w + 12, h: h + 8, sound: false, onTap });
+  ui._frame.push({ id, x: x - 6, y: y - 4, w: w + 12, h: h + 8, sound: false, on, onTap });
   const k = (toggleSwitch[id] = (toggleSwitch[id] ?? (on ? 1 : 0)) + ((on ? 1 : 0) - (toggleSwitch[id] ?? 0)) * 0.3);
   ctx.save();
   ctx.fillStyle = 'rgba(59,42,34,0.16)'; roundRect(ctx, x + 1, y + 4, w, h, h / 2); ctx.fill();
@@ -130,7 +130,7 @@ function segmented(ctx, id, x, y, w, value, opts, onSet) {
   ctx.fillStyle = '#efe4d8'; roundRect(ctx, x, y, w, h, h / 2); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
   opts.forEach(([v, label, sz], i) => {
     const sx = x + i * sw, sel = v === value;
-    ui._frame.push({ id: id + '_' + v, x: sx, y: y - 4, w: sw, h: h + 8, sound: false, onTap: () => onSet(v) });
+    ui._frame.push({ id: id + '_' + v, x: sx, y: y - 4, w: sw, h: h + 8, sound: false, on: sel, onTap: () => onSet(v) });
     if (sel) { ctx.fillStyle = PAL.butter; roundRect(ctx, sx + 4, y + 4, sw - 8, h - 8, (h - 8) / 2); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke(); }
     text(ctx, label, sx + sw / 2, y + h / 2 + 1, { size: sz || 16, weight: 900, color: sel ? PAL.ink : PAL.cocoa, maxWidth: sw - 14 });
   });

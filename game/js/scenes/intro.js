@@ -94,7 +94,7 @@ export const intro = {
     const replay = !!(params.replay && game.state.flags && game.state.flags.introDone);
     S = { replay, step: 0, stepT: 0, t: 0, playerName: game.state.playerName || '', cands: makeCandidates(replay), sel: 0, dogName: '', typing: false,
       fx: new Particles(), swipeX: null, finished: false, nameSugg: [], cardT: 0, thumbs: [] };
-    S.steps = steps(); S.cover = 1;
+    S.steps = steps(); S.cover = 1; ui.announce(this.textOf(this.cur));
     stage = createReception({ now: () => game.now(), dogs: S.cands.map(c => c.dog) }); gfx.use(stage); this.direct(0);
     this._key = e => this.onKey(e);
     window.addEventListener('keydown', this._key);
@@ -111,8 +111,12 @@ export const intro = {
     const st = this.cur;
     if (st.type === 'dogname') { const d = S.cands[S.sel].dog; S.dogName = d.name; S.nameSugg = nameSuggestions(d.sex, [d.name], 4); S.typing = false; }
     if (st.type === 'name') S.typing = true;
+    if (st.type === 'talk') ui.announce(this.textOf(st));
+    else if (st.type === 'pick') this.announceCand('Who will you foster? ');
+    else ui.announce(st.type === 'name' ? 'What should Mari call you?' : 'A name for your foster');
     sfx('pop');
   },
+  announceCand(lead = '') { const c = S.cands[S.sel]; ui.announce(`${lead}${c.dog.name}, ${BREEDS[c.dog.breed]?.name || 'dog'}, ${stageOf(c.dog, game.now()).label}. ${c.seed.backstory || ''}`); },
   textOf(st) { return typeof st.text === 'function' ? st.text() : st.text; },
 
   update(dt) {
@@ -247,7 +251,7 @@ export const intro = {
   select(i) {
     if (S.stepT < PICK_INTRO) S.stepT = PICK_INTRO; // (choosing ends the opening glide)
     if (i === S.sel) return;
-    S.sel = i; S.cardT = 0; S.react = null;
+    S.sel = i; S.cardT = 0; S.react = null; this.announceCand();
     sfx(S.cands[i].dog.kind === 'puppy' ? 'yip' : 'bark');
   },
 
@@ -288,7 +292,7 @@ export const intro = {
     const ti = S.steps.slice(0, S.step + 1).filter(s => s.type === 'talk').length - 1;
     for (let i = 0; i < talks; i++) { ctx.fillStyle = i <= ti ? PAL.coral : 'rgba(90,61,49,0.2)'; ctx.beginPath(); ctx.arc(bx + 32 + i * 18, by + bh - 26, 5, 0, 7); ctx.fill(); }
     if (!talking) {
-      const bob = Math.sin(S.t * 5) * 4;
+      const bob = ui.reduceMotion ? 0 : Math.sin(S.t * 5) * 4;
       text(ctx, 'Tap to continue', bx + bw - 30, by + bh - 26 + bob * 0.3, { size: 17, color: PAL.terracotta, align: 'right' });
       icon(ctx, 'paw', bx + bw - 18, by + bh - 26 + bob, 18, PAL.coral);
     }

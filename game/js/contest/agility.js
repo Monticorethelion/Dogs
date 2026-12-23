@@ -32,7 +32,8 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
   const ab = dogAbility(dog, game.now());
   const skill = skillOf(dog, 'agility');
   const baseV = 212 * ab.speed * skillMul(dog, 'agility', 0.8, 1.42);
-  const good = 0.24 - 0.02 * cls + 0.04 * skill / 100, perfect = 0.1 - 0.01 * cls + 0.015 * skill / 100;
+  const wide = ui.assist ? 2 : 1; // playing by screen reader or keyboard: twice the time for each cue
+  const good = (0.24 - 0.02 * cls + 0.04 * skill / 100) * wide, perfect = (0.1 - 0.01 * cls + 0.015 * skill / 100) * wide;
   const count = agilityObstacleCount(cls);
   const obs = [], beats = [];
   for (let i = 0; i < count; i++) {
@@ -209,6 +210,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
         const end = o.type === 'hurdle' ? 40 : o.type === 'tunnel' ? TUN_W : o.type === 'weave' ? (WEAVE_N - 1) * WEAVE_GAP : SEE_L;
         if (!o.done && rel > end) { o.done = true; if (!o.faulted) S.fx.burst(o.x + end * 0.5, gY() - 40, 'star', 5, PAL.butter); }
       }
+      if (ui.assist && S.phase === 'run') speakCourse();
       if (S.phase === 'count') {
         const prev = Math.ceil(3 - (S.t - dt) / 0.7), cur = Math.ceil(3 - S.t / 0.7);
         if (cur !== prev && cur > 0) audio.play('tap');
@@ -260,6 +262,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       // sparkles, dust and confetti: course units -> projected around the dog's line
       drawFx(ctx);
       forkPrompt(ctx, 0, gY(), t);
+      cueZones();
       // HUD, course map and rhythm lane
       hud(ctx);
       courseMap(ctx, t);
@@ -302,6 +305,19 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
     onCancel() { S.down = null; },
     state: S, beats, obs, steer,
   };
+
+  // Screen readers and keyboards: one button for every cue (a pop says when), two for a fork's lines.
+  function cueZones() {
+    ui.zone('ag_cue', 0, laneY(), W, H - laneY(), `Cue ${dog.name} at the sound`, () => { const b = nextBeat(); if (b) input(b.kind); });
+    if (S.phase !== 'run' || !forkAhead()) return;
+    ui.zone('ag_far', 0, MAP_Y + MAP_H, W, 60, 'Take the far line', () => steer('far'));
+    ui.zone('ag_near', 0, MAP_Y + MAP_H + 60, W, 60, 'Take the near line', () => steer('near'));
+  }
+  function speakCourse() {
+    const b = nextBeat(), o = forkAhead();
+    if (b && !b.rung && untilBeat(b) < 0.3) { b.rung = true; audio.play('pop'); }
+    if (o && !o.fork.said) { o.fork.said = true; ui.announce(`Fork! ${OB_NAME[o.type]} number ${o.i + 1} is on the ${o.fork.line} line.`); }
+  }
 
   // Screen prompt while a fork is coming up: which number is next, and the two lines to steer to.
   function forkPrompt(ctx, cam, gy, t) {

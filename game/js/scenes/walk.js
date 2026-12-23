@@ -322,6 +322,7 @@ function drawDogChips(ctx) {
   const n = Math.min(dogs.length, 4), gap = 10, cw = (W - 24 - gap * (n - 1)) / n, y = CHIP_Y, h = 94;
   dogs.slice(0, 4).forEach((d, i) => {
     const x = 12 + i * (cw + gap), sel = d.id === selDog().id, rest = restLeft(d), P = params(d);
+    ui.zone('walk_dog_' + d.id, x, y, cw, h, `Walk with ${d.name}, energy ${Math.round(d.needs.energy)}%${rest ? ', resting' : ''}`, () => { S.dogId = d.id; audio.play('yip'); }, sel);
     panel(ctx, x, y, cw, h, { fill: sel ? '#fff3c4' : PAL.cream, r: 20, border: sel ? PAL.terracotta : PAL.cocoa });
     if (sel) { ctx.lineWidth = 2; ctx.strokeStyle = PAL.terracotta; roundRect(ctx, x + 4, y + 4, cw - 8, h - 8, 16); ctx.stroke(); }
     ctx.save(); roundRect(ctx, x + 3, y + 3, cw - 6, h - 6, 18); ctx.clip();

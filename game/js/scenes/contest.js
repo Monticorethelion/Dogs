@@ -186,7 +186,7 @@ function tryEnter(type, practice = false) {
   S.type = type; S.cls = cls0; S.practice = practice;
   if (practice) { S.field = []; startEvent(); return; }
   S.field = makeField(type, S.cls, now, `${dog.id}|${entriesUsed(s, now, dog)}`);
-  S.mode = 'intro'; S.t = 0; S.introSpare = null;
+  S.mode = 'intro'; S.t = 0; S.introSpare = null; ui.announce(`${CONTESTS[type].name}. ${CONTESTS[type].rules}`);
   audio.play('whistle');
 }
 
@@ -287,6 +287,7 @@ function drawHub(ctx) {
   dogs.forEach((d, i) => {
     const { x, w: cw } = cardsL[i], sel = d.id === (selDog() && selDog().id);
     S.cards.push({ id: d.id, x, y: py, w: cw, h: ph });
+    ui.zone('pick_' + d.id, x, py, cw, ph, `${d.name}: ${entriesLeft(s, now, d)} entries left`, () => { S.dogId = d.id; }, sel);
     const sy = py + (sel ? -4 : 0);
     const art = ph - 80;
     if (is3) {
@@ -523,7 +524,7 @@ function vignette(ctx, type, x, y, w, h, t) {
 
 function shelf(ctx, x, y, w, h) {
   const tr = st().trophies || [];
-  S.shelfRect = { x, y, w, h };
+  S.shelfRect = { x, y, w, h }; ui.zone('shelf', x, y, w, h, 'Trophy shelf', showTrophyCase);
   panel(ctx, x, y, w, h, { fill: '#f3dcc0', r: 20 });
   ctx.font = display(22); ctx.fillStyle = PAL.cocoa; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText('Trophy shelf', x + 18, y + 22);

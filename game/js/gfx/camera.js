@@ -50,6 +50,7 @@ export function createCameraRig(o = {}) {
       if (f.yaw !== undefined) goal.yaw = f.yaw; if (f.pitch !== undefined) goal.pitch = f.pitch; if (f.dist !== undefined) goal.dist = f.dist;
       if (f.target) goal.target.set(f.target[0] ?? f.target.x, f.target[1] ?? f.target.y, f.target[2] ?? f.target.z);
       limit();
+      if (ui.reduceMotion && seconds > 0) { rig.snap(); return; } // cut instead of gliding
       tween = seconds > 0 ? { from, k: 0, dur: seconds } : null;
     },
     setLimits(l) { Object.assign(lim, l); limit(); },

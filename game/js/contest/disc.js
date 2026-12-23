@@ -240,9 +240,9 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     const edge = dist / Math.max(4, S.reachM), risk = edge > 0.7 ? Math.round((1 + (Math.min(1.15, edge) - 0.7) * 1.2) * 100) / 100 : 1;
     const pts = Math.round(((CATCH_BASE + dist) * mult * risk * (inZone ? 1.4 : 1) + (ringed ? 10 : 0)) * 10) / 10;
     d.holding = true; S.disc.caught = true;
-    S.scores.push({ dist, pts, kind, zone: inZone, ring: ringed, risk }); S.total += pts;
-    const extras = [`(${CATCH_BASE} + ${dist.toFixed(1)} m) x${mult}`];
-    if (risk > 1) extras.push(`edge of reach x${risk.toFixed(2)}`);
+    S.scores.push({ dist, pts, kind, zone: inZone, ring: ringed, risk }); S.total += pts; ui.announce(`${kind}, ${dist.toFixed(1)} metres, ${pts.toFixed(1)} points`);
+    const extras = [`${dist.toFixed(1)} m + ${CATCH_BASE}` + (mult === 1 ? '' : `, clean catch x${mult}`)];
+    if (risk > 1) extras.push(`far throw x${risk.toFixed(2)}`);
     if (inZone) extras.push('zone x1.4'); if (ringed) extras.push('ring +10');
     S.result = { title: `${kind} +${pts.toFixed(1)}`, sub: extras.join(' · '), color: PAL.good };
     const above = (dy, str, c, sz) => () => { if (!stage) return; calloutW(stage.wHead(), dy, str, c, sz); };
@@ -258,7 +258,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
 
   function miss() {
     const dist = (S.disc.x - X0) / M;
-    S.scores.push({ dist, pts: 0, kind: 'Missed' });
+    S.scores.push({ dist, pts: 0, kind: 'Missed' }); ui.announce('Missed');
     S.phase = 'missed'; S.t = 0; S.disc.landed = true;
     fxAt(stage.wGround(S.disc.x), f => f.dust(0, 0, 8));
     const tooFar = dist > S.reachM + 1.5, wasThere = Math.abs(S.dg.x - S.disc.x) < 70;
@@ -499,6 +499,14 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         panel(ctx, -124, -27, 248, 54, { fill: on ? PAL.coral : '#fffaf0', r: 27, shadow: true, border: on ? '#fffaf0' : PAL.coral });
         text(ctx, 'TAP to leap!', 0, 1, { size: 30, color: on ? '#fff' : PAL.coral, stroke: { color: on ? '#c4583f' : '#fff', width: 5 } });
         ctx.restore();
+      }
+      { // screen readers and keyboards: one button that throws to the reach flag, leaps, then hurries the dog back
+        const fly = S.phase === 'flight', back = S.phase === 'fetch' || S.phase === 'return';
+        ui.zone('disc_go', 0, H - 260, W, 200, fly ? 'Leap!' : back ? `Hurry ${dog.name} back` : `Throw the disc to ${dog.name}`, () => {
+          if (S.phase === 'ready') { const len = 300 * (S.reachStrength - S_MIN) / (S.powerMax - S_MIN), a = AIM_ANG * Math.PI / 180; launch(Math.max(45, len) * Math.cos(a), -Math.max(45, len) * Math.sin(a)); }
+          else if (fly) leap(); else if (back) S.hurry = true;
+        });
+        if (ui.assist && fly && S.tapHintT > 0 && S.rung !== S.throwN) { S.rung = S.throwN; audio.play('pop'); ui.announce('Leap!'); }
       }
       if (S.phase === 'intro') banner(ctx, `Throw 1 of ${THROWS}`, 'Ready, set, fling!');
       if (S.phase === 'done') banner(ctx, `${S.total.toFixed(1)} points!`, 'Off to the judges...');

@@ -49,9 +49,16 @@ function bar(ctx, x, y, w, h, p, color) {
 function bg(ctx, top = '#fde6cc', bottom = '#f6d5b2') {
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, top); g.addColorStop(1, bottom);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(239,138,106,0.08)';
-  for (let y = 20; y < H; y += 56) for (let x = (Math.floor(y / 56) % 2) * 28 + 14; x < W; x += 56) icon(ctx, 'paw', x, y, 16, 'rgba(200,100,74,0.10)');
+  // the paw wallpaper is painted once and reused (it is hundreds of shapes)
+  const k = ctx.canvas.width / W || 1, w = Math.round(W * k), h = Math.round(H * k);
+  if (!paws || paws.width !== w || paws.height !== h) {
+    paws = document.createElement('canvas'); paws.width = w; paws.height = h;
+    const c = paws.getContext('2d'); c.scale(k, k);
+    for (let y = 20; y < H; y += 56) for (let x = (Math.floor(y / 56) % 2) * 28 + 14; x < W; x += 56) icon(c, 'paw', x, y, 16, 'rgba(200,100,74,0.10)');
+  }
+  ctx.drawImage(paws, 0, 0, W, H);
 }
+let paws = null;
 // shoulder height at an age, so every photo in an album is taken from the same distance
 function shoulderAt(dog, at) { return params3(dog, at, 1).sc * 0.58; }
 function backBtn(ctx, onTap) { ui.button(ctx, { id: 'f_back', x: 18, y: 18, w: 64, h: 56, icon: 'back', style: 'secondary', onTap }); }
@@ -159,7 +166,7 @@ export const foster = {
     if (!m) return;
     if (!m.read) { m.read = true; game.save(); }
     S.scroll.letter = 0;
-    this.setView('letter', { mailId: id });
+    this.setView('letter', { mailId: id }); ui.announce(`${m.title}. ${m.body}`);
     sfx('pop');
   },
 
@@ -229,7 +236,7 @@ export const foster = {
     // reputation card
     const y = 92;
     panel(ctx, 18, y, W - 36, 74, { fill: PAL.cream, r: 20 });
-    const pulse = 1 + Math.sin(S.t * 3) * 0.05;
+    const pulse = ui.reduceMotion ? 1 : 1 + Math.sin(S.t * 3) * 0.05;
     ctx.save(); ctx.translate(58, y + 37); ctx.scale(pulse, pulse); icon(ctx, 'star', 0, 0, 52, PAL.butter); ctx.restore();
     text(ctx, String(s.fosterStars), 58, y + 39, { size: 17, color: PAL.cocoa });
     text(ctx, lv.title, 96, y + 20, { size: 21, align: 'left', maxWidth: W - 300 });
@@ -264,6 +271,7 @@ export const foster = {
     else if (S.tab === 'mail') this.drawMailTab(ctx, bottom);
     else this.drawAlumniTab(ctx, bottom);
     ctx.restore();
+    S.rows.forEach((r, i) => { if (r.name) ui.zone('row_' + i, r.x, r.y, r.w, r.h, r.name, r.onTap); });
     drawNav(ctx, 'foster');
   },
 
@@ -296,7 +304,7 @@ export const foster = {
       if (ch >= 206) {
         const by = y + ch - 54;
         if (!adopted && d.readyForHome && d.applicants.length) {
-          const pulse = Math.sin(S.t * 4) * 2;
+          const pulse = ui.reduceMotion ? 0 : Math.sin(S.t * 4) * 2;
           ui.button(ctx, { id: 'meet_' + i, x, y: by - pulse, w: rw - 6, h: 44, icon: 'house', label: `Meet families (${d.applicants.length})`, size: 17, color: PAL.sage, onTap: () => this.setView('apply', { dogId: d.id }) });
         } else ui.button(ctx, { name: `${d.name}: ${adopted ? 'visit' : 'readiness'}`, id: 'dog_' + i, x, y: by, w: rw - 6, h: 44, label: adopted ? 'Visit' : 'Readiness list', size: 17, style: 'secondary', onTap: () => this.setView('dog', { dogId: d.id }) });
       } else {

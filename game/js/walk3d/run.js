@@ -982,7 +982,7 @@ function camera(w, dt) {
     }
     w.momentRef = ref;
   } else w.momentRef = null;
-  if (w.shake > 0) { T.x += (Math.random() - 0.5) * w.shake * 0.08; T.z += (Math.random() - 0.5) * w.shake * 0.08; }
+  if (w.shake > 0 && !ui.reduceMotion) { T.x += (Math.random() - 0.5) * w.shake * 0.08; T.z += (Math.random() - 0.5) * w.shake * 0.08; }
   // clearance: swing to the nearest clear viewpoint (only a little while the player is steering the camera)
   cc.gather(T);
   const pk = cc.pick(T, yaw, pitch, dist, { spread: recent || searched ? 0 : 1.3, avoid: w.opos, prev: w.camPick ?? null });

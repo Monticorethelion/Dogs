@@ -9,6 +9,7 @@ import { audio } from './audio.js';
 import { scenes } from './scenes/index.js';
 import './foster-sim.js';
 import { gfx } from './gfx/gfx.js';
+import { initA11y } from './a11y.js';
 
 const canvas = document.getElementById('game');
 gfx.init(canvas);
@@ -41,6 +42,8 @@ function resize() {
   gfx.resize(game.offX, game.offY, cw, ch, dpr);
 }
 window.addEventListener('resize', resize);
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+ui.reduceMotion = calm.matches; calm.addEventListener('change', () => { ui.reduceMotion = calm.matches; });
 resize();
 
 function toLogical(e) {
@@ -154,5 +157,6 @@ if (params.has('demo')) {
   const { applyDemo } = await import('./demo.js');
   applyDemo(game.state, params.get('demo'), game.now());
 }
+initA11y(canvas);
 game.go(params.get('scene') || 'title');
 requestAnimationFrame(frame);

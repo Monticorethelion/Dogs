@@ -131,6 +131,7 @@ export function moodFace(dog, happy = 'happy') {
 export class Particles {
   constructor() { this.list = []; }
   burst(x, y, n = 12, kind = 'heart', o = {}) {
+    if (ui.reduceMotion) { if (kind === 'confetti') return; n = Math.min(n, 3); }
     for (let i = 0; i < n; i++) {
       const a = (o.angle ?? -Math.PI / 2) + (Math.random() - 0.5) * (o.spread ?? Math.PI * 1.4);
       const v = (o.speed ?? 260) * (0.5 + Math.random() * 0.7);

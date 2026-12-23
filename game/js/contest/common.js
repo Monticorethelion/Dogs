@@ -274,6 +274,7 @@ export function ordinal(n) { return n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20)
 export class Particles {
   constructor() { this.list = []; }
   confetti(x, y, n = 80, spread = 1) {
+    if (ui.reduceMotion) return;
     const cols = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose, PAL.lilac, '#ffffff'];
     for (let i = 0; i < n; i++) {
       const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2 * spread, v = 250 + Math.random() * 420;

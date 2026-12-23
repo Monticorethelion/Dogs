@@ -173,6 +173,10 @@ export const shop = {
     const t = game.time, st = game.state, V = this.streetView();
     V.press(this.press ? this.press.target : null); V.setDogHappy(this.dogTap > 0);
     this.drawDeal(ctx, V.at('board'), t);
+    for (const [k, name] of [['pantry', SHOPS.pantry.name], ['boutique', SHOPS.boutique.name], ['home', SHOPS.home.name], ['sell', 'Swap and Sell cart'], ['deal', "Today's deal"]]) {
+      const b = V.box(k) || { x: V.at('door-' + k).x - 50, y: V.at('door-' + k).y - 60, w: 100, h: 120 };
+      ui.zone('street_' + k, b.x, b.y, b.w, b.h, name, () => this.tapStreet(k));
+    }
     // today's rare treasure floats over the cart
     const rare = swapOffers(game.now())[0], r = V.at('rare'), ry = r.y + Math.sin(t * 2) * 3;
     drawItemArt(ctx, rare, r.x, ry, 70, { t, bob: false });
@@ -266,6 +270,7 @@ export const shop = {
         const cx = 12 + i * cw, cell = { x: cx, y, w: cw, h: rh, id };
         this.cells.push(cell);
         this.drawCell(ctx, cell, mode, t);
+        if (!this.detail) ui.zone('item_' + id, cell.x, cell.y, cw, rh, `${ITEMS[id].name}, ${mode === 'store' ? priceOf(st, id, game.now()) + ' coins' : 'you have ' + ownedCount(st, id)}`, () => this.openDetail(id));
       });
       y += rh;
     }
@@ -364,7 +369,7 @@ export const shop = {
     this.detail = { id, t: 0, shake: 0, pop: 1, dogIdx: Math.max(0, dogs.indexOf(ad)) };
     this.notice = null; this.floats = this.floats.filter(f => f.wallet); // nothing from the list carries into the card
     st.shop.seen[id] = true;
-    audio.play('pop');
+    audio.play('pop'); ui.announce(`${ITEMS[id].name}. ${ITEMS[id].desc || ''}`);
   },
   detailRect() {
     const want = this.detail && this.detail.ch ? this.detail.ch + DETAIL_FOOT : 660;
@@ -386,6 +391,7 @@ export const shop = {
     const d = this.detail, st = game.state, id = d.id, it = ITEMS[id], t = game.time, now = game.now();
     const R = this.detailRect();
     ctx.fillStyle = 'rgba(40,25,18,0.5)'; ctx.fillRect(0, 0, W, H);
+    ui.sheet('item_' + id, it.name);
     // blocker: taps outside the card close it, inside are swallowed
     ui._frame.push({ id: 'detail_block', x: 0, y: 0, w: W, h: H, onTap: () => { this.closeDetail(); } });
     ui._frame.push({ id: 'detail_card', x: R.x, y: R.y, w: R.w, h: R.h, onTap: () => { } });
@@ -797,6 +803,15 @@ export const shop = {
     if (this.detail) this.toast(msg); else this.say(pick(lines.swap) + ' ' + msg + '.', 'happy', 2.4);
     if (this.detail) this.detail.pop = 0.6;
   },
+  // what can be pressed on the sell counter, for screen readers and keyboards
+  sellZones() {
+    if (this.detail) return;
+    const nm = id => ITEMS[id].name;
+    for (const c of this.sellCells || []) {
+      const what = c.all ? 'Sell all finds' : c.swap ? (c.owned ? `${nm(c.swap)}, yours` : `Swap for ${nm(c.swap)}`) : c.find ? nm(c.find) : c.card ? `Look at ${nm(c.card)}` : c.id ? `Sell ${nm(c.id)}` : null;
+      if (what) ui.zone(['sell', c.swap ? 'swap' : c.card ? 'card' : c.find ? 'find' + Math.round(c.y) : 'one', c.swap || c.find || c.card || c.id || 'all'].join('_'), c.x, c.y, c.w, c.h, what, () => c.card ? this.openDetail(c.card) : this.tapSell({ x: c.x + c.w / 2, y: c.y + c.h / 2 }));
+    }
+  },
   tapSell(p) {
     const st = game.state;
     if (this.sellTab === 'swap') {
@@ -989,7 +1004,7 @@ export const shop = {
     else if (this.mode === 'store') {
       this.drawStoreHeader(ctx);
       this.drawGrid(ctx, this.listArea(), this.storeIds(), { tiers: true, mode: 'store' });
-    } else if (this.mode === 'sell') this.drawSell(ctx);
+    } else if (this.mode === 'sell') { this.drawSell(ctx); this.sellZones(); }
     else if (this.mode === 'bag') this.drawBag(ctx);
     this.drawHUD(ctx);
     const n0 = ui._frame.length;

@@ -367,15 +367,20 @@ export function icon(ctx, name, x, y, s = 28, color) {
 // ---- Immediate-mode button registry ----
 export const ui = {
   buttons: [],      // buttons drawn last frame (hit-test targets)
-  _frame: [],
+  _frame: [], zones: [], _zones: [],
   pressed: null,
   pressedInside: true,
   toasts: [],
   dialogStack: [],
   time: 0,
   _anim: new Map(),   // per-button animation state: id -> { p (press 0..1), pop (time of last tap), seen }
-  resetButtons() { this.buttons = []; this._frame = []; this.pressed = null; this.toastY = null; },
-  beginFrame() { this.buttons = this._frame; this._frame = []; },
+  resetButtons() { this.buttons = []; this._frame = []; this.zones = []; this._zones = []; this.pressed = null; this.toastY = null; },
+  beginFrame() { this.buttons = this._frame; this._frame = []; this.zones = this._zones; this._zones = []; this.sheetNow = this._sheet; this._sheet = null; },
+  // Something a scene hit-tests itself (a card, a shelf item, a shop door): tells screen readers and keyboards
+  // (a11y.js) it can be pressed. Touches never use it. on = true/false marks the chosen one of a set.
+  sheet(key, title) { this.onDialogDraw && this.onDialogDraw(); this._sheet = { key, title, b: this._frame.length, z: this._zones.length }; }, // what a scene draws after this is a card over the page
+  assist: false, // playing by screen reader or keyboard right now (a11y.js)
+  zone(id, x, y, w, h, name, onTap, on) { this._zones.push({ id, x, y, w, h, name, onTap, on }); },
 
   // Draws and registers a button. style: 'primary' | 'secondary' | 'round' | 'ghost'
   button(ctx, { id, x, y, w, h, label = '', icon: ic, onTap, style = 'primary', disabled = false, color, size, badge, sound, iconColor, center = false, sub, name, on }) {
@@ -389,7 +394,7 @@ export const ui = {
     a.p += ((isDown ? 1 : 0) - a.p) * Math.min(1, dt * 28 || (isDown ? 1 : 0));
     if (isDown) a.p = Math.max(a.p, 0.6);
     const since = this.time - a.pop;
-    const bounce = since < 0.45 ? Math.sin(since * 22) * Math.exp(-since * 9) * 0.07 : 0;
+    const bounce = since < 0.45 && !this.reduceMotion ? Math.sin(since * 22) * Math.exp(-since * 9) * 0.07 : 0;
     const sc = 1 - a.p * 0.05 + bounce;
     const lift = 5, dy = a.p * (lift - 1);
 
@@ -430,7 +435,7 @@ export const ui = {
       if (sub) text(ctx, sub, x + w / 2, cy + 14, { size: 14, color: tc, weight: 700, maxWidth: w - 10, oneLine: true }); // a small second line
     }
     if (badge) {
-      const bx = x + w - 6, by = y + dy + 6, pulse = 1 + Math.sin(this.time * 5) * 0.08;
+      const bx = x + w - 6, by = y + dy + 6, pulse = this.reduceMotion ? 1 : 1 + Math.sin(this.time * 5) * 0.08;
       ctx.beginPath(); ctx.arc(bx, by, (typeof badge === 'number' ? 12 : 9) * pulse, 0, Math.PI * 2);
       ctx.fillStyle = PAL.badge; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.white; ctx.stroke();
       if (typeof badge === 'number') text(ctx, badge > 9 ? '9+' : String(badge), bx, by + 1, { size: 14, color: PAL.white, weight: 900 });
@@ -465,9 +470,18 @@ export const ui = {
     if (this.pressed.onDrag) return this.pressed.onDrag(p);
     const b = this.hit(p); this.pressedInside = !!(b && b.id === this.pressed.id);
   },
+  // Press a button by id without a finger (screen reader, keyboard).
+  press(id) {
+    const b = [...this.buttons, ...this.zones].find(q => q.id === id); if (!b || b.disabled || !b.onTap) return;
+    if (b.sound !== false) this.audio && this.audio.play(b.sound || 'tap');
+    b.onTap();
+  },
+  announce() { }, // speaks a line to screen readers (a11y.js)
   // Fits the kit to the screen: cssPx = CSS pixels per logical pixel. Text stays 11 CSS px or larger, touch areas 44.
   minTouch: 0,
   fit(cssPx) { cssScale = cssPx; this.minTouch = 44 / cssPx; setFloor(); },
+  // The phone's "remove animations" setting: no bounces, pulses, confetti or gliding cameras.
+  reduceMotion: false,
   pointerUp(p) {
     const pressed = this.pressed; this.pressed = null; this.pressedInside = true;
     if (pressed) {
@@ -521,7 +535,7 @@ export const ui = {
     if (dup) { dup.t = Math.min(dup.t, 0.4); dup.end = Math.max(dup.end || 0, dup.important ? 3.4 : 2.6); dup.n = (dup.n || 1) + 1; dup.bump = this.time; return; } // merge repeats
     const q = this.toastQueue.find(t => t.msg === msg);
     if (q) { q.n = (q.n || 1) + 1; if (important) q.important = true; return; }
-    const t = { msg, ic, color, t: 0, important };
+    const t = { msg, ic, color, t: 0, important }; this.announce(msg);
     if (this.toasts.length < 2 && !this.toastQueue.length) { this.toasts.push(t); return; }
     if (important) {
       const i = this.toastQueue.findIndex(x => !x.important);
@@ -599,7 +613,7 @@ export const ui = {
   },
 
   // ---- Modal dialog: { title, body, buttons: [{label, onTap, style}], draw?(ctx, x, y, w, h) } ----
-  dialog(d) { d._t = 0; this.dialogStack.push(d); this.pressed = null; this.audio && this.audio.play('open'); },
+  dialog(d) { this.announce([d.title, d.body].filter(Boolean).join('. ')); d._t = 0; this.dialogStack.push(d); this.pressed = null; this.audio && this.audio.play('open'); },
   closeDialog() { this.dialogStack.pop(); this.pressed = null; },
 
   update(dt) {
@@ -639,7 +653,7 @@ export const ui = {
     this.toasts.forEach(t => {
       const target = t._target;
       t._y = t._y == null ? target : t._y + (target - t._y) * 0.25;
-      const kin = Math.min(1, t.t / 0.35), a = Math.min(1, t.t * 6, ((t.end || 2.6) - t.t) * 3);
+      const kin = this.reduceMotion ? 1 : Math.min(1, t.t / 0.35), a = Math.min(1, t.t * 6, ((t.end || 2.6) - t.t) * 3);
       ctx.save(); ctx.globalAlpha = Math.max(0, a);
       const tw = t._w, th = t._h;
       const yy = t._y + (1 - easeOutBack(kin)) * 26;
@@ -658,9 +672,9 @@ export const ui = {
     // dialogs are drawn after the scene so their buttons sit on top
     if (this.dialogStack.length) {
       // only the top dialog's buttons are active
-      this._frame = [];
+      this._frame = []; this._zones = []; this.onDialogDraw && this.onDialogDraw();
       const d = this.dialogStack[this.dialogStack.length - 1];
-      const age = d._t || 0, k = Math.min(1, age / 0.28);
+      const age = d._t || 0, k = this.reduceMotion ? 1 : Math.min(1, age / 0.28);
       ctx.save();
       ctx.fillStyle = `rgba(40,25,18,${0.5 * Math.min(1, age / 0.18)})`; ctx.fillRect(0, 0, W, H);
       const w = d.w || 460;
@@ -695,7 +709,7 @@ export const ui = {
       ctx.restore();
       let ty = y + 46;
       if (d.icon) {
-        const bob = Math.sin(this.time * 3) * 2;
+        const bob = this.reduceMotion ? 0 : Math.sin(this.time * 3) * 2;
         ctx.beginPath(); ctx.arc(W / 2, y + 2 + bob, 34, 0, Math.PI * 2); ctx.fillStyle = PAL.butter; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
         icon(ctx, d.icon, W / 2, y + 2 + bob, 40);
         ty += 30;

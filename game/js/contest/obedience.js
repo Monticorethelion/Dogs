@@ -167,7 +167,8 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
   };
   // Freestyle finale: every trick this dog knows (any class), cued in any order against the clock.
   const freeTricks = Object.keys(TRICKS).filter(id => cueable(id) && (dog.tricks?.[id] || 0) >= KNOWN_MASTERY);
-  const FREE_SECS = 12 + Math.min(4, cls);
+  const slow = () => (ui.assist ? 3 : 1);   // playing by screen reader or keyboard: more time per cue
+  const FREE_SECS = (12 + Math.min(4, cls)) * (ui.assist ? 2 : 1);
   const limit = LIMIT[cls];
   const matY = () => H * 0.6, matH = () => H - matY() - 26;
   // 3D show ring (Lantern Hall): the dog, the judge and the crowd; everything on this card stays a 2D overlay.
@@ -182,7 +183,8 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
   const showLabel = cls <= 3;          // Championship is memory mode: no guide, no hint line
 
   const item = () => routine[Math.min(S.i, routine.length - 1)];
-  const limitFor = (it) => it.kind === 'chain' ? limit * 1.7 : it.kind === 'hold' ? limit + it.secs : limit;
+  const limitFor = (it) => (it.kind === 'chain' ? limit * 1.7 : it.kind === 'hold' ? limit + it.secs : limit) * slow();
+  const startHold = (p) => { S.hold = { x: p.x, y: p.y, t: 0, wob: planWobbles(item().secs), wobbled: 0, shake: 0 }; S.judgeLine = 'Stay... stay...'; S.pose = 'sit'; audio.play('tap'); };
   function callTrick() {
     const it = item();
     S.phase = 'call'; S.t = 0; S.expression = 'curious';
@@ -310,6 +312,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     hideNav: true,
     update(dt) {
       S.t += dt; S.fx.update(dt); S.applause = Math.max(0, S.applause - dt * 0.5);
+      if (S.judgeLine !== S.said) { S.said = S.judgeLine; ui.announce(S.judgeLine); }
       if (stage) { stage.layout(band3()); stage.sync(dt, S); }
       if (S.card) S.card.t += dt;
       if (S.phase === 'intro' && S.t > 1.8) callTrick();
@@ -352,6 +355,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     },
     draw(ctx) {
       const t = game.time, mY = matY();
+      cueZones(mY);
       if (stage) { draw3D(ctx, t, mY); hud(ctx, t); mat(ctx, t); return; }
       hall(ctx, mY, t, S.applause);
       audience(ctx, mY, t, S.applause);
@@ -386,7 +390,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     onDown(p) {
       if (S.phase === 'free' && p.y >= matY()) { S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke; return; }
       if (S.phase !== 'input' || p.y < matY()) return;
-      if (item().kind === 'hold') { S.hold = { x: p.x, y: p.y, t: 0, wob: planWobbles(item().secs), wobbled: 0, shake: 0 }; S.judgeLine = 'Stay... stay...'; S.pose = 'sit'; audio.play('tap'); return; }
+      if (item().kind === 'hold') { startHold(p); return; }
       S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke;
     },
     onMove(p) {
@@ -417,6 +421,15 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       return cuePathOf(TRICKS[id].gesture).map(p => [cx + p.x * sc, cy + p.y * sc]);
     },
   };
+
+  // Every trick (and the stay) as a button for screen readers and keyboards: the same cue as drawing its sign.
+  function cueZones(mY) {
+    const w = W / 4, h = matH() / 6, free = S.phase === 'free' || S.phase === 'freecall';
+    ui.zone('ob_stay', 0, mY, W, h, 'Stay: hold still', () => { if (S.phase === 'input' && item().kind === 'hold' && !S.hold) startHold({ x: W / 2, y: mY + 100 }); });
+    (free ? freeTricks : classPool(cls)).slice(0, 20).forEach((id, i) => ui.zone('ob_' + id, (i % 4) * w, mY + h * (1 + (i >> 2)), w, h, TRICKS[id].name, () => {
+      if (S.phase === 'free') freeCue(TRICKS[id].gesture); else if (S.phase === 'input' && item().kind !== 'hold') judge(TRICKS[id].gesture, S.t);
+    }));
+  }
 
   // 3D ring: only overlays here (the hall, the judge and the dog are in the 3D view under this canvas)
   function draw3D(ctx, t, mY) {

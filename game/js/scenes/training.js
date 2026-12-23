@@ -44,7 +44,7 @@ function nameFill(str, d) {
     .replace(/\{him\}/g, him).replace(/\{his\}/g, his).replace(/\{pet\}/g, girl ? 'girl' : 'boy');
 }
 function treats() { return game.state.inventory.treat || 0; }
-function say(msg, short) { S.coach = short && compact() ? short : msg; S.coachT = 0; }
+function say(msg, short) { S.coach = short && compact() ? short : msg; S.coachT = 0; ui.announce(msg); }
 // Short coaching line for a trick's lure (compact chip).
 // the words for luring with an empty hand, when there are no treats
 const byHand = str => treats() ? str : str.replace(/the treat/g, 'your hand').replace(/^Treat/, 'Hand');
@@ -678,6 +678,31 @@ function onUp(p) {
   }
   if (S.mode === 'practice' && S.trail.down) { S.trail.add(p, S.fx); S.trail.end(game.time); judgePractice(d); }
 }
+// ---------- the same steps without a gesture (screen reader, keyboard) ----------
+// The trick's sign as a finished stroke over the dog: the player's own one, else the trick's idea (or, for a brand
+// new sign, the first shape that is not taken yet).
+function signStroke(d, id) {
+  const own = d.signs?.[id], fresh = !own && !(d.tricks[id] > 0), b = dogBox(), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const shapes = own ? [own.tap ? [] : signShape(own)] : [TRICKS[id].gesture, ...(fresh ? Object.keys(GESTURES) : [])].map(g => g === 'tap-paw' ? [] : gestureShape(g));
+  let pts = null;
+  for (const sh of shapes) for (const r of sh.length > 1 ? [110, 150, 190, 80] : [0]) {
+    pts = sh.length > 1 ? Array.from({ length: 41 }, (_, i) => { const q = shapeAt(sh, i / 40); return { x: cx + q.x * r, y: cy + q.y * r }; }) : [{ x: cx, y: cy }, { x: cx, y: cy }];
+    if (fresh ? !signClash(d, id, pts) : recognizeForDog(d, pts).trick === id) return pts;
+  }
+  return pts;
+}
+function drawSign(d, id) { const [q0, ...qs] = signStroke(d, id); S.trail.start(q0, game.time); for (const q of qs) S.trail.add(q, S.fx); S.trail.end(game.time); }
+function doStep() {
+  const d = dog(), T = S.T; if (S.cele) return dismissCele(); if (!d || !T || T.fly) return;
+  if (T.phase === 'lure') { T.butterfly = null; enterPose(d); T.nameMax = T.nameLeft = 60; } // (no hurry: finding the button takes longer)
+  else if (T.phase === 'name') { drawSign(d, T.id); judgeName(d); }
+  else if (T.phase === 'cue' && !T.cue.fired) { T.cue.clicked = Math.random() < clickChance(d, T.id); drawSign(d, T.id); judgeCue(d); }
+  else if (T.phase === 'reward') giveReward(treats() && learnLeft(d, game.now()) > 0 ? 'treat' : 'pet');
+}
+function stepZone(d) { // one button that stays put and always holds the next step
+  const T = S.T, t = TRICKS[T.id], b = dogBox(); if (T.phase === 'done') return;
+  ui.zone('do_step', b.x, b.y, b.w, b.h, S.cele ? 'Continue' : { lure: `Coax ${d.name} into ${t.name}`, name: T.newSign ? `Give ${t.name} a sign` : `Show ${t.name}'s sign`, cue: `Show ${t.name}'s sign`, reward: `Reward ${d.name}` }[T.phase] || 'Good dog!', doStep);
+}
 function inBox(p, b, pad = 0) { return p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad; }
 
 function sparkleTrail(n = 14) {
@@ -1074,6 +1099,7 @@ function drawList(ctx, d) {
 function trickCard(ctx, d, id, x, y, w, h) {
   const t = TRICKS[id], m = d.tricks[id] || 0, lock = trickLock(d, id, game.now());
   const resting = !lock && learnLeft(d, game.now()) <= 0; // daily cap reached: lessons tomorrow (no treats spent)
+  ui.zone('trick_' + id, x, y, w, h, `${t.name}, ${lock ? 'locked: ' + lock.short : resting ? 'tomorrow' : masteryLabel(m)}`, () => startTeach(id));
   const pressed = S.press && S.mode === 'list' && S.press.moved < 14 && S.press.x >= x && S.press.x <= x + w && S.press.y >= y && S.press.y <= y + h;
   const dy = pressed ? 3 : 0;
   const fill = lock || resting ? '#eee3d8' : m >= RELIABLE ? '#fff1c2' : m >= KNOWN ? '#e6f4e3' : PAL.cream;
@@ -1173,6 +1199,7 @@ function drawTeach(ctx, d) {
   if (T.phase === 'lure' && !T.lure.down && !T.butterfly) drawLureGuide(ctx, t, g);
   drawDogFx(ctx, d, L);
   if (signing && ghost) drawGhostSign(ctx, d, L, ghost);
+  stepZone(d);
   if (T.phase === 'lure' && t.lure === 'paw') pulseRing(ctx, g.paw.x, g.paw.y, T.lure.progress);
   if (T.phase === 'lure' && t.lure === 'pawhigh') pulseRing(ctx, g.pawHigh.x, g.pawHigh.y, T.lure.progress);
   if (T.butterfly) drawButterfly(ctx, T.butterfly.x, T.butterfly.y, game.time);
@@ -1326,6 +1353,7 @@ function drawPractice(ctx, d) {
     const last = S.P && S.P.last && S.P.last.id === id && S.P.busy > 0;
     ctx.fillStyle = last ? '#fff1c2' : 'rgba(255,255,255,0.85)'; roundRect(ctx, x, y, cw, rh, 12); ctx.fill();
     if (last) { ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.coral; ctx.stroke(); }
+    ui.zone('sign_' + id, x, y, cw, rh, `Show ${t.name}'s sign`, () => { if (S.P && S.P.busy <= 0) { drawSign(d, id); judgePractice(d); } });
     signGlyph(ctx, d, id, x + 20, y + rh / 2, Math.min(12, rh * 0.24), { width: 3, color: PAL.terracotta });
     text(ctx, t.name, x + 38, y + rh * 0.36, { size: 14, align: 'left', maxWidth: cw - 42 });
     meter(ctx, x + 38, y + rh * 0.62, cw - 46, 9, m);

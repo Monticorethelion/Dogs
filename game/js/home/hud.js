@@ -9,7 +9,7 @@ import { drawBowl, drawToy } from '../room.js';
 export const HUD_H = 192;
 
 // An invisible tap target that behaves like a ui.button (swallows taps, debug-pressable by id).
-export function hitZone(id, x, y, w, h, onTap) { ui._frame.push({ id, x, y, w, h, label: '', onTap, disabled: false }); }
+export function hitZone(id, x, y, w, h, onTap, name, on) { ui._frame.push({ id, x, y, w, h, label: '', onTap, disabled: false, name, on }); }
 
 export function drawPortrait(ctx, dog, cx, cy, r, { active = false, t = 0, now } = {}) {
   ctx.save();
@@ -46,7 +46,7 @@ export function drawHud(ctx, scene) {
   const dogs = st.dogs.slice(0, 3);
   dogs.forEach((d, i) => {
     const r = 21, cx = W - 42 - (dogs.length - 1 - i) * 54, cy = 84;
-    hitZone('dog_' + i, cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12, () => scene.selectDog(d.id));
+    hitZone('dog_' + i, cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12, () => scene.selectDog(d.id), d.name, d.id === dog.id);
     drawPortrait(ctx, d, cx, cy + (d.id === dog.id ? -2 : 0), r, { active: d.id === dog.id, t, now });
   });
   // name, tag, age/stage
@@ -132,7 +132,7 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 // One need: icon, label in ink on the cream panel, then a chunky bar underneath.
 function statBar(ctx, x, y, w, disp, v, ic, color, label, t) {
   const value = Math.max(0, Math.min(100, +disp || 0)), low = v < 25;
-  icon(ctx, ic, x + 12, y + 17 + (low ? Math.sin(t * 8) * 1.5 : 0), 25);
+  icon(ctx, ic, x + 12, y + 17 + (low && !ui.reduceMotion ? Math.sin(t * 8) * 1.5 : 0), 25);
   text(ctx, label, x + 30, y + 4, { size: 16.5, align: 'left', color: low ? '#c0392b' : PAL.ink, weight: 900 });
   const bx = x + 30, by = y + 17, bw = w - 30, bh = 13;
   ctx.save();
