@@ -292,8 +292,6 @@ export class Actor3D {
   // ---------------------------------------------------------- geometry
   head(out = new THREE.Vector3()) { return this.d3.anchor('head', out); }
   mouth(out = new THREE.Vector3()) { return this.d3.anchor('mouth', out); }
-  // horizontal distance from the paws' centre to the mouth (how far ahead of the body the muzzle reaches)
-  reach() { this.mouth(_v); const r = Math.hypot(_v.x - this.x, _v.z - this.z); return r > 0.01 && r < 1 ? r : this.len * 0.5; }
   anchor(n, out = new THREE.Vector3()) { return this.d3.anchor(n, out); }
   chest(out = new THREE.Vector3()) { return out.set(this.x + Math.sin(this.heading) * this.len * 0.2, this.base + this.h * 0.75, this.z + Math.cos(this.heading) * this.len * 0.2); }
   headScreen() { this.head(_v); const q = gfx.toLogical(_v); return { x: q.x, y: q.y, behind: q.behind }; }
