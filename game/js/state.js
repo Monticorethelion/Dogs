@@ -99,13 +99,16 @@ export function moodOf(dog) {
 // Hooks other modules can register to run during simulation (e.g. fostering arrivals, letters).
 export const simHooks = [];
 
-// Advance real-time simulation up to `now`.
+// Advance real-time simulation up to `now`. A long gap is lived through in short steps, so time away counts the same as time
+// with the app open: a need only costs trust from the hour it runs low, and a dog that grows up in between gets hungry at its new pace.
+const STEP_H = 0.25;
 export function simulateTime(state, now) {
   const dtH = Math.max(0, (now - state.lastSim) / 3600e3);
   if (dtH <= 0) return;
-  for (const d of state.dogs) {
+  for (const d of state.dogs) for (let left = dtH; left > 0; left -= STEP_H) {
+    const h = Math.min(left, STEP_H);
     // Each dog has its own metabolism: personality and life stage change decay rates (stable per dog).
-    const p = d.personality || {}, st = stageOf(d, now).id;
+    const p = d.personality || {}, st = stageOf(d, now - (left - h) * 3600e3).id;
     const rate = {
       hunger: (st === 'puppy' ? 1.2 : st === 'senior' ? 0.85 : 1) * (0.9 + 0.2 * (p.energy ?? 0.5)),
       thirst: 0.9 + 0.25 * (p.energy ?? 0.5),
@@ -113,12 +116,14 @@ export function simulateTime(state, now) {
       energy: st === 'puppy' ? 1.15 : st === 'senior' ? 0.8 : 1,
       fun: 0.8 + 0.4 * (p.energy ?? 0.5),
     };
-    for (const k of Object.keys(DECAY_PER_HOUR)) d.needs[k] = clamp(d.needs[k] - DECAY_PER_HOUR[k] * (rate[k] ?? 1) * dtH);
+    for (const k of Object.keys(DECAY_PER_HOUR)) d.needs[k] = clamp(d.needs[k] - DECAY_PER_HOUR[k] * (rate[k] ?? 1) * h);
     // Neglect erodes bond slowly; trust never fully resets. Adopted dogs keep a higher floor.
     if (d.needs.hunger < 15 || d.needs.thirst < 15) {
       const floor = d.status === 'adopted' ? 40 : 15;
-      if (d.bond > floor) d.bond = Math.max(floor, d.bond - BOND_LOSS_PER_HOUR * dtH);
+      if (d.bond > floor) d.bond = Math.max(floor, d.bond - BOND_LOSS_PER_HOUR * h);
     }
+    // Hours spent very hungry or thirsty: after too many the dog hides (see home.js).
+    d.lowH = Math.min(d.needs.hunger, d.needs.thirst) < 12 ? (d.lowH || 0) + h : Math.max(0, (d.lowH || 0) - h * 2);
   }
   state.lastSim = now;
   for (const h of simHooks) { try { h(state, now, dtH); } catch (e) { console.error(e); } }

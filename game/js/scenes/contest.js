@@ -81,7 +81,7 @@ function syncView() {
   if (want === 'event' || want === 'none') { if (want === 'none') gfx.use(null); return; }
   try {
     const dog = selDog();
-    if (want === 'hub') { V.obj = createHub3D(); V.obj.layout(hubCards(), S.dogId); }
+    if (want === 'hub') { V.obj = createHub3D(); V.obj.layout(hubWindows(), S.dogId); }
     else if (want.startsWith('intro')) { V.obj = createVenueView(S.type, dog, { mode: 'intro' }); V.obj.setRivals(S.field || []); V.obj.layout(introLayout()); }
     else if (want.startsWith('results')) { V.obj = createPodium3D(S.summary); V.obj.layout(resultsLayout()); V.obj.setTime(S.t); }
     else if (want.startsWith('practice')) { V.obj = createVenueView(S.type, dog, { mode: 'practice' }); V.obj.layout(practiceLayout()); }
@@ -115,7 +115,7 @@ export const contest = {
     if (S.mode === 'practice') practiceUpdate(dt);
     syncView();
     if (S.fadeIn > 0) S.fadeIn = Math.max(0, S.fadeIn - dt);
-    const h = view('hub'); if (h) h.layout(hubCards(), S.dogId);
+    const h = view('hub'); if (h) h.layout(hubWindows(), S.dogId);
     const r = view('results'); if (r) { r.layout(resultsLayout()); r.setTime(S.t); }
     if (V.obj && V.obj.update) V.obj.update(dt);
   },
@@ -265,25 +265,10 @@ function drawHub(ctx) {
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = 'rgba(255,255,255,0.25)'; for (let x = -40; x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 30, 0); ctx.lineTo(x + 30 + H * 0.3, H); ctx.lineTo(x + H * 0.3, H); ctx.fill(); }
     drawBunting(ctx, -10, W + 10, 4, 14, t);
-  } else { // a soft light band behind the entries line so it reads over the show ground
-    ctx.fillStyle = 'rgba(255,248,236,0.78)'; roundRect(ctx, 12, 98, Math.min(W - 24, 420), 36, 18); ctx.fill();
   }
 
   // header (shared style) + wallet
   ui.header(ctx, 'Contest Grounds', { x: 22, y: 42, wallet: { money: s.money || 0, pawPoints: s.pawPoints || 0 } });
-  // entries: per dog, per day
-  const cur = selDog();
-  const left = cur ? entriesLeft(s, now, cur) : 0;
-  ctx.font = font(17); const lbl = cur ? `${cur.name}'s entries today` : 'Entries today';
-  const lw = Math.min(250, ctx.measureText(lbl).width);
-  text(ctx, lbl, 24, 116, { size: 17, color: PAL.cocoa, align: 'left', maxWidth: 250 });
-  for (let i = 0; i < ENTRIES_PER_DAY; i++) {
-    const x = 24 + lw + 20 + i * 26, on = i < left; // (the same dots as on the dog cards; the bolt is Energy)
-    ctx.fillStyle = on ? PAL.butter : 'rgba(90,61,49,0.15)'; ctx.strokeStyle = on ? PAL.cocoa : 'rgba(90,61,49,0.4)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, 116, 9, 0, 7); ctx.fill(); ctx.stroke();
-  }
-  if (cur && !left) text(ctx, 'Back tomorrow!', 24 + lw + 22 + ENTRIES_PER_DAY * 30, 116, { size: 15, color: PAL.coral, align: 'left' });
-
   // dog picker
   const dogs = s.dogs; S.cards = [];
   const { py, ph } = HUB_CARDS;
@@ -298,7 +283,7 @@ function drawHub(ctx) {
     S.cards.push({ id: d.id, x, y: py, w: cw, h: ph });
     ui.zone('pick_' + d.id, x, py, cw, ph, `${d.name}: ${entriesLeft(s, now, d)} entries left`, () => { S.dogId = d.id; }, sel);
     const sy = py + (sel ? -4 : 0);
-    const art = ph - 80;
+    const art = cardsL[i].art;
     if (is3) {
       // the art area is a window onto the 3D show ground (the dog stands there on its little stand)
       ctx.save(); ctx.fillStyle = 'rgba(59,42,34,0.16)'; roundRect(ctx, x + 2, sy + art + 6, cw, ph - art, 20); ctx.fill(); ctx.restore();
@@ -319,30 +304,22 @@ function drawHub(ctx) {
         expression: sel ? 'excited' : 'happy', tailWag: sel ? 1 : 0.4 });
       ctx.restore();
     }
-    text(ctx, d.name, x + cw / 2, sy + art + 10, { size: 19, maxWidth: cw - 12 });
-    const pup = isPuppy(d, now);
-    text(ctx, pup ? (tpx(13) > 14.5 ? 'Beginner only' : 'Puppy · Beginner only') : stageOf(d, now).label, x + cw / 2, sy + art + 29, { size: 13, color: pup ? PAL.coral : PAL.cocoa, maxWidth: cw - 10 });
-    skillBar(ctx, 'disc', skillOf(d, 'disc'), x + 10, sy + art + 46, cw - 20, t);
-    skillBar(ctx, 'agility', skillOf(d, 'agility'), x + 10, sy + art + 64, cw - 20, t);
+    // name, age (a puppy may only enter the beginner class), this dog's own entries left today, skills
+    const row = k => sy + art + 10 + k * 20, pup = isPuppy(d, now), dl = entriesLeft(s, now, d), sz = small(13);
+    text(ctx, d.name, x + cw / 2, row(0), { size: 19, maxWidth: cw - 12 });
+    ctx.font = font(sz); const pl = 'Puppy · Beginner only';
+    text(ctx, !pup ? stageOf(d, now).label : ctx.measureText(pl).width > cw - 10 ? 'Beginner only' : pl, x + cw / 2, row(1), { size: sz, color: pup ? PAL.coral : PAL.cocoa, maxWidth: cw - 10 });
+    text(ctx, dl ? `${dl} ${dl === 1 ? 'entry' : 'entries'} left` : 'Back tomorrow', x + cw / 2, row(2), { size: sz, color: dl ? PAL.cocoa : PAL.terracotta, maxWidth: cw - 10 });
+    skillBar(ctx, 'disc', skillOf(d, 'disc'), x + 10, row(3), cw - 20);
+    skillBar(ctx, 'agility', skillOf(d, 'agility'), x + 10, row(4), cw - 20);
     const e = d.needs?.energy ?? 100;
-    if (e < ENTRY_ENERGY + 3) text(ctx, 'Sleepy', x + cw - 30, sy + 18, { size: 13, color: PAL.coral });
-    // this dog's own entries left today
-    const dl = entriesLeft(s, now, d);
-    for (let k = 0; k < ENTRIES_PER_DAY; k++) {
-      const bx = x + 16 + k * 15, on = k < dl;
-      ctx.fillStyle = on ? PAL.butter : 'rgba(90,61,49,0.15)'; ctx.strokeStyle = on ? '#b8862b' : 'rgba(90,61,49,0.3)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(bx, sy + 16, 5.5, 0, 7); ctx.fill(); ctx.stroke();
-    }
+    if (e < ENTRY_ENERGY + 3) text(ctx, 'Sleepy', x + cw - 12, sy + 20, { size: small(13), color: PAL.coral, align: 'right' });
   });
 
   // venues
   const shelfH = H < 1000 ? 84 : 118;
   const dog = selDog();
   let vy0 = py + ph + 16;
-  if (is3 && H > 1200) { // the tallest phones see past the end of the 3D lawn: carry the grass on down
-    const gy = H - NAV_H - shelfH - 50, g = ctx.createLinearGradient(0, gy, 0, gy + 26); g.addColorStop(0, 'rgba(181,206,142,0)'); g.addColorStop(1, '#b5ce8e');
-    ctx.fillStyle = g; ctx.fillRect(0, gy, W, H - gy);
-  }
   if (H > 1040 && dog) { recordStrip(ctx, dog, 20, vy0, W - 40, 46); vy0 += 60; }
   const avail = H - NAV_H - vy0 - shelfH - 18;
   const vh = Math.min(186, (avail - 2 * 12) / 3);
@@ -354,23 +331,30 @@ function drawHub(ctx) {
 }
 
 // Picker card geometry (shared by the 2D cards and the 3D dogs standing behind their windows).
-const HUB_CARDS = { py: 142, ph: 180 };
+const HUB_CARDS = { py: 108, ph: 218 };
 function hubCards() {
   const dogs = st().dogs, { py, ph } = HUB_CARDS;
   const n = Math.max(1, dogs.length), gap = 10, cw = Math.min(170, (W - 40 - gap * (n - 1)) / n);
   const x0 = (W - (cw * n + gap * (n - 1))) / 2;
-  return dogs.map((d, i) => ({ id: d.id, dog: d, x: x0 + i * (cw + gap), y: py, w: cw, art: ph - 80 }));
+  return dogs.map((d, i) => ({ id: d.id, dog: d, x: x0 + i * (cw + gap), y: py, w: cw, art: ph - 108 }));
 }
 
-// Compact skill meter: icon, bar, number.
-function skillBar(ctx, type, v, x, y, w, t) {
-  const C = CONTESTS[type];
-  ctx.save(); venueIcon(ctx, type, x + 9, y, 0.42, t); ctx.restore();
-  const bx = x + 22, bw = w - 50;
+// The 3D side paints 10 px past each window's top, so it gets windows that start 10 px lower and stay behind the cards.
+const hubWindows = () => hubCards().map(c => ({ ...c, y: c.y + 10, art: c.art - 10 }));
+
+// The smallest print on this page: never under 12 CSS px, where ui.js stops at 11 (font() enlarges it further for the Large text setting).
+const small = (px) => (tpx(100) > 100 ? px : Math.max(px, tpx(0) * 1.1));
+
+// Compact skill meter: name, bar, number.
+function skillBar(ctx, type, v, x, y, w) {
+  const C = CONTESTS[type], size = small(12);
+  ctx.font = font(size, 700); const nw = ctx.measureText('Agility').width + 8;
+  ctx.font = font(size); const bw = w - nw - ctx.measureText('100').width - 6, bx = x + nw;
+  text(ctx, type === 'disc' ? 'Disc' : 'Agility', x, y + 1, { size, color: PAL.cocoa, align: 'left', weight: 700 });
   ctx.fillStyle = 'rgba(90,61,49,0.13)'; roundRect(ctx, bx, y - 5, bw, 10, 5); ctx.fill();
   if (v > 0) { ctx.fillStyle = C.color; roundRect(ctx, bx, y - 5, Math.max(10, bw * v / 100), 10, 5); ctx.fill(); }
   ctx.lineWidth = 1.5; ctx.strokeStyle = C.dark; roundRect(ctx, bx, y - 5, bw, 10, 5); ctx.stroke();
-  text(ctx, String(Math.round(v)), x + w - 12, y + 1, { size: 13, color: PAL.cocoa });
+  text(ctx, String(Math.round(v)), x + w, y + 1, { size, color: PAL.cocoa, align: 'right' });
 }
 
 function recordStrip(ctx, dog, x, y, w, h) {
@@ -404,43 +388,36 @@ function venueCard(ctx, type, x, y, w, h, dog, left) {
   // text
   const tx = x + vw + 22;
   ctx.font = display(short ? 23 : 28); ctx.fillStyle = C.dark; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(C.name, tx, y + h * (short ? 0.24 : 0.2), tw);
-  if (!short) text(ctx, C.venue, tx, y + h * 0.39, { size: 16, color: PAL.cocoa, align: 'left', weight: 700, maxWidth: tw });
+  // rows: name, venue (tall cards), the class's own name (not on the shortest cards), its level, podiums
+  const at = !short ? [0.17, 0.34, 0.51, 0.68, 0.85] : h > 124 ? [0.18, 0, 0.41, 0.62, 0.83] : [0.24, 0, 0, 0.52, 0.8], ry = k => y + h * at[k];
+  ctx.fillText(C.name, tx, ry(0), tw);
+  if (!short) text(ctx, C.venue, tx, ry(1), { size: 16, color: PAL.cocoa, align: 'left', weight: 700, maxWidth: tw });
   if (dog) {
-    const cur = dogClass(st(), dog, type), ent = entryClass(st(), dog, type, now);
-    const cs = short ? 16 : 19, cy = y + h * (short ? 0.52 : 0.58);
-    text(ctx, `${C.classes[ent]}`, tx, cy, { size: cs, color: PAL.ink, align: 'left', maxWidth: tw });
-    ctx.font = font(cs); const cnw = Math.min(tw, ctx.measureText(C.classes[ent]).width);
-    ctx.font = font(12); const shw = ctx.measureText(`· ${CLASS_SHORT[ent]}`).width;
-    if (cnw + 8 + shw < tw) text(ctx, `· ${CLASS_SHORT[ent]}`, tx + cnw + 8, cy + 1, { size: 12, color: PAL.cocoa, align: 'left' });
-    // class pips
-    for (let k = 0; k < 5; k++) {
-      const px = tx + 8 + k * 22, pyy = y + h * 0.78;
-      ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa;
-      ctx.fillStyle = k <= cur ? (k === 4 ? PAL.butter : C.color) : '#efe3d6';
-      ctx.beginPath(); ctx.arc(px, pyy, 8, 0, 7); ctx.fill(); ctx.stroke();
-      if (k === ent) { ctx.strokeStyle = PAL.terracotta; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, pyy, 11.5, 0, 7); ctx.stroke(); }
-    }
+    const cur = dogClass(st(), dog, type), ent = entryClass(st(), dog, type, now), cs = short ? 16 : 19, sz = small(12), sy = ry(4);
+    const line = { size: sz, color: PAL.cocoa, align: 'left', maxWidth: tw };
+    if (at[2]) text(ctx, C.classes[ent], tx, ry(2), { size: small(cs), color: PAL.ink, align: 'left', maxWidth: tw });
+    text(ctx, `${CLASS_SHORT[ent]} class`, tx, ry(3), line);
     // promotion progress: podium finishes in the current class
-    if (cur < 4) {
-      const pr = classProgress(st(), dog, type), sx = tx + 128, sy = y + h * 0.78;
+    if (cur > ent) text(ctx, `${CLASS_SHORT[cur]} when grown`, tx, sy, { ...line, weight: 700 });
+    else if (cur < 4) {
+      const pr = classProgress(st(), dog, type);
       for (let k = 0; k < PROMOTE_PODIUMS; k++) {
         const on = k < pr;
-        star(ctx, sx + k * 19, sy, 9, on ? PAL.butter : 'rgba(90,61,49,0.16)');
+        star(ctx, tx + 9 + k * 20, sy, 9, on ? PAL.butter : 'rgba(90,61,49,0.16)');
         if (on) { ctx.lineWidth = 1.2; ctx.strokeStyle = '#b8862b'; ctx.stroke(); }
       }
-      if (!short) text(ctx, isPuppy(dog, now) && cur >= 1 ? 'next class opens when grown' : `${pr}/${PROMOTE_PODIUMS} podiums to move up`, tx, y + h * 0.93, { size: 11, color: PAL.cocoa, align: 'left', maxWidth: tw });
-    } else text(ctx, 'Top class!', tx + 124, y + h * 0.78, { size: 13, color: PAL.terracotta, align: 'left' });
+      text(ctx, `${pr}/${PROMOTE_PODIUMS} podiums`, tx + 66, sy + 1, { ...line, weight: 700, maxWidth: tw - 66 });
+    } else text(ctx, 'Top class!', tx, sy, { ...line, color: PAL.terracotta });
   }
   const needDisc = type === 'disc' && !hasItem(st(), 'disc');
   // the small line under each label: what practice is still worth today, and the tricks this class calls
   const fl = dog && type !== 'obedience' ? practiceFullLeft(dog, type, now) : null;
   const need = dog && type === 'obedience' ? classTricks(entryClass(st(), dog, type, now)).length : 0, known = need ? knownForClass(dog, entryClass(st(), dog, type, now)).length : 0;
   const bw = short ? 97 : 116, bh = short ? Math.min(66, h - 24) : Math.min(62, (h - 30) / 2), bx = x + w - bw - 12;
-  const at = short ? [{ x: bx - bw - 8, y: y + (h - bh) / 2 - 2 }, { x: bx, y: y + (h - bh) / 2 - 2 }] : [{ x: bx, y: y + h / 2 - bh - 4 }, { x: bx, y: y + h / 2 + 5 }];
-  ui.button(ctx, { id: 'enter_' + type, ...at[0], w: bw, h: bh, label: needDisc ? 'Need disc' : 'Enter', name: needDisc ? `${C.name} needs a disc` : `Enter ${C.name}`, size: needDisc ? 16 : 20, sub: need ? `${known}/${need} tricks` : undefined,
+  const bat = short ? [{ x: bx - bw - 8, y: y + (h - bh) / 2 - 2 }, { x: bx, y: y + (h - bh) / 2 - 2 }] : [{ x: bx, y: y + h / 2 - bh - 4 }, { x: bx, y: y + h / 2 + 5 }];
+  ui.button(ctx, { id: 'enter_' + type, ...bat[0], w: bw, h: bh, label: needDisc ? 'Need disc' : 'Enter', name: needDisc ? `${C.name} needs a disc` : `Enter ${C.name}`, size: needDisc ? 16 : 20, sub: need ? `${known}/${need} tricks` : undefined,
     disabled: !dog, color: !left ? '#e7d6c6' : needDisc ? PAL.cream : undefined, style: needDisc || !left ? 'secondary' : 'primary', onTap: () => tryEnter(type) });
-  ui.button(ctx, { id: 'practice_' + type, ...at[1], w: bw, h: bh, label: 'Practice', name: `Practice ${C.name}`, size: 18, sub: fl == null || needDisc ? undefined : fl ? `${fl} full gain${fl === 1 ? '' : 's'}` : 'small gains',
+  ui.button(ctx, { id: 'practice_' + type, ...bat[1], w: bw, h: bh, label: 'Practice', name: `Practice ${C.name}`, size: 18, sub: fl == null || needDisc ? undefined : fl ? `${fl} full gain${fl === 1 ? '' : 's'}` : 'small gains',
     disabled: !dog || needDisc, style: 'secondary', onTap: () => tryEnter(type, true) });
 }
 
@@ -538,7 +515,7 @@ function shelf(ctx, x, y, w, h) {
   ctx.font = display(22); ctx.fillStyle = PAL.cocoa; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText('Trophy shelf', x + 18, y + 22);
   const cups = tr.filter(r => r.place === 1).length;
-  text(ctx, tr.length ? `${cups} cup${cups === 1 ? '' : 's'} · ${tr.length - cups} rosette${tr.length - cups === 1 ? '' : 's'}  ›` : 'Win a top-3 place to fill it!', x + w - 18, y + 22, { maxWidth: w - 190, size: 15, color: PAL.cocoa, align: 'right' });
+  text(ctx, tr.length ? `${cups} cup${cups === 1 ? '' : 's'} · ${tr.length - cups} rosette${tr.length - cups === 1 ? '' : 's'}  ›` : 'Win a top-3 place to fill it!', x + w - 18, y + 22, { maxWidth: w - 190, size: small(15), color: PAL.cocoa, align: 'right' });
   // plank
   const sy = y + h - 22;
   ctx.fillStyle = '#9b6234'; roundRect(ctx, x + 10, sy, w - 20, 12, 5); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
@@ -671,7 +648,7 @@ function drawIntro(ctx) {
   // prizes line
   text(ctx, `1st prize: ${PRIZE_MONEY[S.cls]} coins + ${PRIZE_PAW[S.cls]} paw points`, W / 2, H - 100, { size: 16, color: PAL.cocoa });
   ui.button(ctx, { id: 'contest_back', x: 24, y: H - 82, w: 150, h: 62, label: 'Back', style: 'secondary', onTap: () => { S.mode = 'hub'; } });
-  ui.button(ctx, { id: 'contest_start', x: 190, y: H - 82, w: W - 214, h: 62, label: "Let's go!", onTap: startEvent });
+  ui.button(ctx, { id: 'contest_start', x: 190, y: H - 82, w: W - 214, h: 62, label: S.practice ? "Let's go!" : "Let's go! (1 entry)", onTap: startEvent });
 }
 
 function speechBubbleWrap(ctx, x, y, w, str, who, toward = null, size = 21) {

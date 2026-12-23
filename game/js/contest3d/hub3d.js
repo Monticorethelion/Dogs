@@ -98,7 +98,10 @@ export function createHub3D() {
       // camera: the card art bottoms sit on one ground row
       const gy = cards.length ? cards[0].y + cards[0].art - 8 : H * 0.3;
       const D = 7;
-      aim(camera, { D, p: 0.17, gy });
+      // the horizon stays 62 px above the dogs' feet on every phone: any closer and the camera sinks to the lawn (or
+      // under it), and the sky's pale blue shows below the dogs
+      const p = Math.atan(Math.tan(camera.fov * Math.PI / 360) * (1 - 2 * (gy - 62) / H));
+      aim(camera, { D, p, gy });
       let lsum = 0, nn = 0;
       let span = 0;
       for (const c of cards) {

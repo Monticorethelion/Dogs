@@ -5,10 +5,6 @@ These are ideas, open questions and unbuilt plans. Nothing here is decided until
 
 ## Open questions for Monti
 
-- **A simpler Contests page (Remorce's PR 29)?** Words replace the entry dots, the skill icons and the row of five class
-  circles. It needs two changes first: its cards refitted to the new Contests page, and the lawn carried on below the
-  dogs (the page shows pale blue there).
-
 The four questions from the Dec 19 cleanup (fix order, room camera, the auto-walk phone check and
 the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
 

@@ -14,7 +14,8 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   (`studio3d.js`) and the full-screen arrival, cuddle, going home and adoption (`stages3d.js`).
 - **Growth.** One real day of care is one dog month. Stages are puppy (0), young dog (6 months), adult (12) and
   senior (96). Source: `game/js/config.js`.
-- **Needs** (hunger, thirst, coat, energy, fun) decay on the real clock, even while the game is closed. Hunger,
+- **Needs** (hunger, thirst, coat, energy, fun) decay on the real clock, even while the game is closed (time away is
+  worked through in quarter-hour steps, so it costs the same as time with the app open). Hunger,
   thirst and coat are paced for a check-in about every 4 days: a typical dog cared for to full gets hungry,
   thirsty or dirty after 4 to 5 days (energetic puppies a little under 4). A dog left hungry or thirsty loses
   trust (bond) slowly, and after 10 hours of that it hides until coaxed. Rates: `DECAY_PER_HOUR` and
@@ -30,7 +31,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 | Home | 3D | A cosy room, 4.6 by 4.3 m, with floor space for three big dogs. Dogs walk around furniture, walls and each other; toys bounce off furniture. Pet (by body region), feed, water, treats, brush, bathe, play with toys (fetch, tug, squeaky), naps, poop clean-up. Neglected dogs hide and must be coaxed. Baths go scrub and rinse in the tub (the water lands where your finger touches the dog), then the dog hops out to shake and be towelled on the floor. Drag on the floor or walls to orbit the camera, pinch to zoom. |
 | Walks | 3D | Draw a loop on the map of Bramblewick. You and the dog then walk it automatically on a physical leash, with a steady camera. A drag or tap starts free roam. Moments happen along the way (poop, puddles, finds, friends, the café, the park, forks), and a choice left alone moves on after about 9 seconds. Every junction has a zebra crossing, and the game walks you back if you end up off the route. The camera zooms out at junctions when you're off the path. |
 | Trick School | 3D yard | 13 tricks. Teach in three steps (coax the pose with a treat, draw the sign, reward), then practise. Learnt signs also work outside the school. |
-| Contests | 3D | Disc Dash, Manners Showcase (obedience) and Clover Dash (agility), each with 5 classes, then a results podium. |
+| Contests | 3D | Disc Dash, Manners Showcase (obedience) and Clover Dash (agility), each with 5 classes, then a results podium. The page says in words how many entries each dog has left, its class and its podiums. In Manners the mat shows a dog's own sign where it has one. |
 | Shop | 3D | Market Lane (code in `game/js/shop3d/`; checks in `tools/shopcheck.mjs`; hats, bows and knits a dog wears are the shop's own models): Bramble's Pantry, Velvet Ribbon, Burrow & Bloom, Mags' Swap & Sell cart for walk finds, a daily deal, and a bag. Dogs have two outfit slots, headwear and accessory. |
 | Foster centre | 3D | Your dogs and their readiness, offers, mailbox, alumni wall, family applications, farewells and adoption. |
 
@@ -41,9 +42,11 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   each contest explains the controls.
 - **Settings:** Help opens a two-page How to play guide, which also holds Replay intro (Mari's welcome only; it never
   changes the save). Restore can load the copy of the game that a restore or reset leaves on the phone.
+  A game nobody has played since it was started or restored never replaces that copy, except on an undo, so an undo can be undone.
 - **Back** closes the open message or sheet, then goes back one page. The app closes only from the home room or the title
   screen. Leaving a contest asks first, and the event waits.
-- **Touches the system takes away** (a call, an edge swipe) press nothing: scenes handle them in `onCancel`.
+- **Touches the system takes away** (a call, an edge swipe) press nothing: scenes handle them in `onCancel`. The same goes for a
+  finger that lifts after a message opened over it. A finger belongs to the button or the scene that took its press until it lifts (`main.js`).
 - **Small screens:** `ui.fit` keeps text at 11 CSS pixels or more (13 with Large text; `oneLine` labels can go a little
   under) and small buttons react to a 44 pixel area.
 - **Screen readers and keyboards** (`game/js/a11y.js`): every `ui.button` and `ui.zone` has an invisible HTML twin. Give
@@ -107,6 +110,9 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 - `fostercheck.mjs`: plays the arrival, every family's farewell and the adoption by their real buttons, and opens every
   Foster centre card and letter. `--part`, `--of` and `--demo` split it so parts can run side by side.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
+- `savecheck.mjs` (undo after resets and restores), `timecheck.mjs` (time away costs the same with the app closed or open),
+  `touchcheck.mjs` (interrupted fingers), `playcheck.mjs` (a dog called away with a toy in its mouth) and `contestcheck.mjs`
+  (Manners reads the sign shown on the mat).
 - `walkcam.mjs`, `camprobe.mjs`, `steadycam.mjs` (and their `_sum.py` helpers): walk camera probes.
 - Dev scenes: `scene=dog3d` (3D dog turntable), `scene=newdogs` (new dogs next to the old ones,
   also in Settings) and `scene=gallery` (2D dog gallery).

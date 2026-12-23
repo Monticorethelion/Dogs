@@ -1,0 +1,106 @@
+// Manners Showcase checks on a stepped clock: enters by the real buttons and follows the guide drawn on the cue mat with a real
+// pointer. Whatever signs a dog has learnt, copying the guide must be read as the trick the judge called, at the first try.
+// Usage: node tools/contestcheck.mjs [--shots <folder>]
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const { chromium } = createRequire(import.meta.url)('playwright');
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => (v.startsWith('--') && a.push([v.slice(2), arr[i + 1]]), a), []));
+const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)), 'game');
+if (args.shots) fs.mkdirSync(args.shots, { recursive: true });
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf' };
+const server = http.createServer((req, res) => {
+  const f = path.join(root, decodeURIComponent(req.url.split('?')[0]));
+  if (!f.startsWith(root) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
+}).listen(0);
+const browser = await chromium.launch();
+let fails = 0; const ok = (good, what) => { if (!good) fails++; console.log((good ? 'ok    ' : 'FAIL  ') + what); };
+const clock = () => {
+  let t = 0, cb = null; const t0 = Date.now();
+  performance.now = () => t; Date.now = () => t0 + t; window.requestAnimationFrame = f => { cb = f; return 1; };
+  // step: only the last frame is really drawn (drawing is what is slow here)
+  window.__go = (s, draw = 1) => {
+    const r = window.__game.gfx.renderer, d = r.render, n = Math.max(1, Math.round(s / 0.05)); r.render = () => {};
+    for (let i = 0; i < n; i++) { if (i === n - draw) r.render = d; t += 50; const f = cb; cb = null; if (f) f(t); }
+    r.render = d;
+  };
+  // what the player sees on the mat: the guide (its dotted line; none = the tap mark) and the words on the screen
+  window.__mat = () => {
+    const c = __game.canvas.getContext('2d'), { moveTo, lineTo, fillText } = c, line = [], words = [];
+    const dot = (f) => function (x, y) { if (c.getLineDash().join() === '2,16') line.push([x, y]); return f.call(c, x, y); };
+    c.moveTo = dot(moveTo); c.lineTo = dot(lineTo); c.fillText = (s, ...a) => { words.push(String(s)); return fillText.call(c, s, ...a); };
+    __go(0.05); Object.assign(c, { moveTo, lineTo, fillText }); return { line, words };
+  };
+};
+const page = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1 }), errors = [];
+page.on('console', m => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text()); }); page.on('pageerror', e => errors.push(e.message));
+await page.addInitScript(clock); await page.goto(`http://localhost:${server.address().port}/index.html?demo=basic&scene=home`);
+await page.waitForFunction(() => window.__game && window.__game.scene, null, { polling: 50 });
+const ev = (f, a) => page.evaluate(f, a), go = s => ev(s => __go(s), s);
+const box = await ev(() => { const r = __game.canvas.getBoundingClientRect(); return { x: r.left, y: r.top, k: r.width / 540 }; });
+const at = ([x, y]) => [box.x + x * box.k, box.y + y * box.k];
+async function draw(pts) { await page.mouse.move(...at(pts[0])); await page.mouse.down(); for (const p of pts.slice(1)) await page.mouse.move(...at(p)); await page.mouse.up(); await go(0.05); }
+const press = async id => { if (!await ev(id => __game.debug.pressButton(id), id)) throw new Error('no button ' + id); await go(0.3); };
+const circle = (cx, cy, r) => Array.from({ length: 25 }, (_, i) => { const a = -Math.PI / 2 + i / 24 * Math.PI * 2; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
+
+// One dog, fresh for the show. signs: trick -> the catalogue gesture whose shape is this dog's own sign for it.
+const newDog = (tricks, signs = {}) => ev(async ([tricks, signs]) => {
+  const { makeSign, gestureShape, resample } = await import('/js/training/gestures.js'), s = __game.state, d = s.dogs.at(-1);
+  s.dogs = [d]; s.activeDogId = d.id; s.inventory.treat = 40; d.tricks = tricks; d.needs.energy = 100; d.signs = {};
+  for (const [id, g] of Object.entries(signs)) d.signs[id] = makeSign(resample(gestureShape(g).map(([x, y]) => ({ x: x * 110, y: y * 110 })), 40));
+}, [tricks, signs]);
+// Teach Sit by playing the lesson, with a circle as the player's own sign.
+async function teachSit() {
+  await ev(() => { __game.go('training'); __go(0.5); }); const c = await ev(() => { const c = __game.scene.debugState.cards[0]; return [c.x + c.w / 2, c.y + c.h / 2]; });
+  await draw([c, c]); await go(0.3);
+  for (let k = 0; k < 60; k++) {
+    const s = await ev(() => { const S = __game.scene.debugState, d = __game.state.dogs[0]; return { phase: S.T && S.T.phase, cele: !!S.cele, m: d.tricks.sit || 0, g: __game.scene.debugGeom() }; });
+    if (s.cele) { await go(1); await draw([[270, 500], [270, 500]]); await go(0.2); if (s.m >= 50) return; }
+    else if (s.phase === 'lure') { const { head, gy, bh, bw, cx, f } = s.g; await page.mouse.move(...at([head.x, head.y + 26])); await page.mouse.down(); await go(0.05); await page.mouse.move(...at([cx + f * bw * 0.12, gy - bh * 1.2 + 26])); await go(1.6); await page.mouse.up(); await go(0.1); }
+    else if (s.phase === 'name' || s.phase === 'cue') { await draw(circle(270, 480, 90)); await go(0.4); }
+    else if (s.phase === 'reward') { await press('reward_treat'); await go(0.8); }
+    else await go(0.4);
+  }
+  throw new Error('Sit was not learnt');
+}
+// Plays one Novice round. stroke(cue) may draw something else than the guide; look(cue, mat) sees each cue first.
+async function show(name, { stroke = () => null, look = () => {} } = {}) {
+  await ev(() => { delete __game.state.contest; __game.state.dogs[0].needs.energy = 100; __game.go('contest'); __go(0.5); }); // (a new day's entries)
+  await press('enter_obedience'); await press('contest_start');
+  const res = {};
+  for (let k = 0; k < 9; k++) {
+    // on to the next cue (one that wasn't read runs out of time)
+    const e = await ev(k => { const E = __game.scene._S.event, s = E.state; for (let n = 0; n < 400 && !/free/.test(s.phase) && !(s.phase === 'input' && s.marks.length === k); n++) __go(0.05, 0); return { phase: s.phase, id: E.item().ids[s.step] }; }, k);
+    if (e.phase !== 'input') break;
+    const mat = await ev(() => __mat()); look(e.id, mat);
+    if (args.shots) await page.screenshot({ path: path.join(args.shots, `${name}-${e.id}.png`) });
+    await draw(stroke(e.id) || (mat.line.length ? mat.line : [[270, 1000], [270, 1000]]));
+    res[e.id] = await ev(() => { const s = __game.scene._S.event.state; return { read: s.phase === 'perform', line: s.judgeLine, pts: s.phase === 'perform' ? s.marks.at(-1).pts : null }; });
+  }
+  return res;
+}
+// Read as the trick that was called: done (6 and up) or "A brave try!" (2). Any other trick is 1, a stroke that isn't read gets nothing.
+const fair = (name, res) => { ok(Object.keys(res).length === 5, `${name}: five cues ${Object.keys(res).join(', ')}`); for (const [id, r] of Object.entries(res)) ok(r.read && r.pts >= 2, `${name}: the guide for ${id} is read as ${id} "${r.line}"`); };
+
+await newDog({ sit: 100, shake: 60 });
+fair('no own signs', await show('plain'));
+
+await newDog({}); await teachSit();
+let label = '';
+fair('Sit taught with a circle', await show('taught', { look: (id, m) => { if (id === 'sit') label = m.words.filter(w => /swipe|sign|circle/i.test(w)).join(); } }));
+ok(label && !/swipe/i.test(label), `Sit taught with a circle: the line under Sit doesn't name the standard gesture "${label}"`);
+await ev(() => { __game.state.dogs[0].tricks.sit = 100; });
+const other = await show('other', { stroke: id => id === 'sit' ? null : circle(270, 960, 100) });
+ok(other.down.pts === 1 && /That was Sit/.test(other.down.line), `Sit's circle when Lie Down is called is still Sit "${other.down.line}"`);
+
+// each sign is the standard gesture of another trick; Speak was learnt before dogs had own signs, so it keeps its standard one
+await newDog({ sit: 100, down: 100, shake: 100, spin: 100, speak: 100 }, { sit: 'tap-paw', down: 'zigzag', shake: 'circle', spin: 'swipe-down-long' });
+fair('signs swapped around', await show('swapped'));
+
+ok(!errors.length, `no console errors ${errors.slice(0, 2).join(' | ')}`);
+await browser.close(); server.close();
+console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0);

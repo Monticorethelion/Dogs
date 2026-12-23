@@ -16,7 +16,10 @@ art, music or look.
 - **Remorce's pull requests (Dec 23):** seven of eight from an outside contributor, combined in one pull request: dogs
   stay out of walls, progress is kept safe, bigger text, screen reader support, a button on every dead end, gesture tips,
   a How to play guide, undo for a restore or reset, and a Last walk button. Checked in a browser, not on a phone yet.
-  The eighth, a simpler Contests page (PR 29), is Monti's call: see [BACKLOG](BACKLOG.md).
+  Merged Dec 23 (PR 32).
+- **Remorce's second round (Dec 23):** PR 34 fixes undo losing the real game after two resets or restores, trust dropping
+  all at once after about four days away, touches and toys that got stuck, and Manners misjudging a dog's own signs. PR 29,
+  the simpler Contests page, was updated to today's game. Checked together in a browser, not on a phone yet.
 - **New dog models, in the whole game (Dec 23):** Monti said "Let's get them in". Every scene now uses the ten sculpted
   breeds, with collars, bandanas, bows, knits, hats and foster gear refitted to them. Settings, "Compare new and old dogs",
   shows them side by side. A critic who was not told which was which scored the old game 4, 3 and 4 (dogs, worn items,
