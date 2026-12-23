@@ -29,7 +29,7 @@ export class Rig {
     // leg rest data
     this.legs = [0, 1, 2, 3].map(i => {
       const s = LEGS[i], front = i < 2;
-      const names = front ? ['arm' + s, 'fore' + s, 'paw' + s] : ['thigh' + s, 'shin' + s, 'meta' + s, 'pawH' + s];
+      const names = front ? ['arm' + s, 'fore' + s, ...(this.B['carp' + s] === undefined ? [] : ['carp' + s]), 'paw' + s] : ['thigh' + s, 'shin' + s, 'meta' + s, 'pawH' + s];
       const P = names.map(r);
       const d0 = names.slice(0, -1).map((_, k) => P[k + 1].clone().sub(P[k]).normalize());
       const l = names.slice(0, -1).map((_, k) => P[k + 1].distanceTo(P[k]));
@@ -130,10 +130,10 @@ export class Rig {
     this.fk();
     // (sculpted dogs: a folded hind leg carries its thigh out beside the flank, the round haunch of a sitting dog)
     if (this.L.sculpt) for (const i of [2, 3]) {
-      const aw = this.legs[i].pup = this.pp * (1 - (P.quiet || 0));          // (a puppy lying awake: the round belly would hide a low knee)
+      const aw = this.pp * (1 - (P.quiet || 0));          // (a puppy lying awake: the round belly would hide a low knee)
       const l = P.legs[i], b = this.legs[i].idx[0], f = clamp01(((l.hk || 0) + Math.max(0, P.pitch) - 0.6) / 0.8), k = f * f * (3 - 2 * f) * clamp01(Math.cos(P.roll) * 2 - 1) * clamp01(l.flat ?? 1), h = this.L.withers, e = k * Math.min(0.55, 1 - clamp01(P.pitch / 0.6)); // (e: lying, not sitting)
-      bs[b].position.copy(rp[b]).add(_t.set((i === 2 ? 1 : -1) * (0.035 * k + (0.012 + 0.06 * aw) * e) * h, (0.03 * k - 0.04 * e - 0.02 * (k - e) * this.pp) * h, (0.05 * k + 0.03 * e) * h)); bs[b].scale.set(1 + 0.15 * k + 0.2 * e, 1, 1 + 1.0 * k + 1.2 * e);
-      this.legs[i].fold = k; this.legs[i].rest = e; this.legs[i].spread = (1 + aw) * e + 0.5 * (k - e) * this.pp; this.legs[i].low = 2.4 * (k - e) * this.pp; // (at rest the knees fall outward)
+      bs[b].position.copy(rp[b]).add(_t.set((i === 2 ? 1 : -1) * (0.035 * k + (0.05 + 0.02 * aw) * e) * h, (0.03 * k + 0.02 * e - 0.02 * (k - e) * this.pp) * h, 0.05 * k * h)); bs[b].scale.set(1 + 0.15 * k + 0.1 * e, 1, 1 + 1.0 * k - 0.1 * e);
+      this.legs[i].fold = k; this.legs[i].rest = e; this.legs[i].spread = 0.35 * (1 + aw) * e + 0.5 * (k - e) * this.pp; this.legs[i].low = 2.4 * (k - e) * this.pp; // (at rest the knees fall outward)
       const shin = bs[this.legs[i].idx[1]]; shin.matrixAutoUpdate = false; shin.unscale = bs[b].scale;
       this.mm[b].multiplyMatrices(this.mm[this.parent[b]], _m.compose(bs[b].position, bs[b].quaternion, bs[b].scale));
     }
@@ -141,7 +141,7 @@ export class Rig {
     // (the muscle over the hip turns half way with a folded thigh and swells, so the haunch is one broad oval)
     if (this.hips) for (const i of [2, 3]) {
       const b = bs[this.hips[i - 2]], k = this.legs[i].fold, e = this.legs[i].rest; b.quaternion.identity().slerp(bs[this.legs[i].idx[0]].quaternion, HIP.r * k);
-      b.position.copy(rp[this.hips[i - 2]]).add(_t.set((i === 2 ? 1 : -1) * HIP.x * k, 0.03 * k + 0.07 * e, 0.03 * (k - e) + 0.07 * e).multiplyScalar(this.L.withers)); b.scale.set(1 + HIP.sx * k, 1 + HIP.sy * k, 1 + 0.3 * k + 0.4 * e);
+      b.position.copy(rp[this.hips[i - 2]]).add(_t.set((i === 2 ? 1 : -1) * HIP.x * k, 0.03 * k + 0.03 * e, 0.03 * (k - e) + 0.03 * e).multiplyScalar(this.L.withers)); b.scale.set(1 + HIP.sx * k, 1 + HIP.sy * k, 1 + 0.3 * k - 0.1 * e);
     }
     this.fk(); // leg bones changed: keep model matrices current (ground contact, anchors)
   }
@@ -236,26 +236,8 @@ export class Rig {
     const t = R.turn || (R.turn = R.idx.map(Q)); for (let k = 0; k < t.length; k++) t[k].copy(R.turnNow[k]);
   } }
 
-  // Analytic IK. target = wrist / ankle position in dog space. Front: arm->fore (elbow points back);
-  // hind: thigh->shin to the hock (knee points forward), metatarsal set by leg.hk.
-  solveLeg(i, leg, P) {
-    const R = this.legs[i], bs = this.bones, mm = this.mm;
-    const rootIdx = R.idx[0];
-    const parentIdx = this.parent[rootIdx];
-    const A = this.modelPos(rootIdx, _a);
-    const T = _t.set(leg.x, leg.y, leg.z);
-    // body frame (yaw/pitch/roll of the parent) for poles and hinge
-    const pq = this.modelQuat(parentIdx, _q3);
-    const pole = _p.set(R.side * (R.spread || 0), -0.25 - (1.5 - 0.7 * (R.pup || 0)) * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
-    let hockT = null;
-    if (!R.front) {
-      // hock position: ankle + rest metatarsal vector rotated by hk about the body side axis
-      _c.copy(R.P[2]).sub(R.P[3]); // ankle -> hock (rest)
-      _q.setFromAxisAngle(X, -(leg.hk || 0));
-      _c.applyQuaternion(_q).applyQuaternion(pq);
-      hockT = _d.copy(T).add(_c);
-    }
-    const goal = R.front ? T : hockT;
+  // the two long bones of a leg from A toward goal, the middle joint on the pole's side
+  reach(R, A, goal, pole, pq) {
     const l1 = R.l[0], l2 = R.l[1];
     const AT = _b.copy(goal).sub(A);
     let dist = AT.length();
@@ -277,34 +259,59 @@ export class Rig {
         if (Math.abs(an) > this.bendStep) pperp.copy(was).applyAxisAngle(dir, Math.sign(an) * this.bendStep);
       }
     }
-    (R.bendNow || (R.bendNow = V())).copy(pperp).applyQuaternion(_bq.copy(pq).invert());
     const K = A.clone().addScaledVector(dir, l1 * ca).addScaledVector(pperp, l1 * sa);
     const G = A.clone().add(AT);
     R.err = G.distanceTo(goal);
-    const d1 = K.clone().sub(A).normalize(), d2 = G.clone().sub(K).normalize();
     // hinge: perpendicular to the leg plane, oriented like the body x axis
     const hinge = _h.crossVectors(pperp, dir).normalize();
     if (R.front) hinge.negate(); // (elbows point back, knees forward)
-    // segment rotations in model space -> local
-    const segQ = (k, d) => basisRot(R.d0[k], X, d, hinge, Q());
-    const q1 = segQ(0, d1), q2 = segQ(1, d2);
-    bs[R.idx[0]].quaternion.copy(pq).invert().multiply(q1);
-    bs[R.idx[1]].quaternion.copy(q1).invert().multiply(q2);
-    let qlast = q2;
+    return { q1: basisRot(R.d0[0], X, K.clone().sub(A).normalize(), hinge, Q()), q2: basisRot(R.d0[1], X, G.clone().sub(K).normalize(), hinge, Q()), G, K, hinge, pperp };
+  }
+
+  // Analytic IK. target = wrist / ankle position in dog space. Front: arm->fore (elbow points back);
+  // hind: thigh->shin to the hock (knee points forward), metatarsal set by leg.hk.
+  solveLeg(i, leg, P) {
+    const R = this.legs[i], bs = this.bones, mm = this.mm;
+    const rootIdx = R.idx[0];
+    const parentIdx = this.parent[rootIdx];
+    const A = this.modelPos(rootIdx, _a);
+    const T = _t.set(leg.x, leg.y, leg.z);
+    // body frame (yaw/pitch/roll of the parent) for poles and hinge
+    const pq = this.modelQuat(parentIdx, _q3);
+    const pole = _p.set(R.side * (R.spread || 0), -0.25 - 0.3 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
+    // paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
+    const pawQ = (lower) => {
+      _q.setFromAxisAngle(Y, P.yaw).slerp(lower, 1 - (leg.flat ?? 1));
+      return _q.multiply(_q2.setFromAxisAngle(X, leg.pt || 0));
+    };
+    let goal = T;
     if (!R.front) {
-      const d3 = T.clone().sub(G).normalize();
-      const q3 = basisRot(R.d0[2], X, d3, hinge, Q());
-      bs[R.idx[2]].quaternion.copy(q2).invert().multiply(q3);
+      // hock position: ankle + rest metatarsal vector rotated by hk about the body side axis
+      _c.copy(R.P[2]).sub(R.P[3]); // ankle -> hock (rest)
+      _q.setFromAxisAngle(X, -(leg.hk || 0));
+      goal = _d.copy(T).add(_c.applyQuaternion(_q).applyQuaternion(pq));
+    }
+    // a bent wrist bends over its whole length: half of the turn is taken above the paw, or the skin there would fold flat
+    const wrist = R.front && R.idx.length > 3;
+    let S = this.reach(R, A, goal, pole, pq), qw = null;
+    if (wrist) for (let n = 0; n < 4; n++) {
+      if (Math.cos(P.roll) > 0.8) pole.y += 5 * Math.max(0, 0.075 - S.K.y / this.L.withers);  // (an elbow rests on the floor, it does not go through)
+      qw = (qw || Q()).copy(S.q2).slerp(pawQ(S.q2), 0.5 * smooth((S.q2.angleTo(_q) - 0.3) / 0.7));
+      goal = _d.copy(T).sub(_c.copy(R.P[3]).sub(R.P[2]).applyQuaternion(qw));
+      S = this.reach(R, A, goal, pole, pq);
+    }
+    (R.bendNow || (R.bendNow = V())).copy(S.pperp).applyQuaternion(_bq.copy(pq).invert());
+    bs[R.idx[0]].quaternion.copy(pq).invert().multiply(S.q1);
+    bs[R.idx[1]].quaternion.copy(S.q1).invert().multiply(S.q2);
+    let qlast = S.q2;
+    if (!R.front) {
+      const q3 = basisRot(R.d0[2], X, T.clone().sub(S.G).normalize(), S.hinge, Q());
+      bs[R.idx[2]].quaternion.copy(S.q2).invert().multiply(q3);
       qlast = q3;
     }
-    // paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
-    const pawB = bs[R.idx[R.idx.length - 1]];
-    _q.setFromAxisAngle(Y, P.yaw);
-    _q2.copy(qlast);
-    _q.slerp(_q2, 1 - (leg.flat ?? 1));
-    _q2.setFromAxisAngle(X, leg.pt || 0);
-    _q.multiply(_q2);
-    pawB.quaternion.copy(qlast).invert().multiply(_q);
+    pawQ(qlast);
+    if (wrist) { bs[R.idx[2]].quaternion.copy(S.q2).invert().multiply(qw); qlast = qw; }
+    bs[R.idx[R.idx.length - 1]].quaternion.copy(qlast).invert().multiply(_q);
     // on its side or its back the legs are carried, not stood on: no joint may snap round faster than a limb can move
     const n = R.idx.length, now = R.turnNow || (R.turnNow = R.idx.map(Q));
     for (let k = 0; k < n; k++) {
@@ -318,6 +325,7 @@ export class Rig {
   }
 }
 
+const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 // rotation taking rest basis (d0, h0) to (d, h): R = M1 * M0^T
 const _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();
 const _u0 = V(), _u1 = V(), _w0 = V(), _w1 = V(), _hh = V();

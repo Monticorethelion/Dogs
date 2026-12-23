@@ -153,6 +153,7 @@ function floorSamples(M) {
   for (let i = 0; i < Lb.vcount; i++) {
     let g = FLOOR_TAGS[Lb.TAGS[Lb.vtag[i]]];
     if (L.sculpt && g < 2) g = P[i * 3 + 2] > L.N0[2] + 0.02 * L.H || Lb.TAGS[Lb.vtag[i]] === 'neck' ? 2 : P[i * 3 + 2] > mid ? 1 : 0; // (one skin runs from nape to tail here, so the halves go by place)
+    if (L.sculpt && g === 2 && /head|cheek|muzzle|chin/.test(Lb.TAGS[Lb.vtag[i]])) g = 3; // (the head itself, without the neck)
     if (g !== undefined) pick.push(i, g);
   }
   const n = pick.length / 2, step = Math.max(1, Math.floor(n / 420)), cnt = Math.ceil(n / step);
@@ -163,12 +164,12 @@ function floorSamples(M) {
     for (let a = 0; a < 3; a++) out.p[j * 3 + a] = P[i * 3 + a];
     for (let a = 0; a < 4; a++) { out.b[j * 4 + a] = SI[i * 4 + a]; out.w[j * 4 + a] = SW[i * 4 + a]; }
   }
-  out.res = { all: 0, front: 0, rear: 0, zf: 0, zr: 0 };
+  out.res = { all: 0, head: 0, front: 0, rear: 0, zf: 0, zr: 0 };
   return out;
 }
 function floorMeasure(F, rig) {
   const mm = rig.mm, R = F.res;
-  let all = 1e9, fr = 1e9, re = 1e9, zf = 0, zr = 0;
+  let all = 1e9, hd = 1e9, fr = 1e9, re = 1e9, zf = 0, zr = 0;
   for (let j = 0; j < F.n; j++) {
     const px = F.p[j * 3], py = F.p[j * 3 + 1], pz = F.p[j * 3 + 2];
     let y = 0, z = 0;
@@ -182,9 +183,9 @@ function floorMeasure(F, rig) {
     if (y < all) all = y;
     const g = F.g[j];
     if (g === 0) { if (y < re) { re = y; zr = z; } }
-    else if (g === 1) { if (y < fr) { fr = y; zf = z; } }
+    else if (g === 1) { if (y < fr) { fr = y; zf = z; } } else if (g === 3 && y < hd) hd = y;
   }
-  R.all = all; R.front = fr; R.rear = re; R.zf = zf; R.zr = zr;
+  R.all = all; R.head = hd; R.front = fr; R.rear = re; R.zf = zf; R.zr = zr;
   return R;
 }
 
@@ -717,7 +718,7 @@ export function createDog3D(dog, opts = {}) {
       }
       // lift out of the floor; in floor poses also settle down onto it (but never push the head through)
       const torso = Math.min(m.front, m.rear);
-      const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly' || name === 'lie') ? (name === 'sleep' ? 0.11 : name === 'lie' ? 0.08 : 0.035) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
+      const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly' || name === 'lie') ? (name === 'belly' ? 0.015 : 0.035) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
       const dy = ease('y', (fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all)) - sink, -m.all > G.y ? 34 : 16); // up out of the floor quickly, down onto it softly
       if (Math.abs(dy) >= 1e-5) {
         P.py += dy;
@@ -726,14 +727,12 @@ export function createDog3D(dog, opts = {}) {
       }
       if (!sculpt) return;
       // asleep, the chin comes to rest on the floor whatever the length of the neck: the neck is lowered (or raised) a little until it does
-      const L = rig.L, on = name === 'sleep' ? fw : 0;
+      const L = rig.L, on = name === 'sleep' ? fw : 0, chinTo = () => { if (Math.abs(st.chin) > 1e-3) { P.neckP += st.chin; P.headP -= st.chin; rig.apply(P, sec); } };
       if (on > 0.5) {
-        rig.modelQuat(inst.M.B.head, _q); rig.modelPos(inst.M.B.head, _v);
-        const low = (p, r) => _v2.fromArray(p).sub(_v3.fromArray(inst.M.rest.head)).applyQuaternion(_q).add(_v).y - r;
-        const chin = Math.min(low(L.chin, L.chinR[1] * 0.9), low(L.noseTip, L.chinR[1] * 1.5));
-        st.chin = clamp((st.chin || 0) - (chin / (Math.hypot(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]) + 0.1 * L.withers)) * Math.min(1, dt * 5), -0.6, 0.4);
-      } else st.chin = (st.chin || 0) * Math.exp(-dt * 6);
-      if (Math.abs(st.chin) > 1e-3) { P.neckP += st.chin; P.headP -= st.chin; rig.apply(P, sec); }
+        st.chin = st.chin || 0; chinTo();
+        const chin = floorMeasure(F, rig).head + 0.004 * L.withers; // (measured on the skin itself: a chin that sinks in loses the mouth)
+        st.chin = clamp(st.chin - (chin / (Math.hypot(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]) + 0.1 * L.withers)) * Math.min(1, dt * 5), -0.6, 0.4);
+      } else { st.chin = (st.chin || 0) * Math.exp(-dt * 6); chinTo(); }
     },
 
     // Closed eyes are part of the face, not lids painted on a ball: as the lids close the eyeball sinks under the skin
