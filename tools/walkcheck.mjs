@@ -745,6 +745,38 @@ if (args.live !== '0') {
     report(`dropped ${kind === 'across' ? 'across the road mid-street' : 'in the park'}, standing still: walked back`, !!back && !jay, `start ${JSON.stringify(at)} -> ${JSON.stringify(back || info)} road frames off a crossing ${jay}/${n}`);
   }
 }
+// ---- the pages around the walk, and the choices for people who play by keyboard or screen reader (on their own: --static 0 --live 0 --only QRST) ----
+const SCREENS = [[360, 640], [412, 915], [884, 1104], [915, 412]], pages = k => !args.only || args.only.includes(k);
+// the words of one drawn frame, each with its box in the game's own units
+const words = () => page.evaluate(async () => {
+  const g = window.__game, c = g.canvas.getContext('2d'), draw = c.fillText, out = [], frame = () => new Promise(r => requestAnimationFrame(r)); await frame(); await frame();
+  c.fillText = function (s, x, y, mw) {
+    const m = this.getTransform(), k = g.pixelRatio, q = this.measureText(s), w = Math.min(mw || 1e9, q.width), x0 = x - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+    out.push({ s: String(s), x0: (m.a * x0 + m.e) / k, x1: (m.a * (x0 + w) + m.e) / k, y0: (m.d * (y - q.actualBoundingBoxAscent) + m.f) / k, y1: (m.d * (y + q.actualBoundingBoxDescent) + m.f) / k }); return draw.apply(this, arguments);
+  };
+  await frame(); await frame(); c.fillText = draw; return out;
+});
+const onScreen = async (name, wh, size) => { await page.setViewportSize({ width: wh[0], height: wh[1] }); await page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [wh[0], wh[1]], { polling: 50 }); await page.evaluate(s => window.__game.ui.setPref('textSize', s), size); const l = await words(); if (args.shots) await page.screenshot({ path: path.join(out, `${name}_${wh.join('x')}_${size}.png`) }); return l; };
+const normal = async () => { await page.setViewportSize({ width: 412, height: 915 }); await page.evaluate(() => { window.__game.ui.setPref('textSize', 'normal'); window.__game.ui.assist = false; }); };
+if (pages('Q')) { // Q) by screen reader a choice waits four times as long, and an answer late in that time still counts; by touch it is over after about 9 s
+  await page.evaluate(async () => { window.__run = await import('/js/walk3d/run.js'); window.__game.timeScale = 1e-4; });
+  const BTN = { friend: ['walk_play', 26], fork: ['walk_fork0', 33], gift: ['walk_market', 29], bench: ['walk_rest', 33] };
+  for (const [type, [btn, wait]] of Object.entries(BTN)) for (const reader of [true, false]) {
+    const asked = await page.evaluate(([type, reader]) => {
+      const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s; g.ui.assist = false; if (g.sceneName !== 'walk') g.go('walk'); const d = g.state.dogs.at(-1); S.dogId = d.id; d.needs.energy = d.needs.thirst = 100; g.state.walk.rest = {};
+      D.start(); S.w.forks = type === 'fork' ? 0 : 9; S.w.flopCD = 1e9; D.jump(type); g.ui.assist = reader; const e = S.w.active; if (!e || e.type !== type) return false;
+      window.__q = { w: S.w, e, t: 0, said: new Set(), res: { ...S.w.res } }; window.__qs = (sec) => { const q = window.__q; for (let t = 0; t < sec && q.w.active === q.e; t += 1 / 15) { window.__run.simulate(q.w, 1 / 15, { lead: false, step: 1 / 15 }); if (window.__run.choiceOpen(q.e)) q.t += 1 / 15; for (const f of q.w.floats) q.said.add(f.msg); } return q.w.active === q.e; };
+      for (let i = 0; i < 60 && !window.__run.choiceOpen(e); i++) window.__qs(0.5); return window.__run.choiceOpen(e);
+    }, [type, reader]);
+    if (!asked) { report(`choice ${type}: it is asked`, false); continue; }
+    if (!reader) { const t = await page.evaluate(() => { window.__qs(60); return window.__q.t; }); report(`choice ${type}, by touch, not answered: over by itself`, t > 7 && t < 9.5, `after ${t.toFixed(1)} s`); continue; }
+    const open = await page.evaluate(s => window.__qs(s), wait); await words();
+    const r = await page.evaluate(btn => { const g = window.__game, q = window.__q, w = q.w, there = g.ui.buttons.some(b => b.id === btn), t = q.t; if (there) g.ui.press(btn); window.__qs(60); return { asked: +t.toFixed(1), there, fun: +(w.res.fun - q.res.fun).toFixed(1), bond: +(w.res.bond - q.res.bond).toFixed(1), shop: !!w.shopAfter, picked: q.e.choice, said: [...q.said].join(' / ') }; }, btn);
+    const paid = { friend: r.fun >= 10, fork: r.picked === 0, gift: r.shop, bench: r.bond >= 2 }[type];
+    report(`choice ${type}, by screen reader, answered after ${wait} s: it still counts`, open && r.there && paid && !/On we go/.test(r.said), JSON.stringify(r));
+  }
+  await normal(); await page.evaluate(() => { window.__game.timeScale = 1; });
+}
 // overhead views of the paint, for people to look at: the café's junction (two streets at a tight angle) and the café's
 // own mid-street crossing, from a loop whose bowl is across the road
 if (args.shots && args.live !== '0') {
