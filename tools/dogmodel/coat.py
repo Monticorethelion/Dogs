@@ -102,7 +102,7 @@ def patterns(S, P, L, p, n, tag, head, part=None, along=None, under=None):
         out['light'] = np.clip(under * .7 + .2, 0, 1); out['dark'] = .25 * (1 - np.clip(under + .5, 0, 1))
         return out
     if part == 'ear':
-        out['mask'] = np.full(len(p), float(br == 'pug')); out['mask2'] = no; out['light'] = np.zeros(len(p)); out['dark'] = np.full(len(p), (.95 if P['breed'] == 'dachshund' else .55) if P['ear'] == 'flop' else .25)
+        out['mask'] = np.full(len(p), float(br == 'pug')); out['mask2'] = no; out['light'] = np.zeros(len(p)); out['dark'] = np.full(len(p), (.95 if P['breed'] == 'dachshund' else .55) if P['ear'] == 'flop' and P['breed'] != 'poodle' else .15 if P['breed'] == 'poodle' else .25)
         return out
     # body: pale underneath; the edge runs along the lower flank and climbs over the shoulder to the throat
     t = np.clip((z - zH) / (zF - zH), 0, 1.4)
@@ -117,7 +117,7 @@ def patterns(S, P, L, p, n, tag, head, part=None, along=None, under=None):
     b = np.where(np.isin(tag, ['legF', 'paw']), np.maximum(P['elbow'] + .12 - y, .0 + (-n[:, 0] * np.sign(p[:, 0]) - .45) * .2), b)
     b = np.where((np.linalg.norm(q, axis=1) < .75) & (q[:, 1] > -.05), -.2, b)  # the nape stays dark
     f = face_mask(P, q)
-    if br not in ('husky', 'lab', 'neutral'): b, s, b2 = markings(P, L, p, q, n, tag, b, t, legs, thigh, N0, ax_n, fr); out['sad'] = ramp(s, .06) * (1 - head); out['mask2'] = ramp(b2, .06) * (1 - head) + head * ramp(np.where(q[:, 2] > .1, -.20, -.30) - q[:, 1], .05)
+    if br not in ('husky', 'lab', 'neutral'): b, s, b2 = markings(P, L, p, q, n, tag, b, t, legs, thigh, N0, ax_n, fr); out['sad'] = ramp(s, .11) * (1 - head); out['mask2'] = ramp(b2, .06) * (1 - head) + head * ramp(np.where(q[:, 2] > .1, -.20, -.30) - q[:, 1], .05)
     if br == 'pug': f = np.where(np.isin(tag, ['chin', 'lip']), .1, f)
     a_b, a_h = ramp(b, .075), ramp(f, .045)
     out['mask'] = a_b * (1 - head) + a_h * head
@@ -137,8 +137,8 @@ def markings(P, L, p, q, n, tag, under, t, legs, thigh, N0, ax, fr):
     fore = z > L['zF'] - .10
     bib = lambda w: np.where(fore, np.minimum(f + w, .2) - .9 * np.clip(x - .10, 0, 1) * (a > -.1), -.2)
     if br == 'shiba':                                                            # cream underneath only: throat, breast, belly, the inner sides of the legs, the feet
-        inner = np.where(legs | thigh, np.minimum((-n[:, 0] * np.sign(p[:, 0]) - .45) * .2, P['stanceH'] - .02 - x), -.2); belly = np.where(~(legs | thigh) & (z > L['zH'] - .02), P['tuck'] + .02 - .06 * sm(.45, .8, t) - y, -.2)
-        return np.maximum.reduce([np.where(legs, -.2, bib(-.070 + wob) - .6 * np.clip(x - .06, 0, 1)), belly, inner, sock(.10, .10)]), none, none
+        belly = np.where(~(legs | thigh) & (z > L['zH'] - .02), P['tuck'] + .02 - .06 * sm(.45, .8, t) - y, -.2)
+        return np.maximum.reduce([np.where(legs, -.2, bib(-.070 + wob) - .6 * np.clip(x - .06, 0, 1)), belly, sock(.12, .12)]), none, none
     if br == 'corgi':
         ring = np.where(fore, .055 - np.abs(a - .11) + .35 * np.clip(f, -.1, .3), -.2)
         return np.maximum.reduce([np.where(thigh | hind, np.maximum(hk + .03 - y, np.minimum(under, .30 - y)), under + .01), sock(eb + .10, hk + .03), bib(-.01), ring]), none, none

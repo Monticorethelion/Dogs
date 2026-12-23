@@ -169,9 +169,10 @@ def tongue_line(P, L):
     zs, mL, d = L['zs'], P['mL'], P['mD']
     z = lambda t: zs + (mL - .035) * t
     y0 = P['mTop'] - d * 1.92 + .030
-    p0, p3 = hp(0, y0 + .006, z(-.42)), hp(0, y0 - .012, z(.60))
+    front = z(.60) if mL > .1 else z(1.) + .012; back = min(z(-.42), front - .15)                                            # (a flat face still has a full tongue)
+    p0, p3 = hp(0, y0 + .006, back), hp(0, y0 - .012, front)
     ln = p3 - p0
-    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * .52 * HL, t=.018 * HL)
+    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * (.52 if mL > .1 else .40) * HL, t=.018 * HL)
 
 
 def tongue(P, L):

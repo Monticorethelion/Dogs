@@ -50,9 +50,9 @@ float faceMark(vec3 q, float x, float ex, float ey, float lid) {
 }
 // soft folds of skin over a pug's brow: how dark, 0..1
 float creases(vec3 q) {
-  float x = abs(q.x), up = q.y - uEyeP.y, w = 0.012;
-  float c1 = abs(up - 0.118 - 0.60 * x + 2.2 * x * x), c2 = abs(up - 0.172 - 0.35 * x + 1.7 * x * x), c3 = max(abs(x - 0.020 - 0.08 * max(0.0, up - 0.05)), abs(up - 0.085) - 0.055), c4 = abs(up - 0.222 - 0.10 * x + 1.2 * x * x);
-  float c = max(max(1.0 - smoothstep(0.0, w, c1), 0.75 * (1.0 - smoothstep(0.0, w, c2))), max(0.8 * (1.0 - smoothstep(0.0, w, c3)), 0.5 * (1.0 - smoothstep(0.0, w, c4))));
+  float x = abs(q.x), up = q.y - uEyeP.y, w = 0.017;
+  float c1 = abs(up - 0.118 + 2.0 * x * x), c2 = abs(up - 0.168 + 1.5 * x * x), c4 = abs(up - 0.214 + 1.1 * x * x);   // (they arch over the brow, higher in the middle: a sweet, worried look)
+  float c = max(max(1.0 - smoothstep(0.0, w, c1), 0.8 * (1.0 - smoothstep(0.0, w, c2))), 0.55 * (1.0 - smoothstep(0.0, w, c4)));
   return c * smoothstep(0.19, 0.11, x) * smoothstep(0.02, 0.08, q.z);
 }
 // the masked face (husky): a dark cap that comes to a point between the eyes, white cheeks and muzzle, two pale brows.
@@ -114,7 +114,7 @@ export function coatMaterial(u, shell) {
       if (on > 0.0) { float fm = faceMask(hq, smoothstep(0.0, 0.05, vLid)); pal = mix(pal, clamp(0.5 + fm / 0.05, 0.0, 1.0), on); aw = mix(aw, min(fwidth(fm) * 14.0, 0.2) + 0.12, on); thr = mix(thr, 0.5 + (streak - 0.5) * 0.7 * hairy, on); } }
     diffuseColor.rgb = mix(diffuseColor.rgb, vColB.rgb, smoothstep(thr - aw, thr + aw, pal));
   }
-  if (uHead.w > 4.5 && uHead.w < 5.5 && vAux2.z > 0.5) diffuseColor.rgb *= 1.0 - 0.62 * creases((vMask / uScale - vec3(0.0, uHead.yz)) / uHead.x) * (1.0 - vAux);
+  if (uHead.w > 4.5 && uHead.w < 5.5 && vAux2.z > 0.5) diffuseColor.rgb *= 1.0 - 0.52 * creases((vMask / uScale - vec3(0.0, uHead.yz)) / uHead.x) * (1.0 - vAux);
   if (vAux2.y > 0.0) { float st = 0.5 + (streak - 0.5) * 0.9 * hairy + (tuft - 0.5) * 0.3; diffuseColor.rgb = mix(diffuseColor.rgb, uSadC, smoothstep(st - 0.12, st + 0.12, vAux2.y) * (1.0 - smoothstep(0.35, 0.65, vColB.a))); }
   if (uCurl > 0.5) { float cu = n3(rp * 62.0) * 0.6 + n3(rp * 34.0) * 0.4; diffuseColor.rgb *= 1.0 + hairy * (cu - 0.36) * 0.62; }
   diffuseColor.rgb *= 1.0 + hairy * ((streak - 0.5) * 0.80 + (tuft - 0.5) * 0.05);
@@ -158,7 +158,7 @@ export function coatMaterial(u, shell) {
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-22';
+  m.customProgramCacheKey = () => 'coat3d-' + (shell ? 'hair' : 'skin') + '-23';
   return m;
 }
 
