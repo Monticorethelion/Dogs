@@ -70,15 +70,22 @@ function forecast(dog) {
   return { m, cost, after: clamp(dog.needs.energy - cost), over: over > 0, P };
 }
 
+// How long a loop may get for this dog. Only the way home, by one street or two, may go past it.
+const longest = (dog) => dog ? params(dog).range * 1.6 : 3000;
+const pathTo = (a, b) => town.hasEdge(a, b) ? [a, b] : town.shortestPath(a, b);
+function tooLong(loop, dog) { // could this dog's loop not have been drawn?
+  const home = pathTo(loop.at(-3), town.HOME).join() === loop.slice(-3).join() ? 2 : 1;
+  return town.routeMetres(loop.slice(0, -home)) > longest(dog);
+}
+
 function extendTo(id) {
   const r = S.route, last = r[r.length - 1];
   if (id === last) return;
   if (r.length > 1 && id === r[r.length - 2]) { r.pop(); audio.play('step'); return; }
-  let path = town.hasEdge(last, id) ? [last, id] : town.shortestPath(last, id);
+  const path = pathTo(last, id);
   if (!path || path.length > 3) return;
-  const dog = selDog(), cap = dog ? params(dog).range * 1.6 : 3000;
   const next = r.concat(path.slice(1));
-  if (town.routeMetres(next) > cap && id !== town.HOME) {
+  if (town.routeMetres(next) > longest(selDog()) && id !== town.HOME) {
     if (!S.warned) { note('That is far enough for one walk!'); S.warned = true; }
     return;
   }
@@ -436,7 +443,7 @@ function drawMapScene(ctx) {
   ui.button(ctx, { id: 'walk_go', x: 262, y: y0 + 60, w: W - 286, h: 48, label, icon: rest || sleepy ? undefined : 'paw', disabled: !done || !!rest || sleepy, size: rest ? 17 : 22, onTap: tryStartWalk });
   const last = (st.walk && st.walk.lastRoute || []).filter(id => town.NODES[id]);
   if (S.route.length < 2 && last.length > 2 && last[0] === town.HOME) ui.button(ctx, { id: 'walk_last', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Last walk', size: 18, style: 'secondary', // the same loop again
-    onTap: () => { if (town.routeMetres(last) > params(dog).range * 1.6) return note(`That loop is too long for ${dog.name}`); S.route = last; audio.play('success'); } });
+    onTap: () => { if (tooLong(last, dog)) return note(`That loop is too long for ${dog.name}`); S.route = last; audio.play('success'); } });
   else ui.button(ctx, { id: 'walk_undo', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Undo', size: 18, style: 'secondary', disabled: S.route.length < 2, onTap: () => { S.route.pop(); if (S.route.length === 1) S.route = []; } });
 
   // one note at a time, just above the bottom panel (never stacks over the dog cards)
