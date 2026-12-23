@@ -4,6 +4,7 @@ import { W, H, setH } from './config.js';
 import { game } from './game.js';
 import { loadState, saveState, simulateTime, newGame } from './state.js';
 import { ui } from './ui.js';
+import { closeSheet } from './nav.js';
 import { audio } from './audio.js';
 import { scenes } from './scenes/index.js';
 import './foster-sim.js';
@@ -69,10 +70,13 @@ canvas.addEventListener('pointercancel', e => {
 });
 // Android back button (sent by the native shell) and Escape key
 window.addEventListener('keydown', e => { if (e.key === 'Escape') onBack(); });
+// Returns false when there is nothing left to go back from: the native shell then leaves the app.
 function onBack() {
-  if (ui.dialogStack.length) { ui.closeDialog(); return; }
-  if (game.scene && game.scene.onBack && game.scene.onBack()) return;
-  if (game.sceneName !== 'home' && game.sceneName !== 'title') game.go('home');
+  if (closeSheet()) return true;
+  if (ui.dialogStack.length) { ui.closeDialog(); return true; }
+  if (game.scene && game.scene.onBack && game.scene.onBack()) return true;
+  if (game.sceneName !== 'home' && game.sceneName !== 'title') { game.go('home'); return true; }
+  return false;
 }
 window.doggameBack = onBack;
 

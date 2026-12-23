@@ -111,14 +111,18 @@ export const foster = {
     return v;
   },
   endStage() { if (!S?.stage) return; S.stage.v.dispose(); S.stage = null; gfx.use(S.st); },
-  setView(v, extra = {}) { this.endStage(); Object.assign(S, extra); S.view = v; S.viewT = 0; ui.resetButtons(); this.busy = v === 'farewell' || v === 'adopt'; },
+  leaveApply() { this.setView(S.applyFrom === 'dog' ? 'dog' : 'hub'); }, // back to where the families were opened from
+  setView(v, extra = {}) { if (v === 'apply' && S.view !== 'apply') S.applyFrom = S.view; this.endStage(); Object.assign(S, extra); S.view = v; S.viewT = 0; ui.resetButtons(); this.busy = v === 'farewell' || v === 'adopt'; },
   onBack() {
     if (!S) return false;
     if (S.view === 'farewell' || S.view === 'adopt') {
+      // the goodbye is never lost to a stray back: first the cuddle, then the way home can be skipped to its last page
+      if (S.view === 'farewell' && S.fw && S.fw.phase === 'cuddle') { ui.toast(`First say goodbye to ${S.result.dog.name}`, { icon: 'heart' }); return true; }
+      if (S.view === 'farewell' && S.fw && S.fw.phase === 'walk') { S.fw.phase = 'thanks'; S.fw.phaseT = 0; this.endStage(); ui.resetButtons(); return true; }
       if (S.view === 'adopt' && S.ad && !S.result.dog.accessory) { S.result.dog.accessory = 'collar_red'; game.save(); }
       this.setView('hub', { tab: S.view === 'adopt' ? 'dogs' : 'alumni' }); return true;
     }
-    if (S.view === 'apply') { this.setView('dog'); return true; }
+    if (S.view === 'apply') { this.leaveApply(); return true; }
     if (S.view === 'arrive') { this.setView('dog'); return true; }
     if (S.view !== 'hub') { this.setView('hub'); return true; }
     return false;
@@ -540,7 +544,9 @@ export const foster = {
     const cap = t < 0.9 ? 'Someone is in the carrier...' : out < 0 ? (lure < 0.12 ? 'A little nose appears...' : A.flinchT && S.t - A.flinchT < 1.2 ? 'Too fast! Gently...' : lure < 0.6 ? (shy ? `${d.name} is nervous. Keep the treat close...` : `Sniff, sniff. New smells!`) : 'Almost... come on!')
       : out < 1.1 ? `${d.name} steps out!` : out < 1.9 ? 'Nom! A brave first treat.' : out < 2.5 ? `Look, ${d.name}'s tail is wagging!` : `Welcome home, ${d.name}!`;
     panel(ctx, 24, 24, W - 48, 76, { fill: 'rgba(255,250,240,0.94)', r: 26 });
-    text(ctx, cap, W / 2, 62, { size: 25, color: PAL.terracotta, maxWidth: W - 90 });
+    const back = out < 0; // (it can come out later: the dog page waits)
+    text(ctx, cap, back ? W / 2 + 26 : W / 2, 62, { size: 25, color: PAL.terracotta, maxWidth: back ? W - 146 : W - 90 });
+    if (back) ui.button(ctx, { id: 'arrive_back', x: 34, y: 36, w: 52, h: 52, icon: 'back', style: 'round', color: PAL.cream, onTap: () => this.onBack() });
     if (out < 0 && t > 1.3) text(ctx, shy ? 'Hold a treat by the door and wait. Tap softly, not fast.' : 'Hold a treat by the door, or tap the carrier gently', W / 2, 122, { size: 16, color: PAL.cocoa, stroke: { color: 'rgba(255,250,240,0.9)', width: 4 }, maxWidth: W - 40 });
     // readiness card slides up once the dog has settled
     const cu = out < 0 ? 0 : ease((out - 2.6) / 0.6);
@@ -631,7 +637,7 @@ export const foster = {
     const d = s.dogs.find(x => x.id === S.dogId);
     if (!d) { this.setView('hub'); return; }
     bg(ctx, '#e9f4e6', '#f6dcc0');
-    backBtn(ctx, () => this.setView('dog'));
+    backBtn(ctx, () => this.leaveApply());
     text(ctx, `Families for ${d.name}`, 100, 46, { size: 27, align: 'left', color: PAL.terracotta, stroke: { color: PAL.white, width: 6 }, maxWidth: W - 230 });
     text(ctx, 'Pick the best match, or wait. No rush!', 100, 78, { size: 15, align: 'left', color: PAL.cocoa });
     S.st.window(ctx, 'who', { x: W - 116, y: 18, w: 96, h: 98, r: 48 }, { set: 'garden', dog: d, pose: 'sit', expression: 'curious', wag: 0.9, yaw: -0.25, close: true });

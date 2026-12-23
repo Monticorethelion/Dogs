@@ -282,6 +282,8 @@ function domSheet({ title, note, value = '', placeholder = '', readOnly = false,
   if (readOnly) { ta.focus(); ta.select(); } else ta.focus();
   return { wrap, ta, close };
 }
+// Closes the sheet if it is open (back button, Escape).
+export function closeSheet() { const el = document.getElementById('dg-sheet'); if (el) el.remove(); return !!el; }
 async function copyText(str, ta) {
   try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(str); return true; } } catch { }
   try { if (ta) { ta.focus(); ta.select(); return document.execCommand('copy'); } } catch { }
