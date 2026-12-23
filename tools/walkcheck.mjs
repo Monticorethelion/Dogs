@@ -794,6 +794,27 @@ if (pages('R')) { // R) the results card: no words over each other, also with a 
   }
   await normal();
 }
+if (pages('U')) { // U) the results card after a long, eventful walk: every word can be read (dragging the card where it is too full) and nothing is over anything
+  for (const wh of SCREENS) for (const size of ['normal', 'large']) {
+    await page.evaluate(() => {
+      const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s; if (g.sceneName !== 'walk') g.go('walk'); const d = g.state.dogs.at(-1); d.name = 'Otis'; S.dogId = d.id; g.state.walk.rest = {}; D.start();
+      Object.assign(S.w.res, { scooped: 2, nose: 2, heel: 2, dragged: 1, tags: 1, splashes: 1 }); S.w.res.finds.push('treat', 'treat', 'marble', 'shell', 'shell', 'feather'); D.finish();
+      Object.assign(S.sum, { t: 9, friends: ['Dumpling', 'Scout', 'Duchess', 'Noodle', 'Mochi'], places: ['Market Lane', 'Crumb Lane Bakery', 'Daisy Row', 'Seaglass Beach', 'Clover Park', 'Puddleby Pond', 'Foster Centre'], shopAfter: true, d: { bond: 10, fun: 41, energy: -61, thirst: -51, clean: -11 }, alerts: [['water', 'Thirsty after the walk: water bowl!', '#3d7fae'], ['bed', 'Tired paws from the walk: nap time', '#7a62a8']] });
+    });
+    const read = new Set(), bad = new Set(); let l = await onScreen('long_results', wh, size), k = 0;
+    for (; k < 12; k++) {
+      l.filter(w => w.whole).forEach(w => read.add(w.s)); clash(l).forEach(b => bad.add(b)); const was = l.map(w => w.s + Math.round(w.y0)).join();
+      const at = await page.evaluate(() => { const g = window.__game, r = g.canvas.getBoundingClientRect(), b = g.ui.buttons.find(b => b.id === 'walk_to_market'); return [r.left + r.width / 2, r.top + b.y / g.H * r.height - 12, r.height]; });
+      await page.mouse.move(at[0], at[1]); await page.mouse.down(); await page.mouse.move(at[0], at[1] - at[2] * 0.08, { steps: 4 }); await page.mouse.up(); l = await words(); if (l.map(w => w.s + Math.round(w.y0)).join() === was) break;
+    }
+    if (args.shots) await page.screenshot({ path: path.join(out, `long_results_${wh.join('x')}_${size}_end.png`) });
+    const said = [...read].join(' '), miss = ['Finds (', 'Dumpling', 'Mochi', 'Market Lane', 'Foster Centre', '2 junctions', '2 scooped!', 'good heels', 'Bond', '+10', 'Energy', '-61', 'Clean', '-11', 'Thirsty after', 'nap time', 'next walk.', 'Lovely!'].filter(w => !said.includes(w));
+    const b = await page.evaluate(() => { const g = window.__game, b = g.ui.buttons.find(b => b.id === 'walk_done'), r = g.canvas.getBoundingClientRect(); return b.y + b.h < g.H && [r.left + (b.x + b.w / 2) / 540 * r.width, r.top + (b.y + b.h / 2) / g.H * r.height]; });
+    if (b) await page.mouse.click(...b); const left = await page.evaluate(() => window.__game.scenes.walk._s.mode);
+    report(`full results card ${wh.join('x')} ${size}: all of it can be read, "Lovely!" closes it`, !bad.size && !miss.length && left === 'map', `${k} drags${miss.length ? ', never seen: ' + miss.join(', ') : ''}${bad.size ? ', ' + bad.size + ' overlaps: ' + [...bad].slice(0, 6).join('; ') : ''}${left === 'map' ? '' : ', still open'}`);
+  }
+  await normal();
+}
 // overhead views of the paint, for people to look at: the café's junction (two streets at a tight angle) and the café's
 // own mid-street crossing, from a loop whose bowl is across the road
 if (args.shots && args.live !== '0') {
