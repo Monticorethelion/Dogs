@@ -13,7 +13,7 @@ BASE = dict(
     neck0=.165, neck1=.128, neckF=.92, chestW=.165, brisket=.485, BL=1.0, loinW=.128, loinD=.142, tuck=.655, rumpW=.142, rumpD=.150, croup=.10,
     belly=0., legF=1., legH=1., paw=1., stance=.122, stanceH=.118, elbow=.50, thigh=1., hockY=.280, toes=1.,
     ruff=0., ruffLow=0., britch=0., cheekFur=0., bodyFur=0., legFur=0., throatY=.17, throatZ=.040, throatR=.095,
-    flew=1., roach=0., withers=.15, bend=.38, crest=.014, dip=.040, napeY=.50, napeZ=.72, breast=.074, breastY=.02, shW=.022, shZ=.055, legBack=.048, hockZ=.038, kneeF=.036, butt=.76, nape=1., sag=0., smile=.072, browY=.105, jawW=1., jawL=1.,
+    flew=1., roach=0., withers=.15, bend=.38, crest=.014, dip=.030, napeY=.50, napeZ=.72, breast=.074, breastY=.02, shW=.022, shZ=.026, legBack=.048, hockZ=.038, kneeF=.036, butt=.76, nape=1., sag=0., smile=.072, browY=.105, jawW=1., jawL=1.,
     ear='prick', earL=.40, earW=.27, earX=.165, earY=.165, earZ=-.075, earOut=.30, earBack=.10, earThick=.050, earFace=.42,
     earFold=.60, earFoldW=.16, earFoldA=2.2, earTaper=.36, earWide=.34,                # folded ears: where along the ear, how sharply, how far over
     legZ=1., furK=-1., topknot=0., wrinkle=0., curl=0., foreFur=0., tailPom=0.,
@@ -24,37 +24,37 @@ BREEDS = {
     'neutral': {'adult': {}},
     'husky': {
         'adult': dict(H=.55, HL=.560, headY=1.18, headZ=0.57, skW=.268, skH=.230, dome=.25, mL=.342, mW0=.150, mW1=.092, mD=.098, eyeSlant=.03, eyeR=.070, eyeOpen=.97,
-                      BL=.96, neck0=.166, neck1=.131, neckF=.86, withers=.06, bend=.20, crest=.012, chestW=.192, brisket=.468, elbow=.49, loinW=.140, tuck=.625, croup=.09, thigh=.93, tailY=.032, tailR0=.050, tailR1=.028, tailFluff=2.0, rumpW=.150, ruff=1.5, ruffLow=.9, britch=.12, cheekFur=1., bodyFur=.022, legFur=.4,
-                      legF=1.34, legH=1.30, paw=1.26, ear='prick', noseS=.94, brow=.044, earL=.29, earW=.37, earFace=.95, earBack=.0, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70),
+                      BL=.96, neck0=.166, neck1=.122, neckF=.82, withers=.06, bend=.20, crest=.000, chestW=.192, brisket=.468, elbow=.49, loinW=.140, tuck=.625, croup=.09, thigh=.93, tailY=.032, tailR0=.050, tailR1=.028, tailFluff=2.0, rumpW=.150, ruff=1.5, ruffLow=.9, britch=.12, cheekFur=1., bodyFur=.022, legFur=.4,
+                      legF=1.34, legH=1.30, paw=1.26, ear='prick', noseS=.94, brow=.044, earL=.29, earW=.37, earFace=.95, earBack=.0, earX=.150, earY=.165, earOut=.16, tail='sickle', tailL=.70, napeY=.38),
     },
     'lab': {
         'adult': dict(H=.575, HL=.590, headY=1.175, headZ=0.59, skW=.284, skH=.232, dome=.30, mL=.385, mW0=.168, mW1=.134, mD=.146, stop=1.05, brow=.054, lip=1.2, eyeSlant=-.12, eyeR=.071, eyeOpen=1.0,
-                      BL=.98, neck0=.190, neck1=.134, neckF=.82, napeY=.47, crest=.012, bend=.24, stance=.134, chestW=.232, brisket=.440, elbow=.505, loinW=.162, loinD=.160, tuck=.610, rumpW=.170, legF=1.60, legH=1.56, paw=1.28,
-                      ear='flop', earL=.52, earW=.37, earX=.185, earY=.140, earZ=-.040, noseS=1.10, tail='otter', tailY=.018, croup=.08, tailRise=.08, tailL=.62, tailR0=.078, tailR1=.036, tailFluff=.22, tailFeather=.065, britch=.8, belly=0., cheek=1.05),
+                      BL=.98, neck0=.190, neck1=.134, neckF=.82, napeY=.36, crest=.000, bend=.20, stance=.134, chestW=.232, brisket=.440, elbow=.505, loinW=.162, loinD=.160, tuck=.610, rumpW=.170, legF=1.60, legH=1.56, paw=1.28,
+                      ear='flop', earL=.52, earW=.37, earX=.185, earY=.140, earZ=-.040, noseS=1.10, tail='otter', tailY=.018, croup=.08, tailRise=.08, tailL=.62, tailR0=.078, tailR1=.036, tailFluff=.22, tailFeather=.065, britch=.8, belly=0., cheek=1.05, withers=.10),
     },
     # a friendly mixed breed: middling everything, ears that stand up and tip over, a waving tail
     'mutt': {
         'adult': dict(H=.50, HL=.575, headY=1.18, headZ=0.58, skW=.272, skH=.228, dome=.30, mL=.365, mW0=.156, mW1=.112, mD=.122, eyeSlant=-.04, eyeR=.071, brow=.050, noseS=1.02, lip=1.05,
-                      BL=.97, neck0=.158, neck1=.118, neckF=.82, crest=.012, bend=.21, chestW=.192, brisket=.455, elbow=.49, loinW=.142, loinD=.148, tuck=.625, rumpW=.152, legF=1.42, legH=1.38, paw=1.24, bodyFur=.008, furK=.45,
-                      ear='fold', earL=.42, earW=.36, earX=.170, earY=.150, earZ=-.055, earOut=.55, earBack=.05, earFace=.85, earFold=.42, earFoldW=.34, earFoldA=2.35, tail='sickle', tailL=.66, tailR0=.056, tailR1=.020, tailFluff=.8, tailY=.028, croup=.08, britch=.35, cheekFur=.25, napeY=.44, withers=.08),
+                      BL=.97, neck0=.158, neck1=.118, neckF=.82, crest=.000, bend=.21, chestW=.192, brisket=.455, elbow=.49, loinW=.142, loinD=.148, tuck=.625, rumpW=.152, legF=1.42, legH=1.38, paw=1.24, bodyFur=.008, furK=.45,
+                      ear='fold', earL=.42, earW=.36, earX=.170, earY=.150, earZ=-.055, earOut=.55, earBack=.05, earFace=.85, earFold=.42, earFoldW=.34, earFoldA=2.35, tail='sickle', tailL=.66, tailR0=.056, tailR1=.020, tailFluff=.8, tailY=.028, croup=.08, britch=.35, cheekFur=.25, napeY=.34, withers=.08, stance=.130),
     },
     'corgi': {
         'adult': dict(H=.30, HL=.905, headY=1.225, headZ=0.785, skW=.290, skH=.222, dome=.25, mL=.350, mW0=.156, mW1=.102, mD=.110, eyeSlant=.02, eyeR=.068, brow=.046, noseS=.95, cheekFur=.45,
-                      BL=1.52, legZ=.74, neck0=.225, neck1=.180, neckF=.86, napeY=.48, withers=.08, bend=.23, crest=.012, dip=.045, chestW=.272, brisket=.285, elbow=.395, loinW=.205, loinD=.205, tuck=.430, rumpW=.215, rumpD=.200, croup=.06, hockY=.205, kneeF=.030, thigh=1.22, stance=.165, stanceH=.165,
+                      BL=1.52, legZ=.74, neck0=.225, neck1=.165, neckF=.80, napeY=.48, withers=.08, bend=.23, crest=.012, dip=.045, chestW=.272, brisket=.285, elbow=.395, loinW=.205, loinD=.205, tuck=.430, rumpW=.215, rumpD=.200, croup=.06, hockY=.205, kneeF=.030, thigh=1.22, stance=.165, stanceH=.165,
                       legF=1.95, legH=1.85, paw=1.62, ruff=1.5, britch=2.0, bodyFur=.018, legFur=.4, furK=.70, butt=1.25,
-                      ear='prick', earL=.350, earW=.40, earX=.150, earY=.160, earOut=.34, earBack=.02, earFace=.70, tail='stub', tailL=.17, tailR0=.085, tailR1=.070, tailFluff=.35, tailY=-.010, tailRise=.10, breast=.080, breastY=.16),
+                      ear='prick', earL=.350, earW=.40, earX=.150, earY=.160, earOut=.34, earBack=.02, earFace=.70, tail='stub', tailL=.17, tailR0=.085, tailR1=.070, tailFluff=.35, tailY=-.010, tailRise=.10, breast=.080, breastY=.16, throatY=.13, throatZ=.052),
         'puppy': dict(BL=1.12, headY=1.160, headZ=.655, legZ=.80, brisket=.340, elbow=.375, tuck=.470, loinD=.175, rumpD=.170, hockY=.190, chestW=.262, loinW=.225, rumpW=.225, neck0=.200, neck1=.170, tailL=.13, tailR0=.090, tailR1=.075, stance=.165, stanceH=.160, legF=2.05, legH=1.95, paw=1.80, tailY=-.010, earL=.36),
     },
     'shiba': {
         'adult': dict(H=.42, HL=.575, headY=1.175, headZ=0.55, skW=.280, skH=.232, dome=.30, mL=.268, mW0=.152, mW1=.096, mD=.108, eyeSlant=.16, eyeR=.064, eyeOpen=.92, eyeX=.120, brow=.046, noseS=.92,
-                      BL=.93, neck0=.170, neck1=.140, neckF=.86, withers=.05, bend=.19, crest=.014, chestW=.190, brisket=.468, elbow=.49, loinW=.142, tuck=.620, croup=.05, thigh=.95, rumpW=.154, ruff=.95, ruffLow=.4, britch=.35, cheekFur=1.30, bodyFur=.018, legFur=.3, furK=.70,
-                      legF=1.32, legH=1.30, paw=1.18, ear='prick', earL=.245, earW=.30, earX=.158, earY=.158, earOut=.34, earBack=-.22, earThick=.062, earFace=.55, tail='sickle', tailY=.036, tailL=.64, tailR0=.048, tailR1=.034, tailFluff=2.6, stop=1.2),
+                      BL=.93, neck0=.170, neck1=.130, neckF=.83, withers=.05, bend=.19, crest=.000, chestW=.190, brisket=.468, elbow=.49, loinW=.142, tuck=.620, croup=.05, thigh=.95, rumpW=.154, ruff=.95, ruffLow=.4, britch=.35, cheekFur=1.30, bodyFur=.018, legFur=.3, furK=.70,
+                      legF=1.32, legH=1.30, paw=1.18, ear='prick', earL=.245, earW=.30, earX=.158, earY=.158, earOut=.34, earBack=-.22, earThick=.062, earFace=.55, tail='sickle', tailY=.036, tailL=.64, tailR0=.048, tailR1=.034, tailFluff=2.6, stop=1.2, napeY=.38),
         'puppy': dict(earBack=-.10),
     },
     'dachshund': {
         'adult': dict(H=.245, HL=.900, headY=1.290, headZ=1.030, skW=.232, skH=.196, dome=.55, mL=.430, mW0=.122, mW1=.082, mD=.104, stop=.8, brow=.044, eyeSlant=-.08, eyeR=.062, noseS=.84, mTop=-.020, eyeX=.112,
-                      BL=1.92, legZ=.62, neck0=.225, neck1=.155, neckF=.80, napeY=.46, withers=.12, bend=.36, crest=.012, dip=.055, chestW=.285, brisket=.230, breast=.088, elbow=.345, loinW=.190, loinD=.215, tuck=.430, rumpW=.205, rumpD=.205, croup=.17, hockY=.170, hockZ=.030, kneeF=.030, thigh=1.12, stance=.165, stanceH=.165,
-                      legF=1.80, legH=1.85, paw=1.62, ear='flop', earTaper=.16, earL=.56, earW=.34, earX=.158, earY=.080, earZ=-.050, earWide=.62, earPath=[(-.100, -.060, .0), (-.016, -.020, .000), (.032, -.052, .004), (.056, -.140, .012), (.060, -.300, .024), (.044, -.480, .036)], tail='otter', tailL=.98, tailR0=.070, tailR1=.020, tailFluff=.0, tailY=.0, tailRise=.05, butt=1.15, breastY=.22, shW=.030),
+                      BL=1.92, legZ=.62, neck0=.225, neck1=.145, neckF=.80, napeY=.46, withers=.12, bend=.36, crest=.012, dip=.055, chestW=.285, brisket=.215, breast=.112, elbow=.345, loinW=.190, loinD=.215, tuck=.430, rumpW=.205, rumpD=.205, croup=.17, hockY=.170, hockZ=.030, kneeF=.030, thigh=1.12, stance=.165, stanceH=.165,
+                      legF=1.80, legH=1.85, paw=1.62, ear='flop', earTaper=.16, earL=.56, earW=.34, earX=.158, earY=.080, earZ=-.050, earWide=.62, earPath=[(-.100, -.060, .0), (-.016, -.020, .000), (.032, -.052, .004), (.056, -.140, .012), (.060, -.300, .024), (.044, -.480, .036)], tail='otter', tailL=.98, tailR0=.070, tailR1=.020, tailFluff=.0, tailY=.0, tailRise=.05, butt=1.15, breastY=.22, shW=.030, throatY=.10, throatZ=.045),
         'puppy': dict(HL=.93, BL=1.46, headY=1.190, headZ=.750, legZ=.76, brisket=.300, elbow=.355, tuck=.450, loinD=.180, rumpD=.175, hockY=.180, chestW=.250, loinW=.215, rumpW=.212, neck0=.190, neck1=.158, stance=.160, stanceH=.155, legF=2.0, legH=1.9, paw=1.80),
     },
     # a poodle in a simple lamb trim: woolly all over, a round topknot, a pompom at the end of the tail
@@ -66,20 +66,20 @@ BREEDS = {
     },
     'beagle': {
         'adult': dict(H=.40, HL=.605, headY=1.18, headZ=0.6, skW=.262, skH=.224, dome=.35, mL=.365, mW0=.148, mW1=.110, mD=.136, lip=1.15, brow=.050, eyeSlant=-.14, eyeR=.074, noseS=1.08,
-                      BL=1.00, neck0=.176, neck1=.130, neckF=.82, crest=.012, bend=.24, chestW=.212, brisket=.445, elbow=.485, loinW=.150, loinD=.155, tuck=.590, rumpW=.160, legF=1.55, legH=1.48, paw=1.30,
-                      ear='flop', earTaper=.10, earL=.44, earW=.36, earX=.176, earY=.055, earZ=-.070, earWide=.62, earPath=[(-.100, -.060, .0), (-.016, -.020, .004), (.032, -.056, .012), (.056, -.140, .024), (.058, -.275, .040), (.040, -.430, .054)], tail='otter', tailY=.030, croup=.09, tailRise=.55, tailL=.62, tailR0=.052, tailR1=.030, tailFluff=.45, tailFeather=.012, britch=.0, stance=.134, shW=.030, thigh=1.05),
+                      BL=1.00, neck0=.176, neck1=.130, neckF=.82, crest=.000, bend=.20, chestW=.212, brisket=.445, elbow=.485, loinW=.150, loinD=.155, tuck=.590, rumpW=.160, legF=1.55, legH=1.48, paw=1.30,
+                      ear='flop', earTaper=.10, earL=.44, earW=.36, earX=.176, earY=.055, earZ=-.070, earWide=.62, earPath=[(-.100, -.060, .0), (-.016, -.020, .004), (.032, -.056, .012), (.056, -.140, .024), (.058, -.275, .040), (.040, -.430, .054)], tail='otter', tailY=.030, croup=.09, tailRise=.55, tailL=.62, tailR0=.052, tailR1=.030, tailFluff=.45, tailFeather=.012, britch=.0, stance=.134, shW=.030, thigh=1.05, napeY=.38, withers=.10),
     },
     'pug': {
         'adult': dict(H=.29, HL=.790, headY=1.1, headZ=0.6, skW=.320, skH=.262, skL=.28, dome=.55, mL=.070, mW0=.166, mW1=.146, mD=.128, mTop=-.020, stop=1.25, brow=.050, lip=1.25, eyeX=.158, eyeY=.006, eyeZ=.170, eyeR=.084, eyeOpen=1.04, eyeSlant=-.10, noseS=.92, jawW=1.08, jawL=1.05, cheek=1.15, browY=.115,
-                      BL=.93, neck0=.200, neck1=.160, breast=.096, neckF=.88, napeY=.30, withers=.02, bend=.12, crest=.014, chestW=.275, brisket=.370, elbow=.420, loinW=.215, loinD=.195, tuck=.415, rumpW=.212, rumpD=.165, croup=.07, thigh=1.12, stance=.176, stanceH=.155, hockY=.215,
-                      legF=1.75, legH=1.66, paw=1.24, wrinkle=1., ear='fold', earL=.31, earW=.29, earX=.226, earY=.150, earZ=-.030, earOut=1.0, earBack=-.05, earFace=1.1, earThick=.038, earFold=.30, earFoldW=.30, earFoldA=2.35, tail='sickle', tailL=.68, tailR0=.046, tailR1=.034, tailFluff=.35, tailY=.060, dip=.065, legZ=.85, nape=.80, shW=.030, breastY=.0, throatZ=.052),
+                      BL=.93, neck0=.200, neck1=.175, breast=.096, neckF=.88, napeY=.30, withers=.02, bend=.12, crest=.014, chestW=.292, brisket=.370, elbow=.420, loinW=.215, loinD=.195, tuck=.415, rumpW=.225, rumpD=.165, croup=.07, thigh=1.12, stance=.190, stanceH=.165, hockY=.215,
+                      legF=1.75, legH=1.66, paw=1.24, wrinkle=1., ear='fold', earL=.31, earW=.29, earX=.226, earY=.150, earZ=-.030, earOut=1.0, earBack=-.05, earFace=1.1, earThick=.038, earFold=.30, earFoldW=.30, earFoldA=2.35, tail='sickle', tailL=.68, tailR0=.046, tailR1=.034, tailFluff=.35, tailY=.060, dip=.040, legZ=.85, nape=.80, shW=.030, breastY=.0, throatZ=.056),
         'puppy': dict(HL=.99, mL=.050, mD=.125, mTop=-.040, eyeX=.150, eyeY=-.012, BL=.84, headZ=.545, legF=1.75, legH=1.60, chestW=.245, loinW=.205, rumpW=.200, elbow=.355, brisket=.330, tuck=.470, hockY=.200, legZ=.85, headY=1.03),
     },
     # the sheepdog: long coat, deep ruff, feathered legs, a low plume of a tail
     'collie': {
         'adult': dict(H=.52, HL=.605, headY=1.2, headZ=0.605, skW=.252, skH=.214, dome=.15, mL=.410, mW0=.140, mW1=.094, mD=.104, stop=.9, brow=.044, eyeSlant=.02, eyeR=.066, eyeX=.116, noseS=.96, cheekFur=.7,
-                      BL=1.04, neck0=.180, neck1=.142, neckF=.86, withers=.07, bend=.22, crest=.016, chestW=.196, brisket=.490, elbow=.520, loinW=.150, tuck=.585, rumpW=.160, croup=.07, ruff=2.8, ruffLow=1.8, britch=2.2, bodyFur=.040, legFur=1.0, foreFur=1.3, furK=1.5,
-                      legF=1.34, legH=1.34, paw=1.20, ear='fold', earL=.34, earW=.28, earX=.152, earY=.150, earZ=-.070, earOut=.34, earBack=.02, earFace=.75, earFold=.56, earFoldW=.34, earFoldA=1.9, tail='sickle', tailY=-.012, tailRise=-1.1, tailL=.78, tailR0=.052, tailR1=.026, tailFluff=2.5, tailFeather=.05, belly=.0, hockY=.295),
+                      BL=1.04, neck0=.180, neck1=.132, neckF=.83, withers=.07, bend=.22, crest=.000, chestW=.196, brisket=.490, elbow=.520, loinW=.150, tuck=.585, rumpW=.160, croup=.07, ruff=2.8, ruffLow=1.8, britch=2.2, bodyFur=.040, legFur=1.0, foreFur=1.3, furK=1.5,
+                      legF=1.34, legH=1.34, paw=1.20, ear='fold', earL=.34, earW=.28, earX=.152, earY=.150, earZ=-.070, earOut=.34, earBack=.02, earFace=.75, earFold=.56, earFoldW=.34, earFoldA=1.9, tail='sickle', tailY=-.012, tailRise=-1.1, tailL=.78, tailR0=.052, tailR1=.026, tailFluff=2.5, tailFeather=.05, belly=.0, hockY=.295, napeY=.38),
         'puppy': dict(ruff=1.0, britch=.5, foreFur=.3, tailL=.52, tailFluff=1.5, tailRise=-.1),
     },
 }
@@ -100,7 +100,7 @@ def age_of(P, age):
     if age == 'puppy':
         return dict(H=m('H', .505), HL=.88, headY=1.105, headZ=.550, skW=.300, skH=.250, skL=.310, dome=.8, mL=P['mL'] * .57, mW0=m('mW0', 1.06), mW1=m('mW1', 1.0), mD=m('mD', .74),
                     mTop=-.050, brow=m('brow', .55), stop=1.15, eyeX=.131, eyeY=.004, eyeZ=.186, eyeR=m('eyeR', 1.07), eyeOpen=1.06, eyeSlant=P['eyeSlant'] - .05, noseS=.95, browY=.112, jawW=.96, jawL=.88, flew=.86, jawD=.9,
-                    neck0=.176, neck1=.152, nape=1.0, chestW=.232, brisket=.430, BL=.86, loinW=.196, loinD=.142, tuck=.560, sag=.0, rumpW=.186, rumpD=.150, croup=.13, butt=.80, hockZ=.024, roach=0., withers=.18, bend=.31, crest=.012, dip=.026, napeY=.50, napeZ=.74, throatZ=.018, breast=.100, breastY=.10, shW=.008, shZ=.034, legBack=.048, kneeF=.052, belly=1., elbow=.410, stance=.150, stanceH=.140,
+                    neck0=.176, neck1=.152, nape=1.0, chestW=.232, brisket=.430, BL=.86, loinW=.196, loinD=.142, tuck=.560, sag=.0, rumpW=.186, rumpD=.150, croup=.13, butt=.80, hockZ=.024, roach=0., withers=.18, bend=.31, crest=.012, dip=.026, napeY=.50, napeZ=.74, throatZ=.018, breast=.100, breastY=.10, shW=.008, shZ=.012, legBack=.048, kneeF=.052, belly=1., elbow=.410, stance=.150, stanceH=.140,
                     legF=m('legF', 1.30), legH=m('legH', 1.16), paw=m('paw', 1.38), thigh=1.05, hockY=.230, cheek=1.0,
                     earL=m('earL', .88 if P['ear'] != 'flop' else .92), earW=m('earW', .74 if P['ear'] != 'flop' else .98), earThick=.068, earY=P['earY'] * (1.12 if P['ear'] != 'flop' else .9), tailL=m('tailL', .66), tailFluff=m('tailFluff', .6), tailR0=m('tailR0', 1.10), tailR1=m('tailR1', 1.15), tailFeather=.0, tailY=.006,
                     ruff=P['ruff'] * .7, britch=P['britch'] * .25, bodyFur=P['bodyFur'] * .7 + .008, legFur=.3, cheekFur=P['cheekFur'] * .9)
