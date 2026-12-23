@@ -1,5 +1,5 @@
 // Test screen for the sculpted dogs (Settings > Try the new dogs): today's dog next to the new one, or three new dogs
-// together, with the frame rate shown. Nothing here touches the save. Drag empty space to look around, pinch to zoom,
+// of the breed together (young and old, both colours), with the frame rate shown. Nothing here touches the save. Drag empty space to look around, pinch to zoom,
 // stroke a dog to pet it.
 import { game } from '../game.js';
 import { gfx, THREE } from '../gfx/gfx.js';
@@ -13,7 +13,7 @@ import { ui, text, panel, PAL } from '../ui.js';
 const AGES = [['Puppy', 2.5], ['Young', 7], ['Adult', 30], ['Senior', 118]];
 const POSES = [['Stand', 'stand'], ['Walk', 'stand', 0.32], ['Run', 'stand', 1.7], ['Sit', 'sit'], ['Lie down', 'lie'], ['Sleep', 'sleep'], ['Belly up', 'belly'], ['Bow', 'bow'], ['Beg', 'beg'], ['Shake', 'shake'], ['Dig', 'dig']];
 const MOODS = [['Calm', 'neutral'], ['Happy', 'happy'], ['Excited', 'excited'], ['Curious', 'curious'], ['Sad', 'sad'], ['Sleepy', 'sleepy'], ['Blissful', 'blissful']];
-const DOGS = ['husky', 'lab'];
+const DOGS = ['husky', 'lab', 'mutt', 'corgi', 'shiba', 'dachshund', 'poodle', 'beagle', 'pug', 'collie'];
 
 export const newdogs = {
   s: null,
@@ -31,12 +31,18 @@ export const newdogs = {
     this.s = { scene, rig, floor, dogs: [], ready: false, trio: !!params.trio, breed: 0, age: 2, coat: 0, pose: 0, mood: 1, finger: null };
     gfx.use({ scene, camera: rig.camera, update: (dt) => { this.tick(dt); rig.update(dt); } });
     const s = this.s;
-    loadSculpts(DOGS).then(() => { if (this.s === s) { s.ready = true; this.rebuild(true); } });
+    this.pick(0);
   },
   exit() {
     const s = this.s; if (!s) return;
     for (const d of s.dogs) d.dispose();
     s.floor.geometry.dispose(); s.floor.material.dispose(); this.s = null;
+  },
+
+  // show another breed: its model is fetched the first time it is asked for, and its neighbours right after
+  pick(step) {
+    const s = this.s, n = DOGS.length, b = s.breed = (s.breed + step + n) % n; s.coat = 0; s.ready = false;
+    loadSculpts([DOGS[b]]).then(() => { if (this.s !== s || s.breed !== b) return; s.ready = true; this.rebuild(true); loadSculpts([DOGS[(b + 1) % n], DOGS[(b + n - 1) % n]]); });
   },
 
   rebuild(aim) {
@@ -50,7 +56,7 @@ export const newdogs = {
       d.tag = name; d.isNew = sculpt && hasSculpt(breed); s.scene.add(d.root); s.dogs.push(d); return d;
     };
     const br = DOGS[s.breed], mo = AGES[s.age][1];
-    if (s.trio) { add('husky', mo, s.coat, true, 'New'); add('lab', 2.5, s.coat, true, 'New'); add('lab', mo, s.coat + 1, true, 'New'); }
+    if (s.trio) { add(br, mo, s.coat, true, 'New'); add(br, mo < 6 ? 30 : 2.5, s.coat, true, 'New'); add(br, mo, s.coat + 1, true, 'New'); }
     else { add(br, mo, s.coat, false, 'Today'); add(br, mo, s.coat, true, 'New'); }
     const h = Math.max(...s.dogs.map(d => d.height));
     s.dogs.forEach((d, i) => { const n = s.dogs.length, u = i - (n - 1) / 2; d.root.position.set(u * h * (n > 2 ? 0.86 : 1.05) * (mo < 6 ? 1.2 : 1), 0, n > 2 && i === 1 ? h * 0.75 : 0); d.root.rotation.y = -u * 0.25 + 0.25; });
@@ -91,7 +97,7 @@ export const newdogs = {
     const s = this.s; if (!s) return;
     const W = game.W, H = game.H || 960, S = this;
     panel(ctx, 70, 12, W - 140, 70, { r: 20 });
-    text(ctx, s.ready ? `${s.trio ? 'Three new dogs' : BREEDS[DOGS[s.breed]].name} · ${AGES[s.age][0]}` : 'Fetching the new dogs...', W / 2, 36, { size: 21, maxWidth: W - 170 });
+    text(ctx, s.ready ? `${BREEDS[DOGS[s.breed]].name}${s.trio ? ' family' : ''} · ${AGES[s.age][0]}` : 'Fetching the dog...', W / 2, 36, { size: 21, maxWidth: W - 170 });
     text(ctx, `${gfx.stats.fps} frames a second · sharpness ${Math.round(gfx.quality * 100)}%`, W / 2, 62, { size: 15, weight: 700, color: PAL.cocoa, maxWidth: W - 170 });
     ui.button(ctx, { id: 'nd_back', x: 10, y: 18, w: 52, h: 52, icon: 'back', style: 'secondary', onTap: () => S.onBack() });
     if (!s.trio && !s.face) for (const d of s.dogs) { // a name under each dog
@@ -100,10 +106,11 @@ export const newdogs = {
     }
     if (!s.ready) return;
     const bw = 124, bh = 50, g = 8, x0 = (W - bw * 4 - g * 3) / 2, y0 = H - 2 * (bh + g) - 14;
-    const row = (y, items) => items.forEach(([id, label, fn], i) => ui.button(ctx, { id: 'nd_' + id, x: x0 + i * (bw + g), y, w: bw, h: bh, label, style: 'secondary', size: 17, onTap: fn }));
+    const row = (y, items) => items.forEach((it, i) => { if (!it) return; const [id, label, fn] = it; ui.button(ctx, { id: 'nd_' + id, x: x0 + i * (bw + g), y, w: bw, h: bh, label, style: 'secondary', size: 17, onTap: fn }); });
     const next = (k, list, then) => () => { s[k] = (s[k] + 1) % list.length; then(); };
+    for (const [i, id, icon, d] of [[0, 'prev', 'Prev', -1], [1, 'next', 'Next', 1]]) ui.button(ctx, { id: 'nd_' + id, x: x0 + i * (bw + 4) / 2, y: y0, w: bw / 2 - 2, h: bh, label: icon, style: 'secondary', size: 15, onTap: () => S.pick(d) }); // the breed before and after
     row(y0, [
-      ['dog', BREEDS[DOGS[s.breed]].name, () => { s.breed = 1 - s.breed; s.coat = 0; s.trio = false; S.rebuild(true); }],
+      null,
       ['age', AGES[s.age][0], next('age', AGES, () => S.rebuild(true))],
       ['coat', 'Coat', () => { s.coat++; S.rebuild(); }],
       ['trio', s.trio ? 'Compare' : 'Three dogs', () => { s.trio = !s.trio; S.rebuild(true); }],

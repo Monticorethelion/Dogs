@@ -72,7 +72,7 @@ def main(out, specs, h=.0075, px=420):
     for obs, az, el, face, L, P in cells:
         for o in sc.objects:
             if o.type == 'MESH': o.hide_render = o not in obs
-        c = L['hp'](0, -.02, .15) if face else np.array([0, .72, .10]); cam.ortho_scale = P['HL'] * 1.35 if face else 1.95
+        c = L['hp'](0, -.02, .15) if face else np.array([0, .74, .12 * P['BL']]); cam.ortho_scale = P['HL'] * 1.35 if face else 1.95 * max(1, .15 + .85 * P['BL'])
         a, b = math.radians(az), math.radians(el)
         d = np.array([math.sin(a) * math.cos(b), -math.cos(a) * math.cos(b), math.sin(b)])
         co.location = np.array([c[0], -c[2], c[1]]) + d * 5

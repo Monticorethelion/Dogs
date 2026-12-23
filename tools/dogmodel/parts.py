@@ -39,7 +39,7 @@ def ear(P, L):
     """a cupped leaf with real thickness, grown out of the skull. Side = +1; mirrored by the caller"""
     HL, hp = P['HL'], L['hp']
     nu, nv = 14, 13
-    v = np.linspace(0, 1, nv) ** .9
+    v = np.linspace(0, 1, nv) ** .9 if P['ear'] == 'prick' else 1 - (1 - np.linspace(0, 1, nv)) ** 1.45
     base = hp(P['earX'], P['earY'], P['earZ'])
     l, w = P['earL'] * HL, P['earW'] * HL
     if P['ear'] == 'prick':
@@ -49,6 +49,14 @@ def ear(P, L):
         face = np.tile(unit(A([P['earFace'], -.05, 1.])), (nv, 1))                      # the cup opens forward and a little outward
         vv_ = np.clip((v - .12) / .88, 0, 1); prof = (1 - vv_) * (1 + .55 * vv_) * .93 + .115 * np.sin(vv_ * np.pi) ** .8; prof = np.where(v > .86, (.115 * np.sin((.86 - .12) / .88 * np.pi) ** .8 + (1 - (.86 - .12) / .88) * (1 + .55 * (.86 - .12) / .88) * .93) * np.clip(1 - (v - .86) / .143, 0, 1) ** .72, prof)
         cup = .62 * (1 - .55 * v)
+    elif P['ear'] == 'fold':                                                      # stands up on a stiff root, then tips over toward the front
+        up = unit(A([P['earOut'], 1, -P['earBack']])); fw = A([P['earFace'], -.05, 1.]); fw = unit(fw - (fw @ up) * up)
+        vf = np.linspace(0, 1, 121); an = P['earFoldA'] * sm(P['earFold'] - P['earFoldW'] / 2, P['earFold'] + P['earFoldW'] / 2, vf)
+        st = np.outer(np.cos(an), up) + np.outer(np.sin(an), fw); st = np.vstack([[0, 0, 0], np.cumsum((st[1:] + st[:-1]) / 2, 0) / 120]) * l
+        c = base + np.stack([np.interp(v, vf, st[:, i]) for i in range(3)], 1) - np.outer((1 - v) ** 3, up) * .25 * l
+        a_ = np.interp(v, vf, an); face = np.outer(np.cos(a_), fw) - np.outer(np.sin(a_), up)
+        x_ = np.clip((v - .12) / .88, 0, 1); prof = ((1 - x_) * (1 + .75 * x_) * .90 + .20 * np.sin(x_ * np.pi) ** .8) * np.clip(1 - np.clip(v - .84, 0, 1) / .163, 0, 1) ** .5 
+        cup = .52 * (1 - sm(P['earFold'] - P['earFoldW'], P['earFold'] + P['earFoldW'] * .4, v) * 1.25)          # (past the crease the flap is gently rounded the other way)
     else:
         pts = P.get('earPath') or [(-.100, -.110, .0), (-.018, -.042, .010), (.044, -.050, .026), (.080, -.115, .050), (.090, -.205, .078), (.074, -.305, .102)]
         k = P['earL'] / .40
@@ -59,30 +67,30 @@ def ear(P, L):
         T = np.gradient(c, axis=0)
         face = -unit(np.cross(T, [0, 0, 1.]))                                  # the outer face (a quarter turn from the way the ear runs)
         face = unit(face + [0, 0, .42])
-        x_ = np.clip((v - .34) / .66, 0, 1); prof = np.where(v < .34, .34 + .66 * np.sin(v / .34 * np.pi / 2) ** 1.2, (1 - .36 * x_) * np.maximum(1 - x_ ** 3.0, 0) ** .55)
+        ew = P['earWide']; x_ = np.clip((v - ew) / (1 - ew), 0, 1); prof = np.where(v < ew, .34 + .66 * np.sin(np.minimum(v / ew, 1) * np.pi / 2) ** (1.2 if ew < .4 else 1.0), (1 - P['earTaper'] * x_) * np.maximum(1 - x_ ** (3.0 if P['earTaper'] > .3 else 3.6), 0) ** .55)
         cup = -.26 - .24 * (1 - sm(.25, .62, v))                                  # (at the root its edges wrap down onto the skull)
     T = unit(np.gradient(c, axis=0))
     side = unit(np.cross(T, face)); face = np.cross(side, T)
     th = P['earThick'] * HL * (1 - .55 * v) * np.minimum(1, prof * 2)
     a = np.linspace(0, 2 * np.pi, nu, endpoint=False)
     ca, sa = np.cos(a), np.sin(a)
-    ca = np.sign(ca) * np.abs(ca) ** (.85 if P['ear'] == 'prick' else 1)
+    ca = np.sign(ca) * np.abs(ca) ** (.85 if P['ear'] != 'flop' else 1)
     R = np.zeros((nv, nu, 3)); mid = np.zeros_like(R)
     for j in range(nv):
         hw = w * .5 * max(prof[j], .02)
         m = c[j] + np.outer(ca * hw, side[j]) + np.outer(-(1 - ca ** 2) * cup[j] * hw, face[j])
         R[j] = m + np.outer(sa * th[j] * .5, face[j]); mid[j] = m
-    if P['ear'] != 'prick':                                                   # the root grows out of the skull: its edges lie in the coat, nothing stands off
+    if P['ear'] == 'flop':                                                   # the root grows out of the skull: its edges lie in the coat, nothing stands off
         n = int((v < .5).sum()); p = R[:n].reshape(-1, 3); V, C = np.repeat(v[:n], nu), np.tile(1 - ca ** 2, n) * (1 + .5 * np.tile(sa, n))
         d, g = L['S'].grad(p); most = HL * (-.03 + .22 * sm(.12, .5, V) + .07 * C * sm(.0, .22, V))
         R[:n] = (p - np.maximum(0, d - most)[:, None] * g * (1 - sm(.36, .5, V))[:, None]).reshape(n, nu, 3)
     vv, q = tube(R)
     inner = np.tile(np.clip(sa, 0, 1), nv) * np.repeat(sm(1.0, .80, v) * sm(.03, .2, v), nu) * (1 - np.tile(np.abs(ca), nv) ** 4)
     vv, q = cap(vv, q, nu, nv, c[-1] + T[-1] * .004); mid = np.concatenate([mid.reshape(-1, 3), c[-1:] - T[-1] * .02])
-    q = orient(vv, q, mid) if P['ear'] == 'prick' else orient(vv, q, mid)
+    q = orient(vv, q, mid) if P['ear'] != 'flop' else orient(vv, q, mid)
     wv = np.append(np.repeat(sm(.22, .75, v), nu), 1.)
     root = np.append(np.repeat(1 - sm(.0, .20, v), nu), 0.)
-    return dict(v=vv, q=q, w={'head': root, 'ear*0': (1 - root) * (1 - wv), 'ear*1': (1 - root) * wv}, tag='ear', inner=np.append(inner, 0) * (P['ear'] == 'prick'), along=np.append(np.repeat(v, nu), 1.), dir=np.concatenate([np.repeat(T, nu, 0), T[-1:]]))
+    return dict(v=vv, q=q, w={'head': root, 'ear*0': (1 - root) * (1 - wv), 'ear*1': (1 - root) * wv}, tag='ear', inner=np.append(inner, 0) * (P['ear'] != 'flop'), along=np.append(np.repeat(v, nu), 1.), dir=np.concatenate([np.repeat(T, nu, 0), T[-1:]]))
 
 
 def cap(v, q, nu, nv, tip):
@@ -136,6 +144,8 @@ def tail(P, L):
     r = r * (1 + fl * .75 * np.sin(np.clip((tc + .02) / 1.02, 0, 1) ** .85 * np.pi) ** .9) + P['bodyFur'] * .5
     r = r * np.where(tc > .72, np.sqrt(np.maximum(.0, 1 - (np.maximum(tc - .72, 0) / .285) ** 2.4)), 1)
     r = r * np.interp(t, [-.10, -.04, .03, .20], [.70, 1.0, 1.05, 1.])                 # widest where it leaves the croup; the open end dives inside, so no edge shows
+    if P['tailPom'] > 0:                                                              # a shaved tail with a ball of wool at its end
+        r = np.maximum(r * .9 + .004, np.sqrt(np.maximum(0, P['tailPom'] ** 2 - ((tc - 1) * l + P['tailPom'] * .97) ** 2)))
     a = np.linspace(0, 2 * np.pi, nu, endpoint=False)
     c = L['Tb'] + np.outer(t * l, T)
     R = c[:, None] + r[:, None, None] * (np.cos(a)[None, :, None] * side + (np.sin(a) * np.where(np.sin(a) < 0, 1 + .25 * fl, 1.))[None, :, None] * up)
@@ -159,9 +169,10 @@ def tongue_line(P, L):
     zs, mL, d = L['zs'], P['mL'], P['mD']
     z = lambda t: zs + (mL - .035) * t
     y0 = P['mTop'] - d * 1.92 + .030
-    p0, p3 = hp(0, y0 + .006, z(-.42)), hp(0, y0 - .012, z(.60))
+    front = z(.60) if mL > .1 else z(1.) + .012; back = min(z(-.42), front - .15)                                            # (a flat face still has a full tongue)
+    p0, p3 = hp(0, y0 + .006, back), hp(0, y0 - .012, front)
     ln = p3 - p0
-    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * .52 * HL, t=.018 * HL)
+    L['tongue'] = dict(p0=p0, p1=p0 + ln * .58, p2=p0 + ln * .82, len=np.linalg.norm(ln), w=min(P['mW0'], P['mW1'] * 1.25) * (.52 if mL > .1 else .40) * HL, t=.018 * HL)
 
 
 def tongue(P, L):
@@ -199,6 +210,7 @@ def teeth(P, L):
     out = []
     spec = [('head', .40, .80, -.040, .0130), ('head', .24, .885, -.017, .0090), ('head', .085, .905, -.017, .0095)]
     spec += [('jaw', .30, .66, .030, .0115), ('jaw', .17, .70, .012, .0080), ('jaw', .06, .71, .012, .0080)]
+    if mL < .1: spec = spec[1:3]                                                      # (a pug shows no fangs)
     for b, x, t, ln, r in spec:
         y = yu if b == 'head' else yl
         p = hp(w1 * x * 1.05, y, z(t))

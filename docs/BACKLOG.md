@@ -14,9 +14,10 @@ the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
   change repo settings, so Monti switches it in GitHub's settings. Until then it's the old 2D branch
   `claude/project-thread-jrjd50`.
 
-- **New dog models (phone check first).** The husky and retriever are on the test screen. Waiting on Monti: the look,
-  the frame rate with three dogs, and a yes for the other eight breeds. Only then do the new dogs replace today's in the
-  game, which would also settle the parked boxy mouths.
+- **New dog models (phone check first).** All ten breeds are on the test screen. Waiting on Monti: a look at the eight
+  newest on a phone.
+- **Open question for Monti: should the new dogs replace today's in the whole game?** Not decided. It would also settle the
+  parked boxy mouths. Before that, hats, bows and knits need fitting to the new shapes, and every scene needs a check.
 
 ## Fix list still open (from Monti's Dec 5 list)
 
@@ -58,6 +59,14 @@ The last cuddle and the foster cards scored below their 2D versions. Knit patter
 perch, and the dog in the rug preview is small. The mouth on dark muzzles looks like a thin red line. The title
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
+
+**New dog models, the other eight breeds (Dec 22, three critic rounds, new against today's):** the averages were 6.2 against
+3.6, 6.3 against 3.4 and 6.4 against 3.4 (pass mark 8, not reached). Last round: beagle 7.5, poodle 7, shiba 7, mixed breed
+6.5, sheepdog 6.5, corgi 6, pug 5.5, dachshund 5. After that round the sleeping pose, shut eyes, the dachshund's ears and
+gallop, and the pug's tail were changed; none of that was rescored. Still marked down: a visible line where the thigh meets
+the ribs when lying down, a narrow lower jaw when happy, thin far ears on corgi and shiba puppies, the beagle's zigzag
+saddle edge, a bright white patch behind the sheepdog's elbow when running, the back of its sleeping ear, and frayed fur
+edges in close-ups of the poodle and sheepdog.
 
 **New dog models, side profiles (Dec 22, PR 21, last critic 7 against 5.5 for the second pass; pass mark 8):** the hump and
 the square puppies are fixed. By group: retriever puppy 7.5, husky puppy, adults of both breeds and moving poses 7, resting
