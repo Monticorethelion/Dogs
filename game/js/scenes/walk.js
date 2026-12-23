@@ -434,9 +434,11 @@ function drawMapScene(ctx) {
     ctx.fillStyle = f.after < 15 ? PAL.coral : '#e6a93a'; ctx.fillRect(bx + 22 + bw * f.after / 100, by, bw * (dog.needs.energy - f.after) / 100, 14);
     ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, bx + 22, by, bw, 14, 7); ctx.stroke();
     {
-      ctx.font = font(15, 700);
-      const ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `Uses ${Math.round(f.cost)} energy, then ${dog.name} rests ${Math.round(restMinutes(f.P, f.m))} min`, 214).slice(0, 2);
-      ln.forEach((l, i) => text(ctx, l, 30, y0 + (ln.length > 1 ? 79 : 86) + i * 18, { size: ln.length > 1 ? 14 : 15, align: 'left', color: f.over ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: 214 }));
+      ctx.font = font(15, 700); const lh = Math.max(18, tpx(14));
+      const uses = `Uses ${Math.round(f.cost)} energy, then`, mins = `${Math.round(restMinutes(f.P, f.m))} min`;
+      let ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `${uses} ${dog.name} rests ${mins}`, 226);
+      if (ln.length > 2) ln = lineWrap(ctx, `${uses} ${mins} rest`, 226); // (no room for a long name; the dog is chosen above)
+      ln.forEach((l, i) => text(ctx, l, 30, y0 + (ln.length > 1 ? 97 - (ln.length - 1 - i) * lh : 86), { size: ln.length > 1 ? 14 : 15, align: 'left', color: f.over ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: 226 }));
     }
   } else {
     text(ctx, `${dog.name} · ${STAGE[stageId(dog)] ? STAGE[stageId(dog)].label : ''}`, 30, y0 + 30, { size: 20, align: 'left', maxWidth: 222 });
