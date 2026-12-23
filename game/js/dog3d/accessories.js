@@ -35,7 +35,7 @@ function flower(x, cx, cy, c) { x.fillStyle = '#ffffff'; for (let i = 0; i < 5; 
 // How each hat sits. s: size, in skull widths; r: tilt; in: how wide the hat is inside at its rim, as a share of its size
 // (it sinks down over the skull until it is as wide as that); z: how far forward of the middle of the skull.
 const HEADWEAR = {
-  party: { s: 0.74, in: 0.3, r: [0.1, 0, -0.1], z: 0.06 }, beanie: { s: 1.02, in: 0.425, r: [-0.2, 0, 0.05], z: 0 }, straw: { s: 1.32, in: 0.29, r: [0.04, -0.2, -0.08], z: 0.05 },
+  party: { s: 0.74, in: 0.3, r: [0.1, 0, -0.1], z: 0.06 }, beanie: { snug: true, s: 1.02, in: 0.425, r: [-0.2, 0, 0.05], z: 0 }, straw: { s: 1.32, in: 0.29, r: [0.04, -0.2, -0.08], z: 0.05 },
   crown: { s: 0.66, in: 0.4, r: [0.06, 0, -0.08], z: 0.05 }, bow: { s: 0.56, r: [-0.05, 0, -0.12], z: 0.2 },
 };
 const TAU = Math.PI * 2, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -153,8 +153,10 @@ function seatHat(model, w) {
   }
   for (let k = 1; k < n; k++) { x[k] = Math.max(x[k], x[k - 1]); z0[k] = Math.min(z0[k], z0[k - 1]); z1[k] = Math.max(z1[k], z1[k - 1]); }
   wide = x[Math.round(hR * 0.9 / step)];
+  const ear = L.ears[0].base ? Math.abs(L.ears[0].base[0]) : hR, pricked = L.earType !== 'fold' && L.ears[0].pts.at(-1)[1] > L.ears[0].base[1];
+  if (pricked && w.snug) wide = clamp(ear * 1.35, wide * 0.78, wide);   // (upright ears: a cap sits between them)
   const size = wide * 2 * w.s, rim = w.in ? size * w.in : 0; let d = 0; if (rim) while (d < n - 1 && x[d + 1] < rim) d++;
-  const h = top - d * step - (rim ? step * 1.4 : step * 2.6), mid = (d ? (z0[d] + z1[d]) / 2 : 0) + w.z * hR, long = d ? clamp((z1[d] - z0[d]) / 2 / x[d], 1, 1.15) : 1;
+  const h = top - d * step - (rim ? step * 2.4 : step * 3.6), mid = (d ? (z0[d] + z1[d]) / 2 : 0) + w.z * hR, long = d ? clamp((z1[d] - z0[d]) / 2 / x[d], 1, 1.15) : 1;
   return { size, long, p: [0, L.Hc[1] + h * up[0] - mid * up[1], zc + h * up[1] + mid * up[0]],
     under: rim && ((px, py, pz) => { const q = (py - L.Hc[1]) * up[0] + (pz - zc) * up[1] - h, r = Math.hypot(px, ((pz - zc) * up[0] - (py - L.Hc[1]) * up[1] - mid) / long); return Math.min(q + step, rim * 1.12 - r); }) };
 }
@@ -166,7 +168,7 @@ function flattened(model, nk, soft, knit, hats) {
   for (let i = 0; i < nk.h.length; i++) {
     let k = 1; const d = nk.h[i];
     for (const [c, w, e, round] of soft) { let q = sm((Math.abs(d - c) - w) / e + 1); if (round && q < 1) { const a = Math.abs(nk.angle(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])) / round, reach = 1 - clamp((d - nk.d0) / (w * 2), 0, 1); q = Math.max(q, sm((a - reach) / 0.15 + 1)); } k = Math.min(k, q); }
-    if (cut) k = Math.min(k, sm(1 - cut(i) / (0.02 * nk.H)));
+    if (cut) k = Math.min(k, sm(1 - (cut(i) + 0.006 * nk.H) / (0.02 * nk.H)));
     if (nk.isHead(i)) { k = 1; for (const under of hats) k = Math.min(k, sm(1 - under(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]) / (0.02 * nk.H))); }
     if (k < 1) f[i * 4 + 3] *= k;
   }
@@ -231,7 +233,8 @@ function knitCut(model, nk) {
     const t = clamp((z - L.zR) / (L.zC - L.zR), 0, 1), under = (L.yR - L.rRy * 0.78) * (1 - t) + (L.yc - L.cRy * 0.8) * t;
     // in front it closes under the chest and reaches down the forelegs as short sleeves
     const f = clamp((z - (L.zC - sc * 0.22)) / (sc * 0.16), 0, 1);
-    return Math.min(z - zR, nk.h[i] - nk.d0, y - under + sc * 0.17 * f * f * (3 - 2 * f));
+    const low = y - under + sc * 0.17 * f * f * (3 - 2 * f), back = z - zR, r = sc * 0.16, u = Math.max(0, r - low), v = Math.max(0, r - back); // (the hem turns the corner in a curve)
+    return Math.min(u && v ? r - Math.hypot(u, v) : Math.min(low, back), nk.h[i] - nk.d0);
   };
 }
 
@@ -253,14 +256,14 @@ function sweaterMesh(it, model, nk, skeleton, bindMatrix, geo, mat, tex) {
   // stripes run round the body: upright along the back, then fanning from above the withers until they lie level with the collar
   const n = nk.normal(Math.PI), q = nk.r(Math.PI, nk.d0) + sc * 0.16, py = nk.c[1] - nk.axis[1] * nk.d0 + n[1] * q, pz = nk.c[2] - nk.axis[2] * nk.d0 + n[2] * q;
   const fan = (y, z) => (z <= pz ? z : pz + Math.atan2(z - pz, py - y) * sc * 0.5);
-  const off = sc * 0.022;
+  const lift = (v) => { const t = clamp(F[v] / (sc * 0.07), 0, 1); return sc * (0.008 + 0.014 * t * (2 - t)); }; // (the hems hug the coat)
   for (let t = 0; t < body.icount; t += 3) {
     const a = I[t], b = I[t + 1], c = I[t + 2];
     if (!want.has(vt[a]) || !want.has(vt[b]) || !want.has(vt[c])) continue;
     if (Math.max(F[a], F[b], F[c]) <= 0) continue;
     for (const v of [a, b, c]) {
       if (map[v] < 0) {
-        map[v] = pos.length / 3;
+        map[v] = pos.length / 3; const off = lift(v);
         pos.push(P[v * 3] + N[v * 3] * off, P[v * 3 + 1] + N[v * 3 + 1] * off, P[v * 3 + 2] + N[v * 3 + 2] * off);
         nrm.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]);
         const z = P[v * 3 + 2], y = P[v * 3 + 1], x = P[v * 3];

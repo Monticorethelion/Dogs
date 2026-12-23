@@ -24,7 +24,7 @@
 //   d3.hitMeshes                   array to pass to gfx.pick(p, d3.hitMeshes)
 //   d3.regionAt(intersection)      -> 'head' | 'chin' | 'ears' | 'back' | 'belly' | 'chest' | 'tail' | 'body'
 // Anchors (world space, live): d3.anchor('head'|'mouth'|'nose'|'tail'|'back'|'collar'|'pawL'|'pawR', outVec3) -> outVec3
-//   (also 'belly' 'chin' 'chest' 'pawHL' 'pawHR' 'rump': they ride on the bones, so after a roll 'belly' is on the upturned belly)
+//   ('leash': the back of the collar, where a lead clips on; also 'belly' 'chin' 'chest' 'pawHL' 'pawHR' 'rump': they ride on the bones, so after a roll 'belly' is on the upturned belly)
 //   d3.holdItem(object3D | null)   attach a toy/ball/disc to the mouth
 // Size: d3.height (shoulder height in metres, grows puppy -> adult, seniors stoop a little), d3.length
 // d3.dispose()
@@ -457,7 +457,7 @@ export function createDog3D(dog, opts = {}) {
     const tl = 'tail' + (L.NT - 1); const tr = rest[tl];
     anc('tail', tl, [tr[0] + L.tailDir[0] * L.tLen / L.NT, tr[1] + L.tailDir[1] * L.tLen / L.NT, tr[2] + L.tailDir[2] * L.tLen / L.NT]);
     anc('back', 'spine2', [0, L.yc + L.cRy * 0.98, (L.zC + L.zR) / 2]);
-    { const nk = fitNeck(M), p = nk.at(0, nk.d0, 0.015 * L.withers); anc('collar', nk.boneAt(p, M.boneDefs), p); }
+    { const nk = fitNeck(M), p = nk.at(0, nk.d0, 0.015 * L.withers); anc('collar', nk.boneAt(p, M.boneDefs), p); const q = nk.at(Math.PI, nk.d0, 0.02 * L.withers); anc('leash', nk.boneAt(q, M.boneDefs), q); }
     anc('belly', 'belly', [0, (L.yR + L.yc) / 2 - (L.rRy + L.cRy) / 2 * 0.9, (L.zR + L.zC) / 2 + (L.zC - L.zR) * 0.1]);
     anc('chin', 'jaw', [0, L.chin[1] - L.sR * 0.7, L.chin[2] - L.sR * 0.3]);
     anc('chest', 'spine3', L.chestFront);

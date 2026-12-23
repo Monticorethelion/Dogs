@@ -32,15 +32,8 @@ export function frameAt(w, s) { return w.path.at(s, {}); }
 export const scr = (v) => { const p = gfx.toLogical(v, _scr); return { x: p.x, y: p.y, behind: p.behind }; };
 export function dogHead(w, out = new THREE.Vector3()) { return w.d3.anchor('head', out); }
 export function dogNose(w, out = new THREE.Vector3()) { return w.d3.anchor('nose', out); }
-// where the leash clips on: the collar ring, lifted onto the top of the neck (the contract's collar anchor can sit low on
-// the throat of a small puppy, which hides the clip under the chin and makes the lead seem to end at the back)
-const _cb = new THREE.Vector3();
-export function collarPt(d3, out = new THREE.Vector3()) {
-  d3.anchor('collar', out); d3.anchor('back', _cb);
-  const top = out.y + (_cb.y - out.y) * 0.75;
-  if (top > out.y) out.y = top;
-  return out;
-}
+// where the leash clips on: the back of the collar, on top of the neck
+export function collarPt(d3, out = new THREE.Vector3()) { return d3.anchor('leash', out); }
 export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // Floating words, anchored above a world point (default: the dog's head). Queued so they never overprint.
