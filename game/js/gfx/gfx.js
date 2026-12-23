@@ -23,7 +23,7 @@ const _v = new THREE.Vector3(), _ndc = new THREE.Vector2(), _plane = new THREE.P
 const raycaster = new THREE.Raycaster();
 
 export const gfx = {
-  THREE, renderer: null, canvas: null, view: null, aspect: W / 960, quality: 1, dpr: 1,
+  THREE, renderer: null, canvas: null, view: null, aspect: W / 960, quality: 1, dpr: 1, frame: 0,
   stats: { fps: 60, calls: 0, tris: 0 },
   _ft: [], _qTimer: 0,
 
@@ -80,7 +80,7 @@ export const gfx = {
     // resize (auto quality) BEFORE drawing: setSize clears the canvas, so doing it after render shows a blank frame
     this._autoQuality(dt);
     if (v.update) v.update(dt);
-    const cam = v.camera;
+    const cam = v.camera; this.frame++;
     if (cam.isPerspectiveCamera && Math.abs(cam.aspect - this.aspect) > 1e-4) { cam.aspect = this.aspect; cam.updateProjectionMatrix(); }
     if (v.render) v.render(this.renderer); // a view that draws several little windows itself (foster centre cards)
     else this.renderer.render(v.scene, cam);

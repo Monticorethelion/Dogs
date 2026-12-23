@@ -104,15 +104,32 @@ function ownGeo(g) { const o = g.isInstancedBufferGeometry ? new THREE.Instanced
 const _dp = new THREE.Vector3();
 // (frees what belongs to this dog alone: the arrays it shares with others of its breed stay on the graphics chip)
 function freeOwn(g, fur) { for (const k in g.attributes) if (g.attributes[k] !== fur) g.deleteAttribute(k); g.setIndex(null); g.dispose(); }
+// All dogs of a frame share one triangle allowance: what the rest of the picture leaves free. The smallest give way first.
+const herd = { frame: -1, seen: [], drawn: 0 }, MOST = 110000, _vp = new THREE.Vector4();
+const furCost = (h) => h.n * h.M.furIdx[h.lv].count / 3, skinCost = (h) => h.passes * h.M.idx[h.lv].count / 3;
+function shareOut() {
+  const all = herd.seen, free = Math.max(24000, MOST - Math.max(0, gfx.stats.tris - herd.drawn)); let fit = 1; herd.drawn = 0; herd.seen = [];
+  for (;;) {
+    let skin = 0, fur = 0; for (const h of all) { skin += skinCost(h); fur += furCost(h); }
+    fit = Math.min(1, Math.max(0.1, (free - skin) / Math.max(1, fur))); if (fit > 0.55) break;
+    const least = all.reduce((m, h) => (h.lv < 2 && (!m || h.lv < m.lv || (h.lv === m.lv && h.f < m.f)) ? h : m), null); if (!least) break; least.lv++;
+  }
+  for (const h of all) { h.n = Math.max(2, Math.floor(h.n * fit)); h.got = herd.frame; }
+}
 function detail(body, hair, M, U, D) {
-  const thick = D.fur !== 'short', gb = body.geometry, gh = hair.geometry; let lv = 0;
+  const thick = D.fur !== 'short', gb = body.geometry, gh = hair.geometry, me = { M, f: 0, n: 2, lv: 1, passes: body.castShadow ? 2 : 1, got: -9 }; let lv = 0;
   hair.onBeforeRender = (r, s, cam) => {
     if (!cam.isPerspectiveCamera) return;
-    const d = _dp.setFromMatrixPosition(body.matrixWorld).distanceTo(cam.getWorldPosition(_dp2)), f = M.L.withers * cam.projectionMatrix.elements[5] / Math.max(0.05, d) * 0.5;  // height on screen, 1 = full
-    const q = gfx.quality < 1 ? 0.6 : 1, n = Math.max(2, Math.round((thick ? 10 : 6) * Math.min(1, 0.12 + f * 1.6) * q));
+    if (herd.frame !== gfx.frame) { shareOut(); herd.frame = gfx.frame; }
+    const d = _dp.setFromMatrixPosition(body.matrixWorld).distanceTo(cam.getWorldPosition(_dp2)), part = r.getCurrentViewport(_vp).w / Math.max(1, r.domElement.height); // (part: a small window shows a small dog)
+    const f = M.L.withers * cam.projectionMatrix.elements[5] / Math.max(0.05, d) * 0.5 * Math.min(1, part);                                                             // height on screen, 1 = full
+    const q = gfx.quality < 1 ? 0.6 : 1, known = me.got >= herd.frame - 1, n = known ? me.n : 3, now = known ? me.lv : 2;                                              // (new in the picture: starts light)
     gh.instanceCount = n; U.uLayers.value = n;
+    if (gb.index !== M.idx[now]) { gb.setIndex(M.idx[now]); gh.setIndex(M.furIdx[now]); }                 // (used from the next frame on)
+    if (herd.seen.includes(me)) return;                                                                  // (drawn in a second window: the first one counts)
+    herd.drawn += me.passes * M.idx[now].count / 3 + n * M.furIdx[now].count / 3;
     lv = D.lod ? 1 : f * q > (lv ? 0.24 : 0.20) ? 0 : 1; if (f * q < 0.07) lv = 2;
-    if (gb.index !== M.idx[lv]) { gb.setIndex(M.idx[lv]); gh.setIndex(M.furIdx[lv]); }                    // (used from the next frame on)
+    me.f = f; me.lv = lv; me.n = Math.max(2, Math.round((thick ? 10 : 6) * Math.min(1, 0.12 + f * 1.6) * q)); herd.seen.push(me);
   };
 }
 const _dp2 = new THREE.Vector3();
