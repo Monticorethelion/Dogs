@@ -74,7 +74,8 @@ const parts = {
         for (let i = 0; i < 3; i++) {
           if (i) __press('cand_next'); __go(2, 1.2); const spot = () => { const h = st.head(i); return { x: h.x, y: h.y + 14 }; }, z0 = st.pups[i].z;
           for (let q = 0; q < 6; q++) { const h = spot(); g.debug.tap(h.x, h.y); __go(2, 0.9); } if (st.pups[i].z > 0.15) react++; if (z0 < 0 && st.pups[i].z > 0.15) warm++; // (then a moment to land from the last hop)
-          __go(2, 2.4); const h = spot(); I.onDown(h); let pet = 0; for (let q = 0; q < 24; q++) { I.onMove({ x: h.x + Math.sin(q) * 26, y: h.y + 8 }); __go(1); pet = Math.max(pet, st.pups[i].d3.petting); } I.onUp(h); if (pet > 0.4) stroke++; __go(1, 0.5);
+          // (the last frame is drawn: a touch lands on the dog as it was last drawn, and a dog that begs or sits down has moved)
+          __go(2, 2.4); __go(1); const h = spot(); I.onDown(h); let pet = 0; for (let q = 0; q < 24; q++) { I.onMove({ x: h.x + Math.sin(q) * 26, y: h.y + 8 }); __go(1); pet = Math.max(pet, st.pups[i].d3.petting); } I.onUp(h); if (pet > 0.4) stroke++; __go(1, 0.5);
         }
         out.push([`all three come close when you tap them (${react}/3), the shy one learned to (${warm})`, react === 3 && warm >= 1], [`all three can be stroked (${stroke}/3)`, stroke === 3]);
         __press('cand_prev'); __go(2, 1); __press('cand_choose'); __go(3, 1); out.push(['choosing leads to naming', type() === 'dogname']); __press('dname_type'); __go(3, 1); for (const k of 'OTTO') __press('key_' + k); __go(3, 0.5); __press('name_ok'); __go(3, 1); talk(); __go(2, 0.5);
