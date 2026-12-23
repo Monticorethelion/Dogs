@@ -164,6 +164,12 @@ function floorSamples(M) {
     for (let a = 0; a < 3; a++) out.p[j * 3 + a] = P[i * 3 + a];
     for (let a = 0; a < 4; a++) { out.b[j * 4 + a] = SI[i * 4 + a]; out.w[j * 4 + a] = SW[i * 4 + a]; }
   }
+  // the lowest point of each hanging ear, seen from the joint that carries it
+  if (L.sculpt && !/prick|tipped|fold/.test(L.earType)) out.ears = ['earL1', 'earR1'].map(name => {
+    const b = M.boneDefs.findIndex(d => d.name === name), r = M.rest[name], tip = [0, 0, 0];
+    for (let i = 0; i < P.length / 3; i++) for (let a = 0; a < 4; a++) if (SI[i * 4 + a] === b && SW[i * 4 + a] > 0.5 && P[i * 3 + 1] - r[1] < tip[1]) for (let e = 0; e < 3; e++) tip[e] = P[i * 3 + e] - r[e];
+    return { b, tip };
+  });
   out.res = { all: 0, head: 0, front: 0, rear: 0, zf: 0, zr: 0 };
   return out;
 }
@@ -733,6 +739,11 @@ export function createDog3D(dog, opts = {}) {
         const chin = floorMeasure(F, rig).head + 0.004 * L.withers; // (measured on the skin itself: a chin that sinks in loses the mouth)
         st.chin = clamp(st.chin - (chin / (Math.hypot(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]) + 0.1 * L.withers)) * Math.min(1, dt * 5), -0.6, 0.4);
       } else { st.chin = (st.chin || 0) * Math.exp(-dt * 6); chinTo(); }
+      // with the head on the floor a long ear lies down on it, turned outward from its middle, instead of hanging through
+      if (F.ears) F.ears.forEach((E, k) => {
+        const y = _v.fromArray(E.tip).applyMatrix4(rig.mm[E.b]).y - 0.012 * L.withers, len = Math.hypot(...E.tip);
+        rig.earLay[k] = on > 0.5 ? clamp(rig.earLay[k] - (y / len) * Math.min(1, dt * 6), 0, 1.7) : rig.earLay[k] * Math.exp(-dt * 6);
+      });
     },
 
     // Closed eyes are part of the face, not lids painted on a ball: as the lids close the eyeball sinks under the skin

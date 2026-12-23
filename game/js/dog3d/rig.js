@@ -37,6 +37,7 @@ export class Rig {
     });
     this.hinge0 = X.clone();
     this.ear = ['L', 'R'].map(s => ({ i0: this.B['ear' + s + '0'], i1: this.B['ear' + s + '1'], side: s === 'L' ? 1 : -1 }));
+    this.earLay = [0, 0]; // (how far a long ear is turned out to lie on the floor)
     this.tail = []; for (let i = 0; i < model.L.NT; i++) this.tail.push(this.B['tail' + i]);
     this.eyes = ['L', 'R'].map((s, i) => ({ eye: this.B['eye' + s], up: this.B['lidU' + s], dn: this.B['lidD' + s], mid: this.B['lidM' + s], brow: this.B['brow' + s], e: model.L.eyes[i] }));
     this._qs = this.bones.map(() => new THREE.Quaternion());
@@ -141,7 +142,7 @@ export class Rig {
     // (the muscle over the hip turns half way with a folded thigh and swells, so the haunch is one broad oval)
     if (this.hips) for (const i of [2, 3]) {
       const b = bs[this.hips[i - 2]], k = this.legs[i].fold, e = this.legs[i].rest; b.quaternion.identity().slerp(bs[this.legs[i].idx[0]].quaternion, HIP.r * k);
-      b.position.copy(rp[this.hips[i - 2]]).add(_t.set((i === 2 ? 1 : -1) * HIP.x * k, 0.03 * k + 0.03 * e, 0.03 * (k - e) + 0.03 * e).multiplyScalar(this.L.withers)); b.scale.set(1 + HIP.sx * k, 1 + HIP.sy * k, 1 + 0.3 * k - 0.1 * e);
+      b.position.copy(rp[this.hips[i - 2]]).add(_t.set((i === 2 ? 1 : -1) * HIP.x * k, 0.03 * k + 0.03 * e, 0.03 * (k - e) + 0.03 * e).multiplyScalar(this.L.withers)); b.scale.set(1 + HIP.sx * k, 1 + HIP.sy * k, 1 + 0.3 * k + 0.1 * e);
     }
     this.fk(); // leg bones changed: keep model matrices current (ground contact, anchors)
   }
@@ -189,7 +190,7 @@ export class Rig {
         fold = P.earFold;
       }
       _e.set(rx, 0, rz, 'YXZ'); bs[E.i0].quaternion.setFromEuler(_e);
-      _e.set((hang ? sx * 0.8 : fold), 0, hang ? sz * s * 0.8 : -s * fold * 0.15, 'YXZ'); bs[E.i1].quaternion.setFromEuler(_e);
+      _e.set((hang ? sx * 0.8 : fold), 0, hang ? s * (sz * 0.8 + this.earLay[k]) : -s * fold * 0.15, 'YXZ'); bs[E.i1].quaternion.setFromEuler(_e);
     }
   }
 
@@ -278,7 +279,7 @@ export class Rig {
     const T = _t.set(leg.x, leg.y, leg.z);
     // body frame (yaw/pitch/roll of the parent) for poles and hinge
     const pq = this.modelQuat(parentIdx, _q3);
-    const pole = _p.set(R.side * (R.spread || 0), -0.25 - 0.3 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
+    const pole = _p.set(R.side * (R.spread || 0), -0.25 - 0.7 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
     // paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
     const pawQ = (lower) => {
       _q.setFromAxisAngle(Y, P.yaw).slerp(lower, 1 - (leg.flat ?? 1));

@@ -221,8 +221,8 @@ const POSES = {
     for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.0 : 0.12) * c.h; }
     P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
     P.tailSide = 1.3; P.tailUp -= 0.25;
-    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : c.L.tailTight ? 4.5 : 1.0; P.roll = 0.05; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.03; for (const i of [0, 1]) { P.legs[i].z -= 0.22 * c.lgF; P.legs[i].x += 0.10 * c.h; } }
-    P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt ? (c.L.earType === 'fold' ? 0.5 : c.L.earType === 'prick' ? -0.15 : -0.6) : -0.6; P.quiet = 1;
+    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : c.L.tailTight ? 4.5 : 1.0; P.roll = 0.05; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.12; for (const i of [0, 1]) { P.legs[i].z -= 0.22 * c.lgF; P.legs[i].x += 0.10 * c.h; } }
+    P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt ? (c.L.earType === 'fold' ? 0.5 : c.L.earType === 'prick' ? -0.15 : -0.2) : -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;
   },
@@ -242,7 +242,7 @@ const POSES = {
     const pt0 = P.pitch; P.pitch = ch; // (shoulders ride on the curled chest, not the hips)
     for (const i of [0, 1]) {
       const pd = Math.sin(c.T * TAU * 1.3 + (i ? Math.PI : 0));
-      setLegBody(c, P, i, [i ? 0.02 * c.h : -0.02 * c.h, c.lgF * (0.5 + 0.06 * pd), c.lgF * (0.3 + 0.08 * Math.max(0, pd))], { flat: 0, pt: 1.35 + 0.25 * pd });
+      setLegBody(c, P, i, [i ? 0.02 * c.h : -0.02 * c.h, c.lgF * (0.62 + 0.06 * pd), c.lgF * (0.18 + 0.08 * Math.max(0, pd))], { flat: 0, pt: 1.7 + 0.25 * pd });
     }
     P.pitch = pt0;
     for (const i of [2, 3]) { const l = P.legs[i], r = restLeg(c, i); l.z = r[2] + (L.sculpt ? 0.6 : 0.45) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.7 : 1.3); l.hk = L.sculpt ? 1.25 - th : 1.4; l.pt = L.sculpt ? 0 : 0.1; }
@@ -257,11 +257,11 @@ const POSES = {
     P.roll = Math.PI * 0.84 + 0.04 * Math.sin(T * 0.7); P.py = L.rRy * (L.sculpt ? 0.72 : 0.9) - pr[1]; P.pitch = 0.05; P.bend = L.sculpt ? 0.2 : 0.3; P.arch = L.sculpt ? 0.06 : -0.12;
     for (const i of [0, 1]) {
       const tw = kick(T, i);
-      setLegBody(c, P, i, fromShoulder(c, i, 0.13, -0.62 - 0.12 * tw, 0.15 + 0.1 * tw), { flat: 0, pt: 2.0 - 0.5 * tw });
+      setLegBody(c, P, i, fromShoulder(c, i, 0.15, -0.52 - 0.12 * tw, 0.08 + 0.1 * tw), { flat: 0, pt: 1.4 - 0.4 * tw });
     }
     for (const i of [2, 3]) {
       const s = i === 2 ? 1 : -1, tw = kick(T, i);
-      setLegBody(c, P, i, [s * (0.28 + 0.03 * tw) * h, lgF * (0.22 - 0.12 * tw), lgF * (0.12 + 0.12 * tw)], { flat: 0, pt: 1.0 - 0.3 * tw, hk: 0.3 - 0.15 * tw });
+      setLegBody(c, P, i, [s * (0.3 + 0.03 * tw) * h, lgF * (0.45 - 0.14 * tw), lgF * (0.2 + 0.12 * tw)], { flat: 0, pt: 0.6 - 0.2 * tw, hk: 0.8 - 0.3 * tw });
     }
     // head rolls toward the side the belly faces, so face and belly are seen together (upside-down grin)
     // (a sculpted dog lays its neck out along the floor, however high it carries its head when it stands)
