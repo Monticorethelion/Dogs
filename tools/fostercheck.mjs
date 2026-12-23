@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -142,6 +142,23 @@ const parts = {
     });
     for (const [what, got, want] of r) ok(got === want, `offers: ${what} -> ${got}`);
     await p.done('offers');
+  },
+  async family() { // a family that takes one dog home isn't offered for the next one
+    const p = await open('ready');
+    const r = await p.ev(async () => {
+      const g = __game, s = g.state, { FAMILIES } = await import('./js/data/families.js'), [a, b, c] = s.dogs, now = g.now(), out = [];
+      const ids = FAMILIES.map(f => f.id).filter(id => !s.alumni.some(x => x.family === id)), list = (...n) => n.map(i => ({ family: ids[i], at: now })), name = FAMILIES.find(f => f.id === ids[0]).name;
+      for (const d of [a, b, c]) { Object.assign(d, { status: 'foster', bond: 90, birthAt: now - 10 * 864e5, arrivedAt: now - 5 * 864e5, careScore: 95, readyForHome: true, tricks: { sit: 100 } }); for (const k of ['hunger', 'thirst', 'clean', 'fun']) d.needs[k] = 95; }
+      a.applicants = list(0, 1, 2); b.applicants = list(3, 0, 4); c.applicants = list(5, 6, 7);
+      const see = d => { g.go('foster', { view: 'apply', dogId: d.id }); __go(0.6); return g.ui.buttons.filter(q => /^choose_/.test(q.id)); };
+      see(a).find(q => q.name.startsWith(`Choose ${name},`)).onTap(); __go(0.4); __press('dlg_send_yes'); __go(0.3); out.push(['the first dog goes home with a family both could choose', String(s.alumni.at(-1).family === ids[0]), 'true']);
+      const l = see(b); out.push(['that family is still offered for the second dog', String(l.some(q => q.name.startsWith(`Choose ${name},`))), 'false']);
+      out.push(['different families for the second dog', String(new Set(b.applicants.map(q => q.family)).size) + '/' + l.length, '3/3']);
+      out.push(['the others stay', String(b.applicants[0].family === ids[3] && b.applicants[2].family === ids[4] && c.applicants.map(q => q.family).join() === ids.slice(5, 8).join()), 'true']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `family: ${what} -> ${got}`);
+    await p.done('family');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
