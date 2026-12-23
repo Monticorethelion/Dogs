@@ -544,7 +544,7 @@ export const home = {
     const asleep = a.pose === 'sleep' || (a.noFloorClamp && a.baseT);
     if (asleep) { n.tx = a.x; n.tz = a.z; a.memo.near = n; this.arriveNear(a, true); }
     else a.plan([
-      { type: 'goto', x: tgt.x, z: tgt.z, run: speedMul >= 1 && fetch, speedMul, stop: 0.05, tag: 'near', ignoreFinger: true, noAvoid: true, expression, tailWag: coax ? 0.2 : 1, face: 'camera', until: x => x.cur && x.cur.age > (coax ? 8 : fetch ? 7 : 3),
+      { type: 'goto', x: tgt.x, z: tgt.z, run: speedMul >= 1 && fetch, speedMul, stop: 0.05, tag: 'near', toy: fetch, ignoreFinger: true, noAvoid: true, expression, tailWag: coax ? 0.2 : 1, face: 'camera', until: x => x.cur && x.cur.age > (coax ? 8 : fetch ? 7 : 3),
         onStart: x => { if (!coax) { x.emote('!', 0.9); x.squashImpulse(0.2); } } },
       { type: 'do', tag: 'near', fn: x => self.arriveNear(x) },
     ]);
@@ -557,7 +557,7 @@ export const home = {
     audio.play(n.coax ? 'whine' : 'pant');
     const pose = inPlace ? 'lie' : 'sit';
     const needy = Math.min(a.dog.needs.hunger, a.dog.needs.thirst) < 25;
-    a.hold(pose, { tag: 'near', ignoreFinger: true, expression: n.coax || needy ? 'sad' : 'happy', tailWag: n.coax ? 0.3 : needy ? 0.35 : 1, lookAt: 'camera', face: inPlace ? null : 'camera' });
+    a.hold(pose, { tag: 'near', toy: !!n.onArrive, ignoreFinger: true, expression: n.coax || needy ? 'sad' : 'happy', tailWag: n.coax ? 0.3 : needy ? 0.35 : 1, lookAt: 'camera', face: inPlace ? null : 'camera' });
     if (needy && !n.coax) { a.emote(a.dog.needs.hunger < a.dog.needs.thirst ? 'food' : 'water', 2.2); }
     if (n.onArrive) { const f = n.onArrive; n.onArrive = null; f(a); }
     n.reframe = 0.4; // re-frame once it has sat down
