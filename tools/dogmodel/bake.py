@@ -101,6 +101,17 @@ def _exit(S, o, d, far):
     return o + d * t[i[-1] if len(i) else 0]
 
 
+CURL = dict(pug=6., shiba=4.2, husky=2.5, mutt=1.5, collie=1.5)      # how far each tail is curled in the game (TAIL in sculpt.js), radians
+
+
+def curled(V, R, curl):
+    """the same dog with its tail curled up, so the lighter meshes keep enough rings to bend it smoothly"""
+    y = R['layout']; T, b = np.array(y['tailDir'], float), np.array(y['Tb'], float); T /= np.linalg.norm(T); u = np.cross(T, [1., 0, 0]); u *= np.sign(u[1])
+    k = (np.arange(len(V)) >= R['bv']) & (R['W'][:, [i for i, x in enumerate(R['names']) if x.startswith('tail')]].sum(1) > .01); p = V[k] - b; a = np.maximum(p @ T, 0); th = curl * a / y['tLen']; r = y['tLen'] / curl; low = np.minimum(p @ T, 0); h = p @ u
+    out = V.copy(); out[k] = b + p[:, :1] * [1., 0, 0] + np.outer(r * np.sin(th) + low - h * np.sin(th), T) + np.outer(r * (1 - np.cos(th)) + h * np.cos(th), u)
+    return out
+
+
 def pack(breed, G):
     R0 = G[2]; nV = len(R0['p']); names = R0['names']
     W = sum(g['W'] for g in G) / len(G)
@@ -108,7 +119,7 @@ def pack(breed, G):
     wi = np.round(w * 255).astype(int); wi[:, 0] += 255 - wi.sum(1); o = np.where(wi > 0, o, 0)
     A2, A0 = G[2]['p'], G[0]['p']; face = np.maximum.reduce([R0['M'][k] for k in ('nose', 'gum', 'lip', 'rim', 'tongue')])
     pt = R0['mask'] * (1 + 2 * np.isin(R0['tag'], [TAGS.index(t) for t in ('head', 'cheek', 'muzzle')])); spots = 3 * np.clip(1 - 2.2 * abs(R0['mask'] - .5), 0, 1) * (pt > R0['mask'])
-    L1, L2 = lod.simplify([A2, A0], R0['T'], [5200, 2300], np.maximum(face, spots), pt)
+    L1, L2 = lod.simplify([A2, A0, curled(A2, R0, CURL.get(breed, .8))], R0['T'], [5200, 2300], np.maximum(face, spots), pt)
     arrays = [('index', R0['T'].astype('<u2')), ('index1', L1.astype('<u2')), ('index2', L2.astype('<u2')), ('skinIndex', o.astype('u1')), ('skinWeight', wi.astype('u1')), ('tag', R0['tag'].astype('u1'))]
     lo = min(g['p'].min() for g in G); hi = max(g['p'].max() for g in G); mid, half = (lo + hi) / 2, (hi - lo) / 2
     u8 = lambda a: np.round(np.clip(a, 0, 1) * 255).astype('u1'); i8 = lambda a: np.round(np.clip(a, -1, 1) * 127).astype('i1')
