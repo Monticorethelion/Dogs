@@ -143,7 +143,7 @@ export function fosterTick(state, now, dtH) {
         const from = dog.lastStageSeen;
         f.pendingCards.push({ dogId: dog.id, from, to: st, at: now });
         const label = STAGES.find(s => s.id === st).label.toLowerCase();
-        addMail(state, { at: now, kind: 'growth', dogId: dog.id, from, to: st, title: `${dog.name} grew up!`, from: RESCUE.coordinatorFull,
+        addMail(state, { at: now, kind: 'growth', dogId: dog.id, was: from, to: st, title: `${dog.name} grew up!`, from: RESCUE.coordinatorFull,
           body: `Look at that! ${dog.name} is ${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label} now. Bigger paws, new habits, same wonderful dog. Thank you for helping ${dog.name} grow.` });
       }
       dog.lastStageSeen = st;
