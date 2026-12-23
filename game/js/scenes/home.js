@@ -1041,6 +1041,8 @@ export const home = {
     if (this.pour) { this.pour.update(dt); if (this.pour.done && this.pour.t > this.pour.dur + 0.1) { this.pour.dispose(); this.pour = null; } }
     if (this.treat) { this.treat.update(dt); if (this.treat.done) { this.treat.dispose(); this.treat = null; } }
     if (this.mode === 'brush' && this.ctrl && this.ctrl.done && this.ctrl.finishT > 2.6) this.setMode('room');
+    // the shampoo goes with the first scrub: opening the tub and stopping again costs nothing
+    if (this.mode === 'bath' && this.ctrl && this.ctrl.phase === 'scrub' && this.ctrl.progress > 0 && !this.ctrl.soaped) { this.ctrl.soaped = true; useItem(game.state, 'shampoo'); game.save(); }
     if (this.mode === 'bath' && this.ctrl && this.ctrl.done) this.setMode('room');
     if (this.mode === 'tug' && this.ctrl && this.ctrl.over) { this.ctrl.overT = (this.ctrl.overT || 0) + dt; if (this.ctrl.overT > 3) this.setMode('room'); }
     if (this.trail && !this.trail.live) this.trail.t += dt;
@@ -1432,7 +1434,7 @@ export const home = {
       ['feed', 'Feed', () => { this.menu = this.menu === 'food' ? null : 'food'; }, this.ownedFood().length > 0],
       ['water', 'Water', () => this.doWater(), true],
       ['brush', 'Brush', () => hasItem(st, 'brush') ? this.setMode('brush') : ui.toast('You need a brush. Find one in the Shop!'), hasItem(st, 'brush')],
-      ['bath', 'Bath', () => { if (!hasItem(st, 'shampoo')) return ui.toast('Out of shampoo! Buy some in the Shop.'); if (this.hidingBlock()) return; useItem(st, 'shampoo'); game.save(); this.setMode('bath'); }, hasItem(st, 'shampoo')],
+      ['bath', 'Bath', () => { if (!hasItem(st, 'shampoo')) return ui.toast('Out of shampoo! Buy some in the Shop.'); this.setMode('bath'); }, hasItem(st, 'shampoo')],
       ['play', 'Play', () => { this.menu = this.menu === 'toys' ? null : 'toys'; }, this.ownedToys().length > 0],
       ['cuddle', 'Cuddle', () => this.setMode('closeup'), true],
       ['call', 'Call', () => this.callDogs(), true],
