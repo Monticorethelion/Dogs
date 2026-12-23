@@ -176,6 +176,7 @@ export const training = {
   onDown(p) { onDown(p); },
   onMove(p) { onMove(p); },
   onUp(p) { onUp(p); },
+  onCancel() { S.press = null; if (S.T && S.T.lure) lureUp(S.T.lure); if (S.trail.down) S.trail.end(game.time); },
   get debugState() { return S; },
   debugGeom() { const d = dog(); return d && geom(d, layout()); },
   debugPose(p) { setPose(p); return S.a.motion && S.a.motion.dur; }, // harness: play a pose / motion trick

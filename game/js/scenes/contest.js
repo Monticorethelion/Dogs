@@ -141,6 +141,7 @@ export const contest = {
     for (const c of S.cards) if (p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h) { S.dogId = c.id; audio.play('tap'); audio.play('yip'); return; }
     const r = S.shelfRect; if (r && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) showTrophyCase();
   },
+  onCancel(p) { if (S.mode === 'event' && S.event) S.event.onCancel(p); S.downAt = null; },
   onBack() {
     if (S.mode === 'event') {
       ui.dialog({ title: S.practice ? 'Stop practising?' : 'Leave the contest?', h: 1,

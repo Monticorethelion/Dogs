@@ -201,6 +201,7 @@ export const intro = {
     }
     S.swipeX = null; S.onDog = false; S.petted = false; S.ptr = { ...p, at: S.t, up: true };
   },
+  onCancel() { S.swipeX = null; S.onDog = false; S.petted = false; S.ptr = null; },
   // A tap: happy dogs hop, bark and wag; shy dogs flinch the first times, then warm up to you.
   tapCand(p) {
     const c = S.cands[S.sel], d = c.dog, shy = d.personality.shy > 0.6;

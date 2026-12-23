@@ -1297,6 +1297,16 @@ export const home = {
       if (this.isNear(a) && !pr.pendingPet) { a.hop(90); audio.play('bark'); a.emote('heart', 1.3); }
     }
   },
+  // The system took the finger away: let go gently, nothing is thrown, cast, tapped or called.
+  onCancel(p) {
+    const pr = this.press;
+    if (pr && pr.id === (p.id ?? 1)) {
+      if (pr.kind === 'toy') { if (this.ctrl && this.ctrl.state === 'held') this.ctrl.state = 'hand'; pr.kind = 'dropped'; }
+      else if (pr.kind === 'empty' && !pr.camera && !pr.following) pr.kind = 'dropped';
+      else if (pr.kind === 'dog' && !pr.petting) { pr.actor.d3.pet(null); pr.kind = 'dropped'; }
+    }
+    this.onUp(p);
+  },
   // tap the floor: the selected dog trots over to that spot
   tapFloor(p) {
     const g = gfx.groundPoint(p); if (!g) return;

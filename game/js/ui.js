@@ -461,6 +461,11 @@ export const ui = {
     }
     return false;
   },
+  // The touch was taken away by the system: forget the press, tap nothing. True if the kit was holding it.
+  pointerCancel() {
+    const had = !!this.pressed || this.dialogStack.length > 0;
+    this.pressed = null; this.pressedInside = true; return had;
+  },
 
   // ---- Player prefs: vibration and text size (persisted on the device) ----
   get prefs() { return prefs; },

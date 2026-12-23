@@ -530,6 +530,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       const a = S.aim; a.x1 = p.x; a.y1 = p.y; S.aim = null;
       launch(a.x1 - a.x0, a.y1 - a.y0);
     },
+    onCancel() { S.aim = null; S.preview = null; },
     state: S,
     // 3D: free the stage (contest.js switches the gfx view afterwards)
     dispose() { if (stage) { stage.dispose(); stage = null; } },

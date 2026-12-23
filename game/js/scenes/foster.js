@@ -148,6 +148,7 @@ export const foster = {
     if (!d || d.moved > 12) return;
     for (const r of S.rows) if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) { r.onTap(); return; }
   },
+  onCancel() { S.drag = null; if (S.fw) S.fw.petting = false; if (S.ad) S.ad.petting = false; if (S.arr) S.arr.hold = false; },
 
   openMail(id) {
     const m = st().mail.find(x => x.id === id);

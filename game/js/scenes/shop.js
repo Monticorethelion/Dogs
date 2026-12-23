@@ -136,6 +136,7 @@ export const shop = {
     if (d) { if (!d.moved) this.tapList(p); return; }
     if (this.mode === 'street' && press) { const t = this.streetTarget(p); if (t && t === press.target) this.tapStreet(t, p); }
   },
+  onCancel() { this.drag = null; this.press = null; },
   onBack() {
     if (this.detail) { this.closeDetail(); return true; }
     if (this.mode !== 'street') { this.back(); return true; }

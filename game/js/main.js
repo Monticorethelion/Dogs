@@ -61,7 +61,12 @@ const up = e => {
   game.scene && game.scene.onUp && game.scene.onUp(p);
 };
 canvas.addEventListener('pointerup', up);
-canvas.addEventListener('pointercancel', up);
+// The system took the touch away (an edge swipe, a call): let go without pressing anything.
+canvas.addEventListener('pointercancel', e => {
+  const p = toLogical(e); Object.assign(game.pointer, p, { down: false });
+  if (ui.pointerCancel()) return;
+  game.scene && game.scene.onCancel && game.scene.onCancel(p);
+});
 // Android back button (sent by the native shell) and Escape key
 window.addEventListener('keydown', e => { if (e.key === 'Escape') onBack(); });
 function onBack() {

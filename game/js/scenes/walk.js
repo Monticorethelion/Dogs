@@ -510,6 +510,11 @@ export const walk = {
     if (S.mode === 'map') { S.drawing = false; S.trace = []; if (routeComplete()) { const n = routeSpots(); note(`Route ready! ${n ? n + ' sparkle spot' + (n === 1 ? '' : 's') + ' on the way' : 'Tap "Let\'s go!"'}`); } return; }
     if (S.mode === 'walk' && S.w) walkUp(S.w, p);
   },
+  onCancel(p) {
+    if (S.mode === 'map') { S.drawing = false; S.trace = []; }
+    const f = S.mode === 'walk' && S.w && S.w.ptrs.get(p.id ?? 1);
+    if (f) { f.used = true; walkUp(S.w, p); } // (a used finger lifts without flicking, tugging or leading)
+  },
   onBack() {
     if (S.mode === 'walk') { confirmEnd(); return true; }
     if (S.mode === 'summary') { leaveSummary(); return true; }

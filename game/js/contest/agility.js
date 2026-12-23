@@ -298,6 +298,7 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
       else if (d > 45 && Math.abs(dy) > Math.abs(dx)) { if (S.phase === 'run') steer(dy < 0 ? 'far' : 'near'); }
       else if (d < 34) input('tap');
     },
+    onCancel() { S.down = null; },
     state: S, beats, obs, steer,
   };
 

@@ -406,6 +406,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       }
       judge(g, S.t);
     },
+    onCancel() { S.hold = null; S.stroke = null; },
     state: S, seq, freeCue, freeTricks, stage,
     // EVENT CONTRACT: free the 3D (contest.js switches the view afterwards)
     dispose() { if (stage) { stage.dispose(); stage = null; } },
