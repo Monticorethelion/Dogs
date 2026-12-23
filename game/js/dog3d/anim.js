@@ -20,11 +20,11 @@ export const CH = ['px', 'py', 'pz', 'pitch', 'yaw', 'roll', 'arch', 'bend', 'tw
   'jaw', 'tongue', 'droop', 'lap', 'sniff', 'scapL', 'scapR', 'eyeY', 'eyeP', 'lidUL', 'lidUR', 'lidDL', 'lidDR', 'browL', 'browR', 'browIn',
   'earUp', 'earL', 'earR', 'earFold', 'tailUp', 'tailCurl', 'tailSide', 'wag', 'wagHz', 'quiet', 'breathK', 'lipUp', 'lipW'];
 const ANGLES = { yaw: 1, roll: 1 };
-const LCH = ['x', 'y', 'z', 'flat', 'pt', 'hk', 'elb']; // (elb: elbows drop to the floor instead of pointing back)
+const LCH = ['x', 'y', 'z', 'flat', 'pt', 'hk', 'elb', 'str']; // (elb: elbows drop to the floor instead of pointing back; str: the wrist stays in line with the forearm)
 
 export function newPose() {
   const P = {}; for (const k of CH) P[k] = 0;
-  P.legs = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, flat: 1, pt: 0, hk: 0, elb: 0 }));
+  P.legs = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, flat: 1, pt: 0, hk: 0, elb: 0, str: 0 }));
   return P;
 }
 export function copyPose(a, b) { for (const k of CH) b[k] = a[k]; for (let i = 0; i < 4; i++) for (const k of LCH) b.legs[i][k] = a.legs[i][k]; return b; }
@@ -51,7 +51,7 @@ function neutral(c, P) {
   P.earFold = c.foldBase;
   P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.33);
   P.wag = 0.3; P.wagHz = 2.2; P.breathK = 1;
-  for (let i = 0; i < 4; i++) { const r = restLeg(c, i), l = P.legs[i]; l.x = r[0]; l.y = r[1]; l.z = r[2]; l.flat = 1; l.pt = 0; l.hk = 0; l.elb = 0; }
+  for (let i = 0; i < 4; i++) { const r = restLeg(c, i), l = P.legs[i]; l.x = r[0]; l.y = r[1]; l.z = r[2]; l.flat = 1; l.pt = 0; l.hk = 0; l.elb = 0; l.str = 0; }
 }
 // rotate a rest-space point by the pose's pelvis transform (approximation that ignores spine bends)
 function bodyPt(c, P, p, out = [0, 0, 0]) {
@@ -192,19 +192,25 @@ const POSES = {
       l.z = r[2] + (sc ? 0.55 - 0.08 * c.D.pp : 0.3) * L.hind[0].H[1] + P.pz; l.x = r[0] * (sc ? 1.7 + 0.15 * c.D.pp : 1.25); l.hk = sc ? 1.50 + 0.05 * c.D.pp - th : 1.3; if (sc) l.y = r[1] * 0.8; l.pt = sc ? 0 : 0.1;
     }
   },
+  // on the chest: the back stays level, because the hips rest high on the folded hind legs instead of sinking to the
+  // floor; thigh and shin fold flat against the flank, the foot lies under the knee, the front legs along the floor
   lie(c, P) {
     const L = c.L, pr = c.rest.pelvis;
     const yp = L.rRy * 0.82;
     const C = [0, L.yc, L.zC];
-    const th = L.sculpt ? 0.24 + 0.1 * c.D.pp : clamp(pitchFor(c, C, yp, L.cRy * 1.02), -0.2, 0.5);
+    const th = L.sculpt ? 0.03 : clamp(pitchFor(c, C, yp, L.cRy * 1.02), -0.2, 0.5);
     P.py = yp - pr[1]; P.pitch = th;
-    if (L.sculpt) { P.py += L.cRy * 1.02 - bodyPt(c, P, C)[1]; P.arch = 0.12; } // the chest on the floor, the back level, the hips up on the folded thighs
+    if (L.sculpt) P.py += L.cRy * 1.02 - bodyPt(c, P, C)[1];
     const S = L.front[0].S;
     const sz = zAfter(c, S, th);
-    for (const i of [0, 1]) { const l = P.legs[i]; l.z = sz + c.lgF * (L.sculpt ? 0.90 : 0.95); l.x *= 1.05; l.y = restLeg(c, i)[1] * (L.sculpt ? 0.72 : 0.9); l.pt = L.sculpt ? 0 : 0.15; }
+    for (const i of [0, 1]) {
+      const l = P.legs[i]; l.x *= 1.05; l.z = sz + c.lgF * 0.95;
+      if (L.sculpt) { l.y = restLeg(c, i)[1] * 0.25; l.pt = 0.1; l.str = 1; } else { l.y = restLeg(c, i)[1] * 0.9; l.pt = 0.15; }
+    }
     for (const i of [2, 3]) {
-      const l = P.legs[i], r = restLeg(c, i);
-      l.z = r[2] + (L.sculpt ? 0.6 - 0.06 * c.D.pp : 0.5) * L.hind[0].H[1]; l.x = r[0] * (L.sculpt ? 1.95 + 0.35 * c.D.pp : 1.75); l.hk = L.sculpt ? 1.25 - th : 1.45; l.y = r[1] * (L.sculpt ? 0.8 : 1.1); l.pt = L.sculpt ? 0 : 0.3;
+      const l = P.legs[i], r = restLeg(c, i), H = L.hind[0];
+      if (L.sculpt) { l.z = H.H[2] + 0.11 * c.h + Math.hypot(...H.Hk.map((v, k) => v - H.A[k])); l.x = r[0] * 1.6; l.y = r[1] * 0.75; l.hk = 1.45 - th; } // (the hock right under the hip)
+      else { l.z = r[2] + 0.5 * H.H[1]; l.x = r[0] * 1.75; l.y = r[1] * 1.1; l.hk = 1.45; l.pt = 0.3; }
     }
     P.neckP = -th * 0.4 + 0.08; P.headP = -0.05;
     P.tailUp += th - 0.35; P.tailSide += 0.5;
@@ -213,15 +219,20 @@ const POSES = {
     POSES.lie(c, P);
     P.roll += 0.22; P.px -= 0.02 * c.h;
     P.neckP -= 0.75; P.headP -= 0.25; P.neckY = 0.35; P.headR = 0.25;
-    if (c.L.sculpt) { const dn = 0.12; P.py += 0.03 * c.h; P.pitch -= dn; for (const i of [2, 3]) P.legs[i].hk += dn; P.arch = 0.22; // the chest sinks into the bed, the neck is laid down until the chin rests between the paws, the head level on it
-      const L = c.L, a = bodyPt(c, P, L.N0), vy = L.N1[1] - L.N0[1], vz = L.N1[2] - L.N0[2], r = Math.hypot(vy, vz);
+    if (c.L.sculpt) {
+      // the chest sinks into the bed, the neck is laid down until the chin rests on the floor, the head level on it
+      const L = c.L, dn = 0.06, low = c.L.tailDir[1] < 0.2; P.py += 0.03 * c.h; P.pitch -= dn; P.arch = 0.1; for (const i of [2, 3]) P.legs[i].hk += dn;
+      const a = bodyPt(c, P, L.N0), vy = L.N1[1] - L.N0[1], vz = L.N1[2] - L.N0[2], r = Math.hypot(vy, vz);
       P.neckP = (Math.asin(clamp((L.hR * 0.66 + L.paw * 0.5 + (0.06 + 0.075 * (1 - c.D.pp)) * c.h - a[1]) / r, -0.95, 0.95)) - Math.atan2(vy, vz) - P.pitch + P.arch) / 0.75; // (the bend is shared by two joints, so the neck as a whole turns by three quarters of it)
-      P.neckY = 0.15; P.headR = 0.12;
+      P.headP = -(P.neckP + P.pitch - P.arch) - 0.12; P.roll = 0.03; P.bend = 0.06; P.neckY = 0.05; P.headY = 0.04; P.headR = -0.03;
+      // a front paw on each side of the head, far enough out to clear the cheeks
+      for (const i of [0, 1]) { const l = P.legs[i]; l.x = (i ? -1 : 1) * (L.hR * 0.9 + L.paw) + (i ? 0 : 0.05 * c.h); l.z -= (i ? 0.08 : 0.14) * c.lgF; l.str = 0.6; }
+      P.tailUp = low ? -0.1 : -0.75; P.tailCurl = low ? 0.2 : L.tailTight ? 4.5 : 1.0;
+    } else {
+      for (const i of [2, 3]) P.legs[i].x += 0.12 * c.h;
+      P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h; P.tailUp -= 0.25;
     }
-    for (const i of [2, 3]) { const l = P.legs[i]; l.x += (c.L.sculpt ? 0.0 : 0.12) * c.h; }
-    P.legs[1].x += 0.04 * c.h; P.legs[0].z -= 0.03 * c.h;
-    P.tailSide = 1.3; P.tailUp -= 0.25;
-    if (c.L.sculpt) { P.tailUp = c.L.tailDir[1] < 0.2 ? -0.1 : -0.75; P.tailCurl = c.L.tailDir[1] < 0.2 ? 0.2 : c.L.tailTight ? 4.5 : 1.0; P.roll = 0.05; P.neckY = 0.22; P.headY = 0.12; P.headR = -0.06; P.bend = 0.2; P.headP = -(P.neckP + P.pitch - P.arch) - 0.12; for (const i of [0, 1]) { P.legs[i].z -= 0.1 * c.lgF; P.legs[i].x += 0.10 * c.h; } }
+    P.tailSide = 1.3;
     P.lidUL = P.lidUR = 1; P.earUp = c.L.sculpt ? (c.L.earType === 'fold' ? 0.5 : c.L.earType === 'prick' ? -0.15 : -0.2) : -0.6; P.quiet = 1;
     P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.22);
     P.wag = 0;
@@ -307,6 +318,7 @@ const POSES = {
     const tuck = fl;
     for (const i of [0, 1]) { const l = P.legs[i]; const o = fromShoulder(c, i, -0.06, -0.6, 0.2), w = restLeg(c, i), b = bodyPt(c, P, [w[0] + o[0], w[1] + o[1], w[2] + o[2]]); l.x = lerp(l.x, b[0], tuck); l.y = lerp(l.y, b[1], tuck); l.z = lerp(l.z, b[2], tuck); l.flat *= 1 - tuck; l.pt = lerp(l.pt, 1.3, tuck); }
     for (const i of [2, 3]) { const l = P.legs[i]; const b = bodyPt(c, P, [restLeg(c, i)[0], restLeg(c, i)[1] + c.lgF * 0.55, restLeg(c, i)[2] + c.lgF * 0.2]); l.x = lerp(l.x, b[0], tuck); l.y = lerp(l.y, b[1], tuck); l.z = lerp(l.z, b[2], tuck); l.flat *= 1 - tuck; l.hk = lerp(l.hk, 0.9, tuck); l.pt = lerp(l.pt, 0.6, tuck); }
+    if (L.sculpt) for (const l of P.legs) l.y = Math.max(l.y, 0.09 * c.h * tuck); // (the lower legs are carried over the floor, not through it)
     // head low and level with the body; on its back it turns its head to the side and grins (like the belly-up pose)
     P.neckP = lerp(P.neckP, -0.12, fl); P.headP = lerp(P.headP, -0.12, fl);
     P.neckY = m * -0.4 * back; P.headY = m * -0.3 * back; P.headR = m * (0.6 * back - sn * (cs > 0 ? (sn > 0 ? 0.35 : 0.7) : 0.25));

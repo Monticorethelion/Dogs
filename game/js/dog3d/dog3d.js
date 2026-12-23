@@ -741,7 +741,7 @@ export function createDog3D(dog, opts = {}) {
       } else { st.chin = (st.chin || 0) * Math.exp(-dt * 6); chinTo(); }
       // with the head on the floor a long ear lies down on it, turned outward from its middle, instead of hanging through
       if (F.ears) F.ears.forEach((E, k) => {
-        const y = _v.fromArray(E.tip).applyMatrix4(rig.mm[E.b]).y - 0.012 * L.withers, len = Math.hypot(...E.tip);
+        const tip = _v.fromArray(E.tip).applyMatrix4(rig.mm[E.b]), y = tip.y - Math.max(0.012 * L.withers, rig.overForeleg(k, tip)), len = Math.hypot(...E.tip); // (or on the front leg beside it)
         rig.earLay[k] = on > 0.5 ? clamp(rig.earLay[k] - (y / len) * Math.min(1, dt * 6), 0, 1.7) : rig.earLay[k] * Math.exp(-dt * 6);
       });
     },

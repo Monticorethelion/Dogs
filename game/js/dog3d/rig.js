@@ -131,10 +131,9 @@ export class Rig {
     this.fk();
     // (sculpted dogs: a folded hind leg carries its thigh out beside the flank, the round haunch of a sitting dog)
     if (this.L.sculpt) for (const i of [2, 3]) {
-      const aw = this.pp * (1 - (P.quiet || 0));          // (a puppy lying awake: the round belly would hide a low knee)
       const l = P.legs[i], b = this.legs[i].idx[0], f = clamp01(((l.hk || 0) + Math.max(0, P.pitch) - 0.6) / 0.8), k = f * f * (3 - 2 * f) * clamp01(Math.cos(P.roll) * 2 - 1) * clamp01(l.flat ?? 1), h = this.L.withers, e = k * Math.min(0.55, 1 - clamp01(P.pitch / 0.6)); // (e: lying, not sitting)
-      bs[b].position.copy(rp[b]).add(_t.set((i === 2 ? 1 : -1) * (0.035 * k + (0.05 + 0.02 * aw) * e) * h, (0.03 * k + 0.02 * e - 0.02 * (k - e) * this.pp) * h, 0.05 * k * h)); bs[b].scale.set(1 + 0.15 * k + 0.1 * e, 1, 1 + 1.0 * k - 0.1 * e);
-      this.legs[i].fold = k; this.legs[i].rest = e; this.legs[i].spread = 0.35 * (1 + aw) * e + 0.5 * (k - e) * this.pp; this.legs[i].low = 2.4 * (k - e) * this.pp; // (at rest the knees fall outward)
+      bs[b].position.copy(rp[b]).add(_t.set((i === 2 ? 1 : -1) * (0.035 * k + 0.015 * e) * h, (0.03 * k + 0.02 * e - 0.02 * (k - e) * this.pp) * h, 0.05 * k * h)); bs[b].scale.set(1 + 0.15 * k, 1, 1 + 1.0 * k + 0.2 * e);
+      this.legs[i].fold = k; this.legs[i].rest = e; this.legs[i].spread = 0.5 * (k - e) * this.pp; this.legs[i].low = 2.4 * (k - e) * this.pp; // (at rest the knees fall outward)
       const shin = bs[this.legs[i].idx[1]]; shin.matrixAutoUpdate = false; shin.unscale = bs[b].scale;
       this.mm[b].multiplyMatrices(this.mm[this.parent[b]], _m.compose(bs[b].position, bs[b].quaternion, bs[b].scale));
     }
@@ -142,7 +141,7 @@ export class Rig {
     // (the muscle over the hip turns half way with a folded thigh and swells, so the haunch is one broad oval)
     if (this.hips) for (const i of [2, 3]) {
       const b = bs[this.hips[i - 2]], k = this.legs[i].fold, e = this.legs[i].rest; b.quaternion.identity().slerp(bs[this.legs[i].idx[0]].quaternion, HIP.r * k);
-      b.position.copy(rp[this.hips[i - 2]]).add(_t.set((i === 2 ? 1 : -1) * HIP.x * k, 0.03 * k + 0.03 * e, 0.03 * (k - e) + 0.03 * e).multiplyScalar(this.L.withers)); b.scale.set(1 + HIP.sx * k, 1 + HIP.sy * k, 1 + 0.3 * k + 0.1 * e);
+      b.position.copy(rp[this.hips[i - 2]]).add(_t.set((i === 2 ? 1 : -1) * (HIP.x * k - 0.03 * e), 0.03 * k, 0.03 * k + 0.04 * e).multiplyScalar(this.L.withers)); b.scale.set(1 + HIP.sx * k - 0.3 * e, 1 + HIP.sy * k, 1 + 0.3 * k + 0.4 * e);
     }
     this.fk(); // leg bones changed: keep model matrices current (ground contact, anchors)
   }
@@ -238,6 +237,13 @@ export class Rig {
     const t = R.turn || (R.turn = R.idx.map(Q)); for (let k = 0; k < t.length; k++) t[k].copy(R.turnNow[k]);
   } }
 
+  // how high the top of front leg i is right under a point (0 when the point is not over it)
+  overForeleg(i, p) {
+    const n = this.legs[i].idx, a = this.modelPos(n[1], _a), b = this.modelPos(n[n.length - 1], _b), R = this.L.paw * 1.1;
+    const dx = b.x - a.x, dz = b.z - a.z, t = clamp01(((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)), d = Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
+    return d < R * 1.6 ? (a.y + (b.y - a.y) * t + R) * smooth((1.6 - d / R) / 0.6) : 0;
+  }
+
   // the two long bones of a leg from A toward goal, the middle joint on the pole's side
   reach(R, A, goal, pole, pq) {
     const l1 = R.l[0], l2 = R.l[1];
@@ -280,7 +286,7 @@ export class Rig {
     const T = _t.set(leg.x, leg.y, leg.z);
     // body frame (yaw/pitch/roll of the parent) for poles and hinge
     const pq = this.modelQuat(parentIdx, _q3);
-    const pole = _p.set(R.side * (R.spread || 0), -0.25 - 0.5 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
+    const pole = _p.set(R.side * (R.spread || 0), -0.25 + 0.4 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
     // paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
     const pawQ = (lower) => {
       _q.setFromAxisAngle(Y, P.yaw).slerp(lower, 1 - (leg.flat ?? 1));
@@ -298,7 +304,7 @@ export class Rig {
     let S = this.reach(R, A, goal, pole, pq), qw = null;
     if (wrist) for (let n = 0; n < 4; n++) {
       if (Math.cos(P.roll) > 0.8) pole.x += 5 * R.side * Math.max(0, 0.075 - S.K.y / this.L.withers); // (an elbow that meets the floor slides outward along it, it does not go through)
-      qw = (qw || Q()).copy(S.q2).slerp(pawQ(S.q2), 0.5 * smooth((S.q2.angleTo(_q) - 0.3) / 0.7));
+      qw = (qw || Q()).copy(S.q2).slerp(pawQ(S.q2), 0.5 * (1 - (leg.str || 0)) * smooth((S.q2.angleTo(_q) - 0.3) / 0.7));
       goal = _d.copy(T).sub(_c.copy(R.P[3]).sub(R.P[2]).applyQuaternion(qw));
       S = this.reach(R, A, goal, pole, pq);
     }

@@ -2,7 +2,7 @@
 // sunk into the floor, hidden inside the body, or pinched thin where a leg bends too far for the skin around it.
 // Usage: node tools/posecheck.mjs [--root path/to/repo] [--of 1/3] [--breeds husky,lab] [--poses sleep,lie] [--ages 2.5,30] [--all 1]
 //   --root measures another checkout with the same checks; --of splits the breeds so parts can run side by side.
-// Numbers: sunk = share of the part below the floor (depth in dog heights); hidden = share of the paw inside the body; pinched = how
+// Numbers: clip = share of a front leg inside the head and muzzle, for dogs lying or asleep; sunk = share of the part below the floor (depth in dog heights); hidden = share of the paw inside the body; pinched = how
 // thick the leg is at a joint against its thickness when standing (1 = the same); wide = hindquarters against the chest.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -63,15 +63,19 @@ for (const breed of breeds) for (const months of ages) {
       };
       const rest = Object.fromEntries(Object.entries(rings).map(([k, r]) => [k, thin(r.map(i => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]))]));
       const balls = [['ribs', [0, L.yc, L.zC], [L.cRx, L.cRy, L.cRz * 1.2]], ['belly', [0, (L.yR + L.yc) / 2, (L.zR + L.zC) / 2], [(L.rRx + L.cRx) / 2, (L.rRy + L.cRy) / 2 * 0.95, (L.zC - L.zR) * 0.5]], ['pelvis', [0, L.yR, L.zR], [L.rRx, L.rRy, L.rRz]], ['head', rig.rest.head, [L.hR * 0.8, L.hR * 0.8, L.hR * 0.8]]].map(([b, c, r]) => ({ b: byName[b], c, r }));
+      // the head and muzzle as balls, sized from the skin that follows the head bone: the leg beside it may touch, not enter
+      const hv = [...Array(nv).keys()].filter(i => names[main[i]] === 'head' || names[main[i]] === 'jaw'), hz = hv.map(i => P[i * 3 + 2]), z0 = Math.min(...hz), z1 = Math.max(...hz), headBalls = [];
+      for (let e = 0; e < 5; e++) { const a = z0 + (z1 - z0) * e / 5, b = z0 + (z1 - z0) * (e + 1) / 5, l = hv.filter(i => P[i * 3 + 2] >= a && P[i * 3 + 2] <= b); if (l.length < 8) continue; const q = (k, f) => { const x = l.map(i => P[i * 3 + k]).sort((m, n) => m - n); return x[Math.floor((x.length - 1) * f)]; }; const y0 = q(1, 0.05), y1 = q(1, 0.95); headBalls.push({ b: byName.head, c: [0, (y0 + y1) / 2, (a + b) / 2], r: [q(0, 0.95) * 0.9, (y1 - y0) / 2 * 0.9, (b - a) * 0.8] }); }
       const inv = new THREE.Matrix4(), speed = pose === 'walk' ? 0.32 : pose === 'run' ? 1.7 : 0;
       d.setAction(speed ? 'stand' : pose, { loop: true }); d.setSpeed(speed * Math.sqrt(9.8 * d.height * 0.8));
       let t = 0;
       for (const at of POSES[pose]) {
         while (t < at) { d.update(1 / 60, now + t * 1000); t += 1 / 60; }
-        const row = { breed, months, pose, at, sunk: {}, hidden: {}, pinch: {} };
+        const row = { breed, months, pose, at, sunk: {}, hidden: {}, pinch: {}, clip: {} };
         for (const [g, list] of Object.entries(verts)) {
           let below = 0, low = 0; const pts = list.map(i => { skin(i, v); if (v.y < -0.006 * h) below++; low = Math.min(low, v.y); return [v.x, v.y, v.z]; });
           row.sunk[g] = [below / list.length, -low / h];
+          if (/^(fore|paw[LR]$)/.test(g) && (pose === 'sleep' || pose === 'lie')) { const seen = new Set(); for (const b of headBalls) { inv.copy(rig.mm[b.b]).invert(); const r = R[b.b]; pts.forEach((p, j) => { q.set(...p).applyMatrix4(inv); if (((q.x + r[0] - b.c[0]) / b.r[0]) ** 2 + ((q.y + r[1] - b.c[1]) / b.r[1]) ** 2 + ((q.z + r[2] - b.c[2]) / b.r[2]) ** 2 < 1) seen.add(j); }); } row.clip[g] = seen.size / list.length; }
           if (g.startsWith('paw')) { let inside = 0; const seen = pts.map(() => 0); for (const b of balls) { inv.copy(rig.mm[b.b]).invert(); pts.forEach((p, j) => { if (seen[j]) return; q.set(...p).applyMatrix4(inv); const r = R[b.b]; if (((q.x + r[0] - b.c[0]) / b.r[0]) ** 2 + ((q.y + r[1] - b.c[1]) / b.r[1]) ** 2 + ((q.z + r[2] - b.c[2]) / b.r[2]) ** 2 < 0.95) { seen[j] = 1; inside++; } }); } row.hidden[g] = inside / list.length; }
         }
         for (const [k, r] of Object.entries(rings)) row.pinch[k] = thin(r.map(i => { skin(i, v); return [v.x, v.y, v.z]; })) / rest[k];
@@ -88,8 +92,9 @@ for (const breed of breeds) for (const months of ages) {
     const pct = x => Math.round(x * 100) + '%';
     for (const [g, [share, deep]] of Object.entries(r.sunk)) if (g === 'head' ? share > 0.04 || deep > 0.03 : g.startsWith('paw') ? share > 0.3 && deep > 0.02 || deep > 0.05 : share > 0.12 && deep > 0.05) note('sunk', g.replace(/[LR]$/, ''), deep, `${g} ${pct(share)} under the floor, ${deep.toFixed(3)} deep`);
     for (const [g, share] of Object.entries(r.hidden)) if (share > 0.35) note('hidden', g.replace(/[LR]$/, ''), share, `${g} ${pct(share)} inside the body`);
+    for (const [g, share] of Object.entries(r.clip)) if (share > 0.05) note('clip', g.replace(/[LR]$/, ''), share, `${g} ${pct(share)} inside the head`);
     for (const [g, k2] of Object.entries(r.pinch)) if (k2 < 0.6) note('pinched', g.replace(/[LR]$/, ''), 1 - k2, `${g} pinched to ${pct(k2)}`);
-    if (['lie', 'sleep', 'sit'].includes(r.pose) && r.wide > 1.75) note('wide', 'hindquarters', r.wide, `hindquarters ${r.wide.toFixed(2)} times the chest`);
+    if (['lie', 'sleep', 'sit'].includes(r.pose) && r.wide > 1.6) note('wide', 'hindquarters', r.wide, `hindquarters ${r.wide.toFixed(2)} times the chest`);
     if (f.length) bad++; if (args.all && f.length) console.log(breed, months, r.pose, r.at, f.join('; '));
   }
 }
