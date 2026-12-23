@@ -135,7 +135,7 @@ function splitLines(ctx, str, maxWidth) {
   return out;
 }
 // Height wrapText would use, without drawing.
-function measureWrap(ctx, str, maxWidth, size = 20, lineH = 1.3, weight = 700) {
+export function measureWrap(ctx, str, maxWidth, size = 20, lineH = 1.3, weight = 700) {
   ctx.font = font(size, weight); let n = 0;
   for (const para of String(str ?? '').split('\n')) {
     let line = ''; n++;

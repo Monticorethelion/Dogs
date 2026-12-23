@@ -229,14 +229,12 @@ export function openSettings() {
 }
 
 function confirmReplayIntro() {
-  const st = game.state;
   ui.dialog({
     title: 'Replay the intro?', icon: 'play', dismissable: true, w: 470,
     body: 'Meet Mari at the rescue again and see how fostering works. Your dogs, coins and progress stay just as they are.',
     buttons: [{ id: 'replay_no', label: 'Not now' }, { id: 'replay_yes', label: 'Replay', icon: 'play',
       onTap: () => {
         ui.dialogStack.length = 0; // close the settings dialog underneath too
-        if (st) { st.flags ??= {}; st.flags.introReplay = true; st.flags.introSeen = true; game.save(); }
         game.go('intro', { replay: true });
       } }],
   });
