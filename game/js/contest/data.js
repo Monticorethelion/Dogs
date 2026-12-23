@@ -8,7 +8,7 @@ export const CONTESTS = {
   disc: {
     id: 'disc', name: 'Disc Dash', venue: 'Windmill Hill Meadow', icon: 'disc',
     tagline: 'Fling it far, catch it high!',
-    color: '#8fcbe8', dark: '#3f7fa6',
+    color: '#8fcbe8', dark: '#2f6c91',
     classes: ['Dandelion Cup', 'Breeze Cup', 'Kite Cup', 'Gale Cup', 'Skyline Crown'],
     judge: { name: 'Judge Juniper Hale', look: { skin: '#f1c9a5', hair: '#b5532e', shirt: '#4f8fc0', hat: 'visor' } },
     announcer: { name: 'Sunny Okafor', look: { skin: '#8a5a3c', hair: '#2a1d17', shirt: '#f2c14e', hat: 'cap' } },
@@ -18,7 +18,7 @@ export const CONTESTS = {
   obedience: {
     id: 'obedience', name: 'Manners Showcase', venue: 'Lantern Hall', icon: 'ribbon',
     tagline: 'Poise, polish and good manners.',
-    color: '#c7b6e8', dark: '#7a62a8',
+    color: '#c7b6e8', dark: '#6a529a',
     classes: ['Polite Pups', 'Good Manners', 'Bright Stars', 'Grand Showcase', 'Golden Leash'],
     judge: { name: 'Judge Bartholomew Finch', look: { skin: '#f3d2b3', hair: '#d9d4cc', shirt: '#5a3d31', hat: 'bowtie' } },
     announcer: { name: 'Hazel Pennyworth', look: { skin: '#e6b48f', hair: '#6b3e26', shirt: '#c7b6e8', hat: 'bun' } },
@@ -28,11 +28,11 @@ export const CONTESTS = {
   agility: {
     id: 'agility', name: 'Clover Dash Agility', venue: 'Cloverbrook Arena', icon: 'hurdle',
     tagline: 'Jumps, tunnels, weaves and a wobbly seesaw.',
-    color: '#9cc5a1', dark: '#4d8a5a',
+    color: '#9cc5a1', dark: '#3b7448',
     classes: ['Paw Steps', 'Quick Trot', 'Fleet Feet', 'Thunder Paws', "Champions' Circuit"],
     judge: { name: 'Coach Rosa Wren', look: { skin: '#c98e68', hair: '#1e1a1a', shirt: '#ef8a6a', hat: 'cap' } },
     announcer: { name: 'Dex Calloway', look: { skin: '#f0c7a0', hair: '#e2b155', shirt: '#9cc5a1', hat: 'headset' } },
-    rules: 'Your dog runs the course. Tap on the beat for jumps, weaves and the seesaw; swipe right for tunnels. Misses cost faults (+5 s).',
+    rules: 'Your dog runs the course. Tap on the beat for jumps, weaves and the seesaw; swipe right for tunnels, and up or down where the course forks. Misses cost faults (+5 s).',
     unit: 's', higherIsBetter: false,
   },
 };

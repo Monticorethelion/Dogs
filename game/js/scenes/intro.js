@@ -1,9 +1,10 @@
 // Scene: intro. New-game welcome at Hazelbrook Rescue: Mari (the foster coordinator) explains fostering,
 // asks the player's name, offers 3 foster candidates, and the player names their first foster.
 // The place, Mari and the dogs are 3D (intro3d/reception3d.js); this file owns the story, words, taps and buttons.
-// Skippable at any time (Skip / back button): defaults are filled in and flags.introDone is set.
+// Skippable at any time (Skip): defaults are filled in and flags.introDone is set. Back goes to the page before.
+// Replayed from Settings (enter({ replay: true })): only Mari's welcome is told again, and nothing is written to the save.
 import { game } from '../game.js';
-import { ui, PAL, text, wrapText, panel, roundRect, icon, font } from '../ui.js';
+import { ui, PAL, text, wrapText, measureWrap, panel, roundRect, icon, font } from '../ui.js';
 import { W, H, MAX_DOGS_AT_HOME } from '../config.js';
 import { ageLabel, stageOf } from '../state.js';
 import { BREEDS } from '../data/breeds.js';
@@ -26,7 +27,7 @@ const cardTop = () => H - 344, nameTop = () => Math.max(320, H - 620); // where 
 
 function steps() {
   const pn = () => S.playerName || 'friend';
-  return [
+  const pages = [
     { type: 'talk', text: `Oh, hello! You must be our new volunteer foster. Welcome to ${RESCUE.name}! I'm Mari, I look after all our dogs.`, wave: true },
     { type: 'talk', text: 'Fostering means a dog comes to live with you for a while. You feed them, play, teach a trick or two, and help them learn to trust people again.' },
     { type: 'talk', text: 'When your foster is happy, settled and ready, families will ask to meet them. You get to choose the perfect forever home.' },
@@ -38,10 +39,11 @@ function steps() {
     { type: 'dogname' },
     { type: 'talk', text: () => `${S.dogName} is going to love it with you, ${pn()}. I'll pop letters in your mailbox. Come and see me in the Foster centre any time!`, wave: true, dog: true },
   ];
+  return S.replay ? pages.slice(0, 4) : pages; // a replay stops before the questions: they would change the save
 }
 
-function makeCandidates() {
-  const st = game.state, now = game.now();
+function makeCandidates(replay) {
+  const st = replay ? JSON.parse(JSON.stringify(game.state)) : game.state, now = game.now(); // (a replay only borrows a copy)
   // seeded once and kept in the save, so reloading mid-intro shows the same three dogs
   ensureFoster(st);
   const saved = st.foster.introCands;
@@ -61,13 +63,14 @@ function makeCandidates() {
     out.push(o);
   }
   st.foster.introCands = out;
-  try { game.save(); } catch (e) { }
+  if (!replay) try { game.save(); } catch (e) { }
   return out.map(seed => ({ seed, dog: dogFromSeed(seed, now), trust: 0 }));
 }
 
 function finish(skipped = false) {
   if (S.finished) return;
   S.finished = true;
+  if (S.replay) return game.go('home');
   const st = game.state, now = game.now();
   ensureFoster(st);
   st.playerName = (S.playerName || st.playerName || 'Friend').trim();
@@ -87,10 +90,11 @@ function finish(skipped = false) {
 }
 
 export const intro = {
-  enter() {
-    S = { step: 0, stepT: 0, t: 0, playerName: game.state.playerName || '', cands: makeCandidates(), sel: 0, dogName: '', typing: false,
+  enter(params = {}) {
+    const replay = !!(params.replay && game.state.flags && game.state.flags.introDone);
+    S = { replay, step: 0, stepT: 0, t: 0, playerName: game.state.playerName || '', cands: makeCandidates(replay), sel: 0, dogName: '', typing: false,
       fx: new Particles(), swipeX: null, finished: false, nameSugg: [], cardT: 0, thumbs: [] };
-    S.steps = steps(); S.cover = 1;
+    S.steps = steps(); S.cover = 1; ui.announce(this.textOf(this.cur));
     stage = createReception({ now: () => game.now(), dogs: S.cands.map(c => c.dog) }); gfx.use(stage); this.direct(0);
     this._key = e => this.onKey(e);
     window.addEventListener('keydown', this._key);
@@ -101,13 +105,18 @@ export const intro = {
   get cur() { return S.steps[S.step]; },
 
   next() {
+    if (this.cur.type === 'name' && !S.replay && S.playerName) { game.state.playerName = S.playerName.trim(); game.save(); } // (kept if the intro is interrupted)
     S.step++; S.stepT = 0;
     if (S.step >= S.steps.length) return finish();
     const st = this.cur;
     if (st.type === 'dogname') { const d = S.cands[S.sel].dog; S.dogName = d.name; S.nameSugg = nameSuggestions(d.sex, [d.name], 4); S.typing = false; }
     if (st.type === 'name') S.typing = true;
+    if (st.type === 'talk') ui.announce(this.textOf(st));
+    else if (st.type === 'pick') this.announceCand('Who will you foster? ');
+    else ui.announce(st.type === 'name' ? 'What should Mari call you?' : 'A name for your foster');
     sfx('pop');
   },
+  announceCand(lead = '') { const c = S.cands[S.sel]; ui.announce(`${lead}${c.dog.name}, ${BREEDS[c.dog.breed]?.name || 'dog'}, ${stageOf(c.dog, game.now()).label}. ${c.seed.backstory || ''}`); },
   textOf(st) { return typeof st.text === 'function' ? st.text() : st.text; },
 
   update(dt) {
@@ -201,6 +210,7 @@ export const intro = {
     }
     S.swipeX = null; S.onDog = false; S.petted = false; S.ptr = { ...p, at: S.t, up: true };
   },
+  onCancel() { S.swipeX = null; S.onDog = false; S.petted = false; S.ptr = null; },
   // A tap: happy dogs hop, bark and wag; shy dogs flinch the first times, then warm up to you.
   tapCand(p) {
     const c = S.cands[S.sel], d = c.dog, shy = d.personality.shy > 0.6;
@@ -229,11 +239,19 @@ export const intro = {
     S.fx.burst(p.x, p.y - 10, 2, 'heart', { size: 18, speed: 120 });
     if (Math.random() < 0.25) sfx('heart', { vol: 0.5 });
   },
-  onBack() { finish(true); return true; },
+  // One page back. From the first page: the title, or home when the welcome is only being replayed.
+  onBack() {
+    if (this.cur && this.cur.type === 'dogname' && S.typing) { this.stopTyping(); return true; }
+    if (S.step === 0) { game.go(S.replay ? 'home' : 'title'); return true; }
+    S.step--; S.stepT = this.cur.type === 'pick' ? PICK_INTRO : 0; S.typing = this.cur.type === 'name';
+    sfx('pop'); return true;
+  },
+  // Dog-name keyboard -> back to the suggestions, with a name in the tag again.
+  stopTyping() { S.typing = false; if (!S.dogName.trim()) S.dogName = S.cands[S.sel].dog.name; sfx('pop'); },
   select(i) {
     if (S.stepT < PICK_INTRO) S.stepT = PICK_INTRO; // (choosing ends the opening glide)
     if (i === S.sel) return;
-    S.sel = i; S.cardT = 0; S.react = null;
+    S.sel = i; S.cardT = 0; S.react = null; this.announceCand();
     sfx(S.cands[i].dog.kind === 'puppy' ? 'yip' : 'bark');
   },
 
@@ -246,6 +264,7 @@ export const intro = {
     else if (st.type === 'pick') this.drawPick(ctx);
     else if (st.type === 'dogname') this.drawDogName(ctx);
     if (st.type !== 'talk') S.fx.draw(ctx);
+    if (S.step > 0) ui.button(ctx, { id: 'intro_back', x: 16, y: 18, w: 52, h: 44, icon: 'back', style: 'ghost', onTap: () => this.onBack() });
     ui.button(ctx, { id: 'intro_skip', x: W - 104, y: 18, w: 88, h: 44, label: 'Skip', style: 'ghost', size: 18, onTap: () => finish(true) });
     // a soft cream veil covers the change between the desk and the kennels
     const a = ease(S.cover);
@@ -259,12 +278,13 @@ export const intro = {
     if (st.dog && S.stepT > 0.5 && !S.burst) { S.burst = true; const h = stage.head(S.sel); S.fx.burst(h.x, h.y, 10, 'heart', { size: 22 }); }
     // speech bubble
     const bx = 24, by = this.bubbleY(st), bw = W - 48;
-    const bh = Math.min(st.dog ? 204 : 230, H - by - 28);
+    const bh = Math.min(Math.max(st.dog ? 204 : 230, 84 + measureWrap(ctx, txt, bw - 56, 24, 1.38)), H - by - 14); // (longer lines get a taller bubble: the dots keep their own row)
     panel(ctx, bx, by, bw, bh, { fill: PAL.white, r: 26 });
     ctx.fillStyle = PAL.white; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(W / 2 - 20, by + 2); ctx.lineTo(W / 2, by - 26); ctx.lineTo(W / 2 + 20, by + 2); ctx.fill();
     ctx.beginPath(); ctx.moveTo(W / 2 - 20, by); ctx.lineTo(W / 2, by - 26); ctx.lineTo(W / 2 + 20, by); ctx.stroke();
     ctx.fillStyle = PAL.white; ctx.fillRect(W / 2 - 18, by + 1, 36, 5);
+    ui._frame.push({ id: 'talk_next', x: bx, y: by, w: bw, h: bh, label: 'Continue', sound: false, onTap: () => this.onTapTalk() });
     chip(ctx, 'Mari', bx + 22, by - 14, { color: PAL.butter, size: 17, h: 30, ic: 'heart' });
     wrapText(ctx, txt.slice(0, shown), bx + 28, by + 32, bw - 56, { size: 24, lineH: 1.38 });
     // progress dots + continue hint
@@ -272,14 +292,14 @@ export const intro = {
     const ti = S.steps.slice(0, S.step + 1).filter(s => s.type === 'talk').length - 1;
     for (let i = 0; i < talks; i++) { ctx.fillStyle = i <= ti ? PAL.coral : 'rgba(90,61,49,0.2)'; ctx.beginPath(); ctx.arc(bx + 32 + i * 18, by + bh - 26, 5, 0, 7); ctx.fill(); }
     if (!talking) {
-      const bob = Math.sin(S.t * 5) * 4;
+      const bob = ui.reduceMotion ? 0 : Math.sin(S.t * 5) * 4;
       text(ctx, 'Tap to continue', bx + bw - 30, by + bh - 26 + bob * 0.3, { size: 17, color: PAL.terracotta, align: 'right' });
       icon(ctx, 'paw', bx + bw - 18, by + bh - 26 + bob, 18, PAL.coral);
     }
   },
 
   drawKeyboard(ctx, y0, field) {
-    const kw = 42, kh = 54, gap = 5;
+    const kw = 45, kh = 56, gap = 3;
     KEYS.forEach((row, r) => {
       const rw = row.length * (kw + gap) - gap + (r === 2 ? kw * 1.6 + gap : 0);
       let x = (W - rw) / 2;
@@ -296,20 +316,20 @@ export const intro = {
     panel(ctx, 50, y, W - 100, 70, { fill: PAL.white, r: 20 });
     const caret = Math.floor(S.t * 2) % 2 === 0;
     if (value) text(ctx, value + (caret ? '|' : ' '), W / 2, y + 37, { size: 34, color: PAL.ink });
-    else text(ctx, placeholder + (caret ? '|' : ''), W / 2, y + 37, { size: 26, color: 'rgba(90,61,49,0.4)' });
+    else text(ctx, placeholder + (caret ? '|' : ''), W / 2, y + 37, { size: 26, color: 'rgba(90,61,49,0.75)' });
   },
 
-  drawNameEntry(ctx, prompt, field, sugg) {
+  drawNameEntry(ctx, prompt, field, sugg, { placeholder = 'Type your name', done = "That's me!" } = {}) {
     const top = nameTop();
     panel(ctx, 24, top, W - 48, H - top - 24, { fill: PAL.cream, r: 26 });
     text(ctx, prompt, W / 2, top + 40, { size: 26, color: PAL.terracotta });
-    this.drawNameField(ctx, top + 72, S[field], 'Type your name');
+    this.drawNameField(ctx, top + 72, S[field], placeholder);
     let x = 40; const cy = top + 162;
     text(ctx, 'or pick one:', W / 2, cy - 4, { size: 16, color: PAL.cocoa });
     const bw = (W - 80 - 3 * 10) / 4;
     sugg.forEach((nm, i) => ui.button(ctx, { id: 'pname_' + nm, x: 40 + i * (bw + 10), y: cy + 12, w: bw, h: 48, label: nm, style: 'secondary', color: S[field] === nm ? PAL.butter : PAL.mint, size: 20, onTap: () => { S[field] = nm; sfx('pop'); } }));
     const ky = this.drawKeyboard(ctx, cy + 84, field);
-    ui.button(ctx, { id: 'name_ok', x: W / 2 - 120, y: Math.min(ky + 18, H - 110), w: 240, h: 68, label: "That's me!", disabled: !S[field].trim(), onTap: () => this.confirmName() });
+    ui.button(ctx, { id: 'name_ok', x: W / 2 - 120, y: Math.min(ky + 18, H - 110), w: 240, h: 68, label: done, disabled: !S[field].trim(), onTap: () => this.confirmName() });
   },
 
   drawPick(ctx) {
@@ -370,7 +390,7 @@ export const intro = {
 
   drawDogName(ctx) {
     const t = S.t, d = S.cands[S.sel].dog;
-    if (S.typing) return this.drawNameEntry(ctx, 'A new name for your foster', 'dogName', S.nameSugg);
+    if (S.typing) return this.drawNameEntry(ctx, 'A new name for your foster', 'dogName', S.nameSugg, { placeholder: 'Type a name', done: "That's the one!" });
     text(ctx, 'A name for your foster', W / 2, 96, { size: 32, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
     const top = this.nameCardY(), showTip = H >= 1060, burst = () => { const h = stage.head(S.sel); return [h.x, h.y]; };
     panel(ctx, 14, top, W - 28, 350, { fill: PAL.cream, r: 28 });

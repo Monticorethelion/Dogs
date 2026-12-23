@@ -3,7 +3,7 @@ import { stageOf, clamp } from '../state.js';
 import { MS_PER_DOG_MONTH } from '../config.js';
 import { BREEDS, defaultCoat } from '../data/breeds.js';
 import { ITEMS } from '../data/items.js';
-import { PAL, roundRect, text, font } from '../ui.js';
+import { ui, PAL, roundRect, text, font } from '../ui.js';
 import {
   CONTESTS, CONTEST_TYPES, RIVAL_TIERS, PROMOTE_PODIUMS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION,
   PLACE_COLORS, PLACE_DARK,
@@ -209,7 +209,7 @@ export function settleContest(state, dog, type, cls, result, field, now) {
     const a = entrants[i], b = entrants[i + 1];
     if (Math.abs(a.result.score - b.result.score) < 0.05) {
       a.tie = b.tie = true;
-      a.tieNote = (a.result.tb ?? 0) !== (b.result.tb ?? 0) ? `tie-break: ${a.result.tbLabel || 'judges'} (${a.result.tb} v ${b.result.tb})` : "tie-break: judges' call";
+      a.tieNote = (a.result.tb ?? 0) !== (b.result.tb ?? 0) ? `tie: ${(a.result.tbLabel || 'judges').replace(/^(more|longer) /, '')} ${a.result.tb} v ${b.result.tb}` : "tie: judges' call";
     }
   }
   const place = entrants.findIndex(e => e.you) + 1;
@@ -274,6 +274,7 @@ export function ordinal(n) { return n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20)
 export class Particles {
   constructor() { this.list = []; }
   confetti(x, y, n = 80, spread = 1) {
+    if (ui.reduceMotion) return;
     const cols = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose, PAL.lilac, '#ffffff'];
     for (let i = 0; i < n; i++) {
       const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2 * spread, v = 250 + Math.random() * 420;

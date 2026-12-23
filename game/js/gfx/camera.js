@@ -12,6 +12,7 @@
 // Pointer helper: rig.gesture handles 1- and 2-finger input if you forward onDown/onMove/onUp with p.id:
 //   rig.gesture.down(p) / move(p) / up(p) -> returns true while it is consuming a camera gesture.
 import { THREE } from './gfx.js';
+import { ui } from '../ui.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -49,6 +50,7 @@ export function createCameraRig(o = {}) {
       if (f.yaw !== undefined) goal.yaw = f.yaw; if (f.pitch !== undefined) goal.pitch = f.pitch; if (f.dist !== undefined) goal.dist = f.dist;
       if (f.target) goal.target.set(f.target[0] ?? f.target.x, f.target[1] ?? f.target.y, f.target[2] ?? f.target.z);
       limit();
+      if (ui.reduceMotion && seconds > 0) { rig.snap(); return; } // cut instead of gliding
       tween = seconds > 0 ? { from, k: 0, dur: seconds } : null;
     },
     setLimits(l) { Object.assign(lim, l); limit(); },

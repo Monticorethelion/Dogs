@@ -3,6 +3,7 @@ package com.monti.doggame;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
@@ -11,6 +12,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.window.OnBackInvokedDispatcher;
 
 import androidx.webkit.WebViewAssetLoader;
 
@@ -41,6 +43,9 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        // Android 13+ can deliver back through this callback, and from target SDK 36 it is the only way (onBackPressed
+        // below stays for everything older). Only one of the two is ever called for a press.
+        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         hideSystemUi();
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
     }
@@ -67,8 +72,13 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        // Let the game handle back; the game navigates to Home. From the title/home screen, leave the app.
-        web.evaluateJavascript("(function(){var g=window.__game;if(!g)return 'exit';if(g.sceneName==='home'||g.sceneName==='title')return 'exit';window.doggameBack();return 'ok';})()",
+        goBack();
+    }
+
+    private void goBack() {
+        // Ask the game first: it closes a sheet or dialog, steps back a page or goes Home, and answers false
+        // when there is nothing left to go back from. Only then leave the app.
+        web.evaluateJavascript("(function(){return window.doggameBack&&window.doggameBack()?'ok':'exit';})()",
                 v -> { if (v != null && v.contains("exit")) finish(); });
     }
 }
