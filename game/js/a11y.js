@@ -90,7 +90,7 @@ export function initA11y(canvas) {
     for (const [id, el] of els) if (!seen.has(id)) { el.remove(); els.delete(id); }
     // whoever moves by keyboard or screen reader never loses their place when the page changes
     if (focused && (back || !els.has(focused))) {
-      const all = [...box.querySelectorAll('button')], el = els.get(back) || all.find(e => !/^nav_|(^|_)(end|leave|back)$/.test(e._id)) || all.find(e => !/_(end|leave)$/.test(e._id)); // (the first thing to do here, never a way out)
+      const all = [...box.querySelectorAll('button')], el = els.get(back) || all.find(e => !/^nav_|(^|_)(end|leave|back|wallet)$/.test(e._id)) || all.find(e => !/_(end|leave)$|(^|_)wallet$/.test(e._id)); // (the first thing to do here, never a way out or the coins)
       if (el) el.focus();
     }
     const d = game.state && activeDog(game.state), n = d && d.needs;
