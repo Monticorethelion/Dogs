@@ -1,6 +1,6 @@
 // Shop checks on a stepped clock: the street's taps, every page and tab, buying, wearing, placing, swapping and selling by their
 // real buttons, and the item card of every item. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/shopcheck.mjs [--part flow|cards|leak|deal] [--of 1/2]   (--of splits the item cards, so parts can run side by side)
+// Usage: node tools/shopcheck.mjs [--part flow|cards|leak|deal|keys] [--of 1/2]   (--of splits the item cards, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -117,6 +117,24 @@ const parts = {
     });
     for (const [what, got, want] of r) ok(got === want, `deal: ${what} -> ${got}`);
     await p.done('deal');
+  },
+  async keys() { // by keyboard: Tab goes to every item of a list, also the ones further down, and shows where you are
+    const p = await open(), { ev } = p;
+    for (const [what, go, want] of [
+      ['Burrow & Bloom', () => __game.go('shop', { shop: 'home' }), async () => (await import('./js/shop/economy.js')).shopItems('home').map(id => 'item_' + id)],
+      ['the bag', async () => { const { ITEMS } = await import('./js/data/items.js'); Object.keys(ITEMS).slice(0, 24).forEach(id => { __game.state.inventory[id] = 2; }); __game.go('shop', { mode: 'bag' }); }, () => Object.keys(__game.state.inventory).filter(id => __game.state.inventory[id] > 0).map(id => 'item_' + id)],
+      ['Mags\' "Sell finds"', async () => { const { ITEMS } = await import('./js/data/items.js'); Object.keys(ITEMS).filter(id => ITEMS[id].kind === 'found').forEach(id => { __game.state.inventory[id] = 2; }); __game.go('shop', { mode: 'sell', tab: 'found' }); }, () => __found.map(id => 'sell_one_' + id)],
+    ]) {
+      await ev(async () => { const { ITEMS } = await import('./js/data/items.js'); window.__found = Object.keys(ITEMS).filter(id => ITEMS[id].kind === 'found'); document.activeElement.blur(); });
+      await ev(go); await ev(() => __ready()); await p.page.waitForTimeout(400); const list = await ev(want), seen = new Set(), hidden = [];
+      for (let i = 0; i < list.length + 25; i++) {
+        await p.page.keyboard.press('Tab'); await ev(() => __go(0, 0.1)); await p.page.waitForTimeout(270);
+        const at = await ev(() => { const id = (document.activeElement || {})._id, z = id && __game.ui.zones.find(z => z.id === id), a = __game.scene.listArea(); return { id, out: !!z && !!a && (z.y + z.h / 2 < a.y0 || z.y + z.h / 2 > a.y1) }; });
+        if (seen.has(at.id)) break; if (at.id) seen.add(at.id); if (at.out && list.includes(at.id)) hidden.push(at.id);
+      }
+      const miss = list.filter(id => !seen.has(id)); ok(!miss.length, `keys: Tab reaches all ${list.length} of ${what}${miss.length ? ', not ' + miss.join(' ') : ''}`); ok(!hidden.length, `keys: ${what} scrolls along with the focus ${hidden.join(' ')}`);
+    }
+    await p.done('keys');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
