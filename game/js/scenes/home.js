@@ -28,7 +28,7 @@ import { gfx, THREE } from '../gfx/gfx.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { ACTIONS } from '../dog3d/dog3d.js';
 import { buildRoom } from '../room3d/room.js';
-import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, nearestFree, standSpot, bodyPush, furniture, onStage } from '../room3d/layout.js';
+import { ROOM, randomSpot, legacyToFloor, pushOut, freeSpot, nearestFree, standSpot, bodyPush, noseOut, furniture, onStage } from '../room3d/layout.js';
 import { Actor3D, solidSkip } from '../room3d/actor3d.js';
 import { poopMesh, animatePoop, glowSprite, ringMesh, gloomMesh } from '../room3d/props.js';
 import { disposeTree, canvasTex } from '../room3d/kit.js';
@@ -1175,6 +1175,9 @@ export const home = {
           const against = -(p.x * Math.sin(a.heading) + p.z * Math.cos(a.heading)) / d; // running into something slows it down
           if (a.moving && against > 0.2) a.speed *= 1 - Math.min(0.8, against * d * 14);
         }
+        // the muzzle reaches past the body and turns with the head: keep it out too (a walking dog only moves aside, so it is never held back)
+        a.anchor('nose', _v); const n = noseOut(_v.x, _v.z, a.len, solidSkip(a)), s = Math.sin(a.heading), c = Math.cos(a.heading), ahead = a.moving ? n.x * s + n.z * c : 0, ease = Math.min(1, dt * 8);
+        a.x += (n.x - ahead * s) * ease; a.z += (n.z - ahead * c) * ease;
       }
       if (pinned(a)) continue;
       if (this.mode === 'bath') { const T = ROOM.tub, dx = a.x - T.x, dz = a.z - T.z, d = Math.hypot(dx, dz), need = 0.55 + a.rad; if (d < need) { a.x = T.x + dx / (d || 1) * need; a.z = T.z + dz / (d || 1) * need; } }
