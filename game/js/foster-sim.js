@@ -49,7 +49,7 @@ function trackAbsence(state, now, dtH) {
     for (const d of state.dogs) {
       const snap = f.needSnap[d.id]; if (!snap) continue;
       const below = k => { const r = DECAY_PER_HOUR[k]; if (!(r > 0)) return 0; return Math.max(0, Math.min(dtH, dtH - Math.max(0, ((snap[k] ?? 80) - 15) / r))); };
-      const row = { id: d.id, name: d.name, hungry: below('hunger'), thirsty: below('thirst'), dirty: d.needs.clean < 25, bored: d.needs.fun < 20,
+      const row = { id: d.id, name: d.name, hungry: below('hunger'), thirsty: below('thirst'), dirty: d.needs.clean < 25, noFood: d.needs.hunger < 25, noWater: d.needs.thirst < 25, bored: d.needs.fun < 20,
         bondLost: Math.max(0, Math.round((snap.bond ?? d.bond) - d.bond)) };
       if (row.hungry >= 2 || row.thirsty >= 2 || row.bondLost >= 2) rows.push(row);
     }
@@ -64,6 +64,8 @@ export function missedLine(r) {
   const parts = [];
   if (r.hungry >= 2) parts.push(`${span(r.hungry)} hungry`);
   if (r.thirsty >= 2) parts.push(`${span(r.thirsty)} thirsty`);
+  if (!r.hungry || r.hungry < 2) { if (r.noFood) parts.push('hungry'); }
+  if (!r.thirsty || r.thirsty < 2) { if (r.noWater) parts.push('thirsty'); }
   if (!parts.length && r.dirty) parts.push('muddy and itchy');
   if (!parts.length) parts.push('lonely');
   return parts.join(', ');
@@ -112,10 +114,10 @@ function maybeShowMissed(state) {
       const ty = py + ph + 14 + rows.length * 46 + 6;
       panel(ctx, px, ty, pw, 168, { fill: '#eef7ef', r: 16, shadow: false });
       ctx.save(); ctx.beginPath(); roundRect(ctx, px, ty, pw, 168, 16); ctx.clip();
-      drawCoordinator(ctx, px + 56, ty + 196, 0.4, t, { talking: Math.sin(t * 0.8) > 0.2 });
+      drawCoordinator(ctx, px + 52, ty + 196, 0.4, t, { talking: Math.sin(t * 0.8) > 0.2 });
       ctx.restore();
-      text(ctx, 'Mari says:', px + 110, ty + 22, { size: 16, align: 'left', color: '#3f8f5f' });
-      tips.forEach((tp, i) => wrapText(ctx, `${i + 1}. ${tp}`, px + 110, ty + 40 + i * 42, pw - 124, { size: 14, lineH: 1.2, color: PAL.ink, weight: 700 }));
+      text(ctx, 'Mari says:', px + 124, ty + 22, { size: 16, align: 'left', color: '#3f8f5f' });
+      tips.forEach((tp, i) => wrapText(ctx, `${i + 1}. ${tp}`, px + 124, ty + 40 + i * 42, pw - 136, { size: 14, lineH: 1.2, color: PAL.ink, weight: 700 }));
     },
     buttons: [
       { id: 'missed_later', label: 'Later', style: 'secondary' },

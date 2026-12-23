@@ -268,7 +268,7 @@ function endEvent(w, e) {
 // drag, hold or tap to explore (free roam); let go and, after a short breather, you're walked back to the route and on.
 const ROAM_GRACE = 2.5;  // s after reaching where you tapped (or dragged you on to) before the route takes over again
 export const CHOICE_T = 9; // s a choice waits (park, bench, market, friend chat, which way) before it carries on for you
-const choiceT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return (typeof c === 'function' ? c(w, e) : c) || CHOICE_T; }; // a moment can ask for less (a follow-up offer)
+const choiceT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return ((typeof c === 'function' ? c(w, e) : c) || CHOICE_T) * (ui.assist ? 4 : 1); }; // a moment can ask for less (a follow-up offer)
 function autoWalk(w, dt) {
   const e = w.active;
   if (w.leadByPlayer && !w.leadTo) { w.leadByPlayer = false; w.roamEnd = w.t; } // got where you tapped
@@ -314,6 +314,7 @@ export function choiceOpen(e) {
 }
 function choiceTimeout(w, e, dt) {
   if (!choiceOpen(e)) { e.chT = 0; return; }
+  if (!e.chT) ui.announce({ friend: 'A dog to meet! Play, or wave bye?', park: 'The park! Off-leash, or keep walking?', bench: 'A bench. Rest, or keep walking?', fork: 'Which way?', gift: 'The market! Visit after the walk?' }[e.type]);
   e.chT = (e.chT || 0) + dt; // one steady clock: a finger on the screen doesn't freeze it
   if (e.chT < choiceT(e, w)) return;
   e.timedOut = true;
@@ -982,7 +983,7 @@ function camera(w, dt) {
     }
     w.momentRef = ref;
   } else w.momentRef = null;
-  if (w.shake > 0) { T.x += (Math.random() - 0.5) * w.shake * 0.08; T.z += (Math.random() - 0.5) * w.shake * 0.08; }
+  if (w.shake > 0 && !ui.reduceMotion) { T.x += (Math.random() - 0.5) * w.shake * 0.08; T.z += (Math.random() - 0.5) * w.shake * 0.08; }
   // clearance: swing to the nearest clear viewpoint (only a little while the player is steering the camera)
   cc.gather(T);
   const pk = cc.pick(T, yaw, pitch, dist, { spread: recent || searched ? 0 : 1.3, avoid: w.opos, prev: w.camPick ?? null });
@@ -2031,7 +2032,7 @@ function drawHud(ctx, w) {
   icon(ctx, 'house', x1 + 2, y - 18, 16);
   text(ctx, `${fmtDist(Math.round(prog * w.routeM / 10) * 10)} of ${fmtDist(w.routeM)}`, x0, y + 30, { size: 16, align: 'left', color: PAL.cocoa });
   const n = curNeeds(w), mx = W - 210;
-  for (const [i, [ic, v, col]] of [['bolt', n.energy, PAL.butter], ['heart', n.fun, PAL.rose]].entries()) {
+  for (const [i, [ic, v, col]] of [['bolt', n.energy, PAL.butter], ['ball', n.fun, PAL.rose]].entries()) {
     const yy = y + 22, xx = mx + i * 96;
     icon(ctx, ic, xx, yy + 8, 18);
     ctx.fillStyle = 'rgba(90,61,49,0.18)'; roundRect(ctx, xx + 12, yy + 3, 64, 11, 5); ctx.fill();
@@ -2039,7 +2040,7 @@ function drawHud(ctx, w) {
     ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, xx + 12, yy + 3, 64, 11, 5); ctx.stroke();
   }
   const cy = 136, inFlight = w.trophies.filter(tr => !tr.hit).reduce((a, tr) => a + tr.n, 0);
-  [['sparkle', w.res.finds.length - inFlight, PAL.lilac], ['heart', w.res.friends.length, PAL.coral]].forEach(([ic, v, c], i) => {
+  [['sparkle', w.res.finds.length - inFlight, PAL.lilac], ['dog', w.res.friends.length, undefined]].forEach(([ic, v, c], i) => {
     const cx = CHIP_X() + i * 72, sc = i === 0 ? 1 + w.chipBump * 0.35 : 1;
     ctx.save(); ctx.translate(cx + 31, cy); ctx.scale(sc, sc); ctx.translate(-cx - 31, -cy);
     panel(ctx, cx, cy - 18, 62, 36, { fill: i === 0 && w.chipBump > 0 ? PAL.butter : 'rgba(255,255,255,0.9)', r: 18, shadow: false });
@@ -2047,7 +2048,7 @@ function drawHud(ctx, w) {
     ctx.restore();
   });
   ui.button(ctx, { id: 'walk_end', x: 22, y: 26, w: 60, h: 60, icon: 'back', style: 'secondary', onTap: () => w.hooks.confirmEnd() });
-  ui.button(ctx, { id: 'walk_cam', x: 20, y: 120, w: 112, h: 40, label: CAMS[w.camMode].name, icon: 'camera', size: 16, style: 'secondary', onTap: () => camCycle(w) });
+  ui.button(ctx, { id: 'walk_cam', x: 20, y: 120, w: 112, h: 40, label: CAMS[w.camMode].name, name: `Change the camera, now ${CAMS[w.camMode].name}`, icon: 'camera', size: 16, style: 'secondary', onTap: () => camCycle(w) });
   if (w.banner) {
     const a = Math.min(1, w.banner.t * 4, (3 - w.banner.t) * 2);
     ctx.save(); ctx.globalAlpha = a; ctx.font = font(26); const bw = ctx.measureText(w.banner.text).width + 60, by = 196 - (1 - Math.min(1, w.banner.t * 4)) * 20;

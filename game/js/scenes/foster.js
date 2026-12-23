@@ -2,7 +2,7 @@
 // families applying (match %), farewell ceremony, "adopt myself" celebration, letters with photos.
 // Open sub-views directly with game.go('foster', { view: 'dog'|'apply'|'letter', dogId, mailId, tab }).
 import { game } from '../game.js';
-import { ui, PAL, text, wrapText, panel, roundRect, icon, font } from '../ui.js';
+import { ui, PAL, text, wrapText, measureWrap, panel, roundRect, icon, font, tpx } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H, MAX_DOGS_AT_HOME, MS_PER_DOG_MONTH, STAGES } from '../config.js';
 import { ageLabel, stageOf, moodOf } from '../state.js';
@@ -49,9 +49,16 @@ function bar(ctx, x, y, w, h, p, color) {
 function bg(ctx, top = '#fde6cc', bottom = '#f6d5b2') {
   const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, top); g.addColorStop(1, bottom);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(239,138,106,0.08)';
-  for (let y = 20; y < H; y += 56) for (let x = (Math.floor(y / 56) % 2) * 28 + 14; x < W; x += 56) icon(ctx, 'paw', x, y, 16, 'rgba(200,100,74,0.10)');
+  // the paw wallpaper is painted once and reused (it is hundreds of shapes)
+  const k = ctx.canvas.width / W || 1, w = Math.round(W * k), h = Math.round(H * k);
+  if (!paws || paws.width !== w || paws.height !== h) {
+    paws = document.createElement('canvas'); paws.width = w; paws.height = h;
+    const c = paws.getContext('2d'); c.scale(k, k);
+    for (let y = 20; y < H; y += 56) for (let x = (Math.floor(y / 56) % 2) * 28 + 14; x < W; x += 56) icon(c, 'paw', x, y, 16, 'rgba(200,100,74,0.10)');
+  }
+  ctx.drawImage(paws, 0, 0, W, H);
 }
+let paws = null;
 // shoulder height at an age, so every photo in an album is taken from the same distance
 function shoulderAt(dog, at) { return params3(dog, at, 1).sc * 0.58; }
 function backBtn(ctx, onTap) { ui.button(ctx, { id: 'f_back', x: 18, y: 18, w: 64, h: 56, icon: 'back', style: 'secondary', onTap }); }
@@ -111,14 +118,18 @@ export const foster = {
     return v;
   },
   endStage() { if (!S?.stage) return; S.stage.v.dispose(); S.stage = null; gfx.use(S.st); },
-  setView(v, extra = {}) { this.endStage(); Object.assign(S, extra); S.view = v; S.viewT = 0; ui.resetButtons(); this.busy = v === 'farewell' || v === 'adopt'; },
+  leaveApply() { this.setView(S.applyFrom === 'dog' ? 'dog' : 'hub'); }, // back to where the families were opened from
+  setView(v, extra = {}) { if (v === 'apply' && S.view !== 'apply') S.applyFrom = S.view; this.endStage(); Object.assign(S, extra); S.view = v; S.viewT = 0; ui.resetButtons(); this.busy = v === 'farewell' || v === 'adopt'; },
   onBack() {
     if (!S) return false;
     if (S.view === 'farewell' || S.view === 'adopt') {
+      // the goodbye is never lost to a stray back: first the cuddle, then the way home can be skipped to its last page
+      if (S.view === 'farewell' && S.fw && S.fw.phase === 'cuddle') { ui.toast(`First say goodbye to ${S.result.dog.name}`, { icon: 'heart' }); return true; }
+      if (S.view === 'farewell' && S.fw && S.fw.phase === 'walk') { S.fw.phase = 'thanks'; S.fw.phaseT = 0; this.endStage(); ui.resetButtons(); return true; }
       if (S.view === 'adopt' && S.ad && !S.result.dog.accessory) { S.result.dog.accessory = 'collar_red'; game.save(); }
       this.setView('hub', { tab: S.view === 'adopt' ? 'dogs' : 'alumni' }); return true;
     }
-    if (S.view === 'apply') { this.setView('dog'); return true; }
+    if (S.view === 'apply') { this.leaveApply(); return true; }
     if (S.view === 'arrive') { this.setView('dog'); return true; }
     if (S.view !== 'hub') { this.setView('hub'); return true; }
     return false;
@@ -138,7 +149,7 @@ export const foster = {
     if (S.view === 'adopt' && S.ad) this.adMove(p);
     if (S.view === 'letter') { S.scroll.letter = Math.max(0, Math.min(S.letterMax || 0, (S.scroll.letter || 0) - (p.y - S.drag.y))); }
     const dy = p.y - S.drag.y; S.drag.y = p.y; S.drag.moved += Math.abs(dy);
-    if (S.view === 'hub' && (S.tab === 'mail' || S.tab === 'alumni')) S.scroll[S.tab] = Math.max(0, S.scroll[S.tab] - dy);
+    if (S.view === 'hub' && S.tab !== 'dogs') S.scroll[S.tab] = Math.max(0, (S.scroll[S.tab] || 0) - dy);
   },
   onUp(p) {
     const d = S.drag; S.drag = null;
@@ -148,13 +159,14 @@ export const foster = {
     if (!d || d.moved > 12) return;
     for (const r of S.rows) if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) { r.onTap(); return; }
   },
+  onCancel() { S.drag = null; if (S.fw) S.fw.petting = false; if (S.ad) S.ad.petting = false; if (S.arr) S.arr.hold = false; },
 
   openMail(id) {
     const m = st().mail.find(x => x.id === id);
     if (!m) return;
     if (!m.read) { m.read = true; game.save(); }
     S.scroll.letter = 0;
-    this.setView('letter', { mailId: id });
+    this.setView('letter', { mailId: id }); ui.announce(`${m.title}. ${m.body}`);
     sfx('pop');
   },
 
@@ -191,14 +203,14 @@ export const foster = {
   },
   showTitles() {
     const s = st().fosterStars;
-    ui.dialog({ title: 'Foster reputation', w: 480, h: 640, buttons: [{ id: 'titles_ok', label: 'Lovely' }],
+    ui.dialog({ title: 'Foster reputation', w: 480, h: 690, buttons: [{ id: 'titles_ok', label: 'Lovely' }],
       draw(ctx, x, y, w) {
         TITLES.forEach((t, i) => {
-          const yy = y + 80 + i * 76, got = s >= t.min;
-          panel(ctx, x + 20, yy, w - 40, 64, { fill: got ? PAL.butter : '#efe4d8', r: 16, shadow: false });
-          icon(ctx, 'star', x + 50, yy + 32, 30, got ? PAL.coral : '#cbbfb3');
-          text(ctx, t.title, x + 76, yy + 20, { size: 20, align: 'left', color: got ? PAL.ink : '#8d7d72' });
-          text(ctx, `${t.min}+ stars · ${UNLOCKS[i]}`, x + 76, yy + 45, { size: 13, align: 'left', color: PAL.cocoa, maxWidth: w - 120, weight: 700 });
+          const yy = y + 80 + i * 84, got = s >= t.min;
+          panel(ctx, x + 20, yy, w - 40, 76, { fill: got ? PAL.butter : '#efe4d8', r: 16, shadow: false });
+          icon(ctx, 'star', x + 50, yy + 38, 30, got ? PAL.coral : '#cbbfb3');
+          text(ctx, t.title, x + 76, yy + 20, { size: 20, align: 'left', color: got ? PAL.ink : '#6d5a4e' });
+          text(ctx, `${t.min}+ stars · ${UNLOCKS[i]}`, x + 76, yy + 51, { size: 13, align: 'left', color: PAL.cocoa, maxWidth: w - 112, weight: 700 });
         });
       } });
   },
@@ -224,15 +236,15 @@ export const foster = {
     // reputation card
     const y = 92;
     panel(ctx, 18, y, W - 36, 74, { fill: PAL.cream, r: 20 });
-    const pulse = 1 + Math.sin(S.t * 3) * 0.05;
+    const pulse = ui.reduceMotion ? 1 : 1 + Math.sin(S.t * 3) * 0.05;
     ctx.save(); ctx.translate(58, y + 37); ctx.scale(pulse, pulse); icon(ctx, 'star', 0, 0, 52, PAL.butter); ctx.restore();
     text(ctx, String(s.fosterStars), 58, y + 39, { size: 17, color: PAL.cocoa });
-    text(ctx, lv.title, 96, y + 24, { size: 21, align: 'left' });
-    bar(ctx, 96, y + 42, W - 260, 14, lv.progress, PAL.coral);
-    text(ctx, lv.next != null ? `${lv.next - s.fosterStars} ★ to ${lv.nextTitle}` : 'Highest honour!', 96, y + 66, { size: 12, align: 'left', color: PAL.cocoa, weight: 700 });
+    text(ctx, lv.title, 96, y + 20, { size: 21, align: 'left', maxWidth: W - 300 });
+    bar(ctx, 96, y + 34, W - 260, 12, lv.progress, PAL.coral);
+    text(ctx, lv.next != null ? `${lv.next - s.fosterStars} ★ to ${lv.nextTitle}` : 'Highest honour!', 96, y + 58, { size: 12, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: W - 250 });
     const nAdopted = s.dogs.filter(d => d.status === 'adopted').length, nHomed = s.alumni.length;
-    text(ctx, `${nHomed} homed · ${nAdopted} adopted`, W - 34, y + 24, { size: 13, align: 'right', color: PAL.cocoa, weight: 700 });
-    ui.button(ctx, { id: 'f_titles', x: W - 140, y: y + 36, w: 108, h: 30, label: 'Titles', size: 15, style: 'secondary', color: PAL.butter, onTap: () => this.showTitles() });
+    text(ctx, `${nHomed} homed · ${nAdopted} adopted`, W - 34, y + 20, { size: 13, align: 'right', color: PAL.cocoa, weight: 700 });
+    ui.button(ctx, { id: 'f_titles', x: W - 140, y: y + 30, w: 108, h: 38, label: 'Titles', size: 16, style: 'secondary', color: PAL.butter, onTap: () => this.showTitles() });
   },
 
   drawTabs(ctx) {
@@ -240,10 +252,10 @@ export const foster = {
     const badge = { offers: s.foster.offers.length, mail: unreadCount(s), dogs: s.dogs.filter(d => d.readyForHome).length };
     TABS.forEach((tb, i) => {
       const sel = S.tab === tb.id, x = 18 + i * tw;
-      ui.button(ctx, { id: 'tab_' + tb.id, x: x + 3, y, w: tw - 6, h: 42, label: tb.label, size: 17, style: sel ? 'primary' : 'secondary', color: sel ? PAL.coral : PAL.cream,
+      ui.button(ctx, { on: sel, name: badge[tb.id] ? `${tb.label}, ${badge[tb.id]} waiting` : undefined, id: 'tab_' + tb.id, x: x + 3, y, w: tw - 6, h: 42, label: tb.label, size: 17, style: sel ? 'primary' : 'secondary', color: sel ? PAL.coral : PAL.cream,
         onTap: () => { S.tab = tb.id; S.viewT = 0; sfx('tap'); } });
       const n = badge[tb.id];
-      if (n) { ctx.fillStyle = tb.id === 'dogs' ? PAL.sage : PAL.terracotta; ctx.beginPath(); ctx.arc(x + tw - 10, y + 2, 12, 0, 7); ctx.fill(); ctx.strokeStyle = PAL.white; ctx.lineWidth = 2.5; ctx.stroke();
+      if (n) { ctx.fillStyle = tb.id === 'dogs' ? PAL.good : PAL.badge; ctx.beginPath(); ctx.arc(x + tw - 10, y + 2, 12, 0, 7); ctx.fill(); ctx.strokeStyle = PAL.white; ctx.lineWidth = 2.5; ctx.stroke();
         text(ctx, String(n), x + tw - 10, y + 3, { size: 14, color: PAL.white }); }
     });
   },
@@ -259,6 +271,7 @@ export const foster = {
     else if (S.tab === 'mail') this.drawMailTab(ctx, bottom);
     else this.drawAlumniTab(ctx, bottom);
     ctx.restore();
+    S.rows.forEach((r, i) => { if (r.name) ui.zone('row_' + i, r.x, r.y, r.w, r.h, r.name, r.onTap); });
     drawNav(ctx, 'foster');
   },
 
@@ -283,19 +296,22 @@ export const foster = {
       icon(ctx, 'heart', x + 10, y + 82, 20);
       bar(ctx, x + 26, y + 75, rw - 40, 14, d.bond / 100, PAL.coral);
       if (adopted) {
-        text(ctx, `Yours forever · ${Math.max(0, Math.floor((now - (d.adoptedAt || d.arrivedAt)) / DAY))} days`, x, y + 110, { size: 15, align: 'left', color: PAL.terracotta });
+        text(ctx, `Yours forever · ${Math.max(0, Math.floor((now - (d.adoptedAt || d.arrivedAt)) / DAY))} days`, x, y + 110, { size: 15, align: 'left', color: PAL.terracotta, maxWidth: ch >= 206 ? rw : W - 146 - x, oneLine: true });
       } else {
-        text(ctx, r.ready ? 'Ready for a forever home!' : `Readiness ${r.count}/${r.total}`, x, y + 110, { size: 15, align: 'left', color: r.ready ? '#3f8f5f' : PAL.ink });
+        text(ctx, r.ready ? 'Ready for a forever home!' : `Readiness ${r.count}/${r.total}`, x, y + 110, { size: 15, align: 'left', color: r.ready ? PAL.good : PAL.ink });
         r.checks.forEach((c, k) => { tick(ctx, x + 12 + k * 30, y + 136, c.ok, 11, c.p); });
       }
-      if (ch >= 170) {
+      if (ch >= 206) {
         const by = y + ch - 54;
         if (!adopted && d.readyForHome && d.applicants.length) {
-          const pulse = Math.sin(S.t * 4) * 2;
+          const pulse = ui.reduceMotion ? 0 : Math.sin(S.t * 4) * 2;
           ui.button(ctx, { id: 'meet_' + i, x, y: by - pulse, w: rw - 6, h: 44, icon: 'house', label: `Meet families (${d.applicants.length})`, size: 17, color: PAL.sage, onTap: () => this.setView('apply', { dogId: d.id }) });
-        } else ui.button(ctx, { id: 'dog_' + i, x, y: by, w: rw - 6, h: 44, label: adopted ? 'Visit' : 'Readiness list', size: 17, style: 'secondary', onTap: () => this.setView('dog', { dogId: d.id }) });
+        } else ui.button(ctx, { name: `${d.name}: ${adopted ? 'visit' : 'readiness'}`, id: 'dog_' + i, x, y: by, w: rw - 6, h: 44, label: adopted ? 'Visit' : 'Readiness list', size: 17, style: 'secondary', onTap: () => this.setView('dog', { dogId: d.id }) });
       } else {
-        if (!adopted && d.readyForHome && d.applicants.length) ui.button(ctx, { id: 'meet_' + i, x: W - 150, y: y + ch - 52, w: 116, h: 40, icon: 'house', label: 'Meet', size: 16, color: PAL.sage, onTap: () => this.setView('apply', { dogId: d.id }) });
+        // short cards: the button sits beside the readiness ticks, never on them
+        const b = { x: W - 138, y: y + ch - 56, w: 104, h: 44, size: 16 };
+        if (!adopted && d.readyForHome && d.applicants.length) ui.button(ctx, { ...b, id: 'meet_' + i, icon: 'house', label: 'Meet', color: PAL.sage, onTap: () => this.setView('apply', { dogId: d.id }) });
+        else ui.button(ctx, { ...b, name: `${d.name}: ${adopted ? 'visit' : 'readiness'}`, id: 'dog_' + i, label: adopted ? 'Visit' : 'Details', style: 'secondary', onTap: () => this.setView('dog', { dogId: d.id }) });
         S.rows.push({ x: 18, y, w: W - 36, h: ch, onTap: () => this.setView('dog', { dogId: d.id }) });
       }
     }
@@ -316,7 +332,7 @@ export const foster = {
     const room = hasRoom(s);
     const nextH = Math.max(0, (s.foster.nextArrivalAt - now) / HOUR);
     text(ctx, room ? `You have room for ${MAX_DOGS_AT_HOME - s.dogs.length} more dog${MAX_DOGS_AT_HOME - s.dogs.length > 1 ? 's' : ''}` : `Home full (${s.dogs.length}/${MAX_DOGS_AT_HOME}). Rehome or wait to take more.`,
-      W / 2, TOP + 16, { size: 16, color: room ? '#3f8f5f' : PAL.terracotta, maxWidth: W - 40 });
+      W / 2, TOP + 16, { size: 16, color: room ? PAL.good : PAL.terracotta, maxWidth: W - 40 });
     if (!offers.length) {
       S.st.window(ctx, 'mari', { x: W / 2 - 130, y: TOP + 40, w: 260, h: 320, r: 24 }, { set: 'kennel', mari: true, wave: true });
       ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, W / 2 - 130, TOP + 40, 260, 320, 24); ctx.stroke();
@@ -324,13 +340,21 @@ export const foster = {
       wrapText(ctx, `No dogs waiting right now. I'll write as soon as someone arrives, probably in about ${Math.max(1, Math.round(nextH))} hours!`, W / 2, TOP + 400, W - 120, { size: 19, align: 'center' });
       return;
     }
-    const gap = 12, ch = Math.min(270, (bottom - TOP - 40 - gap * 2) / 3);
-    offers.slice(0, 3).forEach((o, i) => {
-      const y = TOP + 36 + i * (ch + gap);
+    // every card is tall enough for the dog's whole story; what doesn't fit on the screen scrolls
+    const gap = 12, list = offers.slice(0, 3), tall = Math.min(270, (bottom - TOP - 40 - gap * 2) / 3);
+    const storyW = pw => W - 36 - (30 + pw + 14) - 6, pwOf = ch => Math.min(160, ch - 20);
+    const hs = list.map(o => Math.max(tall, 98 + measureWrap(ctx, o.backstory, storyW(160), 14) + 62));
+    const total = hs.reduce((a, b) => a + b + gap, 0) - gap, y0 = TOP + 36;
+    S.scroll.offers = Math.min(S.scroll.offers || 0, Math.max(0, y0 + total + 8 - bottom));
+    ctx.save(); ctx.beginPath(); ctx.rect(0, y0 - 4, W, bottom - y0 + 4); ctx.clip();
+    let top = y0 - S.scroll.offers;
+    list.forEach((o, i) => {
+      const ch = hs[i], y = top; top += ch + gap;
+      if (y > bottom || y + ch < y0) return;
       let d = offerDogs.get(o);
       if (!d) { d = dogFromSeed(o, now); offerDogs.set(o, d); }
       panel(ctx, 18, y, W - 36, ch, { fill: PAL.cream, r: 22 });
-      const pw = Math.min(160, ch - 20);
+      const pw = pwOf(ch);
       const shyO = o.tags.includes('Shy');
       S.st.window(ctx, 'off' + o.id, { x: 30, y: y + 10, w: pw, h: ch - 20, r: 16 }, { set: 'kennel', dog: d, pose: shyO ? 'lie' : 'sit', expression: shyO ? 'neutral' : 'happy', wag: shyO ? 0.1 : 0.8, yaw: i % 2 ? -0.45 : 0.45, headroom: 0.34 });
       ctx.save(); ctx.beginPath(); roundRect(ctx, 30, y + 10, pw, ch - 20, 16); ctx.clip();
@@ -338,7 +362,7 @@ export const foster = {
       ctx.save(); ctx.translate(30 + pw / 2, y + 44); ctx.rotate(Math.sin(S.t * 1.5 + i) * 0.03);
       ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-22, -16); ctx.lineTo(0, -30); ctx.lineTo(22, -16); ctx.stroke();
       ctx.fillStyle = '#c99a6b'; roundRect(ctx, -56, -16, 112, 34, 8); ctx.fill(); ctx.stroke();
-      text(ctx, o.name.toUpperCase(), 0, 2, { size: 15, color: '#fffaf0', maxWidth: 100 });
+      text(ctx, o.name.toUpperCase(), 0, 2, { size: 15, color: PAL.ink, maxWidth: 100 });
       ctx.restore();
       ctx.restore(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, 30, y + 10, pw, ch - 20, 16); ctx.stroke();
       const x = 30 + pw + 14, rw = W - 36 - x;
@@ -348,11 +372,10 @@ export const foster = {
       const tags = o.need && NEED_INFO[o.need] ? o.tags.map(tg => tg === 'Special needs' ? NEED_INFO[o.need].label : tg) : o.tags;
       for (const tg of tags.slice(0, 3)) tx += chip(ctx, tg, tx, y + 66, { color: { Puppy: PAL.butter, Shy: PAL.lilac, Senior: '#e6d3c0', Cuddler: PAL.rose, Bouncy: PAL.sky, 'Special needs': '#bfe0d6' }[tg] || (o.need && tg === NEED_INFO[o.need]?.label ? '#bfe0d6' : PAL.mint), size: 13, h: 24 }) + 6;
       const by = y + ch - 54;
-      ctx.save(); ctx.beginPath(); ctx.rect(x, y + 96, rw, by - y - 100); ctx.clip();
       wrapText(ctx, o.backstory, x, y + 98, rw - 6, { size: 14, lineH: 1.3, color: PAL.ink });
-      ctx.restore();
-      ui.button(ctx, { id: 'offer_' + i, x, y: by, w: rw - 6, h: 44, icon: 'heart', label: room ? `Welcome ${o.name}` : 'Home is full', size: 17, disabled: !room, onTap: () => this.doAccept(o) });
+      if (by + 30 > y0 && by + 14 < bottom) ui.button(ctx, { id: 'offer_' + i, x, y: by, w: rw - 6, h: 44, icon: 'heart', label: room ? `Welcome ${o.name}` : 'Home is full', size: 17, disabled: !room, onTap: () => this.doAccept(o) });
     });
+    ctx.restore();
   },
 
   // ----- Mail -----
@@ -374,7 +397,7 @@ export const foster = {
       text(ctx, `${m.from} · ${timeAgo(now - m.at)}`, 102, y + 56, { size: 13, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: W - 170 });
       if (!m.read) { ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(W - 44, y + 40, 8, 0, 7); ctx.fill(); }
       if (m.gift && !m.giftClaimed) icon(ctx, 'coin', W - 70, y + 40, 20);
-      S.rows.push({ x: 18, y: Math.max(TOP, y), w: W - 36, h: Math.min(rowH - 12, y + rowH - 12 - Math.max(TOP, y)), onTap: () => this.openMail(m.id) });
+      S.rows.push({ x: 18, y: Math.max(TOP, y), w: W - 36, h: Math.min(rowH - 12, y + rowH - 12 - Math.max(TOP, y)), name: `${m.read ? '' : 'Unread. '}${m.title}, from ${m.from}`, onTap: () => this.openMail(m.id) });
     });
   },
 
@@ -409,10 +432,10 @@ export const foster = {
         S.st.photo(c, 'al' + a.dog.id + Math.round(shot.at / HOUR), x, yy, w, h, photoSpec(a.dog, shot.at, shot.scene, pose, fam));
       }, a.dog.name, { pin: [PAL.coral, PAL.sky, PAL.sage, PAL.butter][i % 4] });
       panel(ctx, cx - cw / 2 + 10, y + 222, cw - 20, 70, { fill: PAL.cream, r: 14, shadow: false });
-      text(ctx, `with ${fam ? fam.name : 'a family'}`, cx, y + 240, { size: 14, maxWidth: cw - 30 });
-      text(ctx, `${stageOf(a.dog, now).label} · ${ageLabel(a.dog, now)} · ${a.match}%`, cx, y + 260, { size: 12, color: PAL.cocoa, weight: 700, maxWidth: cw - 30 });
-      text(ctx, last ? `✉ ${a.letters.length} letter${a.letters.length > 1 ? 's' : ''} · tap to read` : `Homed ${timeAgo(now - a.homedAt)}`, cx, y + 279, { size: 12, color: PAL.terracotta, weight: 700, maxWidth: cw - 30 });
-      S.rows.push({ x: cx - cw / 2, y: Math.max(TOP, y), w: cw, h: chh, onTap: () => {
+      text(ctx, `with ${fam ? fam.name : 'a family'}`, cx, y + 240, { size: 14, maxWidth: cw - 30, oneLine: true });
+      text(ctx, `${stageOf(a.dog, now).label} · ${ageLabel(a.dog, now)} · ${a.match}%`, cx, y + 260, { size: 12, color: PAL.cocoa, weight: 700, maxWidth: cw - 30, oneLine: true });
+      text(ctx, last ? `✉ ${a.letters.length} letter${a.letters.length > 1 ? 's' : ''} · tap to read` : `Homed ${timeAgo(now - a.homedAt)}`, cx, y + 279, { size: 12, color: PAL.terracotta, weight: 700, maxWidth: cw - 30, oneLine: true });
+      S.rows.push({ x: cx - cw / 2, y: Math.max(TOP, y), w: cw, h: chh, name: `${a.dog.name}, with ${fam ? fam.name : 'a family'}`, onTap: () => {
         const m = s.mail.find(mm => mm.kind === 'letter' && mm.dogId === a.dog.id);
         if (m) this.openMail(m.id); else ui.toast(`${a.dog.name} will write soon!`, { icon: 'heart' });
       } });
@@ -539,7 +562,9 @@ export const foster = {
     const cap = t < 0.9 ? 'Someone is in the carrier...' : out < 0 ? (lure < 0.12 ? 'A little nose appears...' : A.flinchT && S.t - A.flinchT < 1.2 ? 'Too fast! Gently...' : lure < 0.6 ? (shy ? `${d.name} is nervous. Keep the treat close...` : `Sniff, sniff. New smells!`) : 'Almost... come on!')
       : out < 1.1 ? `${d.name} steps out!` : out < 1.9 ? 'Nom! A brave first treat.' : out < 2.5 ? `Look, ${d.name}'s tail is wagging!` : `Welcome home, ${d.name}!`;
     panel(ctx, 24, 24, W - 48, 76, { fill: 'rgba(255,250,240,0.94)', r: 26 });
-    text(ctx, cap, W / 2, 62, { size: 25, color: PAL.terracotta, maxWidth: W - 90 });
+    const back = out < 0; // (it can come out later: the dog page waits)
+    text(ctx, cap, back ? W / 2 + 26 : W / 2, 62, { size: 25, color: PAL.terracotta, maxWidth: back ? W - 146 : W - 90 });
+    if (back) ui.button(ctx, { id: 'arrive_back', x: 34, y: 36, w: 52, h: 52, icon: 'back', style: 'round', color: PAL.cream, onTap: () => this.onBack() });
     if (out < 0 && t > 1.3) text(ctx, shy ? 'Hold a treat by the door and wait. Tap softly, not fast.' : 'Hold a treat by the door, or tap the carrier gently', W / 2, 122, { size: 16, color: PAL.cocoa, stroke: { color: 'rgba(255,250,240,0.9)', width: 4 }, maxWidth: W - 40 });
     // readiness card slides up once the dog has settled
     const cu = out < 0 ? 0 : ease((out - 2.6) / 0.6);
@@ -571,15 +596,14 @@ export const foster = {
     backBtn(ctx, () => this.setView('hub'));
     ui.toastY = ph - 40; // toasts sit on the photo, never over Mari's tip
     let y = ph + 16;
-    panel(ctx, 18, y, W - 36, 120, { fill: PAL.cream, r: 22 });
+    const bio = d.backstory || 'A good dog with a big heart.', bioH = Math.max(42, measureWrap(ctx, bio, W - 76, 14, 1.3) + 4); // (as tall as the story needs)
+    panel(ctx, 18, y, W - 36, 78 + bioH, { fill: PAL.cream, r: 22 });
     text(ctx, d.name, 38, y + 30, { size: 30, align: 'left' });
     chip(ctx, d.status === 'adopted' ? 'Family' : 'Foster', W - 38, y + 16, { align: 'right', color: d.status === 'adopted' ? PAL.rose : PAL.mint, size: 14, ic: d.status === 'adopted' ? 'heart' : 'house' });
     if (d.need && NEED_INFO[d.need]) chip(ctx, NEED_INFO[d.need].note, W - 20, 26, { align: 'right', color: '#e3f3ee', size: 13, h: 26, ic: 'heart' });
-    text(ctx, `${breedName(d)} · ${d.sex === 'girl' ? 'girl' : 'boy'} · ${ageLabel(d, now)} · ${stageOf(d, now).label}`, 38, y + 60, { size: 15, align: 'left', color: PAL.cocoa, maxWidth: W - 80 });
-    ctx.save(); ctx.beginPath(); ctx.rect(30, y + 74, W - 60, 42); ctx.clip();
-    wrapText(ctx, d.backstory || 'A good dog with a big heart.', 38, y + 76, W - 76, { size: 14, color: PAL.ink, lineH: 1.3 });
-    ctx.restore();
-    y += 134;
+    text(ctx, `${breedName(d)} · ${d.sex === 'girl' ? 'girl' : 'boy'} · ${ageLabel(d, now)} · ${stageOf(d, now).label}`, 38, y + 60, { size: 15, align: 'left', color: PAL.cocoa, maxWidth: W - 80, oneLine: true });
+    wrapText(ctx, bio, 38, y + 76, W - 76, { size: 14, color: PAL.ink, lineH: 1.3 });
+    y += 92 + bioH;
     const r = readiness(d, now);
     if (d.status === 'adopted') {
       panel(ctx, 18, y, W - 36, 170, { fill: '#ffeef2', r: 22 });
@@ -594,25 +618,25 @@ export const foster = {
     const rowH = Math.min(86, (avail - 64) / 5);
     panel(ctx, 18, y, W - 36, 56 + rowH * 5, { fill: PAL.white, r: 22 });
     ring(ctx, 56, y + 30, 18, r.count / r.total, r.ready ? PAL.sage : PAL.coral, `${r.count}`, { lw: 6, size: 16 });
-    text(ctx, r.ready ? 'Ready for a forever home!' : 'Forever-home readiness', 86, y + 30, { size: 21, align: 'left', color: r.ready ? '#3f8f5f' : PAL.terracotta });
+    text(ctx, r.ready ? 'Ready for a forever home!' : 'Forever-home readiness', 86, y + 30, { size: 21, align: 'left', color: r.ready ? PAL.good : PAL.terracotta });
     r.checks.forEach((c, k) => {
       const yy = y + 56 + k * rowH;
       ctx.fillStyle = k % 2 ? 'rgba(251,232,211,0.5)' : 'rgba(255,255,255,0)'; ctx.fillRect(24, yy, W - 48, rowH);
       tick(ctx, 52, yy + rowH / 2, c.ok, 15, c.p);
       icon(ctx, c.icon, 88, yy + rowH / 2 - (rowH > 70 ? 12 : 0), 22);
       text(ctx, c.label, 108, yy + (rowH > 70 ? 22 : rowH / 2 - 8), { size: 18, align: 'left' });
-      text(ctx, c.detail, W - 40, yy + (rowH > 70 ? 22 : rowH / 2 - 8), { size: 14, align: 'right', color: c.ok ? '#3f8f5f' : PAL.cocoa, maxWidth: 190 });
+      text(ctx, c.detail, W - 40, yy + (rowH > 70 ? 22 : rowH / 2 - 8), { size: 14, align: 'right', color: c.ok ? PAL.good : PAL.cocoa, maxWidth: 190 });
       if (!c.ok) {
         bar(ctx, 108, yy + (rowH > 70 ? 38 : rowH / 2 + 4), W - 150, 10, c.p, PAL.butter);
-        if (rowH > 70) text(ctx, c.hint, 108, yy + 64, { size: 13, align: 'left', color: PAL.terracotta, weight: 700, maxWidth: W - 150 });
-      } else text(ctx, 'Done!', 108, yy + (rowH > 70 ? 48 : rowH / 2 + 10), { size: 14, align: 'left', color: '#3f8f5f' });
+        if (rowH > 70) text(ctx, c.hint, 108, yy + 64, { size: 13, align: 'left', color: PAL.terracotta, weight: 700, maxWidth: W - 150, oneLine: true });
+      } else text(ctx, 'Done!', 108, yy + (rowH > 70 ? 48 : rowH / 2 + 10), { size: 14, align: 'left', color: PAL.good });
     });
     const tipY = y + 56 + rowH * 5 + 18, tipH = H - 110 - tipY;
     if (tipH > 90) {
       const todo = r.checks.find(c => !c.ok);
       panel(ctx, 18, tipY, W - 36, Math.min(150, tipH), { fill: '#eaf5ec', r: 22 });
       S.st.window(ctx, 'tip', { x: 30, y: tipY + 12, w: 98, h: Math.min(150, tipH) - 24, r: 16 }, { set: 'kennel', mari: true, bust: true });
-      text(ctx, 'Tip from Mari', 140, tipY + 28, { size: 17, align: 'left', color: '#3f8f5f' });
+      text(ctx, 'Tip from Mari', 140, tipY + 28, { size: 17, align: 'left', color: PAL.good });
       wrapText(ctx, r.ready ? `${d.name} is ready! Meet the families, adopt ${d.name} yourself, or simply wait. Every choice is a good one.` : todo.hint, 140, tipY + 46, W - 180, { size: 15, lineH: 1.3 });
     }
     // actions
@@ -630,13 +654,13 @@ export const foster = {
     const d = s.dogs.find(x => x.id === S.dogId);
     if (!d) { this.setView('hub'); return; }
     bg(ctx, '#e9f4e6', '#f6dcc0');
-    backBtn(ctx, () => this.setView('dog'));
+    backBtn(ctx, () => this.leaveApply());
     text(ctx, `Families for ${d.name}`, 100, 46, { size: 27, align: 'left', color: PAL.terracotta, stroke: { color: PAL.white, width: 6 }, maxWidth: W - 230 });
-    text(ctx, 'Pick the best match, or wait. No rush!', 100, 78, { size: 15, align: 'left', color: PAL.cocoa });
+    text(ctx, 'Pick the best match, or wait. No rush!', 100, 80, { size: 15, align: 'left', color: PAL.cocoa, maxWidth: W - 226, oneLine: true });
     S.st.window(ctx, 'who', { x: W - 116, y: 18, w: 96, h: 98, r: 48 }, { set: 'garden', dog: d, pose: 'sit', expression: 'curious', wag: 0.9, yaw: -0.25, close: true });
     ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, W - 116, 18, 96, 98, 48); ctx.stroke();
     const top = 128, bottom = H - 104, gap = 12;
-    const apps = d.applicants.map(a => FAMILY_BY_ID[a.family]).filter(Boolean);
+    const apps = d.applicants.map(a => FAMILY_BY_ID[a.family]).filter(Boolean).sort((a, b) => matchFor(d, b, now).pct - matchFor(d, a, now).pct); // best match first
     const ch = Math.min(280, (bottom - top - gap * (apps.length - 1)) / Math.max(1, apps.length));
     const best = Math.max(...apps.map(f => matchFor(d, f, now).pct));
     apps.forEach((fam, i) => {
@@ -653,27 +677,29 @@ export const foster = {
       text(ctx, fam.name, x, y + 26, { size: 20, align: 'left', maxWidth: rw + 10 });
       drawHome(ctx, fam.home, x + 16, y + 54, 0.8);
       const kids = kidsOf(fam);
-      text(ctx, `${HOMES[fam.home]}${kids ? ` · ${kids} kid${kids > 1 ? 's' : ''}` : ''}`, x + 48, y + 53, { size: 13, align: 'left', color: PAL.cocoa, maxWidth: rw - 38, weight: 700 });
+      text(ctx, `${HOMES[fam.home]}${kids ? ` · ${kids} kid${kids > 1 ? 's' : ''}` : ''}`, x + 42, y + 53, { size: 13, align: 'left', color: PAL.cocoa, maxWidth: rw - 26, weight: 700, oneLine: true });
       let px = x + 4;
       text(ctx, 'Active', x, y + 76, { size: 12, align: 'left', color: PAL.cocoa, weight: 700 });
-      for (let k = 0; k < 5; k++) { ctx.fillStyle = k < Math.round(fam.activity * 5) ? PAL.coral : 'rgba(90,61,49,0.15)'; ctx.beginPath(); ctx.arc(x + 52 + k * 13, y + 76, 4.5, 0, 7); ctx.fill(); }
-      if (fam.pets.length) text(ctx, `+ ${fam.pets.join(' & ')}`, x + 124, y + 76, { size: 12, align: 'left', color: PAL.cocoa, weight: 700 });
-      const wy = y + 92, wh = Math.min(30, (ch - 150) / 3 + 4);
+      const ax = x + ctx.measureText('Active').width + 12;
+      for (let k = 0; k < 5; k++) { ctx.fillStyle = k < Math.round(fam.activity * 5) ? PAL.coral : 'rgba(90,61,49,0.15)'; ctx.beginPath(); ctx.arc(ax + k * 13, y + 76, 4.5, 0, 7); ctx.fill(); }
+      if (fam.pets.length) text(ctx, `+ ${fam.pets.join(' & ')}`, ax + 62, y + 76, { size: 12, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: W - 108 - ax - 62, oneLine: true });
+      const wy = y + 90, wh = Math.min(30, (ch - 96) / m.wishes.length); // all the wishes, always: the quote gives way first
       m.wishes.forEach((w, k) => {
         const yy = wy + k * wh;
-        if (yy + 24 > y + ch - 54 && ch < 230) return;
         const okc = w.score >= 0.75 ? PAL.mint : w.score >= 0.4 ? '#fff0c2' : '#f8d9d2';
         chip(ctx, w.label, x, yy, { color: okc, size: 13, h: 24 });
         ctx.font = font(13); const cw = ctx.measureText(w.label).width + 20;
-        text(ctx, w.score >= 0.75 ? '✓' : w.score >= 0.4 ? '~' : '✗', x + cw + 12, yy + 13, { size: 16, color: w.score >= 0.75 ? '#3f8f5f' : w.score >= 0.4 ? '#b8862b' : PAL.terracotta });
+        text(ctx, w.score >= 0.75 ? '✓' : w.score >= 0.4 ? '~' : '✗', x + cw + 12, yy + 13, { size: 16, color: w.score >= 0.75 ? PAL.good : w.score >= 0.4 ? '#b8862b' : PAL.terracotta });
       });
-      if (ch >= 230) wrapText(ctx, `"${fam.blurb}"`, x, y + ch - 50 - 2 * 17, rw + 80, { size: 12, color: PAL.cocoa, lineH: 1.3, weight: 700 });
+      const qy = wy + m.wishes.length * wh + 4, quote = `"${fam.blurb}"`;
+      const qw = [rw + 84, rw - 14].find((ww, k) => qy + measureWrap(ctx, quote, ww, 12, 1.3, 700) < y + ch - (k ? 8 : 60));
+      if (qw) wrapText(ctx, quote, x, qy, qw, { size: 12, color: PAL.cocoa, lineH: 1.3, weight: 700 });
       // match ring + choose
       const mc = m.pct >= 80 ? '#5fae74' : m.pct >= 60 ? '#e9a23b' : PAL.coral;
       ring(ctx, W - 66, y + 54, 34, m.pct / 100 * Math.min(1, S.viewT * 1.5), mc, `${Math.round(m.pct * Math.min(1, S.viewT * 1.5))}%`, { lw: 9, size: 20 });
-      text(ctx, isBest ? 'Best match' : 'match', W - 66, y + 104, { size: 12, color: isBest ? '#3f8f5f' : PAL.cocoa });
+      text(ctx, isBest ? 'Best match' : 'match', W - 66, y + 104, { size: 12, color: isBest ? PAL.good : PAL.cocoa, maxWidth: 88, oneLine: true });
       ctx.restore();
-      ui.button(ctx, { id: 'choose_' + i, x: W - 124, y: y + ch - 56, w: 100, h: 44, label: 'Choose', size: 18, color: isBest ? PAL.sage : undefined, onTap: () => this.confirmSend(d, fam, m) });
+      ui.button(ctx, { id: 'choose_' + i, x: W - 124, y: y + ch - 56, w: 100, h: 44, label: 'Choose', name: `Choose ${fam.name}, ${Math.round(m.pct)}% match`, size: 18, color: isBest ? PAL.sage : undefined, onTap: () => this.confirmSend(d, fam, m) });
     });
     ui.button(ctx, { id: 'apply_wait', x: 24, y: H - 88, w: 200, h: 64, label: 'Wait for now', size: 19, style: 'secondary', onTap: () => this.setView('hub') });
     ui.button(ctx, { id: 'apply_adopt', x: 240, y: H - 88, w: W - 264, h: 64, icon: 'heart', label: 'Adopt myself', size: 19, color: PAL.rose, onTap: () => this.confirmAdopt(d) });
@@ -783,7 +809,7 @@ export const foster = {
     text(ctx, 'One last cuddle', W / 2, 62, { size: 38, color: PAL.terracotta, stroke: { color: PAL.white, width: 8 } });
     text(ctx, fw.full ? `${dog.name} will never forget you.` : shy && warm < 0.65 ? `${dog.name} is shy. Slow, gentle strokes...` : `Stroke ${dog.name} to say goodbye`, W / 2, 106, { size: 20, color: PAL.ink, stroke: { color: 'rgba(255,255,255,0.85)', width: 5 } });
     // love meter: five hearts
-    const my = H - 196;
+    const my = H - 196; ui.toastY = my - 64; // (messages stay above the hearts)
     panel(ctx, W / 2 - 170, my - 30, 340, 84, { fill: 'rgba(255,250,240,0.92)', r: 24 });
     for (let i = 0; i < 5; i++) {
       const f = clamp01(fw.love * 5 - i), x = W / 2 - 120 + i * 60, pulse = f >= 1 && fw.full ? 1 + Math.sin(S.t * 6 + i) * 0.08 : 1;
@@ -861,7 +887,7 @@ export const foster = {
     const { dog, family: fam, match, rewards: rw, levelUp } = res, t = S.fw.phaseT, now = game.now();
     bg(ctx, '#fdebd5', '#f6d5b2');
     const pop = ease(t * 2.5);
-    const phh = Math.min(420, H - 760), off = Math.max(0, (H - 110 - (phh + 62 + 370)) / 2 - 24);
+    const phh = Math.min(420, H - 540), off = Math.max(0, (H - 110 - (phh + 62 + 370)) / 2 - 24);
     ctx.save(); ctx.globalAlpha = pop; ctx.translate(0, (1 - pop) * 30);
     // a first family photo
     ctx.translate(0, off);
@@ -872,7 +898,7 @@ export const foster = {
     text(ctx, `Thank you, ${st().playerName || 'friend'}`, W / 2, cy + 38, { size: 28, color: PAL.terracotta });
     wrapText(ctx, `Because of you, ${dog.name} has a family. ${fam.name} sent a donation to ${RESCUE.name} to say thanks, and they promise to write as ${dog.name} grows.`,
       W / 2, cy + 66, W - 130, { size: 17, align: 'center', lineH: 1.4 });
-    text(ctx, `${match}% match${match >= 85 ? ' · a perfect fit' : match >= 65 ? ' · a great fit' : ''}`, W / 2, cy + 176, { size: 17, color: match >= 80 ? '#3f8f5f' : PAL.terracotta });
+    text(ctx, `${match}% match${match >= 85 ? ' · a perfect fit' : match >= 65 ? ' · a great fit' : ''}`, W / 2, cy + 176, { size: 17, color: match >= 80 ? PAL.good : PAL.terracotta });
     ctx.restore();
     const items = [['coin', `+${rw.coins}`, 'donation'], ['paw', `+${rw.pawPoints}`, 'paw points'], ['star', `+${rw.stars}`, 'foster star' + (rw.stars > 1 ? 's' : '')]];
     items.forEach(([ic, v, lb], i) => {
@@ -1047,17 +1073,17 @@ export const foster = {
         // one shared scale (fitted to the grown-up dog in every pose) so the puppy visibly grows across the album
         const n = shots.length, bw = Math.min(84, (W - 120 - (n - 1) * 8) / n), bh = bw * 1.05;
         const album = 0.1 + 1.65 * Math.max(...shots.map(l => shoulderAt(dog, l.at)));
-        const x0 = W / 2 - (n * bw + (n - 1) * 8) / 2;
+        const x0 = W / 2 - (n * bw + (n - 1) * 8) / 2, lh = Math.max(13, tpx(11) * 1.1);
         text(ctx, `${dog.name}'s album`, W / 2, y + 6, { size: 14, color: PAL.terracotta });
         shots.forEach((l, i) => {
           const bx = x0 + i * (bw + 8), byy = y + 18, cur = l.at === at;
-          ctx.fillStyle = cur ? PAL.butter : '#fff'; roundRect(ctx, bx - 3, byy - 3, bw + 6, bh + 34, 8); ctx.fill(); ctx.strokeStyle = 'rgba(90,61,49,0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
+          ctx.fillStyle = cur ? PAL.butter : '#fff'; roundRect(ctx, bx - 3, byy - 3, bw + 6, bh + 8 + lh * 2, 8); ctx.fill(); ctx.strokeStyle = 'rgba(90,61,49,0.4)'; ctx.lineWidth = 1.5; ctx.stroke();
           S.st.photo(ctx, 'alb' + dog.id + Math.round(l.at / HOUR), bx, byy, bw, bh, { ...photoSpec(dog, l.at, l.scene, l.pose || 'sit', fam, 'solo'), pets: [], home: fam ? fam.home : 'house', yaw: i % 2 ? -0.55 : 0.55, frameH: album });
           const am = Math.floor((l.at - dog.birthAt) / MS_PER_DOG_MONTH);
-          text(ctx, `Day ${Math.max(1, Math.round((l.at - alum.homedAt) / DAY))}`, bx + bw / 2, byy + bh + 9, { size: 11, color: PAL.cocoa });
-          text(ctx, am < 24 ? `${am} mo` : `${Math.floor(am / 12)} yrs`, bx + bw / 2, byy + bh + 22, { size: 11, color: PAL.terracotta });
+          text(ctx, `Day ${Math.max(1, Math.round((l.at - alum.homedAt) / DAY))}`, bx + bw / 2, byy + bh + 3 + lh / 2, { size: 11, color: PAL.cocoa });
+          text(ctx, am < 24 ? `${am} mo` : `${Math.floor(am / 12)} yrs`, bx + bw / 2, byy + bh + 3 + lh * 1.5, { size: 11, color: PAL.terracotta });
         });
-        y += bh + 62;
+        y += bh + 36 + lh * 2;
       }
     }
     const bh = wrapText(ctx, m.body, 52, y + 4, W - 104, { size: 18, lineH: 1.45, color: PAL.ink, weight: 700 });
