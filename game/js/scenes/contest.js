@@ -6,6 +6,7 @@ import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { drawDog, dogBounds } from '../dog/render.js';
 import { audio } from '../audio.js';
+import { SHOPS } from '../shop/street.js';
 import { hasItem, stageOf, clamp } from '../state.js';
 import { CONTESTS, CONTEST_TYPES, CLASS_SHORT, ENTRIES_PER_DAY, ENTRY_ENERGY, PRIZE_MONEY, PRIZE_PAW } from '../contest/data.js';
 import {
@@ -171,14 +172,14 @@ function tryEnter(type, practice = false) {
   }
   if (type === 'disc' && !hasItem(s, 'disc')) {
     ui.dialog({ title: 'You need a disc', h: 1,
-      body: 'Disc Dash needs a Flying Disc. You can pick one up at the Shop (Pet Supplies, 25 coins for your first).',
-      buttons: [{ label: 'Later' }, { label: 'Go to Shop', onTap: () => game.go('shop') }] });
+      body: `Disc Dash needs a Flying Disc. ${SHOPS.pantry.name} on Market Lane sells one (25 coins for your first).`,
+      buttons: [{ label: 'Later' }, { label: 'Go to Shop', onTap: () => game.go('shop', { shop: 'pantry', item: 'disc' }) }] });
     return;
   }
   const cls0 = entryClass(s, dog, type, now);
   if (type === 'obedience' && !knownForClass(dog, cls0).length) { showTrickNeeds(dog, cls0); return; }
   if ((dog.needs?.energy ?? 100) < (practice ? PRACTICE_ENERGY + 3 : ENTRY_ENERGY + 3)) {
-    ui.dialog({ title: `${dog.name} is sleepy`, h: 1, body: `${dog.name} is too tired to compete right now. Let them nap at home for a while and come back!`, buttons: [{ label: 'OK' }] });
+    ui.dialog({ title: `${dog.name} is sleepy`, h: 1, body: `${dog.name} is too tired to compete right now. Let them nap at home for a while and come back!`, buttons: [{ label: 'OK' }, { id: 'sleepy_home', label: 'Go home', icon: 'house', onTap: () => game.go('home') }] });
     return;
   }
   S.type = type; S.cls = cls0; S.practice = practice;
@@ -277,7 +278,8 @@ function drawHub(ctx) {
   const { py, ph } = HUB_CARDS;
   if (!dogs.length) {
     panel(ctx, 20, py, W - 40, ph, { fill: PAL.cream });
-    text(ctx, 'No dogs yet - foster a pup first!', W / 2, py + ph / 2, { size: 20 });
+    text(ctx, 'No dogs yet. Foster a pup first!', W / 2, py + ph / 2 - 36, { size: 20 });
+    ui.button(ctx, { id: 'go_foster', x: W / 2 - 130, y: py + ph / 2, w: 260, h: 60, label: 'Find a foster', icon: 'heart', onTap: () => game.go('foster') });
   }
   const cardsL = hubCards();
   dogs.forEach((d, i) => {

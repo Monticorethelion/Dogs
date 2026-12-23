@@ -6,6 +6,7 @@ import { loadState, saveState, simulateTime, newGame } from './state.js';
 import { ui } from './ui.js';
 import { audio } from './audio.js';
 import { scenes } from './scenes/index.js';
+import { earnDialog } from './scenes/shop.js';
 import './foster-sim.js';
 import { gfx } from './gfx/gfx.js';
 
@@ -17,7 +18,7 @@ Object.assign(game, { ctx, canvas, scenes, ui, audio, saveState, gfx });
 const SCENE_MUSIC = { home: 'home', training: 'training', foster: 'foster', shop: 'shop', walk: 'walk', gallery: null, contest: 'contest' };
 const goRaw = game.go.bind(game);
 game.go = (name, params) => { if (name in SCENE_MUSIC) audio.music(SCENE_MUSIC[name]); gfx.use(null); goRaw(name, params); };
-ui.audio = audio;
+ui.audio = audio; ui.onWallet = earnDialog;
 
 window.__game = game; // debug + test harness hook
 

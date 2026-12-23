@@ -36,6 +36,7 @@ import { createFx } from '../home/fx.js';
 import { homeBrain, poopDelay, releaseLocks, goNap, spotFor, foodColor, leaveBed, parkTasks, inCorridor, hideTasks, bowlSpot, hideSpot } from '../home/brain.js';
 import { createPetting } from '../home/petting.js';
 import { drawHud, actionIcon, HUD_H } from '../home/hud.js';
+import { SHOPS } from '../shop/street.js';
 import { drawToy } from '../room.js';
 import { createThrow, createTug } from '../home/toys.js';
 import { createPour, giveTreat, createBrush, createBath } from '../home/care.js';
@@ -1422,7 +1423,7 @@ export const home = {
       ['feed', 'Feed', () => { this.menu = this.menu === 'food' ? null : 'food'; }, this.ownedFood().length > 0],
       ['water', 'Water', () => this.doWater(), true],
       ['brush', 'Brush', () => hasItem(st, 'brush') ? this.setMode('brush') : ui.toast('You need a brush. Find one in the Shop!'), hasItem(st, 'brush')],
-      ['bath', 'Bath', () => { if (!hasItem(st, 'shampoo')) return ui.toast('Out of shampoo! Buy some in the Shop.'); if (this.hidingBlock()) return; useItem(st, 'shampoo'); game.save(); this.setMode('bath'); }, hasItem(st, 'shampoo')],
+      ['bath', 'Bath', () => { if (!hasItem(st, 'shampoo')) return ui.dialog({ title: 'Out of shampoo', body: `${SHOPS.pantry.name} on Market Lane sells more.`, h: 1, buttons: [{ label: 'Later' }, { id: 'buy_shampoo', label: 'Buy some', icon: 'bag', onTap: () => game.go('shop', { shop: 'pantry', tab: 'grooming' }) }] }); if (this.hidingBlock()) return; useItem(st, 'shampoo'); game.save(); this.setMode('bath'); }, hasItem(st, 'shampoo')],
       ['play', 'Play', () => { this.menu = this.menu === 'toys' ? null : 'toys'; }, this.ownedToys().length > 0],
       ['cuddle', 'Cuddle', () => this.setMode('closeup'), true],
       ['call', 'Call', () => this.callDogs(), true],
@@ -1444,13 +1445,17 @@ export const home = {
   drawMenu(ctx, t) {
     const st = game.state, isFood = this.menu === 'food';
     const ids = isFood ? this.ownedFood() : this.ownedToys();
-    const rowH = 66, w = W - 40, h = Math.max(1, ids.length) * (rowH + 8) + 64;
+    const rowH = 66, w = W - 40, h = ids.length ? ids.length * (rowH + 8) + 64 : 172;
     const x = 20, y = bottomY() - h - 8;
     ui.toastY = Math.max(HUD_H + 40, y - 40); // messages float above the menu, never over it
     panel(ctx, x, y, w, h, { fill: PAL.cream, r: 22 });
     text(ctx, isFood ? 'Pick a meal' : 'Pick a toy', x + 24, y + 30, { size: 22, align: 'left', color: PAL.terracotta });
     ui.button(ctx, { id: 'menu_close', x: x + w - 54, y: y + 10, w: 42, h: 40, label: '×', style: 'secondary', onTap: () => { this.menu = null; } });
-    if (!ids.length) { text(ctx, isFood ? 'No food left! Visit the Shop.' : 'No toys yet! Visit the Shop.', W / 2, y + 90, { size: 20 }); return; }
+    if (!ids.length) {
+      text(ctx, isFood ? 'No food left!' : 'No toys yet!', W / 2, y + 74, { size: 20 });
+      ui.button(ctx, { id: 'menu_shop', x: W / 2 - 120, y: y + 98, w: 240, h: 56, label: isFood ? 'Buy food' : 'Buy toys', icon: 'bag', onTap: () => game.go('shop', { shop: 'pantry', tab: isFood ? 'food' : 'toy' }) });
+      return;
+    }
     ids.forEach((id, i) => {
       const it = ITEMS[id], ry = y + 54 + i * (rowH + 8);
       ui.button(ctx, { id: (isFood ? 'food_' : 'toy_') + id, x: x + 14, y: ry, w: w - 28, h: rowH, style: 'secondary', color: PAL.white, onTap: () => {

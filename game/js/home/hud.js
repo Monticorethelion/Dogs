@@ -41,7 +41,7 @@ export function drawHud(ctx, scene) {
   const dog = scene.activeDog(); if (!dog) return;
   panel(ctx, 10, 8, W - 20, HUD_H - 14, { fill: 'rgba(255,246,234,0.97)', r: 24 });
   // wallet: top right, the same pill and spot as every other scene's header
-  const wr = ui.wallet(ctx, W - 14, 18, { money: st.money, pawPoints: st.pawPoints ?? 0, align: 'right', h: 40 });
+  const wr = ui.wallet(ctx, W - 14, 18, { money: st.money, pawPoints: st.pawPoints ?? 0, align: 'right', h: 40 }); ui.walletTap(wr);
   // portraits (right, under the wallet), tap to switch
   const dogs = st.dogs.slice(0, 3);
   dogs.forEach((d, i) => {
