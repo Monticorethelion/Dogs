@@ -165,13 +165,15 @@ const POSES = {
     P.px += 0.012 * lg * Math.sin(T * 0.45);
     P.roll += 0.012 * Math.sin(T * 0.45);
     P.neckP += 0.04 * Math.sin(T * 0.3);
-    if (c.L.sculpt) { const s = (1 - (c.st.gw || 0)) * c.h; P.legs[0].z += 0.030 * s; P.legs[1].z -= 0.030 * s; P.legs[2].z -= 0.025 * s; P.legs[3].z += 0.065 * s; } // (nobody stands with all feet in line)
+    if (c.L.sculpt) { const s = (1 - (c.st.gw || 0)) * c.h; P.legs[0].z += 0.018 * s; P.legs[1].z -= 0.026 * s; P.legs[2].z -= 0.025 * s; P.legs[3].z += 0.065 * s; } // (nobody stands with all feet in line)
   },
   sit(c, P) {
     const L = c.L, pr = c.rest.pelvis;
     const yp = L.rRy * 0.86;
     const S = L.front[0].S;
-    const th = clamp(pitchFor(c, S, yp, S[1] + (L.sculpt ? 0.05 : 0.02) * c.h), 0.3, L.sculpt ? 1.0 : 0.78);
+    const { E, W } = L.front[0], arm = Math.hypot(S[0] - E[0], S[1] - E[1], S[2] - E[2]) + Math.hypot(E[0] - W[0], E[1] - W[1], E[2] - W[2]);
+    const top = L.sculpt ? Math.min(S[1] + 0.05 * c.h, W[1] + arm * 0.985 - 0.035 * c.h) : S[1] + 0.02 * c.h; // (the chest rises no higher than the front legs can reach the floor from)
+    const th = clamp(pitchFor(c, S, yp, top), L.sculpt ? 0.2 : 0.3, L.sculpt ? 1.0 : 0.78);
     P.py = yp - pr[1]; P.pitch = th; P.pz = 0.03 * c.h;
     P.arch = 0.05;
     P.neckP = -th * 0.45 + 0.05; P.headP = -th * 0.45 + 0.08;

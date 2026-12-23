@@ -14,8 +14,8 @@ the default branch) were settled on Dec 21; see [DECISIONS.md](DECISIONS.md).
   change repo settings, so Monti switches it in GitHub's settings. Until then it's the old 2D branch
   `claude/project-thread-jrjd50`.
 
-- **New dog models (phone check first).** All ten breeds are on the test screen. Waiting on Monti: a look at the eight
-  newest on a phone.
+- **New dog models (phone check first).** All ten breeds are on the test screen. Waiting on Monti: a look at the
+  reshaped chests, fronts and sides on a phone.
 - **Open question for Monti: should the new dogs replace today's in the whole game?** Not decided. It would also settle the
   parked boxy mouths. Before that, hats, bows and knits need fitting to the new shapes, and every scene needs a check.
 
@@ -59,6 +59,12 @@ The last cuddle and the foster cards scored below their 2D versions. Knit patter
 perch, and the dog in the rug preview is small. The mouth on dark muzzles looks like a thin red line. The title
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
+
+**New dog models, chest, front and side shapes (Dec 23, six critic rounds):** the bump in front is gone. The last critic gave
+6.4 for the side and 6.1 for the front, against 4.9 and 4.2 for the shapes before (pass mark 8, not reached): husky, mixed
+breed and beagle 7 from the side, pug 5.5. It gave the dachshund 5; its chest, and the corgi's, were rebuilt after that round
+and not rescored. Still marked down: heads carried a little too far forward, a thick back of the neck, boxy rumps with pointed
+hocks, front legs like columns, a narrow poodle, and old dogs that differ from adults mostly in face and tail.
 
 **New dog models, the other eight breeds (Dec 22, three critic rounds, new against today's):** the averages were 6.2 against
 3.6, 6.3 against 3.4 and 6.4 against 3.4 (pass mark 8, not reached). Last round: beagle 7.5, poodle 7, shiba 7, mixed breed

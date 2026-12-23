@@ -115,10 +115,12 @@ def carry(V, T, A, src, dst, steps=10):
     return V, P0, L0, S0, k0
 
 
-def get():
+def get(check=False):
+    """the cached master mesh; `check`: does it still lie on the neutral dog? (shape.py changes without the cache noticing)"""
     src = max(os.path.getmtime(os.path.join(os.path.dirname(os.path.abspath(__file__)), f)) for f in ('master.py', 'mesher.py', 'sdf.py'))
     if os.path.exists(CACHE) and os.path.getmtime(CACHE) > src and '--fresh' not in sys.argv:
-        z = np.load(CACHE); return z['V'], z['T'], z['twin']
+        z = np.load(CACHE)
+        if not check or np.abs(sculpt(params('neutral'))[0].eval(z['V'])).max() < .004: return z['V'], z['T'], z['twin']
     r = make(); np.savez(CACHE, V=r[0], T=r[1], twin=r[2]); return r
 
 

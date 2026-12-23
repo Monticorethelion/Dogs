@@ -138,7 +138,8 @@ def markings(P, L, p, q, n, tag, under, t, legs, thigh, N0, ax, fr):
     bib = lambda w: np.where(fore, np.minimum(f + w, .2) - .9 * np.clip(x - .10, 0, 1) * (a > -.1), -.2)
     if br == 'shiba':                                                            # cream underneath only: throat, breast, belly, the inner sides of the legs, the feet
         belly = np.where(~(legs | thigh) & (z > L['zH'] - .02), P['tuck'] + .02 - .06 * sm(.45, .8, t) - y, -.2)
-        return np.maximum.reduce([np.where(legs, -.2, bib(-.070 + wob) - .6 * np.clip(x - .06, 0, 1)), belly, sock(.12, .12)]), none, none
+        inner = np.where(legs, .10 * (-n[:, 0] * np.sign(p[:, 0]) + .45 * n[:, 2] * fore - .22) + .5 * wob, -.2)           # cream runs on down the inner and front faces of the legs
+        return np.maximum.reduce([np.where(legs, -.2, bib(-.070 + wob) - .6 * np.clip(x - .06, 0, 1)), belly, inner, sock(.12, .12)]), none, none
     if br == 'corgi':
         ring = np.where(fore, .055 - np.abs(a - .11) + .35 * np.clip(f, -.1, .3), -.2)
         return np.maximum.reduce([np.where(thigh | hind, np.maximum(hk + .03 - y, np.minimum(under, .30 - y)), under + .01), sock(eb + .10, hk + .03), bib(-.01), ring]), none, none

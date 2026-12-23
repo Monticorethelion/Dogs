@@ -143,6 +143,6 @@ def job(a):
 
 if __name__ == '__main__':
     from multiprocessing import Pool
-    t = time.time(); br = [a for a in sys.argv[1:] if a[0] != '-'] or [b for b in BREEDS if b != 'neutral']; master.get()
+    t = time.time(); br = [a for a in sys.argv[1:] if a[0] != '-'] or [b for b in BREEDS if b != 'neutral']; master.get(check=True)
     with Pool(4) as pool: res = pool.map(job, [(b, a) for b in br for a in AGES], 1)
     for i, b in enumerate(br): print(*pack(b, res[i * 4:i * 4 + 4]), round(time.time() - t, 1), res[i * 4 + 2]['groups'])
