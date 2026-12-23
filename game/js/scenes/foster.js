@@ -296,7 +296,7 @@ export const foster = {
       icon(ctx, 'heart', x + 10, y + 82, 20);
       bar(ctx, x + 26, y + 75, rw - 40, 14, d.bond / 100, PAL.coral);
       if (adopted) {
-        text(ctx, `Yours forever · ${Math.max(0, Math.floor((now - (d.adoptedAt || d.arrivedAt)) / DAY))} days`, x, y + 110, { size: 15, align: 'left', color: PAL.terracotta });
+        text(ctx, `Yours forever · ${Math.max(0, Math.floor((now - (d.adoptedAt || d.arrivedAt)) / DAY))} days`, x, y + 110, { size: 15, align: 'left', color: PAL.terracotta, maxWidth: ch >= 206 ? rw : W - 146 - x, oneLine: true });
       } else {
         text(ctx, r.ready ? 'Ready for a forever home!' : `Readiness ${r.count}/${r.total}`, x, y + 110, { size: 15, align: 'left', color: r.ready ? PAL.good : PAL.ink });
         r.checks.forEach((c, k) => { tick(ctx, x + 12 + k * 30, y + 136, c.ok, 11, c.p); });

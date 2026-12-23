@@ -347,7 +347,8 @@ function drawMapScene(ctx) {
   const st = game.state;
   ctx.fillStyle = PAL.paper; ctx.fillRect(0, 0, W, H);
   // header
-  ui.header(ctx, 'Walkies!', { subtitle: `Trace a loop around ${town.TOWN_NAME}`, wallet: { money: st.money || 0, pawPoints: st.pawPoints || 0 } });
+  ctx.font = font(16); const sub = `Trace a loop around ${town.TOWN_NAME}`;
+  ui.header(ctx, 'Walkies!', { subtitle: ctx.measureText(sub).width > 300 ? 'Trace a loop' : sub, wallet: { money: st.money || 0, pawPoints: st.pawPoints || 0 } });
   if (!st.dogs.length) {
     panel(ctx, 40, 260, W - 80, 200);
     wrapText(ctx, 'No dogs to walk yet. Visit the Foster Centre to welcome your first pup!', 70, 300, W - 140, { size: 22, align: 'left' });
@@ -414,11 +415,11 @@ function drawMapScene(ctx) {
     }
   } else {
     text(ctx, `${dog.name} · ${STAGE[stageId(dog)] ? STAGE[stageId(dog)].label : ''}`, 30, y0 + 30, { size: 20, align: 'left', maxWidth: 222 });
-    text(ctx, `Comfy walk: up to ${fmtDist(params(dog).range)}`, 30, y0 + 58, { size: 16, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222 });
+    text(ctx, `Comfy walk: up to ${fmtDist(params(dog).range)}`, 30, y0 + 58, { size: 16, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222, oneLine: true });
     if (mapRect().s > 0.9) { // what the marks on the map mean
       drawSpotIcon(ctx, 40, y0 + 85, 11, S.t, { pin: false });
       text(ctx, 'marks things to find', 58, y0 + 85, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 194, oneLine: true });
-    } else text(ctx, 'Trace a loop from Home!', 30, y0 + 84, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222 });
+    } else text(ctx, 'Trace a loop from Home!', 30, y0 + 84, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222, oneLine: true });
   }
   ui.button(ctx, { id: 'walk_clear', x: 262, y: y0 + 14, w: 116, h: 40, label: S.route.length > 1 ? 'Clear' : 'Surprise', size: 18, style: 'secondary',
     onTap: () => {
