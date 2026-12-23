@@ -23,14 +23,16 @@ ui.audio = audio;
 window.__game = game; // debug + test harness hook
 
 function resize() {
-  const dpr = window.devicePixelRatio || 1;
-  const vw = window.innerWidth, vh = window.innerHeight;
+  const dpr = Math.min(3, window.devicePixelRatio || 1); // (past 3 nobody sees more detail, but the canvas costs a third more)
+  // the strip beside a camera hole stays empty, so the hole never covers a title
+  const cut = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cutout')) || 0;
+  const vw = window.innerWidth, vh = window.innerHeight - cut;
   setH(Math.round(Math.max(860, Math.min(1240, W * vh / vw))));
   game.H = H;
   const s = Math.min(vw / W, vh / H);
   game.scale = s;
   const cw = Math.round(W * s), ch = Math.round(H * s);
-  game.offX = Math.round((vw - cw) / 2); game.offY = Math.round((vh - ch) / 2);
+  game.offX = Math.round((vw - cw) / 2); game.offY = cut + Math.round((vh - ch) / 2);
   canvas.style.left = game.offX + 'px'; canvas.style.top = game.offY + 'px';
   canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
   canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
