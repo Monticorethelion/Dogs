@@ -256,8 +256,9 @@ function landmarkIcon(ctx, id, x, y, t) {
 }
 
 // Draw the whole map. o: { t, route, spots, usedSpots:Set, highlightEdges:Set, trace }
-export function drawTownMap(ctx, o) {
-  const t = o.t || 0;
+// The part of the map that never moves (paper, sea, hills, houses, streets), painted once per size into its own bitmap.
+let base = null;
+function drawBase(ctx) {
   // paper
   ctx.fillStyle = '#fbf0dc'; ctx.fillRect(0, 0, MAP_W, MAP_H);
   for (const s of DECO.specks) { ctx.fillStyle = `rgba(150,110,70,${0.05 + s.a * 0.07})`; ctx.fillRect(s.x, s.y, 2, 1.2); }
@@ -271,12 +272,6 @@ export function drawTownMap(ctx, o) {
   for (let y = -5; y <= MAP_H + 5; y += 10) ctx.lineTo(coastX(y) + 12, y);
   ctx.lineTo(MAP_W + 5, MAP_H + 5); ctx.closePath();
   ctx.fillStyle = '#a9d6f0'; ctx.fill(); ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2; ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.6;
-  for (let i = 0; i < 9; i++) {
-    const y = 30 + i * 74, x = coastX(y) + 26 + ((i * 37) % 20), sh = Math.sin(t * 1.4 + i) * 3;
-    if (x > MAP_W - 10) continue;
-    ctx.beginPath(); ctx.moveTo(x + sh, y); ctx.quadraticCurveTo(x + 5 + sh, y - 4, x + 10 + sh, y); ctx.quadraticCurveTo(x + 15 + sh, y + 4, x + 20 + sh, y); ctx.stroke();
-  }
 
   // hill contours
   for (let i = 0; i < 4; i++) {
@@ -313,6 +308,21 @@ export function drawTownMap(ctx, o) {
   strokeEdges(1.6, 'rgba(90,61,49,0.28)', [5, 7]);
   ctx.fillStyle = '#f6e4c4';
   for (const n of Object.values(NODES)) { ctx.beginPath(); ctx.arc(n.x, n.y, 7, 0, 7); ctx.fill(); }
+}
+export function drawTownMap(ctx, o) {
+  const t = o.t || 0, k = ctx.getTransform().a;
+  if (!base || base.k !== k) {
+    const c = document.createElement('canvas'); c.width = Math.ceil(MAP_W * k); c.height = Math.ceil(MAP_H * k);
+    base = { c, k }; const g = c.getContext('2d'); g.scale(k, k); drawBase(g);
+  }
+  ctx.drawImage(base.c, 0, 0, base.c.width / k, base.c.height / k);
+  // waves
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.6;
+  for (let i = 0; i < 9; i++) {
+    const y = 30 + i * 74, x = coastX(y) + 26 + ((i * 37) % 20), sh = Math.sin(t * 1.4 + i) * 3;
+    if (x > MAP_W - 10) continue;
+    ctx.beginPath(); ctx.moveTo(x + sh, y); ctx.quadraticCurveTo(x + 5 + sh, y - 4, x + 10 + sh, y); ctx.quadraticCurveTo(x + 15 + sh, y + 4, x + 20 + sh, y); ctx.stroke();
+  }
 
   // highlighted route
   const route = o.route || [];
