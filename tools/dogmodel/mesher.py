@@ -73,7 +73,9 @@ def surface_nets(F, lo, h):
     return P, Q[(Q >= 0).all(1)]
 
 
-def build(S, h=.006, lo=(-.0, -.02, -1.1), hi=(.42, 1.75, 1.45)):
+def build(S, h=.006, lo=None, hi=None):
+    if lo is None:
+        b = np.array([S.bounds(q) for q in S.prims if not q.sub]); lo, hi = b[:, 0].min(0) - .05, b[:, 1].max(0) + .05; lo[0], lo[1] = 0, -.02
     """full mesh as quads (mirrored); vertices on the middle plane are shared"""
     lo, hi = np.array(lo, float), np.array(hi, float)
     lo[0] = -1.5 * h                                           # the middle plane falls in the middle of a cell

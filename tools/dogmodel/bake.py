@@ -3,11 +3,11 @@ One file per breed: a JSON header, then plain arrays. All ages share vertices, t
 import json, os, struct, sys, time
 import numpy as np
 import coat, lod, master, parts, skin
-from shape import params, eye_frame
+from shape import params, eye_frame, BREEDS
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'game', 'models', 'dogs')
 AGES = ['puppy', 'young', 'adult', 'senior']
-MASKS = ['nose', 'gum', 'lip', 'rim', 'pad', 'inner', 'tongue', 'tooth', 'claw', 'light', 'dark']
+MASKS = ['nose', 'gum', 'lip', 'rim', 'pad', 'inner', 'tongue', 'tooth', 'claw', 'light', 'dark', 'sad', 'mask2']
 TAGMAP = dict(ribs='chest', back='waist', rump='rump', waist='waist', brisket='brisket', shoulder='shoulder', legF='legF', legH='legH', paw='paw', thigh='thigh', feather='feather', neck='neck', ruff='ruff',
               head='head', brow='head', socket='head', cheek='cheek', muzzle='muzzle', lip='muzzle', nose='nose', nostril='nose', chin='chin', gum='gum')
 tg0 = lambda q: q['tag'] in ('ear', 'tail')
@@ -38,12 +38,12 @@ def one(breed, age, V, T, A, src):
     ln, cb = coat.fur(P, L, pc, n, tag, head, m)
     R = dict(p=[pc], n=[n], W=[W], ao=[ao], ln=[ln], cb=[cb], mask=[pat['mask']], tag=[np.array([TAGS.index(TAGMAP[t]) for t in tag])], M={k: [m.get(k, pat.get(k, np.zeros(len(pc))))] for k in MASKS})
     L['smile'] = smile_line(P, L, T, pc, wj, tag)
-    tris = [T]; base = len(pc); groups = {'body': [0, len(T)]}
+    tris = [T]; base = len(pc); ev = []; groups = {'body': [0, len(T)]}
     for q in parts.all_parts(P, L):
         v = q['v']; f = q['q']; t = np.concatenate([f[:, [0, 1, 2]], f[f[:, 2] != f[:, 3]][:, [0, 2, 3]]]); k = len(v)
         n = master.normals(v, t); n[-1] = coat.unit(v[-1] - v[-15:-1].mean(0)) if tg0(q) else n[-1]; w = np.zeros((k, len(names)))
         for b, x in q['w'].items(): w[:, names.index(b)] = x
-        mm = {a: np.zeros(k) for a in MASKS}; tg = q['tag']; z = np.zeros(k); pt = dict(mask=z, light=z, dark=z); lf, cd = z, np.tile([0., 0, -1], (k, 1)); o = np.ones(k)
+        mm = {a: np.zeros(k) for a in MASKS}; tg = q['tag']; z = np.zeros(k); pt = dict(mask=z, light=z, dark=z, sad=z, mask2=z); lf, cd = z, np.tile([0., 0, -1], (k, 1)); o = np.ones(k)
         if tg == 'tail':
             pt = coat.patterns(S, P, L, v, n, np.full(k, 'tail'), z, 'tail', q['along'], q['under']); lf, cd = coat.fur(P, L, v, n, None, z, {}, 'tail', q['along'], q['dir'])
             o = .72 + .28 * coat.sm(0, .16, q['along'])
@@ -54,15 +54,16 @@ def one(breed, age, V, T, A, src):
         elif tg in mm: mm[tg][:] = 1
         if tg == 'tongue': o = .55 + .45 * coat.sm(.1, .6, q['along'])
         if tg == 'tooth': o = np.full(k, .85)
-        for a in ('light', 'dark'): mm[a] = pt[a]
+        for a in ('light', 'dark', 'sad', 'mask2'): mm[a] = pt.get(a, z)
         for a, x in (('p', v), ('n', n), ('W', w), ('ao', o), ('ln', lf), ('cb', cd), ('mask', pt['mask']), ('tag', np.zeros(k, int))): R[a].append(x)
         for a in MASKS: R['M'][a].append(mm[a])
+        if tg == 'ear': ev.append(base)
         c0 = sum(map(len, tris)); tris.append(t + base); base += k
         key = tg if tg not in ('lidU', 'lidD') else 'lid'
         if key in groups: groups[key][1] += len(t)
         else: groups[key] = [c0, len(t)]
     R = {k: (np.concatenate(v) if k != 'M' else {a: np.concatenate(x) for a, x in v.items()}) for k, v in R.items()}
-    R['T'] = np.concatenate(tris); R['groups'] = groups; R['names'] = names; R['sk'] = sk; R['layout'] = layout(P, L, S, R, names)
+    R['T'] = np.concatenate(tris); R['groups'] = groups; R['names'] = names; R['sk'] = sk; R['ear'] = P['ear']; R['ev'] = [ev[0], 2 * ev[1] - ev[0]]; R['layout'] = layout(P, L, S, R, names)
     return R
 
 
@@ -100,6 +101,17 @@ def _exit(S, o, d, far):
     return o + d * t[i[-1] if len(i) else 0]
 
 
+CURL = dict(pug=6., shiba=4.2, husky=2.5, mutt=1.5, collie=1.5)      # how far each tail is curled in the game (TAIL in sculpt.js), radians
+
+
+def curled(V, R, curl):
+    """the same dog with its tail curled up, so the lighter meshes keep enough rings to bend it smoothly"""
+    y = R['layout']; T, b = np.array(y['tailDir'], float), np.array(y['Tb'], float); T /= np.linalg.norm(T); u = np.cross(T, [1., 0, 0]); u *= np.sign(u[1])
+    k = (np.arange(len(V)) >= R['bv']) & (R['W'][:, [i for i, x in enumerate(R['names']) if x.startswith('tail')]].sum(1) > .01); p = V[k] - b; a = np.maximum(p @ T, 0); th = curl * a / y['tLen']; r = y['tLen'] / curl; low = np.minimum(p @ T, 0); h = p @ u
+    out = V.copy(); out[k] = b + p[:, :1] * [1., 0, 0] + np.outer(r * np.sin(th) + low - h * np.sin(th), T) + np.outer(r * (1 - np.cos(th)) + h * np.cos(th), u)
+    return out
+
+
 def pack(breed, G):
     R0 = G[2]; nV = len(R0['p']); names = R0['names']
     W = sum(g['W'] for g in G) / len(G)
@@ -107,7 +119,7 @@ def pack(breed, G):
     wi = np.round(w * 255).astype(int); wi[:, 0] += 255 - wi.sum(1); o = np.where(wi > 0, o, 0)
     A2, A0 = G[2]['p'], G[0]['p']; face = np.maximum.reduce([R0['M'][k] for k in ('nose', 'gum', 'lip', 'rim', 'tongue')])
     pt = R0['mask'] * (1 + 2 * np.isin(R0['tag'], [TAGS.index(t) for t in ('head', 'cheek', 'muzzle')])); spots = 3 * np.clip(1 - 2.2 * abs(R0['mask'] - .5), 0, 1) * (pt > R0['mask'])
-    L1, L2 = lod.simplify([A2, A0], R0['T'], [5200, 2300], np.maximum(face, spots), pt)
+    L1, L2 = lod.simplify([A2, A0, curled(A2, R0, CURL.get(breed, .8))], R0['T'], [5200, 2300], np.maximum(face, spots), pt)
     arrays = [('index', R0['T'].astype('<u2')), ('index1', L1.astype('<u2')), ('index2', L2.astype('<u2')), ('skinIndex', o.astype('u1')), ('skinWeight', wi.astype('u1')), ('tag', R0['tag'].astype('u1'))]
     lo = min(g['p'].min() for g in G); hi = max(g['p'].max() for g in G); mid, half = (lo + hi) / 2, (hi - lo) / 2
     u8 = lambda a: np.round(np.clip(a, 0, 1) * 255).astype('u1'); i8 = lambda a: np.round(np.clip(a, -1, 1) * 127).astype('i1')
@@ -115,7 +127,7 @@ def pack(breed, G):
     for a, g in zip(AGES, G):
         arrays += [('pos_' + a, np.round((g['p'] - mid) / half * 32767).astype('<i2')), ('nrm_' + a, i8(g['n'])), ('fur_' + a, np.concatenate([i8(g['cb']), i8(g['ln'][:, None] / furMax)], 1)), ('ao_' + a, u8(g['ao']))]
     for k in ['mask'] + MASKS: arrays.append(('m_' + k, u8((R0['mask'] if k == 'mask' else R0['M'][k]))))
-    head = dict(v=1, breed=breed, ages=AGES, verts=nV, mid=mid, half=half, furMax=furMax, tags=TAGS, bodyVerts=G[2]['bv'], groups=R0['groups'], bones=[[b[0], b[1]] for b in R0['sk']], layout={a: g['layout'] for a, g in zip(AGES, G)}, arrays={})
+    head = dict(v=1, breed=breed, ear=G[2]['ear'], ages=AGES, verts=nV, mid=mid, half=half, furMax=furMax, tags=TAGS, earVerts=R0['ev'], bodyVerts=G[2]['bv'], groups=R0['groups'], bones=[[b[0], b[1]] for b in R0['sk']], layout={a: g['layout'] for a, g in zip(AGES, G)}, arrays={})
     blob = b''
     for k, a in arrays:
         blob += b'\0' * (-len(blob) % 4); head['arrays'][k] = [len(blob), a.size, a.dtype.str.strip('<|')]; blob += a.tobytes()
@@ -131,6 +143,6 @@ def job(a):
 
 if __name__ == '__main__':
     from multiprocessing import Pool
-    t = time.time(); br = [a for a in sys.argv[1:] if a[0] != '-'] or ['husky', 'lab']; master.get()
+    t = time.time(); br = [a for a in sys.argv[1:] if a[0] != '-'] or [b for b in BREEDS if b != 'neutral']; master.get()
     with Pool(4) as pool: res = pool.map(job, [(b, a) for b in br for a in AGES], 1)
     for i, b in enumerate(br): print(*pack(b, res[i * 4:i * 4 + 4]), round(time.time() - t, 1), res[i * 4 + 2]['groups'])
