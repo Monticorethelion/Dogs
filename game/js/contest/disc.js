@@ -347,6 +347,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         // (handled above)
       } else if (S.phase === 'ready' || S.phase === 'intro') {
         const far = Math.max(S.reachM * M, S.preview ? S.preview.x - X0 : 0);
+        if (S.idleH !== H) { S.idleH = H; S.idleArc = null; } // (unfolding the phone moves the ground)
         S.idleArc ??= arcPoints(S.reachStrength ?? 0.4, AIM_ANG);
         const apex = S.preview && S.preview.arc ? S.preview.arc.apex : S.idleArc.apex;
         fitZoom(dt, apex, Math.max(300, far + 110), 0.8);
