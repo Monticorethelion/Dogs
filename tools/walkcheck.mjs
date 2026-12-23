@@ -7,6 +7,8 @@
 //  map:     - real touches: "Last walk" takes every loop this dog could draw, and refuses one that is too long for it;
 //             a double tap on "Last walk" or "Surprise" leaves the loop alone;
 //             a finished walk leaves no textures behind
+//  meet:    - while your dog meets a neighbour's, the camera's sight lines never test a skinned (bone-bent) body: each
+//             one costs tens of milliseconds. The other dog and its person must still count as in the way
 //  live:    - a loop past the Waggle Café with its bowl across the road: you go over on a zebra crossing, drink, and
 //             walk back over it on your own; then the walk carries on to home
 //           - dropped on the far pavement mid-street, or in the middle of the park, standing still: you're walked back
@@ -204,6 +206,30 @@ console.log(`INFO  ground you can stand on: main area ${st.mainArea} m²${st.isl
     kept.push(await q.evaluate(() => { const m = window.__game.gfx.renderer.info.memory; return { textures: m.textures, geometries: m.geometries }; }));
   }
   report('a finished walk leaves no textures behind (after the first and the third walk)', kept[2].textures <= kept[0].textures, JSON.stringify(kept));
+  await q.close();
+}
+// ------------------------------------------------------------------ meet
+if (args.meet !== '0') {
+  const q = await browser.newPage({ viewport: { width: 412, height: 915 }, hasTouch: true });
+  await q.goto(`http://localhost:${port}/index.html?demo=basic&scene=walk`); await q.waitForTimeout(2500);
+  const r = await q.evaluate(async () => {
+    const g = window.__game; g.timeScale = 1e-4;
+    const THREE = await import('/vendor/three/three.module.min.js'), run = await import('/js/walk3d/run.js'), D = g.scene.debug, real = THREE.SkinnedMesh.prototype.raycast;
+    let skinned = 0; THREE.SkinnedMesh.prototype.raycast = function (...a) { skinned++; return real.apply(this, a); };
+    D.start(); D.jump('friend'); const w = D.w, e = w.active, seen = new Set();
+    for (let t = 0; t < 25 && !(e.phase === 'chat' && e.t - e.at > 2); t += 1 / 15) { run.simulate(w, 1 / 15, { step: 1 / 15 }); seen.add(e.phase); }
+    const during = skinned, k = e.k; w.world.scene.updateMatrixWorld();
+    // is it on the line from your dog's chest to a lens just behind it, by the camera's own list of things in the way?
+    const inWay = (root, at) => {
+      const from = w.dpos.clone(); from.y += w.d3.height * 0.6; const dir = at.clone().sub(from), L = dir.length() + 0.5;
+      const hits = new THREE.Raycaster(from, dir.normalize(), 0.06, L).intersectObjects(w._vb, false);
+      return hits.some(h => { for (let o = h.object; o; o = o.parent) if (o === root) return true; return false; });
+    };
+    const chest = k.dpos.clone(); chest.y += k.d3.height * 0.5; const head = k.p.head(chest.clone());
+    return { phases: [...seen].join(), skinned: during, dog: inWay(k.d3.root, chest), person: inWay(k.p.root, head) };
+  });
+  report("meeting a neighbour's dog: no sight line tests a skinned body", /chat/.test(r.phases) && r.skinned === 0, JSON.stringify(r));
+  report('meeting a neighbour\'s dog: the other dog and its person still count as in the way', r.dog && r.person);
   await q.close();
 }
 // ------------------------------------------------------------------ live
