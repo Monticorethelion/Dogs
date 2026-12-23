@@ -184,7 +184,7 @@ export function sell(state, id) {
 // 40-120 paw per home) and training/learn.js (paw points when a trick becomes known / reliable).
 export const EARN_TIPS = {
   coins: [
-    { scene: 'contest', label: 'Contests', icon: 'trophy', short: 'Win: about +120', line: 'Win a Beginner contest: about +120 coins' },
+    { scene: 'contest', label: 'Contests', icon: 'trophy', short: 'Win: +120', line: 'Win a Beginner contest: about +120 coins' },
     { scene: 'walk', label: 'Walk', icon: 'paw', short: 'Finds to sell', line: 'Walks find treasures: sell them to Mags' },
     { scene: 'foster', label: 'Foster', icon: 'heart', short: '+60 to 300', line: 'Foster a pup into a loving home: +60 to 300 coins' },
   ],

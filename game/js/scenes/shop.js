@@ -505,7 +505,7 @@ export const shop = {
         ui.button(ctx, { id: 'earn_' + tip.scene, x: ex, y: ey, w: ew, h: EARN_H - 8, label: '', style: 'secondary', color: PAL.paper, onTap: () => { this.closeDetail(); game.go(tip.scene); } });
         icon(ctx, tip.icon, ex + 22, ey + 22, 22, i === 1 ? PAL.sage : PAL.coral);
         text(ctx, tip.label, ex + 38, ey + 22, { size: 17, align: 'left', color: PAL.ink, maxWidth: ew - 44 });
-        text(ctx, tip.short, ex + ew / 2, ey + 47, { size: 13, weight: 800, color: 'rgba(59,42,34,0.8)', maxWidth: ew - 10 });
+        text(ctx, tip.short, ex + ew / 2, ey + 47, { size: 13, weight: 800, color: 'rgba(59,42,34,0.8)', maxWidth: ew - 10, oneLine: true });
       });
     }
     const by = R.y + R.h - 96, bw = (R.w - 60) / 2;
