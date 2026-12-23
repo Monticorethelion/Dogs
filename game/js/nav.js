@@ -278,6 +278,7 @@ function domSheet({ title, note, value = '', placeholder = '', readOnly = false,
   }
   card.appendChild(row); wrap.appendChild(card);
   wrap.addEventListener('pointerdown', e => e.stopPropagation());
+  if (!readOnly) addCopyButton(card, ta);
   document.body.appendChild(wrap);
   if (readOnly) { ta.focus(); ta.select(); } else ta.focus();
   return { wrap, ta, close };
@@ -316,12 +317,21 @@ function applySave(s) {
   game.go('title');
   ui.toast('Save restored. Welcome back!', { icon: 'heart', important: true });
 }
+// Restoring and resetting keep a copy of the game they replace. The Restore box can bring the latest one back.
+const lastCopy = () => { try { return Object.keys(localStorage).filter(k => k.startsWith(LOCAL_KEY + '.backup.')).sort().pop(); } catch { return null; } };
+function addCopyButton(card, ta) {
+  const key = lastCopy(); if (!key) return;
+  const el = document.createElement('button'); el.textContent = 'Use the copy kept on this phone';
+  el.style.cssText = 'width:100%;min-height:44px;margin-top:8px;border:2px solid #5a3d31;border-radius:12px;background:#fff;color:#3b2a22;font:800 15px Nunito,sans-serif';
+  el.onclick = () => { game.audio && game.audio.play('tap'); ta.value = SAVE_PREFIX + btoa(unescape(encodeURIComponent(localStorage.getItem(key)))); el.textContent = 'Copy added. Now tap Restore.'; };
+  card.insertBefore(el, card.lastChild);
+}
 export function confirmReset() {
   ui.dialog({ title: 'Reset the whole game?', icon: 'info', w: 470, dismissable: true,
     body: 'This starts over from the very beginning: your dogs, coins and progress on this phone will be gone. Back up first if you might want them again.',
     buttons: [{ id: 'reset_no', label: 'Cancel' }, { id: 'reset_next', label: 'Reset...', color: '#f6d6cf', onTap: () => {
       ui.dialog({ title: 'Are you really sure?', icon: 'heart', w: 470, dismissable: true,
-        body: 'Last check: this cannot be undone in the game. Tap "Yes, reset" to start a brand-new game.',
+        body: 'Last check: "Yes, reset" starts a brand-new game right away. (One copy of the old game stays on this phone: Settings, then Restore.)',
         // swapped order on purpose: a double tap lands on "Keep my game"
         buttons: [{ id: 'reset_yes', label: 'Yes, reset', style: 'secondary', color: '#f6d6cf', onTap: () => {
           keepLocalCopy();
