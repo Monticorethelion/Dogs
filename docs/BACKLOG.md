@@ -65,6 +65,14 @@ perch, and the dog in the rug preview is small. The mouth on dark muzzles looks 
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
 
+**New dogs' poses (Dec 23, three critic rounds, last one 6.5 against 4 for the poses before; pass mark 8, not reached):** lying
+down 7 against 5, sleeping 6 against 4, belly up 7 against 4, begging 7 against 3, trotting 7 against 5, lost parts 6.5 against 3.
+After that round, sleeping ears, front paws and a young beagle's turned-over paw were changed; none of that was rescored.
+`posecheck.mjs` still lists 65 of 1,920 looks (362 before): slightly thin ankles and a hip a little into the floor asleep, a hind paw
+tucked into the belly for a moment while rolling, and wide hips on the seven-month-old dachshund and mixed breed. Still marked down:
+a crease along the pug's thigh, broad rumps on pug, shiba and corgi, a stiff back when begging, and the same leg layout belly up on
+every breed.
+
 **New dogs in the whole game (Dec 23, critic 7.5 for the dogs, 7 for worn items, 6 for consistency; the old game got 4, 3
 and 4):** hats, the leash clip, muddy feet and knit hems were fixed after that score. Still open: small drawn portraits (the
 dog chips at the top, the gallery) keep the old look; the far ear can look like a thin spike; the chin covers neckwear in some

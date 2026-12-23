@@ -67,7 +67,9 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   edit the `.dog` files. `createDog3D` uses them everywhere; `{ sculpt: false }`, or a
   model file that fails to load, gives the old code-built dog. `main.js` loads all ten before the game opens (6 s at most). Shapes are our own: no
   outside models or textures. When a hind leg folds (sitting, lying, sleeping), two hip muscle bones (`hipL`, `hipR`, moved in
-  `rig.js`) swell the haunch. Each breed's shape is one entry in `shape.py` (ears can stand, `fold` over or hang), its body marks are in
+  `rig.js`) swell the haunch. In the poses (`anim.js`), a positive `pt` bends a paw the natural way (wrist limp, pads back); a negative one
+  folds it up onto the leg. A sharp wrist bend is shared between two joints (`carp` and `paw`), or the leg looks pinched. Asleep, the chin and
+  long ears are brought to rest on the floor (`_ground` in `dog3d.js`), and elbows that would go through it slide outward (`solveLeg`). Each breed's shape is one entry in `shape.py` (ears can stand, `fold` over or hang), its body marks are in
   `coat.py`; the front line is set by `breast`, `breastY`, `throatY`, `throatZ` and `neckZ`, and on long dogs by the rib length
   `ribL` (too long and the ribs bulge out in front). Its tail carriage, natural colour and face marks are tables at the top of `sculpt.js`. A model is about 590 KB
   (5.7 MB for all ten). Small or far dogs use lighter meshes from the same file.
@@ -100,6 +102,8 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   places. `--root` measures another checkout for comparison.
 - `smoothcheck.mjs`: looks for pops, skating feet and jerky starts, stops and turns in the dog animations. `--root`
   measures another checkout for comparison.
+- `posecheck.mjs`: puts every breed at four ages into every pose and measures parts that get lost: sunk into the floor, hidden in
+  the body, or pinched thin at a joint. It lists the worst ones; run it after changing a pose or a shape. `--of 1/4` splits the breeds.
 - `fostercheck.mjs`: plays the arrival, every family's farewell and the adoption by their real buttons, and opens every
   Foster centre card and letter. `--part`, `--of` and `--demo` split it so parts can run side by side.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
