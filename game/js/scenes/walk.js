@@ -28,7 +28,7 @@ const STAGE = {
   senior: { range: 1100, speed: 82, cost: 1.9, rest: 40, label: 'Gentle pace' },
 };
 
-const S = { mode: 'map', route: [], trace: [], drawing: false, dogId: null, fx: [], t: 0, w: null, sum: null, warned: false, note: null };
+const S = { mode: 'map', route: [], trace: [], drawing: false, dogId: null, fx: [], t: 0, w: null, sum: null, warned: false, note: null, filledT: 0 };
 // one-line note on the map (replaces stacking toasts that covered the dog cards)
 function note(msg) { S.note = { msg, t: 0 }; }
 
@@ -430,9 +430,12 @@ function drawMapScene(ctx) {
       text(ctx, 'marks things to find', 58, y0 + 85, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 194, oneLine: true });
     } else text(ctx, 'Trace a loop from Home!', 30, y0 + 84, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222, oneLine: true });
   }
+  // "Surprise" and "Last walk" fill in a loop and turn into Clear and Undo: a double tap must not take it apart again
+  const twice = () => S.t - S.filledT < 0.5;
   ui.button(ctx, { id: 'walk_clear', x: 262, y: y0 + 14, w: 116, h: 40, label: S.route.length > 1 ? 'Clear' : 'Surprise', size: 18, style: 'secondary',
     onTap: () => {
-      if (S.route.length > 1) { S.route = []; S.warned = false; return; }
+      if (S.route.length > 1) { if (!twice()) { S.route = []; S.warned = false; } return; }
+      S.filledT = S.t;
       S.route = town.suggestLoop(params(dog).range * 0.85 / town.M_PER_UNIT, 'sug' + Math.floor(game.now() / 1000) + ':' + (S.sugN = (S.sugN || 0) + 1), todaySpots(), new Set(game.state.walk.used));
       const n = routeSpots(), places = S.route.slice(1, -1).filter(id => town.placeAt[id]).map(id => town.placeAt[id].name);
       note(places.length ? `Surprise loop via ${places.slice(0, 2).join(' & ')}${n ? ` · ${n} sparkle spot${n === 1 ? '' : 's'}` : ''}` : `Surprise loop${n ? ` with ${n} sparkle spot${n === 1 ? '' : 's'}` : ''}!`);
@@ -443,8 +446,8 @@ function drawMapScene(ctx) {
   ui.button(ctx, { id: 'walk_go', x: 262, y: y0 + 60, w: W - 286, h: 48, label, icon: rest || sleepy ? undefined : 'paw', disabled: !done || !!rest || sleepy, size: rest ? 17 : 22, onTap: tryStartWalk });
   const last = (st.walk && st.walk.lastRoute || []).filter(id => town.NODES[id]);
   if (S.route.length < 2 && last.length > 2 && last[0] === town.HOME) ui.button(ctx, { id: 'walk_last', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Last walk', size: 18, style: 'secondary', // the same loop again
-    onTap: () => { if (tooLong(last, dog)) return note(`That loop is too long for ${dog.name}`); S.route = last; audio.play('success'); } });
-  else ui.button(ctx, { id: 'walk_undo', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Undo', size: 18, style: 'secondary', disabled: S.route.length < 2, onTap: () => { S.route.pop(); if (S.route.length === 1) S.route = []; } });
+    onTap: () => { if (tooLong(last, dog)) return note(`That loop is too long for ${dog.name}`); S.route = last; S.filledT = S.t; audio.play('success'); } });
+  else ui.button(ctx, { id: 'walk_undo', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Undo', size: 18, style: 'secondary', disabled: S.route.length < 2, onTap: () => { if (twice()) return; S.route.pop(); if (S.route.length === 1) S.route = []; } });
 
   // one note at a time, just above the bottom panel (never stacks over the dog cards)
   if (S.note) {
