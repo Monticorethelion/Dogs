@@ -24,7 +24,8 @@ def skeleton(P, L):
         f, h = L['front'], L['hind']
         add('scap' + n, 'spine3', f['Sc'] * m); add('arm' + n, 'scap' + n, f['S'] * m); add('fore' + n, 'arm' + n, f['E'] * m); add('carp' + n, 'fore' + n, f['Cp'] * m); add('paw' + n, 'carp' + n, f['W'] * m); add('toe' + n, 'paw' + n, f['Pc'] * m)
         add('hip' + n, 'pelvis', h['H'] * m)                                    # the muscle over the hip: goes along when the leg folds
-        add('thigh' + n, 'pelvis', h['H'] * m); add('shin' + n, 'thigh' + n, h['K'] * m); add('meta' + n, 'shin' + n, h['Hk'] * m); add('pawH' + n, 'meta' + n, h['A'] * m); add('toeH' + n, 'pawH' + n, h['Pc'] * m)
+        add('flank' + n, 'spine1', flank(L) * m)                                # the skin in front of the thigh: fills the haunch out when the leg folds against it
+        add('thigh' + n, 'pelvis', h['H'] * m); add('shin' + n, 'thigh' + n, h['K'] * m); add('knee' + n, 'thigh' + n, h['K'] * m); add('meta' + n, 'shin' + n, h['Hk'] * m); add('pawH' + n, 'meta' + n, h['A'] * m); add('toeH' + n, 'pawH' + n, h['Pc'] * m)
         b = L['earBase'] * m
         add('ear' + n + '0', 'head', b); add('ear' + n + '1', 'ear' + n + '0', L['earMid'] * m)
     for i in range(NT):
@@ -32,6 +33,25 @@ def skeleton(P, L):
     T = L['tongue']
     add('tongue0', 'jaw', T['p0']); add('tongue1', 'tongue0', T['p1']); add('tongue2', 'tongue1', T['p2'])
     return out
+
+
+def flank(L):
+    H, K = L['hind']['H'], L['hind']['K']
+    return H + [0, FLANK[0] * np.linalg.norm(H - K), FLANK[1] * np.linalg.norm(H - K)]
+
+
+FLANK = (-.05, .55, .75)
+
+
+def flanks(W, p, names, L):
+    """the skin of the flank just in front of each thigh follows a bone of its own (it moves out beside the folded knee)"""
+    r = FLANK[2] * np.linalg.norm(L['hind']['H'] - L['hind']['K'])
+    for s, n in ((1, 'L'), (-1, 'R')):
+        c, k = flank(L), names.index('flank' + n)
+        u = np.clip(1 - np.hypot(p[:, 1] - c[1], p[:, 2] - c[2]) / r, 0, 1) * np.clip(s * p[:, 0] / .06, 0, 1); u = u * u * (3 - 2 * u)
+        for b in ('belly', 'spine1', 'pelvis'):
+            i = names.index(b); W[:, k] += u * W[:, i]; W[:, i] *= 1 - u
+    return W
 
 
 def body_weights(S, p, names):
@@ -62,6 +82,18 @@ def body_weights(S, p, names):
         for q, d in list(zip(solid, D)) + [(q, np.abs(q.dist(p)[0]) - .0008) for q in pr if q.sub]:
             m = (d < best) & (share > .5); tags[m] = q.tag; best[m] = d[m]
     return W, tags, wj
+
+
+KNEE = .200
+
+
+def knees(W, p, names, L):
+    """the skin round each knee follows a bone of its own, which turns half way when the leg folds: a round knee, not a pinched one"""
+    for s, n in ((1, 'L'), (-1, 'R')):
+        t, c, k = (names.index(b + n) for b in ('thigh', 'shin', 'knee')); K = L['hind']['K']
+        u = np.clip(1 - np.hypot(p[:, 1] - K[1], p[:, 2] - K[2]) / KNEE, 0, 1); u = np.clip(u * 1.6, 0, 1); u = u * u * (3 - 2 * u)
+        W[:, k] = u * (W[:, t] + W[:, c]); W[:, t] *= 1 - u; W[:, c] *= 1 - u
+    return W
 
 
 def close_jaw(p, n, wj, L):

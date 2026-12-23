@@ -94,7 +94,7 @@ export class Petting {
       const li = side > 0 ? 2 : 3;
       const kick = Math.max(0, Math.sin(T * TAU * 2.6)) * (0.6 + 0.4 * Math.sin(T * 1.3));
       const l = P.legs[li];
-      l.z += 0.18 * h * kick * b; l.y += 0.08 * h * kick * b; l.pt -= 0.6 * kick * b;
+      l.z += 0.18 * h * kick * b; l.y += 0.08 * h * kick * b; l.pt -= 0.3 * kick * b;
       P.jaw = Math.max(P.jaw, 0.35 * b); P.tongue = Math.max(P.tongue, 0.7 * b);
       P.headR -= 0.15 * b; P.roll -= side * 0.15 * b;
     }

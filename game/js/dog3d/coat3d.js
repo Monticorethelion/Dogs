@@ -76,7 +76,7 @@ float faceMask(vec3 q, float lid) {
 const VARY = 'attribute vec3 aux; attribute vec4 colB; attribute vec4 furD;\nvarying vec3 vAux2; varying vec3 vRest; varying vec4 vColB; varying vec4 vFur; varying float vH; varying float vJaw, vLid; varying vec3 vMask; uniform float uJaw; uniform vec4 uLidB, uEyeF;\n';
 
 export function coatMaterial(u, shell) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, shadowSide: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = VARY + (shell ? 'attribute float aShell; uniform float uLayers; uniform float uFluff;\n' : '') + sh.vertexShader.replace('#include <skinnormal_vertex>', `#include <skinnormal_vertex>

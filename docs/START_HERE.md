@@ -33,6 +33,14 @@ art, music or look.
   On Dec 23 Monti asked for a pass over all ten first, about the bump on the chest and the front and side shapes. Six
   critic rounds later the best round gave 6.8 for the side and 6.7 for the front (5 and 4.8 for the shapes before), the last,
   stricter one 6.4 and 6.1 (4.9 and 4.2 before). Pass mark 8, not reached. Merged Dec 23 (PR 31).
+  The whole-game switch was merged Dec 23 (PR 33).
+- **New dogs' poses (Dec 23, waiting for Monti's OK to merge):** Monti's phone check found wide back ends when lying down, badly bent
+  legs belly up, and parts that went missing. Lying, sleeping, belly up, begging and every lifted paw were redone for all ten breeds.
+  Before merging, Monti sent photos of real dogs ("Hind legs tucked in tight to the body"), so lying and sleeping were rebuilt after them:
+  level back, thighs upright against the flank, head between the paws asleep. Monti then marked up the pictures (sharp knees, a square
+  dachshund, a bump on sleeping backs, and the earlier front legs asleep were nicer), so a third pass rounded the knees, slimmed the
+  haunches, took the bump out and laid the sleeping chin on top of a paw. Two new critics gave that 5.5 and 6 (3.5 and 4 for the version
+  before; pass mark 8, not reached).
 - **Before that (Dec 20, PR 9):** easier bath rinsing (the water lands under your finger), and hunger,
   thirst, dirt and trust loss slowed so a check-in about every 4 days is enough.
 - **Earlier:** auto-walk (Dec 17). Once you draw a route, you walk it on your own with a steady camera. A

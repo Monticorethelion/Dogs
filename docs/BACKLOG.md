@@ -61,6 +61,19 @@ perch, and the dog in the rug preview is small. The mouth on dark muzzles looks 
 is crowded on short phones. Choosing a dog in the intro scored 5.5 against 6.5 for 2D; its main faults were
 fixed afterwards but not rescored.
 
+**New dogs' poses (Dec 23):** lying and sleeping were rebuilt after Monti's photos of real dogs, then again after Monti's pinned comments
+(knees, haunches, shoulder bump, chin on a paw). Two blind critics gave the last version 5.5 and 6, and the one before 3.5 and 4 (pass mark 8, not
+reached); these critics were stricter than the two before, who had given that earlier version 7. Hovering heads were lowered after that, not rescored.
+Still marked down: the front leg under the chin bends like a tube, with no clear elbow or wrist; the back of the rump is cut off
+straight on corgi and pug; the pug puppy's big head still presses into its leg; the dachshund's ears lie stiff; the pug's tail stands up asleep.
+`posecheck.mjs` lists 64 of 1,920 looks: chins pressing a little into the front leg asleep, parts of a leg dipping into the floor for a moment while
+rolling over, wide hips at seven months when sitting (up to 1.75 times the chest; dachshund most), and the poodle's topknot belly up. The other poses were last scored one round
+earlier: belly up 7 against 4, begging 7 against 3, trotting 7 against 5. Still marked down there: a stiff back when begging, and the same leg layout
+belly up on every breed.
+
+**Walk check, now and then (Dec 23):** in one full `walkcheck.mjs` run, two hands-off walks (AEHLHEA, ACFIHLHEA) got home with one planned
+moment not played ("unresolved 1"). The same walks then passed 15 of 15 repeats, and the cause was not found.
+
 **New dogs in the whole game (Dec 23, critic 7.5 for the dogs, 7 for worn items, 6 for consistency; the old game got 4, 3
 and 4):** hats, the leash clip, muddy feet and knit hems were fixed after that score. Still open: small drawn portraits (the
 dog chips at the top, the gallery) keep the old look; the far ear can look like a thin spike; the chin covers neckwear in some
