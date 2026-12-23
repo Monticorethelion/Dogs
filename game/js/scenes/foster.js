@@ -660,7 +660,7 @@ export const foster = {
     S.st.window(ctx, 'who', { x: W - 116, y: 18, w: 96, h: 98, r: 48 }, { set: 'garden', dog: d, pose: 'sit', expression: 'curious', wag: 0.9, yaw: -0.25, close: true });
     ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, W - 116, 18, 96, 98, 48); ctx.stroke();
     const top = 128, bottom = H - 104, gap = 12;
-    const apps = d.applicants.map(a => FAMILY_BY_ID[a.family]).filter(Boolean);
+    const apps = d.applicants.map(a => FAMILY_BY_ID[a.family]).filter(Boolean).sort((a, b) => matchFor(d, b, now).pct - matchFor(d, a, now).pct); // best match first
     const ch = Math.min(280, (bottom - top - gap * (apps.length - 1)) / Math.max(1, apps.length));
     const best = Math.max(...apps.map(f => matchFor(d, f, now).pct));
     apps.forEach((fam, i) => {
