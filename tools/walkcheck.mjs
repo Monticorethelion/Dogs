@@ -823,6 +823,15 @@ if (pages('S')) { // S) the map's forecast is told to its end, whatever the dog 
   }
   await normal();
 }
+if (pages('T')) { // T) by keyboard: when the button you pressed goes away, the next Enter must not open the earnings page
+  const key = async k => { await page.keyboard.press(k); await page.waitForTimeout(700); return page.evaluate(() => (document.activeElement || {})._id || ''); };
+  await page.evaluate(() => { const g = window.__game; g.state.walk.lastRoute = [...'AEHEA']; g.state.dogs[0].needs.energy = 100; g.state.walk.rest = {}; g.go('walk', { dogId: g.state.dogs[0].id }); document.activeElement.blur(); });
+  let at = ''; for (let i = 0; i < 20 && at !== 'walk_last'; i++) at = await key('Tab');
+  const next = at === 'walk_last' ? await key('Enter') : 'never got to Last walk', route = await page.evaluate(() => window.__game.scenes.walk._s.route.join('')); await key('Enter');
+  const after = await page.evaluate(() => ({ scene: window.__game.sceneName, dialog: window.__game.ui.dialogStack.map(d => d.title).join() }));
+  report('Enter on "Last walk" keeps you among the walk\'s own buttons', route === 'AEHEA' && /^walk_/.test(next) && after.scene === 'walk' && !after.dialog, `then on ${next}, Enter again -> ${JSON.stringify(after)}`);
+  await normal();
+}
 // overhead views of the paint, for people to look at: the café's junction (two streets at a tight angle) and the café's
 // own mid-street crossing, from a loop whose bowl is across the road
 if (args.shots && args.live !== '0') {
