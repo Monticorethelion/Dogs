@@ -55,6 +55,7 @@ export class Actor3D {
   get len() { return this.d3.length || this.h * 1.4; }
   get rad() { return Math.max(0.1, this.len * 0.42); }
   get walkSpeed() { return 0.3 + 0.55 * this.h; }
+  get topSpeed() { return 5.2 * this.h; } // any faster and the shortest legs (corgi and pug puppies) step in a blur
   stage(now) { return stageOf(this.dog, now).id; }
 
   // ---------------------------------------------------------- task API (same shape as DogActor)
@@ -129,7 +130,7 @@ export class Actor3D {
         const way = t.free ? { x: tx, z: tz } : wayRound(this.x, this.z, tx, tz, this.len, t.way ??= {}, opts);
         const dx = way.x - this.x, dz = way.z - this.z, dw = Math.hypot(dx, dz) || 1e-4;
         const run = typeof t.run === 'function' ? t.run(this) : t.run;
-        const sp = this.walkSpeed * (run ? 2.6 : 1) * (t.speedMul || 1) * (n.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
+        const sp = Math.min(this.topSpeed, this.walkSpeed * (run ? 2.6 : 1) * (t.speedMul || 1)) * (n.energy < 15 ? 0.7 : 1) * (mood < 30 ? 0.65 : 1);
         const stop = typeof t.stop === 'function' ? t.stop(this) : (t.stop ?? 0.06);
         if (d > stop) {
           this.swerve += ((d > 0.25 ? this.swerveT : 0) - this.swerve) * Math.min(1, dt * 6); // bending round another dog (home.js steer)
