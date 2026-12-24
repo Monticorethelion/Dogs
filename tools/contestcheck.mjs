@@ -1,7 +1,7 @@
 // Manners Showcase checks on a stepped clock: enters by the real buttons and follows the guide drawn on the cue mat with a real
 // pointer. Whatever signs a dog has learnt, copying the guide must be read as the trick the judge called, at the first try.
 // Also: a full trophy shelf leaves its own title and count readable on every kind of phone.
-// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|stay|skill|signs]
+// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|stay|skill|cues|signs]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -130,6 +130,23 @@ if (want('skill')) { // the results name the skill the dog really gained
     const r = await ev(() => { __go(4); return { words: __mat().words.filter(w => /[+(]\+?[\d.]+( skill|\))$|best/.test(w)).join(' | '), now: __game.state.dogs[0].skills.disc }; }), said = +(r.words.match(/\+([\d.]+)/)?.[1] || 0), real = Math.round((r.now - skill) * 10) / 10;
     ok(end === 'over' && said === real && (skill < 100 ? said > 0 : !/\+/.test(r.words)), `skill: ${prac ? 'practice' : 'contest'}, ${skill} to ${r.now}, says "${r.words}"`);
   }
+}
+if (want('cues')) { // the judge calls every trick of a Novice round once
+  await newDog({ sit: 100, down: 100, shake: 100, spin: 100, speak: 100 });
+  const r = await ev(async () => {
+    const { createObedience, restPose } = await import('/js/contest/obedience.js'), { TRICKS } = await import('/js/data/tricks.js'), d = __game.state.dogs[0], out = []; await new Promise(r => setTimeout(r, 300));
+    for (let cls = 0; cls < 5; cls++) {
+      const o = { n: cls ? 40 : 160, twice: 0, bad: 0 }; out.push(o);
+      for (let i = 0; i < o.n; i++) {
+        __game.clockOffsetMs = (__game.clockOffsetMs || 0) + 977; const E = createObedience({ dog: d, cls, onFinish() {} }), ids = E.routine.map(x => x.ids[0]); let rest = 'stand', prev = null; E.dispose();
+        if (new Set(ids).size < ids.length) o.twice++;
+        if (E.routine[0].kind !== 'trick' || E.routine.some(it => { const bad = it.kind !== 'hold' && (TRICKS[it.ids[0]].pose === rest || it.ids[0] === prev); prev = it.ids.at(-1); rest = it.kind === 'hold' ? 'sit' : restPose(prev); return bad; })) o.bad++;
+      }
+    }
+    return out;
+  });
+  ok(!r[0].twice, `cues: Novice rounds that call one trick twice and leave another out: ${r[0].twice} of ${r[0].n}`);
+  ok(!r.some(o => o.bad), `cues: rounds that call the pose the dog rests in, or the last trick again, by class: ${r.map(o => o.bad).join()}`);
 }
 // The words on the shelf look the same whatever stands on it: rosettes of another colour, cups of another size.
 for (const [w, h] of want('shelf') ? [[360, 640], [412, 915], [884, 1104], [915, 412]] : []) for (const size of ['normal', 'large']) {
