@@ -900,9 +900,9 @@ function drawPractice(ctx) {
     ctx.fillStyle = 'rgba(90,61,49,0.13)'; roundRect(ctx, bx, by, bw, 22, 11); ctx.fill();
     ctx.fillStyle = C.color; roundRect(ctx, bx, by, Math.max(22, bw * S.skillShown / 100), 22, 11); ctx.fill();
     ctx.lineWidth = 2.5; ctx.strokeStyle = C.dark; roundRect(ctx, bx, by, bw, 22, 11); ctx.stroke();
-    text(ctx, `+${gn.gain.toFixed(1)} skill`, W / 2, by + 52, { size: 24, color: PAL.good });
+    text(ctx, gn.gain > 0 ? `+${gn.gain.toFixed(1)} skill` : 'As good as it gets!', W / 2, by + 52, { size: 24, color: PAL.good });
     const fl = practiceFullLeft(dog, sm.type, now);
-    text(ctx, gn.tapered ? `${dog.name} is getting tired of drills: gains are small until tomorrow.` : fl ? `${fl} more full-value practice${fl === 1 ? '' : 's'} today. Contests teach the most!` : 'That was the last full-value practice today.',
+    if (gn.gain > 0) text(ctx, gn.tapered ? `${dog.name} is getting tired of drills: gains are small until tomorrow.` : fl ? `${fl} more full-value practice${fl === 1 ? '' : 's'} today. Contests teach the most!` : 'That was the last full-value practice today.',
       W / 2, by + 92, { size: 14, color: gn.tapered ? PAL.coral : PAL.cocoa, maxWidth: W - 90 });
     ctx.strokeStyle = 'rgba(90,61,49,0.2)'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(60, by + 118); ctx.lineTo(W - 60, by + 118); ctx.stroke(); ctx.setLineDash([]);
     const perks = sm.type === 'disc' ? ['Faster sprint to the disc', 'Higher, surer leaps', 'Quicker off the mark'] : ['Faster around the course', 'Wider timing window', 'Bigger Championship chances'];

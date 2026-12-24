@@ -113,9 +113,9 @@ export function gainSkill(dog, type, quality, now, { practice = false } = {}) {
   if (!SKILL_TYPES.includes(type)) return { type, before: 0, after: 0, gain: 0, tapered };
   const q = clamp(quality ?? 0.5, 0, 1);
   const base = practice ? 2.2 + 2.6 * q : 4 + 4 * q;
-  const gain = Math.round(base * mul * (1 - before / 135) * 10) / 10;
-  dogSkills(dog)[type] = clamp(Math.round((before + gain) * 10) / 10, 0, 100);
-  return { type, before, after: dogSkills(dog)[type], gain, tapered };
+  const after = clamp(Math.round((before + base * mul * (1 - before / 135)) * 10) / 10, 0, 100);
+  dogSkills(dog)[type] = after;
+  return { type, before, after, gain: Math.round((after - before) * 10) / 10, tapered }; // (what was really gained: nothing at 100)
 }
 // How much a skill multiplies an ability: 0 -> lo, 100 -> hi.
 export function skillMul(dog, type, lo, hi) { return lo + (hi - lo) * skillOf(dog, type) / 100; }
