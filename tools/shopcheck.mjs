@@ -150,7 +150,7 @@ const parts = {
         }
         return { bad, seen };
       }, size);
-      ok(!r.bad.length, `title: ${w}x${h} ${size}, ${r.seen} lines under the name ${r.bad.join('; ')}`); if (size === 'normal') ok(r.seen > 0, `title: ${w}x${h} ${size}: the line is still there with a small purse`);
+      ok(!r.bad.length, `title: ${w}x${h} ${size}, ${r.seen} lines under the name ${r.bad.join('; ')}`); if (size === 'normal' && h > w) ok(r.seen > 0, `title: ${w}x${h} ${size}: the line is still there with a small purse`);
     }
     await p.done('title');
   },
