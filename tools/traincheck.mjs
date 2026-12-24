@@ -1,6 +1,6 @@
 // Trick lessons on a stepped clock, played with a real pointer: what a treat does and what the words say on a trick that is
 // still being learnt, on the treat that teaches it, on one that is at 100% and on a day whose learning is used up.
-// Usage: node tools/traincheck.mjs [--part full|words]
+// Usage: node tools/traincheck.mjs [--part full|words|cele]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -72,6 +72,14 @@ const parts = {
   async words() {
     await lesson(46); const r = await give('reward_treat'); ok(r.treats === 9 && r.sit >= 50 && /learnt Sit/.test(r.cele), `words: the treat that teaches Sit: "${r.cele}"`);
     await go(0.3); await ev(() => { window.__said = []; }); await tap([270, 500]); await go(0.5); const after = { ...await state(), said: await ev(() => window.__said) }; ok(!after.cele && !full(r) && !full(after), `words: nothing says "Brain full!" behind or after the celebration "${full(r) || full(after)}"`);
+  },
+  async cele() { // under the celebration nothing reacts: the first tap closes it, the next one is for the button
+    for (const id of ['nav_home', 'back']) {
+      await lesson(46); const b = await ev(id => { const b = __game.ui.buttons.find(b => b.id === id); return b && [b.x + b.w / 2, b.y + b.h / 2]; }, id); await give('reward_treat'); await go(0.5); const was = (await state()).cele;
+      const where = () => ev(() => [__game.sceneName, __game.scene.debugState?.mode, __game.scene.debugState?.cele ? 'celebration' : ''].filter(Boolean).join(' ')); await tap(b); await go(0.2); const one = await where(); await go(0.5); await tap(b); await go(0.2); const two = await where();
+      ok(!!was && one === 'training teach' && two === (id === 'back' ? 'training list' : 'home'), `cele: ${id} tapped once: ${one}, twice: ${two}`);
+    }
+    await lesson(46); await give('reward_treat'); await go(0.5); const names = await ev(() => [...__game.ui.buttons.map(b => b.id), ...__game.ui.zones.map(z => z.name)]); await ev(() => __game.ui.press('do_step')); await go(0.2); ok(names.join() === 'Continue' && !(await state()).cele, `cele: by keyboard there is ${names.join()}`);
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
