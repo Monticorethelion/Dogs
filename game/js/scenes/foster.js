@@ -1060,8 +1060,8 @@ export const foster = {
         if (m.photo) S.st.photo(c, 'letter' + m.id, x, yy, w, h, photoSpec(dog, at, m.photo.scene, m.photo.pose, fam, m.photo.framing, m.photo.members || [0]));
         else if (m.kind === 'growth' && m.to) { // then and now: today's portrait with the old photo pinned in the corner
           S.st.photo(c, 'grew' + m.id, x, yy, w, h, { set: 'sofa', dog, at: Math.min(now, m.at + 2 * DAY), pose: 'sit', expression: 'excited', wag: 1 });
-          const th = h * 0.42, tw = th * 0.9, from = STAGES.find(q => q.id === m.from) || STAGES[0];
-          polaroid(c, x + tw / 2 + 14, yy + th / 2 + 14, tw, th, -0.07, (c2, x2, y2, w2, h2) => S.st.photo(c2, 'then' + m.id, x2, y2, w2, h2, { set: 'kennel', dog, at: beforeTime(dog, { from: m.from, to: m.to, at: m.at }), pose: 'sit', expression: 'happy' }), from.label, { captionSize: 12, pin: PAL.sky, tape: false });
+          const th = h * 0.42, tw = th * 0.9, from = STAGES.find(q => q.id === m.was) || STAGES[Math.max(0, STAGES.findIndex(q => q.id === m.to) - 1)]; // (older letters don't say)
+          polaroid(c, x + tw / 2 + 14, yy + th / 2 + 14, tw, th, -0.07, (c2, x2, y2, w2, h2) => S.st.photo(c2, 'then' + m.id, x2, y2, w2, h2, { set: 'kennel', dog, at: beforeTime(dog, { from: from.id, to: m.to, at: m.at }), pose: 'sit', expression: 'happy' }), from.label, { captionSize: 12, pin: PAL.sky, tape: false });
         } else S.st.photo(c, 'note' + m.id, x, yy, w, h, { set: 'garden', dog, at, pose: 'sit', expression: moodFace(dog), wag: 0.9 });
       }, m.photo ? `${dog.name}, ${stageOf(dog, at).label.toLowerCase()} · ${ageLabel(dog, at)}` : m.kind === 'growth' && m.to ? `${dog.name} grew up!` : dog.name, { pin: PAL.coral, captionSize: 15 });
       y += phh + 24;
@@ -1102,9 +1102,11 @@ export const foster = {
     if (m.gift && !m.giftClaimed) {
       ui.button(ctx, { id: 'gift', x: W / 2 - 150, y: by, w: 300, h: 70, icon: 'coin', label: `Thank-you gift: ${m.gift}`, color: PAL.butter, onTap: () => {
         m.giftClaimed = true; s.money += m.gift; game.save(); sfx('coin'); S.fx.burst(W / 2, by, 14, 'coin', { size: 22 }); ui.toast(`+${m.gift} coins`, { icon: 'coin' }); } });
+    } else if (m.action === 'meet' && s.dogs.some(d => d.id === m.dogId && d.status === 'foster' && !d.readyForHome)) { // not ready any more: show what it needs
+      ui.button(ctx, { id: 'mail_dog', x: W / 2 - 150, y: by, w: 300, h: 70, label: 'Readiness list', style: 'secondary', onTap: () => this.setView('dog', { dogId: m.dogId }) });
     } else if (m.action === 'meet' && s.dogs.some(d => d.id === m.dogId && d.status === 'foster')) {
       ui.button(ctx, { id: 'mail_meet', x: W / 2 - 150, y: by, w: 300, h: 70, icon: 'house', label: 'Meet the families', color: PAL.sage, onTap: () => this.setView('apply', { dogId: m.dogId }) });
-    } else if (m.action === 'offers' && s.foster.offers.some(o => o.id === m.offerId)) {
+    } else if (m.action === 'offers' && s.foster.offers.some(o => o.id === m.offerId || m.names?.includes(o.name))) { // (a merged letter lists every dog by name)
       ui.button(ctx, { id: 'mail_offers', x: W / 2 - 150, y: by, w: 300, h: 70, icon: 'heart', label: 'See foster offers', onTap: () => this.setView('hub', { tab: 'offers' }) });
     } else {
       ui.button(ctx, { id: 'mail_ok', x: W / 2 - 120, y: by, w: 240, h: 70, label: 'Back to mail', style: 'secondary', onTap: () => this.setView('hub', { tab: 'mail' }) });

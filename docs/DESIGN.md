@@ -14,6 +14,9 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   (`studio3d.js`) and the full-screen arrival, cuddle, going home and adoption (`stages3d.js`).
 - **Growth.** One real day of care is one dog month. Stages are puppy (0), young dog (6 months), adult (12) and
   senior (96). Source: `game/js/config.js`.
+- **The phone's clock can be wrong.** When it goes back by more than 10 minutes, `putClockRight` in `state.js` moves saved times
+  back with it, at no cost in food or trust. If it jumps forward again within 12 hours of play, the dogs get their birthdays back
+  (`clockCaughtUp`).
 - **Needs** (hunger, thirst, coat, energy, fun) decay on the real clock, even while the game is closed (time away is
   worked through in quarter-hour steps, so it costs the same as time with the app open). Hunger,
   thirst and coat are paced for a check-in about every 4 days: a typical dog cared for to full gets hungry,
@@ -33,7 +36,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 | Trick School | 3D yard | 13 tricks. Teach in three steps (coax the pose with a treat, draw the sign, reward), then practise. Learnt signs also work outside the school. |
 | Contests | 3D | Disc Dash, Manners Showcase (obedience) and Clover Dash (agility), each with 5 classes, then a results podium. The page says in words how many entries each dog has left, its class and its podiums. In Manners the mat shows a dog's own sign where it has one. |
 | Shop | 3D | Market Lane (code in `game/js/shop3d/`; checks in `tools/shopcheck.mjs`; hats, bows and knits a dog wears are the shop's own models): Bramble's Pantry, Velvet Ribbon, Burrow & Bloom, Mags' Swap & Sell cart for walk finds, a daily deal, and a bag. Dogs have two outfit slots, headwear and accessory. |
-| Foster centre | 3D | Your dogs and their readiness, offers, mailbox, alumni wall, family applications, farewells and adoption. |
+| Foster centre | 3D | Your dogs and their readiness, offers, mailbox (newest first, one "Families want to meet" letter per dog), alumni wall, family applications, farewells and adoption. |
 
 ## Help, saves and access
 

@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|grew] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -109,6 +109,83 @@ const parts = {
       ok(r.arms === 'arms' && r.phase === 'cert' && r.worn === 'collar_red' && r.end === 'hub', `adoption ${i + 1} ${JSON.stringify(r)}`);
     }
     await p.done('adoption');
+  },
+  async ready() { // a dog that is ready, then hungry, then ready again: one letter, and its button follows the dog
+    const p = await open('ready');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, m = s.dogs[1], out = [], fill = v => { for (const k of ['hunger', 'thirst', 'clean', 'fun']) m.needs[k] = v; g.debug.advanceHours(0.01); g.ui.dialogStack.length = 0; };
+      const letters = () => s.mail.filter(x => x.title === `Families want to meet ${m.name}!`), read = () => { g.go('foster', { view: 'letter', mailId: letters().at(-1).id }); __go(0.3); };
+      const taps = id => { const had = __press(id); __go(0.6); return `${had ? '' : 'no button, '}${g.scene._S.view}, ${g.ui.buttons.filter(b => /^choose_/.test(b.id)).length} families to choose`; };
+      fill(95); read(); out.push(['ready: the letter leads to the families', taps('mail_meet'), 'apply, 3 families to choose']);
+      fill(20); out.push(['then hungry: not ready', String(m.readyForHome), 'false']);
+      read(); const id = g.ui.buttons.find(b => /^mail_/.test(b.id))?.id; out.push(['its letter leads to what the dog still needs', taps(id), 'dog, 0 families to choose']);
+      for (let i = 0; i < 4; i++) { fill(20); fill(95); } out.push(['ready again', String(m.readyForHome), 'true']);
+      out.push(['letters about it after five times ready', String(letters().length), '1']); read(); out.push(['the letter leads to the families again', taps('mail_meet'), 'apply, 3 families to choose']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `ready: ${what} -> ${got}`);
+    await p.done('ready');
+  },
+  async offers() { // several dogs in one letter: its button stays as long as one of them waits
+    const p = await open('alumni');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, f = s.foster, out = []; s.dogs.length = 1; s.mail = []; f.offers = [];
+      while (f.offers.length < 3) { f.nextArrivalAt = g.now(); g.debug.advanceHours(0.01); g.ui.dialogStack.length = 0; }
+      const m = s.mail.find(x => x.kind === 'offer'), read = () => { g.go('foster', { view: 'letter', mailId: m.id }); __go(0.3); }, taps = () => { const b = g.ui.buttons.find(b => /^mail_/.test(b.id)); b.onTap(); __go(0.3); return `${b.label}: ${g.scene._S.tab}`; };
+      out.push(['letters for three dogs', `${s.mail.filter(x => x.kind === 'offer').length}, ${m.title}`, '1, 3 dogs need a foster']);
+      const welcome = i => { g.go('foster', { tab: 'offers' }); __go(0.3); if (!__press('offer_' + i)) throw new Error('no offer ' + i); __go(0.5); g.scene.onBack(); };
+      read(); out.push(['all three wait', taps(), 'See foster offers: offers']);
+      welcome(2); read(); out.push(['the newest one is home, two wait', taps(), 'See foster offers: offers']);
+      welcome(0); s.dogs.pop(); read(); out.push(['one waits', taps(), 'See foster offers: offers']);
+      welcome(0); read(); out.push(['none waits', taps(), 'Back to mail: mail']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `offers: ${what} -> ${got}`);
+    await p.done('offers');
+  },
+  async family() { // a family that takes one dog home isn't offered for the next one
+    const p = await open('ready');
+    const r = await p.ev(async () => {
+      const g = __game, s = g.state, { FAMILIES } = await import('./js/data/families.js'), [a, b, c] = s.dogs, now = g.now(), out = [];
+      const ids = FAMILIES.map(f => f.id).filter(id => !s.alumni.some(x => x.family === id)), list = (...n) => n.map(i => ({ family: ids[i], at: now })), name = FAMILIES.find(f => f.id === ids[0]).name;
+      for (const d of [a, b, c]) { Object.assign(d, { status: 'foster', bond: 90, birthAt: now - 10 * 864e5, arrivedAt: now - 5 * 864e5, careScore: 95, readyForHome: true, tricks: { sit: 100 } }); for (const k of ['hunger', 'thirst', 'clean', 'fun']) d.needs[k] = 95; }
+      a.applicants = list(0, 1, 2); b.applicants = list(3, 0, 4); c.applicants = list(5, 6, 7);
+      const see = d => { g.go('foster', { view: 'apply', dogId: d.id }); __go(0.6); return g.ui.buttons.filter(q => /^choose_/.test(q.id)); };
+      see(a).find(q => q.name.startsWith(`Choose ${name},`)).onTap(); __go(0.4); __press('dlg_send_yes'); __go(0.3); out.push(['the first dog goes home with a family both could choose', String(s.alumni.at(-1).family === ids[0]), 'true']);
+      const l = see(b); out.push(['that family is still offered for the second dog', String(l.some(q => q.name.startsWith(`Choose ${name},`))), 'false']);
+      out.push(['different families for the second dog', String(new Set(b.applicants.map(q => q.family)).size) + '/' + l.length, '3/3']);
+      out.push(['the others stay', String(b.applicants[0].family === ids[3] && b.applicants[2].family === ids[4] && c.applicants.map(q => q.family).join() === ids.slice(5, 8).join()), 'true']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `family: ${what} -> ${got}`);
+    await p.done('family');
+  },
+  async order() { // six days away: a letter written in between lies under the mail that came later
+    const p = await open('alumni');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, day = 864e5, now = g.now(); s.mail = []; s.foster.offers = []; s.alumni.length = 1;
+      Object.assign(s.alumni[0], { homedAt: now - 14 * day, letterIdx: 3, nextLetterAt: now + 2 * day }); // (written on days 16 and 26)
+      g.debug.advanceHours(144); g.ui.dialogStack.length = 0; g.go('foster', { tab: 'mail' }); __go(0.3);
+      return s.mail.map(m => [m.kind, Math.round((g.now() - m.at) / 36e5)]);
+    });
+    ok(r.some(m => m[0] === 'letter' && m[1] === 96) && r.some(m => m[1] === 0), `order: there is new mail and a letter from 4 days ago`);
+    ok(r.every((m, i) => !i || r[i - 1][1] <= m[1]), `order: from the top ${r.map(m => `${m[0]} ${m[1]} h ago`).join(', ')}`);
+    await p.done('order');
+  },
+  async grew() { // the letter's small old photo says what the dog was before
+    const p = await open('alumni');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, d = s.dogs[0], day = 864e5, out = [], c = document.getElementById('game').getContext('2d'), o = c.fillText; let said = [];
+      c.fillText = function (t, ...a) { said.push(String(t)); return o.call(this, t, ...a); };
+      const old = m => { g.go('foster', { view: 'letter', mailId: m.id }); said = []; __go(0.4, 3); return [...new Set(said.filter(t => /^(Puppy|Young dog|Adult|Senior)$/.test(t)))].join(); };
+      const grow = (was, from, to) => { s.mail = []; d.status = 'foster'; d.arrivedAt = g.now() - day; d.lastStageSeen = was; d.birthAt = g.now() - from * day; g.debug.advanceHours((to - from) * 24); s.foster.pendingCards = []; g.ui.dialogStack.length = 0; return s.mail.find(m => m.kind === 'growth'); };
+      const m = grow('young', 11.5, 12.5); out.push(['young dog to adult', old(m), 'Young dog']);
+      for (const k in m) if (!['id', 'at', 'read', 'kind', 'from', 'dogId', 'to', 'title', 'body'].includes(k)) delete m[k]; out.push(['the same letter in an older save', old(m), 'Young dog']);
+      out.push(['puppy to young dog', old(grow('puppy', 5.5, 6.5)), 'Puppy']); out.push(['puppy to adult while you were away', old(grow('puppy', 5.5, 13)), 'Puppy']); out.push(['adult to senior', old(grow('adult', 95.5, 96.5)), 'Adult']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `grew: ${what} -> ${got}`);
+    await p.done('grew');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();

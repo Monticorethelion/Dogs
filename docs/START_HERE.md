@@ -20,6 +20,10 @@ art, music or look.
 - **Remorce's second round (Dec 23):** PR 34 fixes undo losing the real game after two resets or restores, trust dropping
   all at once after about four days away, touches and toys that got stuck, and Manners misjudging a dog's own signs. PR 29,
   the simpler Contests page, was updated to today's game. Checked together in a browser, not on a phone yet.
+  Merged Dec 23 (PR 36).
+- **Remorce's third round (Dec 23):** PR 37 fixes the game's time after a phone clock that ran ahead is put right, repeated
+  "Families want to meet" letters, one family taking two dogs, the order of the mail, wrong photo labels in growth letters, and
+  "Sold out!" over a deal nobody bought. One addition of ours: a clock that is wrong only for a moment no longer ages a young dog.
 - **New dog models, in the whole game (Dec 23):** Monti said "Let's get them in". Every scene now uses the ten sculpted
   breeds, with collars, bandanas, bows, knits, hats and foster gear refitted to them. Settings, "Compare new and old dogs",
   shows them side by side. A critic who was not told which was which scored the old game 4, 3 and 4 (dogs, worn items,

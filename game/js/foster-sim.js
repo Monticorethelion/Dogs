@@ -143,7 +143,7 @@ export function fosterTick(state, now, dtH) {
         const from = dog.lastStageSeen;
         f.pendingCards.push({ dogId: dog.id, from, to: st, at: now });
         const label = STAGES.find(s => s.id === st).label.toLowerCase();
-        addMail(state, { at: now, kind: 'growth', dogId: dog.id, from, to: st, title: `${dog.name} grew up!`, from: RESCUE.coordinatorFull,
+        addMail(state, { at: now, kind: 'growth', dogId: dog.id, was: from, to: st, title: `${dog.name} grew up!`, from: RESCUE.coordinatorFull,
           body: `Look at that! ${dog.name} is ${/^[aeiou]/.test(label) ? 'an' : 'a'} ${label} now. Bigger paws, new habits, same wonderful dog. Thank you for helping ${dog.name} grow.` });
       }
       dog.lastStageSeen = st;
@@ -154,7 +154,8 @@ export function fosterTick(state, now, dtH) {
       if (r.ready && !dog.readyForHome) {
         dog.readyForHome = true;
         if (!dog.applicants.length) { dog.applicants = pickApplicants(state, dog, now); dog.applicantsAt = now; }
-        addMail(state, { at: now, kind: 'notice', dogId: dog.id, action: 'meet', title: `Families want to meet ${dog.name}!`,
+        // one letter per dog: a dog that was hungry for a while and is ready again needs no second one
+        if (!state.mail.some(m => m.action === 'meet' && m.dogId === dog.id)) addMail(state, { at: now, kind: 'notice', dogId: dog.id, action: 'meet', title: `Families want to meet ${dog.name}!`,
           body: `${dog.name} is happy, settled and ready for a forever home. ${dog.applicants.length} families have applied. Visit the Foster centre to meet them, or keep ${dog.name} as long as you like. There is never any rush.` });
         notify('ready_' + dog.id, `${dog.name} is ready for a home!`, 'house');
       } else if (!r.ready) dog.readyForHome = false;
