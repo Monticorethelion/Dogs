@@ -198,7 +198,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
 
   const item = () => routine[Math.min(S.i, routine.length - 1)];
   const limitFor = (it) => (it.kind === 'chain' ? limit * 1.7 : it.kind === 'hold' ? limit + it.secs : limit) * slow();
-  const startHold = (p) => { S.hold = { x: p.x, y: p.y, t: 0, wob: planWobbles(item().secs), wobbled: 0, shake: 0 }; S.judgeLine = 'Stay... stay...'; S.pose = 'sit'; audio.play('tap'); };
+  const startHold = (p) => { S.hold = { id: p.id, x: p.x, y: p.y, t: 0, wob: planWobbles(item().secs), wobbled: 0, shake: 0 }; S.judgeLine = 'Stay... stay...'; S.pose = 'sit'; audio.play('tap'); };
   function callTrick() {
     const it = item();
     S.phase = 'call'; S.t = 0; S.expression = 'curious';
@@ -401,18 +401,19 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       hud(ctx, t);
       mat(ctx, t);
     },
+    // (a Stay belongs to the finger that started it: any other one changes nothing)
     onDown(p) {
       if (S.phase === 'free' && p.y >= matY()) { S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke; return; }
       if (S.phase !== 'input' || p.y < matY()) return;
-      if (item().kind === 'hold') { startHold(p); return; }
+      if (item().kind === 'hold') { if (!S.hold) startHold(p); return; }
       S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke;
     },
     onMove(p) {
-      if (S.hold) { if (Math.hypot(p.x - S.hold.x, p.y - S.hold.y) > 22) { audio.play('whine'); holdResult(S.hold.t, true); } return; }
+      if (S.hold) { if (p.id === S.hold.id && Math.hypot(p.x - S.hold.x, p.y - S.hold.y) > 22) { audio.play('whine'); holdResult(S.hold.t, true); } return; }
       if (S.stroke) { S.stroke.push({ x: p.x, y: p.y, t: game.time }); if (Math.random() < 0.3) S.fx.burst(p.x, p.y, 'star', 1, PAL.butter); }
     },
     onUp(p) {
-      if (S.hold) { holdResult(S.hold.t, false); return; }
+      if (S.hold) { if (p.id === S.hold.id) holdResult(S.hold.t, false); return; }
       if (!S.stroke) return;
       const pts = S.stroke; S.stroke = null;
       if (S.phase === 'free') { const g = recognize(pts, dog); if (KNOWN_GESTURES.has(g)) freeCue(g); else { S.judgeLine = 'Try that cue again?'; audio.play('pop'); } return; }
@@ -424,7 +425,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       }
       judge(g, S.t);
     },
-    onCancel() { S.hold = null; S.stroke = null; },
+    onCancel(p) { if (S.hold && p && p.id !== S.hold.id) return; S.hold = null; S.stroke = null; },
     state: S, seq, freeCue, freeTricks, stage,
     // EVENT CONTRACT: free the 3D (contest.js switches the view afterwards)
     dispose() { if (stage) { stage.dispose(); stage = null; } },
