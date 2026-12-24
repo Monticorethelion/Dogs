@@ -10,6 +10,7 @@ import { W, H } from '../config.js';
 import { clamp } from '../state.js';
 import { audio } from '../audio.js';
 import { createDog3D } from '../dog3d/dog3d.js';
+import { proxyMaterial } from '../dog3d/materials.js';
 import * as town from '../walk/town.js';
 import { drawSpotIcon } from '../walk/town.js';
 import { buildTrack } from '../walk/events.js';
@@ -1216,14 +1217,16 @@ function ownerCoverAt(w, T, C) { const r = w.rig.camera; if (_ocCam.fov !== r.fo
 // brain's model of houses, garden walls, hedges, tree crowns and trunks and lamps (gathered round the aim)
 function dogSee(w) { const H0 = w.d3.height || 0.4, a = w._dsee || (w._dsee = [V(), V(), V()]); w.d3.anchor('head', a[0]); a[1].set(w.dpos.x, w.dpos.y + H0 * 0.6, w.dpos.z); w.d3.anchor('tail', a[2]); a[2].y = Math.max(a[2].y, w.dpos.y + H0 * 0.4); return a; }
 function seeFrac(w, C, pts) { if (!pts || !pts.length) return 1; let k = 0; for (const p of pts) if (w.cam.clear(p, C) > 0.97) k++; return k / pts.length; }
-// ...and the real thing: rays against every visible mesh in the town (props, flower beds, people, other dogs too)
+// ...and the real thing: rays against every visible mesh in the town (props, flower beds, people, other dogs too).
+// Other dogs count by their simple hit shapes: a ray at a skinned body bends every triangle first, tens of ms each.
 function viewBlockers(w) {
   if (w._vb && w.t - w._vbT < 0.5) return w._vb;
   const out = [], skip = new Set([w.d3.root, w.owner.root, w.leash.mesh]);
   const visit = (o) => {
-    if (!o.visible || skip.has(o)) return;
+    if (skip.has(o)) return;
+    if (o.material === proxyMaterial()) { out.push(o); return; } // (never drawn, so before the next line)
+    if (!o.visible) return;
     if ((o.isMesh || o.isInstancedMesh) && !o.isSkinnedMesh) { const m = o.material; if (m && !Array.isArray(m) && !m.transparent && m.side !== THREE.BackSide && m.colorWrite !== false && m.fog !== false) out.push(o); }
-    if (o.isSkinnedMesh && o.parent) out.push(o); // other dogs
     for (const c of o.children) visit(c);
   };
   visit(w.world.scene);
