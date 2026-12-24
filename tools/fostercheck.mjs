@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|grew|keys] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|letters|grew|keys] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -171,6 +171,27 @@ const parts = {
     ok(r.some(m => m[0] === 'letter' && m[1] === 96) && r.some(m => m[1] === 0), `order: there is new mail and a letter from 4 days ago`);
     ok(r.every((m, i) => !i || r[i - 1][1] <= m[1]), `order: from the top ${r.map(m => `${m[0]} ${m[1]} h ago`).join(', ')}`);
     await p.done('order');
+  },
+  async letters() { // three dogs go home on one day: each of them writes, at most two letters a day, and no gift is lost
+    const p = await open('ready');
+    const r = await p.ev(async () => {
+      const { FAMILIES } = await import('./js/data/families.js'), g = __game, s = g.state, day = 864e5, out = [], start = g.now(), L = () => s.mail.filter(m => m.kind === 'letter'); s.alumni = []; s.mail = [];
+      s.dogs.slice(0, 3).forEach((d, i) => { Object.assign(d, { applicants: [{ family: FAMILIES[i].id, at: g.now() }], status: 'foster', bond: 90, birthAt: g.now() - 10 * day, arrivedAt: g.now() - 5 * day, careScore: 95, readyForHome: true, tricks: { sit: 100 } }); for (const k of ['hunger', 'thirst', 'clean', 'fun']) d.needs[k] = 95;
+        g.go('foster', { view: 'apply', dogId: d.id }); __go(0.6); if (!__press('choose_0')) throw new Error('no family for ' + d.name); __go(0.4); __press('dlg_send_yes'); __go(0.3); });
+      const names = s.alumni.map(a => a.dog.name), sent = JSON.stringify(s.alumni);
+      // reading the mail every day
+      const n = {}, gifts = {}; let most = 0;
+      for (let d = 0; d < 42; d++) { g.debug.advanceHours(24); g.ui.dialogStack.length = 0; const l = L().filter(m => !m.read); most = Math.max(most, l.length); for (const m of l) { m.read = true; const a = s.alumni.find(a => a.dog.id === m.dogId).dog.name; n[a] = (n[a] || 0) + 1; gifts[a] = (gifts[a] || 0) + (m.gift || 0); } }
+      out.push(['letters from each dog in 42 days', names.map(x => n[x] || 0).join(), '6,6,6']); out.push(['coins in them', names.map(x => gifts[x] || 0).join(), names.map(() => Math.max(...Object.values(gifts))).join()]);
+      out.push(['at most two on one day', String(most), '2']);
+      g.go('foster', { tab: 'alumni' }); __go(0.3); g.scene._S.rows.find(q => q.name.startsWith(names[2] + ',')).onTap(); __go(0.3); out.push([`${names[2]}'s card on the wall opens a letter`, g.scene._S.view, 'letter']);
+      // the same three, away for all of that time: one letter each, the latest
+      s.mail = []; s.alumni = JSON.parse(sent); for (const a of s.alumni) { const k = g.now() - start; a.homedAt += k; a.nextLetterAt += k; } g.debug.advanceHours(42 * 24); g.ui.dialogStack.length = 0;
+      out.push(['away for 42 days: letters from each dog', s.alumni.map(a => L().filter(m => m.dogId === a.dog.id).length).join(), '1,1,1']); out.push(['and photos in the album', s.alumni.map(a => a.letters.length).join(), '6,6,6']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `letters: ${what} -> ${got}`);
+    await p.done('letters');
   },
   async grew() { // the letter's small old photo says what the dog was before
     const p = await open('alumni');
