@@ -554,7 +554,8 @@ function finishReward(d, kind) {
   tireDog(d); d.bond = clamp(d.bond + 0.5);
   T.reps++; T.gained += res.gain;
   const wp = wordSpot('above', 150), known = res.before >= RELIABLE;
-  if (res.gain > 0 && !res.milestones.length) S.fx.text('+' + res.gain, wp.x, wp.y, { size: 34, color: PAL.butter });
+  if (res.milestones.length) { /* the celebration says it */ }
+  else if (res.gain > 0) S.fx.text('+' + res.gain, wp.x, wp.y, { size: 34, color: PAL.butter });
   else S.fx.text(known ? 'Rock-solid!' : 'Brain full!', wp.x, wp.y, { size: 26, color: PAL.rose });
   const praise = nameFill(PRAISE[Math.floor(Math.random() * PRAISE.length)], d);
   say(res.gain > 0 ? `${praise} ${t.name} +${res.gain}.${clicked ? ' Sign-only bonus!' : ''} ${kind === 'pet' ? 'Pets help, treats work faster.' : ''}`.trim() : nameFill(known ? `${praise} {name} knows ${t.name} by heart.` : `${praise} {name}'s head is full for today, new learning resumes tomorrow.`, d));
