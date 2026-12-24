@@ -150,8 +150,8 @@ report('across any street from anywhere: linked, and no silly detours', !st.edge
 console.log(`INFO  ground you can stand on: main area ${st.mainArea} m²${st.islands.length ? '; cut-off islands nothing can take you to (the sand past the grass verge of Shore Road): ' + JSON.stringify(st.islands) : ', no islands'}`);
 }
 
-// ------------------------------------------------------------------ the map, with real touches
-{
+// ------------------------------------------------------------------ the map, with real touches (with --only: letter M)
+if (!args.only || args.only.includes('M')) {
   const q = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, hasTouch: true });
   q.on('pageerror', e => errors.push(String(e))); await q.goto(`http://localhost:${port}/index.html?demo=basic&scene=walk`);
   await q.waitForFunction(() => window.__game && window.__game.scene);
