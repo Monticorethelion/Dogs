@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|letters|full|grew|keys] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|cuddle|adopt|ready|offers|family|order|letters|full|grew|keys] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -97,6 +97,23 @@ const parts = {
       ok(r.log.every(Boolean) && r.end === 'hub', `farewell: ${ids[i]} ${r.log.every(Boolean) ? '' : JSON.stringify(r)}`); if (i === 1) first = r.mem; mem = r.mem;
     }
     ok(mem <= first + 60, `farewell: 3D memory ${first} -> ${mem}`); await p.done('farewell');
+  },
+  async cuddle() { // the last cuddle: the dog's face stays above the hearts, sitting and rolled over for a belly rub, and it doesn't flip to and fro
+    const p = await open('ready'); await p.ev(() => { window.__keep = JSON.stringify(__game.state); });
+    for (const [w, h] of [[360, 640], [412, 915], [884, 1104]]) {
+      await p.page.setViewportSize({ width: w, height: h }); await p.page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 });
+      for (const where of ['head', 'chest']) for (let i = 0; i < 3; i++) {
+        const r = await p.ev(async ([where, i]) => {
+          const g = __game, F = g.scene, keep = JSON.parse(window.__keep); g.state.dogs = keep.dogs; g.state.alumni = keep.alumni; const { FAMILIES } = await import('/js/data/families.js'), dog = g.state.dogs[i]; F.doSend(dog, { id: FAMILIES[0].id }); __go(1.5);
+          const v = F._S.stage.v, V = v.goal.pos.constructor, low = () => v.d3.anchor('head', new V()).y < v.hh * 0.5, face = () => Math.max(v.at('head').y, v.at('mouth').y), top = g.H - 226, m = v.at('mouth').y;
+          const y = where === 'head' ? v.at('head').y : Math.min(top - 12, m + (top - m) * 0.6); let was = low(), flips = 0, worst = 0; F.onDown({ x: 270, y });
+          for (let k = 0; k < 120; k++) { F.onMove({ x: 270 + (k % 2 ? 22 : -22), y: y + (k % 3) * 6 }); __go(0.1, 0); if (low() !== was) { was = !was; flips++; } if (k > 25) worst = Math.max(worst, face()); }
+          const over = was; F.onUp({ x: 0, y: 0 }); __go(0.8, 1); worst = Math.max(worst, face()); return { breed: dog.breed, over, flips, room: Math.round(top - worst) };
+        }, [where, i]);
+        ok(r.room > 30 && r.flips === (where === 'chest' ? 1 : 0) && r.over === (where === 'chest'), `cuddle: ${w}x${h} ${r.breed}, stroking the ${where}: ${r.over ? 'on its back' : 'sitting'}, face ${r.room} above the hearts, turned over ${r.flips} times`);
+      }
+    }
+    await p.done('cuddle');
   },
   async adopt() {
     const p = await open('ready');
