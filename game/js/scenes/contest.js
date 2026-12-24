@@ -646,7 +646,7 @@ function drawIntro(ctx) {
     }
   }
   // prizes line
-  text(ctx, `1st prize: ${PRIZE_MONEY[S.cls]} coins + ${PRIZE_PAW[S.cls]} paw points`, W / 2, H - 100, { size: 16, color: PAL.cocoa });
+  text(ctx, `1st prize: ${PRIZE_MONEY[S.cls]} coins + ${PRIZE_PAW[S.cls]} paw points`, W / 2, H - 100, { size: 16, color: PAL.cocoa, stroke: { color: PAL.cream, width: 5 } }); // (straight on the 3D floor: carpet or grass)
   ui.button(ctx, { id: 'contest_back', x: 24, y: H - 82, w: 150, h: 62, label: 'Back', style: 'secondary', onTap: () => { S.mode = 'hub'; } });
   ui.button(ctx, { id: 'contest_start', x: 190, y: H - 82, w: W - 214, h: 62, label: S.practice ? "Let's go!" : "Let's go! (1 entry)", onTap: startEvent });
 }
