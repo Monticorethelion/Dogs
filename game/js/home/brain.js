@@ -251,6 +251,8 @@ function sniffDog(a, b, world) {
 }
 
 // ---------------------------------------------------------------- the brain
+// doing something with you, eating, drinking, napping or hiding: nobody talks such a dog into a game
+const TAKEN = ['held', 'fetch', 'tug', 'come', 'follow', 'trick', 'treat', 'groom', 'bath', 'eat', 'drink', 'nap', 'hide'];
 export function homeBrain(a, world) {
   const { home } = world;
   const n = a.dog.needs;
@@ -279,7 +281,7 @@ export function homeBrain(a, world) {
     if (Math.random() < 0.5) return [{ type: 'pose', pose: 'lie', dur: R(4, 7), expression: 'sad', tailWag: 0.05, onStart: x => { if (Math.random() < 0.5) { world.sfx('whine'); x.emote(x.dog.needs.hunger < x.dog.needs.thirst ? 'food' : 'water', 2.4); } } }];
     return [{ type: 'goto', ...p, speedMul: 0.5, expression: 'sad', tailWag: 0.05 }, { type: 'pose', pose: 'sit', dur: R(2, 4), expression: 'sad', tailWag: 0.05 }];
   }
-  const others = world.actors.filter(o => o !== a && !(world.spot && world.spot.actor === o) && !o.isDoing('nap') && !o.isDoing('eat') && !o.isDoing('drink') && !o.isDoing('held') && !o.memo.near);
+  const others = world.actors.filter(o => o !== a && !(world.spot && world.spot.actor === o) && !TAKEN.some(k => o.isDoing(k)) && !o.memo.near);
   const friend = others.length ? others[Math.floor(Math.random() * others.length)] : null;
   const en = n.energy / 100;
   const choice = pickW([
