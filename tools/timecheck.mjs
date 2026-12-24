@@ -60,4 +60,6 @@ for (const [one, two] of [[1, 2], [5, 10], [10, 20]]) {
   const g = phone(); g.at(2400); g.fill(); g.d.hiding = false; g.d.lowH = 0; const trust = g.d.bond = 60, at = h => g.at(2400 + h); at(-one * 24).at(-one * 24 + 0.1); at(-two * 24).at(-two * 24 + 0.1); at(0.3);
   ok(g.d.needs.hunger > 97 && !g.d.hiding && g.d.bond === trust, `clock ${one} days back, then ${two}, then right again: food ${g.d.needs.hunger.toFixed(0)}, trust ${g.d.bond}${g.d.hiding ? ', hiding' : ''}`);
 }
+{ const g = phone(); g.at(720).at(0.2).at(2); g.fill(); g.d.hiding = false; g.d.lowH = 0; const trust = g.d.bond = 60; g.at(-238).at(-237.9).at(2.3);
+  ok(g.d.needs.hunger > 97 && g.d.bond === trust, `clock 30 days ahead, put right, 10 days back for a moment, right again: food ${g.d.needs.hunger.toFixed(0)}, trust ${g.d.bond}`); }
 console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0);

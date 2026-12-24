@@ -106,14 +106,14 @@ const STEP_H = 0.25;
 // so nothing waits for it to catch up. A few minutes are just waited out, and so is a clock from before the game existed (that one is wrong now).
 const CLOCK_SLACK = 10 * 60e3, OLDEST_CLOCK = Date.UTC(2026, 0, 1);
 function putClockRight(state, now) {
-  const top = state.lastSim, by = top - now;
+  const top = state.lastSim, by = top - now, tops = [...(state.clockTops || []).filter(t => t > top), top]; // (put back twice: every time reached so far counts)
   const back = o => { for (const k in o) { if (o[k] > now && typeof o[k] === 'number') o[k] -= by; else if (o[k] && typeof o[k] === 'object') back(o[k]); } };
   // (a dog that was here before gets its real age back)
   for (const d of everyDog(state)) {
     const moved = d.arrivedAt > now; if (moved) d.birthAt -= by;
     d.clockFix = { by: (d.clockFix?.by || 0) + (moved ? by : 0), seen: d.clockFix?.seen ?? d.lastStageSeen };
   }
-  back(state); state.clockTop = top; state.clockFrom = now;
+  back(state); state.clockTop = top; state.clockTops = tops; state.clockFrom = now;
   state.mail?.sort((a, b) => b.at - a.at);
 }
 const everyDog = state => [...state.dogs, ...(state.alumni || []).map(a => a.dog)];
@@ -131,8 +131,8 @@ function clockCaughtUp(state) {
 export function simulateTime(state, now) {
   if (state.lastSim - now > CLOCK_SLACK && now > OLDEST_CLOCK) putClockRight(state, now);
   else if (state.clockFrom && now >= state.clockTop) clockCaughtUp(state);
-  // (hours up to clockTop were already lived through once, before the clock was put back)
-  const dtH = (now - (now >= state.clockTop ? Math.max(state.clockTop, state.lastSim) : state.lastSim)) / 3600e3;
+  // (hours up to a time the clock was put back from were already lived through once)
+  const dtH = (now - Math.max(state.lastSim, ...(state.clockTops || [state.clockTop || 0]).filter(t => t <= now))) / 3600e3;
   if (!(dtH > 0)) return;
   for (const d of state.dogs) for (let left = dtH; left > 0; left -= STEP_H) {
     const h = Math.min(left, STEP_H);
