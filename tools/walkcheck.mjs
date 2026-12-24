@@ -781,6 +781,15 @@ if (pages('Q')) { // Q) by screen reader a choice waits four times as long, and 
     const paid = { friend: r.fun >= 10, fork: r.picked === 0, gift: r.shop, bench: r.bond >= 2 }[type];
     report(`choice ${type}, by screen reader, answered after ${wait} s: it still counts`, open && r.there && paid && !/On we go/.test(r.said), JSON.stringify(r));
   }
+  // asked by keyboard, answered by finger later than touch alone would allow: the touch must not end the choice before the finger lifts
+  const at = await page.evaluate(() => {
+    const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s, d = g.state.dogs.at(-1); g.ui.assist = false; S.dogId = d.id; d.needs.energy = d.needs.thirst = 100; g.state.walk.rest = {}; D.start(); S.w.forks = 9; S.w.flopCD = 1e9; D.jump('bench');
+    const w = S.w, e = w.active; window.__q = { w, e, t: 0, said: new Set(), res: { ...w.res } }; for (let i = 0; i < 60 && !window.__run.choiceOpen(e); i++) window.__qs(0.5); g.ui.assist = true; window.__qs(15); return window.__run.choiceOpen(e);
+  }); await words();
+  const b = await page.evaluate(() => { const g = window.__game, b = g.ui.buttons.find(b => b.id === 'walk_rest'), k = g.canvas.clientWidth / 540; return b && [g.offX + (b.x + b.w / 2) * k, g.offY + (b.y + b.h / 2) * k]; });
+  if (b) { await page.mouse.move(...b); await page.mouse.down(); await page.evaluate(() => window.__qs(0.3)); await words(); await page.mouse.up(); await words(); }
+  const got = await page.evaluate(() => { const q = window.__q; window.__qs(60); return { late: !!q.e.timedOut, bond: +(q.w.res.bond - q.res.bond).toFixed(1) }; });
+  report('choice bench, by keyboard, answered by finger after 15 s: it still counts', at && !!b && !got.late && got.bond >= 2, JSON.stringify({ at, b: !!b, ...got }));
   await normal(); await page.evaluate(() => { window.__game.timeScale = 1; });
 }
 const clash = l => { const o = []; l.forEach((a, i) => l.slice(i + 1).forEach(b => { if (a.s !== b.s && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 2 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 4) o.push(`"${a.s}" on "${b.s}"`); })); return o; };
@@ -837,6 +846,12 @@ if (pages('T')) { // T) by keyboard: when the button you pressed goes away, the 
   const next = at === 'walk_last' ? await key('Enter') : 'never got to Last walk', route = await page.evaluate(() => window.__game.scenes.walk._s.route.join('')); await key('Enter');
   const after = await page.evaluate(() => ({ scene: window.__game.sceneName, dialog: window.__game.ui.dialogStack.map(d => d.title).join() }));
   report('Enter on "Last walk" keeps you among the walk\'s own buttons', route === 'AEHEA' && /^walk_/.test(next) && after.scene === 'walk' && !after.dialog, `then on ${next}, Enter again -> ${JSON.stringify(after)}`);
+  // a page that takes a moment to draw its first buttons: the focus is still there afterwards
+  const kept = await page.evaluate(async () => {
+    const g = window.__game, u = g.ui, wait = ms => new Promise(r => setTimeout(r, ms)), id = () => (document.activeElement || {})._id || 'nowhere'; g.go('walk'); await wait(700); [...document.querySelectorAll('#dg-a11y button')].find(b => b._id === 'nav_shop').focus(); const from = id();
+    g.go('shop'); for (const k of ['buttons', 'zones']) Object.defineProperty(u, k, { get: () => [], set() {}, configurable: true }); await wait(600); for (const k of ['buttons', 'zones']) { delete u[k]; u[k] = []; } await wait(900); return [from, id()];
+  });
+  report('to a page that is slow to draw: the keyboard keeps its place', kept[0] === 'nav_shop' && kept[1] === 'nav_shop', kept.join(' -> '));
   await normal();
 }
 // overhead views of the paint, for people to look at: the café's junction (two streets at a tight angle) and the café's
