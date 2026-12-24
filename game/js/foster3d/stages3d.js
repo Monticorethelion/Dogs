@@ -80,8 +80,8 @@ export function createCuddle(dog, now) {
   const frame = bottom => closeUp(s, 0, 0, { top: 0.17, bottom, wide: 1 });
   s.put(0, 0, 0); s.act('sit'); frame(0.9); s.snap();
   s.sync = o => { // { petting, ptr, expression, wag, look, lean }
-    // (rolled over for a belly rub, its head lies towards you: step back, so its face stays above the hearts)
-    frame(s.d3.anchor('head', _v).y < s.hh * 0.5 ? (H - 226) / H - 0.05 : 0.9);
+    // (lying down or rolled over for a belly rub, its head lies towards you: step back at once, so its face stays above the hearts)
+    frame(s.d3.onFloor ? (H - 226) / H - 0.06 : 0.9);
     s.stroke(o.petting ? o.ptr : null); s.d3.setExpression(o.expression); s.d3.setWag(o.wag);
     s.d3.lookAt(o.look ? s.toward(o.look, 0.8, o.petting ? 0.55 : 0.4) : s.eye()); s.d3.setPosture({ side: clamp(-o.lean * 0.12, -0.14, 0.14), tilt: clamp(o.lean * 0.16, -0.2, 0.2) });
   };

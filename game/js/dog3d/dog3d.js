@@ -525,6 +525,7 @@ export function createDog3D(dog, opts = {}) {
     get petting() { return pet.w; },
     get tipped() { return Math.cos(animator.clean.roll) < 0.75; },
     get onBack() { return animator.eff === 'belly' && animator.blendK >= 1; },
+    get onFloor() { return !!FLOOR_POSES[animator.eff]; },
 
     update(dt, now) {
       dt = Math.min(0.1, Math.max(0, dt || 0));

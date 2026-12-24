@@ -105,9 +105,11 @@ const parts = {
       for (const where of ['head', 'chest']) for (let i = 0; i < 3; i++) {
         const r = await p.ev(async ([where, i]) => {
           const g = __game, F = g.scene, keep = JSON.parse(window.__keep); g.state.dogs = keep.dogs; g.state.alumni = keep.alumni; const { FAMILIES } = await import('/js/data/families.js'), dog = g.state.dogs[i]; F.doSend(dog, { id: FAMILIES[0].id }); __go(1.5);
-          const v = F._S.stage.v, V = v.goal.pos.constructor, low = () => v.d3.anchor('head', new V()).y < v.hh * 0.5, face = () => Math.max(v.at('head').y, v.at('mouth').y), top = g.H - 226, m = v.at('mouth').y;
-          const y = where === 'head' ? v.at('head').y : Math.min(top - 12, m + (top - m) * 0.6); let was = low(), flips = 0, worst = 0; F.onDown({ x: 270, y });
-          for (let k = 0; k < 120; k++) { F.onMove({ x: 270 + (k % 2 ? 22 : -22), y: y + (k % 3) * 6 }); __go(0.1, 0); if (low() !== was) { was = !was; flips++; } if (k > 25) worst = Math.max(worst, face()); }
+          const v = F._S.stage.v, face = () => Math.max(v.at('head').y, v.at('mouth').y), top = g.H - 226, m = v.at('mouth').y;
+          const sitChest = { x: 270, y: Math.min(top - 12, m + (top - m) * 0.6) };
+          const spot = () => where === 'head' ? v.at('head') : (v.d3.onFloor ? v.at('belly') : sitChest);
+          let q = spot(), was = v.d3.onBack, flips = 0, worst = 0; F.onDown({ x: q.x, y: q.y });
+          for (let k = 0; k < 120; k++) { if (k % 5 === 0) q = spot(); F.onMove({ x: q.x + (k % 2 ? 22 : -22), y: Math.min(top - 12, q.y + (k % 3) * 6) }); __go(0.1, 0); if (v.d3.onBack !== was) { was = !was; flips++; } if (k > 25) worst = Math.max(worst, face()); }
           const over = was; F.onUp({ x: 0, y: 0 }); __go(0.8, 1); worst = Math.max(worst, face()); return { breed: dog.breed, over, flips, room: Math.round(top - worst) };
         }, [where, i]);
         ok(r.room > 30 && r.flips === (where === 'chest' ? 1 : 0) && r.over === (where === 'chest'), `cuddle: ${w}x${h} ${r.breed}, stroking the ${where}: ${r.over ? 'on its back' : 'sitting'}, face ${r.room} above the hearts, turned over ${r.flips} times`);
