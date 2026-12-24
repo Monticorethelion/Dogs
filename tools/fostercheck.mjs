@@ -201,7 +201,7 @@ const parts = {
         if (at.row) { seen.add(at.id); last = at.name; if (at.out) hidden.push(at.name); }
       }
       ok(seen.size === n, `keys: Tab reaches ${seen.size} of ${n} in ${tab}, last "${last}"`); ok(!hidden.length, `keys: ${tab} scrolls along with the focus ${hidden.join(', ')}`);
-      if (tab === 'mail') { await page.keyboard.press('Enter'); await ev(() => __go(0.3, 2)); const got = await ev(() => { const S = __game.scene._S, m = __game.state.mail.find(m => m.read && m.id === S.mailId); return S.view + (m ? ' ' + m.title : ''); }); ok(got === 'letter ' + last.replace(/^Unread\. /, '').split(',')[0], `keys: Enter opens it -> ${got}`); }
+      if (tab === 'mail') { await page.keyboard.press('Enter'); await ev(() => __go(0.3, 2)); const got = await ev(() => { const S = __game.scene._S || { view: __game.sceneName }, m = __game.state.mail.find(m => m.read && m.id === S.mailId); return S.view + (m ? ' ' + m.title : ''); }); ok(got === 'letter ' + last.replace(/^Unread\. /, '').split(',')[0], `keys: Enter opens it -> ${got}`); }
     }
     await p.done('keys');
   },
