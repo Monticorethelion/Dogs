@@ -121,11 +121,11 @@ async function care(id) {
       const g = window.__game, h = g.scene, a = h.activeActor(), b = L.ROOM[kind], tag = kind === 'food' ? 'eat' : 'drink'; let t = 0;
       g.state.home.food = { item: 'kibble', amount: 100, happy: 0 }; g.state.home.water = 100;
       (kind === 'food' ? B.goEat : B.goDrink)(a, h.makeWorld(), { fromPlayer: true }); h.setFocus('meal', a);
-      const hit = window.__step(30, () => { t += 0.05; return a.pose === tag; });
+      const hit = window.__step(30, () => { t += 0.05; return a.pose === tag; }); window.__step(1.2); // (its head is down by then)
       const v = a.mouth(); return { reached: !!hit, secs: +t.toFixed(1), muzzleFromBowl: +Math.hypot(v.x - b.x, v.z - b.z).toFixed(2) };
     }, kind);
-    await page.evaluate(() => window.__step(1.2)); await shot(page, `${id}_${kind}`);
-    report(id, kind + ' bowl', r, r.reached && r.muzzleFromBowl < 0.35);
+    await shot(page, `${id}_${kind}`);
+    report(id, kind + ' bowl', r, r.reached && r.muzzleFromBowl < 0.15);
   }
   for (const mode of ['tug', 'brush', 'bath']) {
     await far();
