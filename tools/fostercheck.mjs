@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|letters|grew|keys] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|letters|full|grew|keys] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -192,6 +192,16 @@ const parts = {
     });
     for (const [what, got, want] of r) ok(got === want, `letters: ${what} -> ${got}`);
     await p.done('letters');
+  },
+  async full() { // a full house: "rehome" only where a dog can still leave
+    const p = await open('ready');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, c = g.canvas.getContext('2d'), o = c.fillText, out = []; let said = []; c.fillText = function (t, ...a) { said.push(String(t)); return o.call(this, t, ...a); };
+      for (const [what, n, want] of [['two adopted, one foster', 2, 'true'], ['three adopted', 3, 'false']]) { s.dogs.forEach((d, i) => { d.status = i < n ? 'adopted' : 'foster'; }); g.go('foster', { tab: 'offers' }); said = []; __go(0.3); const l = said.find(t => /full|room/i.test(t)); out.push([`${what}: "${l}" speaks of rehoming`, String(/rehome/i.test(l)), want]); }
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `full: ${what} -> ${got}`);
+    await p.done('full');
   },
   async grew() { // the letter's small old photo says what the dog was before
     const p = await open('alumni');
