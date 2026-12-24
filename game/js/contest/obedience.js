@@ -142,6 +142,8 @@ function buildRoutine(cls, rng, dog) {
   // shuffle but keep the opener a plain trick
   for (let i = items.length - 1; i > 1; i--) { const j = 1 + Math.floor(rng() * i); [items[i], items[j]] = [items[j], items[i]]; }
   const lastId = (it) => it && it.kind !== 'hold' ? it.ids[it.ids.length - 1] : null;
+  const restAfter = (it) => it.kind === 'hold' ? 'sit' : restPose(lastId(it));
+  const fits = (l) => l.every((it, k) => it.kind === 'hold' || (TRICKS[it.ids[0]].pose !== (k ? restAfter(l[k - 1]) : 'stand') && !(k && it.ids[0] === lastId(l[k - 1]))));
   let rest = 'stand';
   for (let i = 0; i < items.length; i++) {
     const prev = i ? lastId(items[i - 1]) : null;
@@ -150,15 +152,17 @@ function buildRoutine(cls, rng, dog) {
       // swap with a later item (keeping the opener a plain trick) ...
       const j = items.findIndex((it, k) => k > i && !bad(it) && (i || it.kind === 'trick'));
       if (j > 0) [items[i], items[j]] = [items[j], items[i]];
-      // ... or, at the end of the list, re-pick the first cue so it can never repeat
+      // ... or, at the end of the list, move it to an earlier place where it fits (so every cue is still called once) ...
       else {
+        const moved = items.map((_, k) => k).filter(k => k < i && (k || items[i].kind === 'trick')).map(k => { const l = items.slice(0, i); l.splice(k, 0, items[i]); return l; }).filter(fits);
+        if (moved.length) { items.splice(0, i + 1, ...moved[Math.floor(rng() * moved.length)]); rest = restAfter(items[i]); continue; }
+        // ... or re-pick its first cue so it can never repeat
         const it = items[i], next = items[i + 1] ? items[i + 1].ids[0] : null;
         const alts = POOLC.filter(id => id !== prev && TRICKS[id].pose !== rest && id !== next && !(it.kind === 'chain' && id === it.ids[1]));
         if (alts.length) it.ids[0] = alts[Math.floor(rng() * alts.length)];
       }
     }
-    const it = items[i];
-    rest = it.kind === 'hold' ? 'sit' : restPose(lastId(it));
+    rest = restAfter(items[i]);
   }
   return items;
 }
