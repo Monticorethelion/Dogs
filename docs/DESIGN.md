@@ -77,7 +77,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   squeezed into a sharp wedge), and `flankL/R` push the flank out in front of the thigh when the dog lies down, which fills the dip between hip and
   knee. Their skin weights are baked (`knees` and `flanks` in `skin.py`). `tuckIn` (`sculpt.js`) draws in the haunches of wide breeds
   (dachshund, corgi, pug) when they lie. In the poses (`anim.js`), a positive `pt` bends a paw the natural way (wrist limp, pads back); a negative one
-  folds it up onto the leg. A sharp wrist bend is shared between two joints (`carp` and `paw`), or the leg looks pinched. Asleep, the head turns a little aside and its chin
+  folds it up onto the leg. On its back a leg is set by the way each of its bones points (`setLimb`), not by where the paw goes, and the neck tucks until the back rests on the floor. A sharp wrist bend is shared between two joints (`carp` and `paw`), or the leg looks pinched. Asleep, the head turns a little aside and its chin
   is brought to rest on top of that front paw, nose included (`_ground` in `dog3d.js`; `overForeleg` says how high the leg is). That keeps the head up enough for
   the back to run into the neck without a hump. The dachshund's legs are too short, so its chin lies beside the paw. Long ears lie on the floor or over a front leg, and elbows that would go through it slide outward
   (`solveLeg`). A lying dog's back stays level: the hips rest high on the folded hind legs, thighs upright against the flank, and only the

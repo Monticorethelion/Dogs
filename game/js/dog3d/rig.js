@@ -304,6 +304,7 @@ export class Rig {
     // body frame (yaw/pitch/roll of the parent) for poles and hinge
     const pq = this.modelQuat(parentIdx, _q3);
     const pole = _p.set(R.side * (R.spread || 0), -0.25 + 0.2 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
+    if (leg.kx || leg.ky) pole.add(_hint.set(R.side * leg.kx, leg.ky, 0).applyQuaternion(pq)); // (a leg carried in the air says itself which way it bends)
     // paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
     const pawQ = (lower) => {
       _q.setFromAxisAngle(Y, P.yaw).slerp(lower, 1 - (leg.flat ?? 1));
@@ -350,6 +351,7 @@ export class Rig {
   }
 }
 
+const _hint = new THREE.Vector3();
 const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 // rotation taking rest basis (d0, h0) to (d, h): R = M1 * M0^T
 const _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();

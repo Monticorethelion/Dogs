@@ -66,10 +66,14 @@ fixed afterwards but not rescored.
 reached); these critics were stricter than the two before, who had given that earlier version 7. Hovering heads were lowered after that, not rescored.
 Still marked down: the front leg under the chin bends like a tube, with no clear elbow or wrist; the back of the rump is cut off
 straight on corgi and pug; the pug puppy's big head still presses into its leg; the dachshund's ears lie stiff; the pug's tail stands up asleep.
-`posecheck.mjs` lists 64 of 1,920 looks: chins pressing a little into the front leg asleep, parts of a leg dipping into the floor for a moment while
+`posecheck.mjs` lists 73 of 1,920 looks: chins pressing a little into the front leg asleep, parts of a leg dipping into the floor for a moment while
 rolling over, wide hips at seven months when sitting (up to 1.75 times the chest; dachshund most), and the poodle's topknot belly up. The other poses were last scored one round
-earlier: belly up 7 against 4, begging 7 against 3, trotting 7 against 5. Still marked down there: a stiff back when begging, and the same leg layout
-belly up on every breed.
+earlier: begging 7 against 3, trotting 7 against 5. Still marked down there: a stiff back when begging.
+
+**Belly-up legs (Dec 23):** the last critic gave 6.5 against 3.5 (pass mark 8, not reached). Still marked down: the front legs bend like a tube, with no
+clear elbow or wrist corner (the same fault as asleep, it sits in the skin of the leg, not in the pose); both hind legs are held up rather than flopped, one hip
+could roll further out; the corgi's and dachshund's short front legs read as stubs; the front legs reach up as a pair while rolling over; the back is straight, a real
+dog curves sideways.
 
 **Walk check, now and then (Dec 23):** in one full `walkcheck.mjs` run, two hands-off walks (AEHLHEA, ACFIHLHEA) got home with one planned
 moment not played ("unresolved 1"). The same walks then passed 15 of 15 repeats, and the cause was not found.

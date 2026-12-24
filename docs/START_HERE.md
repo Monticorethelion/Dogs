@@ -38,7 +38,11 @@ art, music or look.
   critic rounds later the best round gave 6.8 for the side and 6.7 for the front (5 and 4.8 for the shapes before), the last,
   stricter one 6.4 and 6.1 (4.9 and 4.2 before). Pass mark 8, not reached. Merged Dec 23 (PR 31).
   The whole-game switch was merged Dec 23 (PR 33).
-- **New dogs' poses (Dec 23, waiting for Monti's OK to merge):** Monti's phone check found wide back ends when lying down, badly bent
+- **Belly-up legs (Dec 23, waiting for Monti's OK to merge):** after PR 35 Monti's phone still showed broken legs belly up, and Monti sent two
+  photos of real dogs on their backs. The legs were rebuilt after them for all ten breeds: knees fallen open, hind feet trailing toward the tail,
+  elbows folded and paws flopped over the chest. Rolling over and playing dead got the same legs, a puppy's back now rests on the floor, and claws
+  stay on a folded paw. Three blind critics in a row gave it 6, 6.5 and 6.5, and the version before 4.5, 3.5 and 3.5 (pass mark 8, not reached).
+- **New dogs' poses (Dec 23, merged as PR 35):** Monti's phone check found wide back ends when lying down, badly bent
   legs belly up, and parts that went missing. Lying, sleeping, belly up, begging and every lifted paw were redone for all ten breeds.
   Before merging, Monti sent photos of real dogs ("Hind legs tucked in tight to the body"), so lying and sleeping were rebuilt after them:
   level back, thighs upright against the flank, head between the paws asleep. Monti then marked up the pictures (sharp knees, a square
