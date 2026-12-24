@@ -1,6 +1,6 @@
 // Trick lessons on a stepped clock, played with a real pointer: what a treat does and what the words say on a trick that is
 // still being learnt, on the treat that teaches it, on one that is at 100% and on a day whose learning is used up.
-// Usage: node tools/traincheck.mjs [--part full]
+// Usage: node tools/traincheck.mjs [--part full|words]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -68,6 +68,10 @@ const parts = {
     await reward(); ok((await state()).phase === 'reward', 'full: and the lesson goes on');
     await lesson(99); r = await give('reward_treat'); ok(r.treats === 9 && r.sit === 100 && /rock-solid/.test(r.cele), `full: the treat from 99% to 100% is used: "${r.cele}"`);
     await lesson(60); await ev(() => { __game.state.dogs[0].training.learned = 150; }); await go(0.1); r = await give('reward_treat'); ok(r.treats === 10 && !!full(r), `full: a day's learning used up: ${r.treats} of 10 treats left "${full(r)}"`);
+  },
+  async words() {
+    await lesson(46); const r = await give('reward_treat'); ok(r.treats === 9 && r.sit >= 50 && /learnt Sit/.test(r.cele), `words: the treat that teaches Sit: "${r.cele}"`);
+    await go(0.3); await ev(() => { window.__said = []; }); await tap([270, 500]); await go(0.5); const after = { ...await state(), said: await ev(() => window.__said) }; ok(!after.cele && !full(r) && !full(after), `words: nothing says "Brain full!" behind or after the celebration "${full(r) || full(after)}"`);
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();
