@@ -334,7 +334,7 @@ export const foster = {
     const s = st(), now = game.now(), offers = s.foster.offers;
     const room = hasRoom(s);
     const nextH = Math.max(0, (s.foster.nextArrivalAt - now) / HOUR);
-    text(ctx, room ? `You have room for ${MAX_DOGS_AT_HOME - s.dogs.length} more dog${MAX_DOGS_AT_HOME - s.dogs.length > 1 ? 's' : ''}` : `Home full (${s.dogs.length}/${MAX_DOGS_AT_HOME}). Rehome or wait to take more.`,
+    text(ctx, room ? `You have room for ${MAX_DOGS_AT_HOME - s.dogs.length} more dog${MAX_DOGS_AT_HOME - s.dogs.length > 1 ? 's' : ''}` : s.dogs.some(d => d.status === 'foster') ? `Home full (${s.dogs.length}/${MAX_DOGS_AT_HOME}). Rehome or wait to take more.` : `Home full (${s.dogs.length}/${MAX_DOGS_AT_HOME}). All of them are family for good.`,
       W / 2, TOP + 16, { size: 16, color: room ? PAL.good : PAL.terracotta, maxWidth: W - 40 });
     if (!offers.length) {
       S.st.window(ctx, 'mari', { x: W / 2 - 130, y: TOP + 40, w: 260, h: 320, r: 24 }, { set: 'kennel', mari: true, wave: true });
