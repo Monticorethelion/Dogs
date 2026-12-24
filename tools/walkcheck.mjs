@@ -764,13 +764,13 @@ const words = () => page.evaluate(async () => {
 });
 const onScreen = async (name, wh, size) => { await page.setViewportSize({ width: wh[0], height: wh[1] }); await page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [wh[0], wh[1]], { polling: 50 }); await page.evaluate(s => window.__game.ui.setPref('textSize', s), size); const l = await words(); if (args.shots) await page.screenshot({ path: path.join(out, `${name}_${wh.join('x')}_${size}.png`) }); return l; };
 const normal = async () => { await page.setViewportSize({ width: 412, height: 915 }); await page.evaluate(() => { window.__game.ui.setPref('textSize', 'normal'); window.__game.ui.assist = false; }); };
-if (pages('Q')) { // Q) by screen reader a choice waits four times as long, and an answer late in that time still counts; by touch it is over after about 9 s
+if (pages('Q')) { // Q) by screen reader a choice waits four times as long, and an answer late in that time still counts; by touch it is over after about 9 s (on a loop with junctions that passes Market Lane first)
   await page.evaluate(async () => { window.__run = await import('/js/walk3d/run.js'); window.__game.timeScale = 1e-4; });
   const BTN = { friend: ['walk_play', 26], fork: ['walk_fork0', 33], gift: ['walk_market', 29], bench: ['walk_rest', 33] };
   for (const [type, [btn, wait]] of Object.entries(BTN)) for (const reader of [true, false]) {
     const asked = await page.evaluate(([type, reader]) => {
       const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s; g.ui.assist = false; if (g.sceneName !== 'walk') g.go('walk'); const d = g.state.dogs.at(-1); S.dogId = d.id; d.needs.energy = d.needs.thirst = 100; g.state.walk.rest = {};
-      D.start(); S.w.forks = type === 'fork' ? 0 : 9; S.w.flopCD = 1e9; D.jump(type); g.ui.assist = reader; const e = S.w.active; if (!e || e.type !== type) return false;
+      D.start([...'ACFIMPOLHEA']); S.w.forks = type === 'fork' ? 0 : 9; S.w.flopCD = 1e9; D.jump(type); g.ui.assist = reader; const e = S.w.active; if (!e || e.type !== type) return false;
       window.__q = { w: S.w, e, t: 0, said: new Set(), res: { ...S.w.res } }; window.__qs = (sec) => { const q = window.__q; for (let t = 0; t < sec && q.w.active === q.e; t += 1 / 15) { window.__run.simulate(q.w, 1 / 15, { lead: false, step: 1 / 15 }); if (window.__run.choiceOpen(q.e)) q.t += 1 / 15; for (const f of q.w.floats) q.said.add(f.msg); } return q.w.active === q.e; };
       for (let i = 0; i < 60 && !window.__run.choiceOpen(e); i++) window.__qs(0.5); return window.__run.choiceOpen(e);
     }, [type, reader]);
@@ -783,7 +783,7 @@ if (pages('Q')) { // Q) by screen reader a choice waits four times as long, and 
   }
   // asked by keyboard, answered by finger later than touch alone would allow: the touch must not end the choice before the finger lifts
   const at = await page.evaluate(() => {
-    const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s, d = g.state.dogs.at(-1); g.ui.assist = false; S.dogId = d.id; d.needs.energy = d.needs.thirst = 100; g.state.walk.rest = {}; D.start(); S.w.forks = 9; S.w.flopCD = 1e9; D.jump('bench');
+    const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s, d = g.state.dogs.at(-1); g.ui.assist = false; S.dogId = d.id; d.needs.energy = d.needs.thirst = 100; g.state.walk.rest = {}; D.start([...'ACFIMPOLHEA']); S.w.forks = 9; S.w.flopCD = 1e9; D.jump('bench');
     const w = S.w, e = w.active; window.__q = { w, e, t: 0, said: new Set(), res: { ...w.res } }; for (let i = 0; i < 60 && !window.__run.choiceOpen(e); i++) window.__qs(0.5); g.ui.assist = true; window.__qs(15); return window.__run.choiceOpen(e);
   }); await words();
   const b = await page.evaluate(() => { const g = window.__game, b = g.ui.buttons.find(b => b.id === 'walk_rest'), k = g.canvas.clientWidth / 540; return b && [g.offX + (b.x + b.w / 2) * k, g.offY + (b.y + b.h / 2) * k]; });
