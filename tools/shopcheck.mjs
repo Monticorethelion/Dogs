@@ -1,6 +1,6 @@
 // Shop checks on a stepped clock: the street's taps, every page and tab, buying, wearing, placing, swapping and selling by their
 // real buttons, and the item card of every item. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/shopcheck.mjs [--part flow|cards|leak|deal] [--of 1/2]   (--of splits the item cards, so parts can run side by side)
+// Usage: node tools/shopcheck.mjs [--part flow|cards|leak|deal|keys|earn|title] [--shots <folder>] [--of 1/2]   (--of splits the item cards, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -117,6 +117,58 @@ const parts = {
     });
     for (const [what, got, want] of r) ok(got === want, `deal: ${what} -> ${got}`);
     await p.done('deal');
+  },
+  async keys() { // by keyboard: Tab goes to every item of a list, also the ones further down, and shows where you are
+    const p = await open(), { ev } = p;
+    for (const [what, go, want] of [
+      ['Burrow & Bloom', () => __game.go('shop', { shop: 'home' }), async () => (await import('./js/shop/economy.js')).shopItems('home').map(id => 'item_' + id)],
+      ['the bag', async () => { const { ITEMS } = await import('./js/data/items.js'); Object.keys(ITEMS).slice(0, 24).forEach(id => { __game.state.inventory[id] = 2; }); __game.go('shop', { mode: 'bag' }); }, () => Object.keys(__game.state.inventory).filter(id => __game.state.inventory[id] > 0).map(id => 'item_' + id)],
+      ['Mags\' "Sell finds"', async () => { const { ITEMS } = await import('./js/data/items.js'); Object.keys(ITEMS).filter(id => ITEMS[id].kind === 'found').forEach(id => { __game.state.inventory[id] = 2; }); __game.go('shop', { mode: 'sell', tab: 'found' }); }, () => __found.map(id => 'sell_one_' + id)],
+    ]) {
+      await ev(async () => { const { ITEMS } = await import('./js/data/items.js'); window.__found = Object.keys(ITEMS).filter(id => ITEMS[id].kind === 'found'); document.activeElement.blur(); });
+      await ev(go); await ev(() => __ready()); await p.page.waitForTimeout(400); const list = await ev(want), seen = new Set(), hidden = [];
+      for (let i = 0; i < list.length + 25; i++) {
+        await p.page.keyboard.press('Tab'); await ev(() => __go(0, 0.1)); await p.page.waitForTimeout(270);
+        const at = await ev(() => { const id = (document.activeElement || {})._id, z = id && __game.ui.zones.find(z => z.id === id), a = __game.scene.listArea(); return { id, out: !!z && !!a && (z.y + z.h / 2 < a.y0 || z.y + z.h / 2 > a.y1) }; });
+        if (seen.has(at.id)) break; if (at.id) seen.add(at.id); if (at.out && list.includes(at.id)) hidden.push(at.id);
+      }
+      const miss = list.filter(id => !seen.has(id)); ok(!miss.length, `keys: Tab reaches all ${list.length} of ${what}${miss.length ? ', not ' + miss.join(' ') : ''}`); ok(!hidden.length, `keys: ${what} scrolls along with the focus ${hidden.join(' ')}`);
+    }
+    await p.done('keys');
+  },
+  async title() { // a shop's name and the line under it keep apart, whatever is in the purse
+    const p = await open();
+    for (const [w, h] of [[360, 640], [412, 915], [915, 412]]) for (const size of ['normal', 'large']) {
+      await p.page.setViewportSize({ width: w, height: h }); await p.page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 });
+      const r = await p.ev(async size => {
+        const g = __game, c = g.canvas.getContext('2d'), draw = c.fillText, bad = [], { SHOPS } = await import('./js/shop/street.js'); let seen = 0; g.ui.setPref('textSize', size);
+        for (const [coins, paw] of [[5, 0], [320, 40]]) for (const shop of ['pantry', 'boutique', 'home']) {
+          g.state.money = coins; g.state.pawPoints = paw; g.go('shop', { shop }); __ready(); __go(0, 2); let l = [];
+          c.fillText = function (s, x, y) { const m = this.getTransform(), k = g.pixelRatio, q = this.measureText(s); l.push({ s: String(s), y0: (m.d * (y - q.actualBoundingBoxAscent) + m.f) / k, y1: (m.d * (y + q.actualBoundingBoxDescent) + m.f) / k }); return draw.apply(this, arguments); };
+          __go(1); c.fillText = draw; const name = l.filter(q => q.s === SHOPS[shop].name).at(-1), sub = l.filter(q => q.y0 < 100 && SHOPS[shop].sub.includes(q.s) && /[a-z]{3}/.test(q.s)); seen += sub.length;
+          if (!name || sub.some(q => q.y0 < name.y1 - 4)) bad.push(`${shop} with ${coins} coins: ${sub.map(q => q.s).join(' / ')} runs ${name && Math.round(name.y1 - sub[0].y0)} into the name`);
+        }
+        return { bad, seen };
+      }, size);
+      ok(!r.bad.length, `title: ${w}x${h} ${size}, ${r.seen} lines under the name ${r.bad.join('; ')}`); if (size === 'normal' && h > w) ok(r.seen > 0, `title: ${w}x${h} ${size}: the line is still there with a small purse`);
+    }
+    await p.done('title');
+  },
+  async earn() { // short of coins or paw points: each "Earn them" button has its name and one line under it, side by side with nothing over it
+    const p = await open(); if (args.shots) fs.mkdirSync(args.shots, { recursive: true });
+    for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (const size of ['normal', 'large']) for (const id of ['kibble', 'hat_party', 'bed_royal']) {
+      await p.page.setViewportSize({ width: w, height: h }); await p.page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 });
+      const bad = await p.ev(async ([size, id]) => {
+        const g = __game, c = g.canvas.getContext('2d'), draw = c.fillText; g.ui.setPref('textSize', size); g.state.money = 3; g.state.pawPoints = 10; g.go('shop', { item: id }); __ready(); __go(4); let l = [];
+        c.fillText = function (s, x, y, mw) { const m = this.getTransform(), k = g.pixelRatio, q = this.measureText(s), wd = Math.min(mw || 1e9, q.width), a = this.textAlign === 'center' ? wd / 2 : 0; l.push({ s, x0: (m.a * (x - a) + m.e) / k, x1: (m.a * (x - a + wd) + m.e) / k, y0: (m.d * (y - q.actualBoundingBoxAscent) + m.f) / k, y1: (m.d * (y + q.actualBoundingBoxDescent) + m.f) / k }); return draw.apply(this, arguments); };
+        __go(1); c.fillText = draw; l = l.slice(l.findIndex(w => /Earn them:/.test(w.s)) + 1).filter(w => w.s); const bs = g.ui.buttons.filter(b => /^earn_/.test(b.id)), out = bs.length === 3 ? [] : [bs.length + ' buttons'];
+        for (const b of bs) { const t = l.filter(w => (w.x0 + w.x1) / 2 > b.x && (w.x0 + w.x1) / 2 < b.x + b.w && (w.y0 + w.y1) / 2 > b.y - 4 && (w.y0 + w.y1) / 2 < b.y + b.h + 4); if (t.length !== 2 || t[1].y0 < t[0].y1 - 2 || t.some(w => w.x0 < b.x || w.x1 > b.x + b.w || w.y1 > b.y + b.h)) out.push(t.map(w => w.s).join(' | ')); }
+        return out;
+      }, [size, id]);
+      if (args.shots && id === 'kibble') await p.page.screenshot({ path: path.join(args.shots, `earn_${w}x${h}_${size}.png`) });
+      ok(!bad.length, `earn: ${id} ${w}x${h} ${size} ${bad.join('; ')}`);
+    }
+    await p.done('earn');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();

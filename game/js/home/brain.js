@@ -86,7 +86,7 @@ export function droopy(a) { const n = a.dog.needs; return Math.min(n.hunger, n.t
 // Where to stand to eat from a bowl: on the room side of it, snout over the bowl.
 export function bowlSpot(a, bowl) {
   const dx = ROOM.center.x - bowl.x, dz = ROOM.center.z - bowl.z, d = Math.hypot(dx, dz) || 1;
-  const off = bowl.r * 0.8 + a.reach() * 0.95; // muzzle over the near half of the bowl: the face stays above the rim
+  const off = bowl.r * 0.6 + a.d3.bowlReach() * 0.95; // muzzle over the near half of the bowl (a walk ends 3 cm short of its spot): the face stays above the rim
   return { x: bowl.x + dx / d * off, z: bowl.z + dz / d * off * 0.6, face: { x: bowl.x, z: bowl.z } };
 }
 
@@ -256,6 +256,8 @@ function sniffDog(a, b, world) {
 }
 
 // ---------------------------------------------------------------- the brain
+// doing something with you, eating, drinking, napping or hiding: nobody talks such a dog into a game
+const TAKEN = ['held', 'fetch', 'tug', 'come', 'follow', 'trick', 'treat', 'groom', 'bath', 'eat', 'drink', 'nap', 'hide'];
 export function homeBrain(a, world) {
   const { home } = world;
   const n = a.dog.needs;
@@ -284,7 +286,7 @@ export function homeBrain(a, world) {
     if (Math.random() < 0.5) return [{ type: 'pose', pose: 'lie', dur: R(4, 7), expression: 'sad', tailWag: 0.05, onStart: x => { if (Math.random() < 0.5) { world.sfx('whine'); x.emote(x.dog.needs.hunger < x.dog.needs.thirst ? 'food' : 'water', 2.4); } } }];
     return [{ type: 'goto', ...p, speedMul: 0.5, expression: 'sad', tailWag: 0.05 }, { type: 'pose', pose: 'sit', dur: R(2, 4), expression: 'sad', tailWag: 0.05 }];
   }
-  const others = world.actors.filter(o => o !== a && !(world.spot && world.spot.actor === o) && !o.isDoing('nap') && !o.isDoing('eat') && !o.isDoing('drink') && !o.isDoing('held') && !o.memo.near);
+  const others = world.actors.filter(o => o !== a && !(world.spot && world.spot.actor === o) && !TAKEN.some(k => o.isDoing(k)) && !o.memo.near);
   const friend = others.length ? others[Math.floor(Math.random() * others.length)] : null;
   const en = n.energy / 100;
   const choice = pickW([

@@ -1,6 +1,6 @@
 // Foster centre checks on a stepped clock: every tab, card and letter, plus the arrival, the farewell (every family) and the
 // adoption, played through by their real buttons. Fails on console errors, dead ends, an over-budget frame or leaked 3D memory.
-// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|adopt|ready|offers|family|order|grew] [--of 1/2] [--demo ready|alumni]
+// Usage: node tools/fostercheck.mjs [--part views|arrive|farewell|cuddle|adopt|ready|offers|family|order|letters|full|grew|keys] [--of 1/2] [--demo ready|alumni]
 //   (--of splits the farewell's families, --demo the views, so parts can run side by side)
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -98,6 +98,25 @@ const parts = {
     }
     ok(mem <= first + 60, `farewell: 3D memory ${first} -> ${mem}`); await p.done('farewell');
   },
+  async cuddle() { // the last cuddle: the dog's face stays above the hearts, sitting and rolled over for a belly rub, and it doesn't flip to and fro
+    const p = await open('ready'); await p.ev(() => { window.__keep = JSON.stringify(__game.state); });
+    for (const [w, h] of [[360, 640], [412, 915], [884, 1104]]) {
+      await p.page.setViewportSize({ width: w, height: h }); await p.page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 });
+      for (const where of ['head', 'chest']) for (let i = 0; i < 3; i++) {
+        const r = await p.ev(async ([where, i]) => {
+          const g = __game, F = g.scene, keep = JSON.parse(window.__keep); g.state.dogs = keep.dogs; g.state.alumni = keep.alumni; const { FAMILIES } = await import('/js/data/families.js'), dog = g.state.dogs[i]; F.doSend(dog, { id: FAMILIES[0].id }); __go(1.5);
+          const v = F._S.stage.v, face = () => Math.max(v.at('head').y, v.at('mouth').y), top = g.H - 226, m = v.at('mouth').y;
+          const sitChest = { x: 270, y: Math.min(top - 12, m + (top - m) * 0.6) };
+          const spot = () => where === 'head' ? v.at('head') : (v.d3.onFloor ? v.at('belly') : sitChest);
+          let q = spot(), was = v.d3.onBack, flips = 0, worst = 0; F.onDown({ x: q.x, y: q.y });
+          for (let k = 0; k < 120; k++) { if (k % 5 === 0) q = spot(); F.onMove({ x: q.x + (k % 2 ? 22 : -22), y: Math.min(top - 12, q.y + (k % 3) * 6) }); __go(0.1, 0); if (v.d3.onBack !== was) { was = !was; flips++; } if (k > 25) worst = Math.max(worst, face()); }
+          const over = was; F.onUp({ x: 0, y: 0 }); __go(0.8, 1); worst = Math.max(worst, face()); return { breed: dog.breed, over, flips, room: Math.round(top - worst) };
+        }, [where, i]);
+        ok(r.room > 30 && r.flips === (where === 'chest' ? 1 : 0) && r.over === (where === 'chest'), `cuddle: ${w}x${h} ${r.breed}, stroking the ${where}: ${r.over ? 'on its back' : 'sitting'}, face ${r.room} above the hearts, turned over ${r.flips} times`);
+      }
+    }
+    await p.done('cuddle');
+  },
   async adopt() {
     const p = await open('ready');
     for (let i = 0; i < 2; i++) {
@@ -172,6 +191,37 @@ const parts = {
     ok(r.every((m, i) => !i || r[i - 1][1] <= m[1]), `order: from the top ${r.map(m => `${m[0]} ${m[1]} h ago`).join(', ')}`);
     await p.done('order');
   },
+  async letters() { // three dogs go home on one day: each of them writes, at most two letters a day, and no gift is lost
+    const p = await open('ready');
+    const r = await p.ev(async () => {
+      const { FAMILIES } = await import('./js/data/families.js'), g = __game, s = g.state, day = 864e5, out = [], start = g.now(), L = () => s.mail.filter(m => m.kind === 'letter'); s.alumni = []; s.mail = [];
+      s.dogs.slice(0, 3).forEach((d, i) => { Object.assign(d, { applicants: [{ family: FAMILIES[i].id, at: g.now() }], status: 'foster', bond: 90, birthAt: g.now() - 10 * day, arrivedAt: g.now() - 5 * day, careScore: 95, readyForHome: true, tricks: { sit: 100 } }); for (const k of ['hunger', 'thirst', 'clean', 'fun']) d.needs[k] = 95;
+        g.go('foster', { view: 'apply', dogId: d.id }); __go(0.6); if (!__press('choose_0')) throw new Error('no family for ' + d.name); __go(0.4); __press('dlg_send_yes'); __go(0.3); });
+      const names = s.alumni.map(a => a.dog.name), sent = JSON.stringify(s.alumni);
+      // reading the mail every day
+      const n = {}, gifts = {}; let most = 0;
+      for (let d = 0; d < 42; d++) { g.debug.advanceHours(24); g.ui.dialogStack.length = 0; const l = L().filter(m => !m.read); most = Math.max(most, l.length); for (const m of l) { m.read = true; const a = s.alumni.find(a => a.dog.id === m.dogId).dog.name; n[a] = (n[a] || 0) + 1; gifts[a] = (gifts[a] || 0) + (m.gift || 0); } }
+      out.push(['letters from each dog in 42 days', names.map(x => n[x] || 0).join(), '6,6,6']); out.push(['coins in them', names.map(x => gifts[x] || 0).join(), names.map(() => Math.max(...Object.values(gifts))).join()]);
+      out.push(['at most two on one day', String(most), '2']);
+      g.go('foster', { tab: 'alumni' }); __go(0.3); g.scene._S.rows.find(q => q.name.startsWith(names[2] + ',')).onTap(); __go(0.3); out.push([`${names[2]}'s card on the wall opens a letter`, g.scene._S.view, 'letter']);
+      // the same three, away for all of that time: one letter each, the latest
+      s.mail = []; s.alumni = JSON.parse(sent); for (const a of s.alumni) { const k = g.now() - start; a.homedAt += k; a.nextLetterAt += k; } g.debug.advanceHours(42 * 24); g.ui.dialogStack.length = 0;
+      out.push(['away for 42 days: letters from each dog', s.alumni.map(a => L().filter(m => m.dogId === a.dog.id).length).join(), '1,1,1']); out.push(['and photos in the album', s.alumni.map(a => a.letters.length).join(), '6,6,6']);
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `letters: ${what} -> ${got}`);
+    await p.done('letters');
+  },
+  async full() { // a full house: "rehome" only where a dog can still leave
+    const p = await open('ready');
+    const r = await p.ev(() => {
+      const g = __game, s = g.state, c = g.canvas.getContext('2d'), o = c.fillText, out = []; let said = []; c.fillText = function (t, ...a) { said.push(String(t)); return o.call(this, t, ...a); };
+      for (const [what, n, want] of [['two adopted, one foster', 2, 'true'], ['three adopted', 3, 'false']]) { s.dogs.forEach((d, i) => { d.status = i < n ? 'adopted' : 'foster'; }); g.go('foster', { tab: 'offers' }); said = []; __go(0.3); const l = said.find(t => /full|room/i.test(t)); out.push([`${what}: "${l}" speaks of rehoming`, String(/rehome/i.test(l)), want]); }
+      return out;
+    });
+    for (const [what, got, want] of r) ok(got === want, `full: ${what} -> ${got}`);
+    await p.done('full');
+  },
   async grew() { // the letter's small old photo says what the dog was before
     const p = await open('alumni');
     const r = await p.ev(() => {
@@ -186,6 +236,24 @@ const parts = {
     });
     for (const [what, got, want] of r) ok(got === want, `grew: ${what} -> ${got}`);
     await p.done('grew');
+  },
+  async keys() { // by keyboard: Tab goes to every letter and every dog on the wall, also further down, and Enter opens it
+    const p = await open('alumni'), { page, ev } = p;
+    for (const [tab, n] of [['mail', 20], ['alumni', 9]]) {
+      await ev(([tab, n]) => {
+        const s = __game.state, m = s.mail[0], a = s.alumni[0]; document.activeElement.blur(); s.dogs.forEach(d => { d.readyForHome = false; });
+        s.mail = Array.from({ length: 20 }, (_, i) => ({ ...m, id: 'k' + i, title: 'Letter ' + i, at: __game.now() - i * 1000 })); s.alumni = Array.from({ length: 9 }, (_, i) => ({ ...a, dog: { ...a.dog, name: 'Dog ' + i } })); __game.go('foster', { tab }); __go(0.3, 2);
+      }, [tab, n]);
+      await page.waitForTimeout(500); const seen = new Set(), hidden = []; let last = '';
+      for (let i = 0; i < n + 25 && seen.size < n; i++) {
+        await page.keyboard.press('Tab'); await ev(() => __go(0.1)); await page.waitForTimeout(280);
+        const at = await ev(() => { const e = document.activeElement || {}, z = __game.ui.zones.find(z => z.id === e._id); return { name: e.textContent, id: e._id, row: /^row_/.test(e._id || ''), out: !!z && (z.y + 40 < 226 || z.y + 40 > __game.H - 116) }; });
+        if (at.row) { seen.add(at.id); last = at.name; if (at.out) hidden.push(at.name); }
+      }
+      ok(seen.size === n, `keys: Tab reaches ${seen.size} of ${n} in ${tab}, last "${last}"`); ok(!hidden.length, `keys: ${tab} scrolls along with the focus ${hidden.join(', ')}`);
+      if (tab === 'mail') { await page.keyboard.press('Enter'); await ev(() => __go(0.3, 2)); const got = await ev(() => { const S = __game.scene._S || { view: __game.sceneName }, m = __game.state.mail.find(m => m.read && m.id === S.mailId); return S.view + (m ? ' ' + m.title : ''); }); ok(got === 'letter ' + last.replace(/^Unread\. /, '').split(',')[0], `keys: Enter opens it -> ${got}`); }
+    }
+    await p.done('keys');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) await parts[k]();

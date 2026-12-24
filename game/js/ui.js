@@ -378,9 +378,10 @@ export const ui = {
   beginFrame() { this.buttons = this._frame; this._frame = []; this.zones = this._zones; this._zones = []; this.sheetNow = this._sheet; this._sheet = null; },
   // Something a scene hit-tests itself (a card, a shelf item, a shop door): tells screen readers and keyboards
   // (a11y.js) it can be pressed. Touches never use it. on = true/false marks the chosen one of a set.
+  // show = scrolls a list to it: such a zone can be reached while it is scrolled out of sight.
   sheet(key, title) { this.onDialogDraw && this.onDialogDraw(); this._sheet = { key, title, b: this._frame.length, z: this._zones.length }; }, // what a scene draws after this is a card over the page
   assist: false, // playing by screen reader or keyboard right now (a11y.js)
-  zone(id, x, y, w, h, name, onTap, on) { this._zones.push({ id, x, y, w, h, name, onTap, on }); },
+  zone(id, x, y, w, h, name, onTap, on, show) { this._zones.push({ id, x, y, w, h, name, onTap, on, show }); },
 
   // Draws and registers a button. style: 'primary' | 'secondary' | 'round' | 'ghost'
   button(ctx, { id, x, y, w, h, label = '', icon: ic, onTap, style = 'primary', disabled = false, color, size, badge, sound, iconColor, center = false, sub, name, on }) {

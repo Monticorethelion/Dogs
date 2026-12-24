@@ -45,6 +45,7 @@
 //   d3.info                        { tris, buildMs, bones, lod } for debugging budgets
 //   d3.expression, d3.petting      current expression name; current pet weight 0..1 (eased)
 //   d3.headLocal(outVec3)          head position in dog (root) space
+//   d3.bowlReach()                 how far (m) ahead of its paws' centre the mouth is while it eats or drinks
 //   d3.restAnchor(name, outVec3)   an anchor's position in the rest (bind) pose, dog space: stable, for framing
 // Notes: the dog keeps itself out of the floor (root y = floor) and rests rump + chest on it when lying / on its back;
 // fast wags draw a soft motion-blur fan (one extra small draw call per dog, only while wagging hard).
@@ -82,6 +83,8 @@ export { REGIONS };
 
 const TAU = Math.PI * 2;
 const BOWL_NOSE_Y = 0.08; // eat / drink: nose height (m) the head-down pose settles at (bowls are ~8 cm tall)
+// ease the head-down amount until the nose (now at height ny) sits just inside the rim
+const toBowl = (as, ny, L, dt) => { as.bowlK = clamp((as.bowlK ?? 0.95) + (ny - BOWL_NOSE_Y) / L.withers * Math.min(dt, 0.1) * 5, 0.3, 1.6); };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 // ---------- geometry cache (shared between dogs with the same look; ref-counted) ----------
@@ -522,6 +525,7 @@ export function createDog3D(dog, opts = {}) {
     get petting() { return pet.w; },
     get tipped() { return Math.cos(animator.clean.roll) < 0.75; },
     get onBack() { return animator.eff === 'belly' && animator.blendK >= 1; },
+    get onFloor() { return !!FLOOR_POSES[animator.eff]; },
 
     update(dt, now) {
       dt = Math.min(0.1, Math.max(0, dt || 0));
@@ -620,10 +624,9 @@ export function createDog3D(dog, opts = {}) {
       if (!this._noTailSolve) tailSolve(inst);
       if (contact) contact.update(rig);
       if (animator.eff === 'eat' || animator.eff === 'drink') {
-        // muzzle into the bowl, not the head: ease the head-down amount until the nose sits just inside a ~8 cm rim
+        // muzzle into the bowl, not the head
         const na = I.anchors.nose; na.updateWorldMatrix(true, false); root.updateWorldMatrix(true, false);
-        const ny = root.worldToLocal(_v3.setFromMatrixPosition(na.matrixWorld)).y, as = animator.st;
-        as.bowlK = clamp((as.bowlK ?? 0.95) + (ny - BOWL_NOSE_Y) / L.withers * Math.min(dt, 0.1) * 5, 0.3, 1.6);
+        toBowl(animator.st, root.worldToLocal(_v3.setFromMatrixPosition(na.matrixWorld)).y, L, dt);
       }
       this._eyesShut(P);
       // fast wags leave a soft motion-blur fan behind the tail
@@ -923,6 +926,15 @@ export function createDog3D(dog, opts = {}) {
       const a = inst.anchors[name] || inst.anchors.head;
       a.updateWorldMatrix(true, false);
       return out.setFromMatrixPosition(a.matrixWorld);
+    },
+    // The eat pose settled on a spare skeleton, so the answer is the same whatever the dog itself is doing.
+    bowlReach() {
+      if (inst.bowlReach) return inst.bowlReach;
+      const { M, D, bones, anchors } = inst, rig = new Rig(M, makeBones(M), D.pp), A = new Animator(D, M.L, M.rest);
+      const at = n => _v.copy(anchors[n].position).applyMatrix4(rig.mm[bones.indexOf(anchors[n].parent)]);
+      A.setAction('eat');
+      for (let i = 0; i < 40; i++) { rig.apply(A.update(0.1, 0, 0), null); toBowl(A.st, at('nose').y, M.L, 0.1); }
+      return inst.bowlReach = at('mouth').z;
     },
     // rest-pose anchor in dog (root) space: deterministic (no animation, wag or look), for stable camera framing
     restAnchor(name, out = new THREE.Vector3()) { const p = inst.anchorRest[name] || inst.anchorRest.head; return out.set(p[0], p[1], p[2]); },

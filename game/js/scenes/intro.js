@@ -153,7 +153,10 @@ export const intro = {
     });
   },
   bubbleY(st) { return Math.max(Math.round(H * 0.6) + (st.dog ? 104 : 40), H - (st.dog ? 204 : 230) - 70); },
-  nameCardY() { return H - (H >= 1060 ? 486 : 356); },
+  nameCardY() { return H - (this.tipH() ? this.tipH() + 372 : 356); },
+  // Mari's tip fills the space at the bottom on taller phones (its card grows with the words)
+  tip() { return `Say "${S.dogName || S.cands[S.sel].dog.name}" softly with a treat. Dogs learn their new name in a day or two!`; },
+  tipH() { return H >= 1060 ? Math.max(114, 58 + measureWrap(game.ctx, this.tip(), W - 196, 15)) : 0; },
 
   onKey(e) {
     const st = this.cur; if (!st) return;
@@ -392,7 +395,7 @@ export const intro = {
     const t = S.t, d = S.cands[S.sel].dog;
     if (S.typing) return this.drawNameEntry(ctx, 'A new name for your foster', 'dogName', S.nameSugg, { placeholder: 'Type a name', done: "That's the one!" });
     text(ctx, 'A name for your foster', W / 2, 96, { size: 32, color: PAL.terracotta, stroke: { color: PAL.white, width: 7 } });
-    const top = this.nameCardY(), showTip = H >= 1060, burst = () => { const h = stage.head(S.sel); return [h.x, h.y]; };
+    const top = this.nameCardY(), tipH = this.tipH(), burst = () => { const h = stage.head(S.sel); return [h.x, h.y]; };
     panel(ctx, 14, top, W - 28, 350, { fill: PAL.cream, r: 28 });
     // name tag
     const ny = top + 12;
@@ -400,7 +403,7 @@ export const intro = {
     ctx.fillStyle = PAL.butter; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(-170, -36); ctx.lineTo(150, -36); ctx.lineTo(182, 0); ctx.lineTo(150, 36); ctx.lineTo(-170, 36); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = PAL.white; ctx.beginPath(); ctx.arc(155, 0, 8, 0, 7); ctx.fill(); ctx.stroke();
-    text(ctx, S.dogName, -8, 2, { size: 40, color: PAL.ink });
+    text(ctx, S.dogName, -10, 2, { size: 40, color: PAL.ink, maxWidth: 296, oneLine: true });
     ctx.restore();
     let y = ny + 100;
     text(ctx, `Shelter name: ${d.name}. Keep it, or choose a new one:`, W / 2, y, { size: 17, color: PAL.cocoa, maxWidth: W - 60 });
@@ -415,13 +418,12 @@ export const intro = {
     ui.button(ctx, { id: 'dname_type', x: 30 + 2 * (bw + 10), y: y + 60, w: bw, h: 50, label: 'Type...', size: 19, style: 'secondary', color: PAL.peach, onTap: () => { S.typing = true; S.dogName = ''; } });
     ui.button(ctx, { id: 'dname_ok', x: W / 2 - 140, y: y + 126, w: 280, h: 72, icon: 'heart', label: `Hello, ${S.dogName}!`, disabled: !S.dogName.trim(),
       onTap: () => { S.fx.burst(...burst(), 16, 'heart'); S.fx.burst(...burst(), 30, 'confetti', { colors: CONFETTI, speed: 380 }); sfx('success'); this.confirmName(); } });
-    // Mari's tip fills the space at the bottom on taller phones
-    if (showTip) {
-      const tipH = 114, ty = H - tipH - 8;
+    if (tipH) {
+      const ty = H - tipH - 8;
       panel(ctx, 22, ty, W - 44, tipH, { fill: '#eaf5ec', r: 22 });
-      stage.photo(ctx, 'mari', 34, ty + 9, 100, tipH - 18);
+      stage.photo(ctx, 'mari', 34, ty + 9, 100, 96);
       text(ctx, 'Tip from Mari', 150, ty + 28, { size: 17, align: 'left', color: '#3f8f5f' });
-      wrapText(ctx, `Say "${S.dogName || d.name}" softly with a treat. Dogs learn their new name in a day or two!`, 150, ty + 46, W - 196, { size: 15, lineH: 1.3 });
+      wrapText(ctx, this.tip(), 150, ty + 46, W - 196, { size: 15, lineH: 1.3 });
     }
   },
 };

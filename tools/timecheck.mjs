@@ -55,4 +55,14 @@ for (const days of [1, 3, 10, 60]) {
   at(-days * 24); const between = ageLabel(pup, t - days * 24 * HOUR); at(-days * 24 + 1); at(1);
   ok(ageLabel(pup, t + HOUR) === '3 months' && near(daysInCare(pup, t + HOUR), 1, 0.1) && !s.mail.length, `clock ${days} days back for an hour, then right again: the puppy is ${ageLabel(pup, t + HOUR)} old (${between} meanwhile), ${s.mail.length} letters`);
 }
+// Put back twice before it is right again: the days in between were lived through once already, so they cost nothing.
+for (const [one, two] of [[1, 2], [5, 10], [10, 20]]) {
+  const g = phone(); g.at(2400); g.fill(); g.d.hiding = false; g.d.lowH = 0; const trust = g.d.bond = 60, at = h => g.at(2400 + h); at(-one * 24).at(-one * 24 + 0.1); at(-two * 24).at(-two * 24 + 0.1); at(0.3);
+  ok(g.d.needs.hunger > 97 && !g.d.hiding && g.d.bond === trust, `clock ${one} days back, then ${two}, then right again: food ${g.d.needs.hunger.toFixed(0)}, trust ${g.d.bond}${g.d.hiding ? ', hiding' : ''}`);
+}
+{ const g = phone(); g.at(720).at(0.2).at(2); g.fill(); g.d.hiding = false; g.d.lowH = 0; const trust = g.d.bond = 60; g.at(-238).at(-237.9).at(2.3);
+  ok(g.d.needs.hunger > 97 && g.d.bond === trust, `clock 30 days ahead, put right, 10 days back for a moment, right again: food ${g.d.needs.hunger.toFixed(0)}, trust ${g.d.bond}`); }
+// Put back once in the version before (its save knows only the one time), then again in this one.
+{ const g = phone(); g.at(2400); g.fill(); g.d.hiding = false; g.d.lowH = 0; const trust = g.d.bond = 60; g.at(2280).at(2280.1); delete g.s.clockTops; g.at(2160).at(2160.1).at(2400.3);
+  ok(g.d.needs.hunger > 97 && !g.d.hiding && g.d.bond === trust, `clock 5 days back in an older version, then 10 in this one, then right again: food ${g.d.needs.hunger.toFixed(0)}, trust ${g.d.bond}${g.d.hiding ? ', hiding' : ''}`); }
 console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0);

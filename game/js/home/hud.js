@@ -1,7 +1,7 @@
 // Home HUD: dog switcher portraits, name/age/stage/tag, need bars, coins, action-bar icons.
 import { game } from '../game.js';
 import { W } from '../config.js';
-import { ui, PAL, text, panel, roundRect, needBar, icon, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, needBar, icon, font, tpx } from '../ui.js';
 import { drawDog, dogBounds } from '../dog/render.js';
 import { ageLabel, stageOf, moodOf } from '../state.js';
 import { drawBowl, drawToy } from '../room.js';
@@ -49,22 +49,23 @@ export function drawHud(ctx, scene) {
     hitZone('dog_' + i, cx - r - 6, cy - r - 6, 2 * r + 12, 2 * r + 12, () => scene.selectDog(d.id), d.name, d.id === dog.id);
     drawPortrait(ctx, d, cx, cy + (d.id === dog.id ? -2 : 0), r, { active: d.id === dog.id, t, now });
   });
-  // name, tag, age/stage
-  const nameX = 28, maxName = wr.x - nameX - 100;
-  let ns = 30; ctx.font = font(ns, 900); while (ns > 20 && ctx.measureText(dog.name).width > maxName) { ns -= 2; ctx.font = font(ns, 900); }
-  const nw = ctx.measureText(dog.name).width;
-  text(ctx, dog.name, nameX, 38, { size: ns, align: 'left', color: PAL.ink, weight: 900 });
+  // name, tag, age/stage. The tag stands beside the name; where the coins leave no room for both, it starts the line below
+  const nameX = 28, room = wr.x - nameX - 10;
   const adopted = dog.status === 'adopted';
   const tag = adopted ? 'Family' : 'Foster'; // (words and colours as in the Foster Centre)
   ctx.font = font(15, 900); const tw = ctx.measureText(tag).width + 22 + (adopted ? 10 : 0);
-  const tx = nameX + nw + 10;
-  ctx.fillStyle = adopted ? PAL.rose : PAL.mint; roundRect(ctx, tx, 26, tw, 25, 12.5); ctx.fill();
+  ctx.font = font(30, 900); const nw = ctx.measureText(dog.name).width, below = nw > (room - tw - 10) * 1.5; // (beside the tag a name shrinks by a third at most)
+  const maxName = below ? room : room - tw - 10, tx = below ? nameX : nameX + Math.min(nw, maxName) + 10, ty = below ? 78.5 : 38.5, th = Math.max(25, tpx(15) * 1.15);
+  text(ctx, dog.name, nameX, 38, { size: 30, align: 'left', color: PAL.ink, weight: 900, maxWidth: maxName });
+  ctx.fillStyle = adopted ? PAL.rose : PAL.mint; roundRect(ctx, tx, ty - th / 2, tw, th, th / 2); ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
-  if (adopted) icon(ctx, 'heart', tx + 13, 38.5, 12, PAL.coral);
-  text(ctx, tag, tx + tw / 2 + (adopted ? 5 : 0), 39.5, { size: 15, color: PAL.ink });
+  if (adopted) icon(ctx, 'heart', tx + 13, ty, 12, PAL.coral);
+  text(ctx, tag, tx + tw / 2 + (adopted ? 5 : 0), ty + 1, { size: 15, color: PAL.ink });
   const sex = dog.sex === 'girl' ? '♀' : '♂';
-  const sub = `${sex} ${ageLabel(dog, now)} · ${stageOf(dog, now).label}` + (dog.hiding ? ' · hiding' : '');
-  text(ctx, sub, nameX, 76, { size: 18, align: 'left', color: dog.hiding ? '#6a7fb0' : PAL.cocoa, weight: 800, maxWidth: W - 42 - 2 * 54 - 36 - nameX });
+  // (always one line; beside the tag a hiding dog's stage of life is left out, so it stays readable)
+  const sub = [`${sex} ${ageLabel(dog, now)}`, !(below && dog.hiding) && stageOf(dog, now).label, dog.hiding && 'hiding'].filter(Boolean).join(' · ');
+  const subX = below ? tx + tw + 10 : nameX;
+  text(ctx, sub, subX, 79, { size: 18, align: 'left', color: dog.hiding ? '#6a7fb0' : PAL.cocoa, weight: 800, maxWidth: W - 42 - (dogs.length - 1) * 54 - 36 - subX, oneLine: true });
   // need bars, 3 x 2: icon, a readable label above (never on the coloured fill), then the bar.
   const n = dog.needs;
   const bars = [

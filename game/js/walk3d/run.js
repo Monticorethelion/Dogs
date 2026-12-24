@@ -10,6 +10,7 @@ import { W, H } from '../config.js';
 import { clamp } from '../state.js';
 import { audio } from '../audio.js';
 import { createDog3D } from '../dog3d/dog3d.js';
+import { proxyMaterial } from '../dog3d/materials.js';
 import * as town from '../walk/town.js';
 import { drawSpotIcon } from '../walk/town.js';
 import { buildTrack } from '../walk/events.js';
@@ -191,7 +192,7 @@ export function walkUpdate(w, dt) {
   if (e) {
     e.t += dt;
     // a moment that somehow never ends lets you go on your walk (the park has its own clock)
-    if (e.t > (EV[e.type].maxT || 40) && !e.finish) { e.finish = true; w.prompt = null; floater(w, 'On we go!', null, PAL.cocoa); }
+    if (e.t > (EV[e.type].maxT || 40) + (e.late || 0) && !e.finish) { e.finish = true; w.prompt = null; floater(w, 'On we go!', null, PAL.cocoa); }
     choiceTimeout(w, e, dt);
     const done = e.finish || EV[e.type].update(w, e, dt);
     if (done) endEvent(w, e);
@@ -268,7 +269,8 @@ function endEvent(w, e) {
 // drag, hold or tap to explore (free roam); let go and, after a short breather, you're walked back to the route and on.
 const ROAM_GRACE = 2.5;  // s after reaching where you tapped (or dragged you on to) before the route takes over again
 export const CHOICE_T = 9; // s a choice waits (park, bench, market, friend chat, which way) before it carries on for you
-const choiceT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return ((typeof c === 'function' ? c(w, e) : c) || CHOICE_T) * (ui.assist ? 4 : 1); }; // a moment can ask for less (a follow-up offer)
+const askT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return (typeof c === 'function' ? c(w, e) : c) || CHOICE_T; }; // a moment can ask for less (a follow-up offer)
+const choiceT = (e, w) => askT(e, w) * (e.slow ? 4 : 1);
 function autoWalk(w, dt) {
   const e = w.active;
   if (w.leadByPlayer && !w.leadTo) { w.leadByPlayer = false; w.roamEnd = w.t; } // got where you tapped
@@ -313,9 +315,11 @@ export function choiceOpen(e) {
   return !!e && !e.finish && ((e.type === 'friend' && e.phase === 'chat') || (e.type === 'park' && e.phase === 'ask') || (e.type === 'bench' && e.phase === 'ask') || e.type === 'fork' || (e.type === 'gift' && e.phase === 'ask'));
 }
 function choiceTimeout(w, e, dt) {
-  if (!choiceOpen(e)) { e.chT = 0; return; }
+  if (!choiceOpen(e)) { e.chT = 0; e.slow = false; return; }
   if (!e.chT) ui.announce({ friend: 'A dog to meet! Play, or wave bye?', park: 'The park! Off-leash, or keep walking?', bench: 'A bench. Rest, or keep walking?', fork: 'Which way?', gift: 'The market! Visit after the walk?' }[e.type]);
   e.chT = (e.chT || 0) + dt; // one steady clock: a finger on the screen doesn't freeze it
+  if (ui.assist) e.slow = true; // by screen reader or keyboard: more time, and a finger on the screen doesn't take it back
+  if (e.slow) e.late = Math.max(0, e.chT - askT(e, w)); // the extra time to choose is added to the moment's own limits
   if (e.chT < choiceT(e, w)) return;
   e.timedOut = true;
   if (e.type === 'friend') { e.phase = 'bye'; e.at = e.t; }
@@ -1216,14 +1220,16 @@ function ownerCoverAt(w, T, C) { const r = w.rig.camera; if (_ocCam.fov !== r.fo
 // brain's model of houses, garden walls, hedges, tree crowns and trunks and lamps (gathered round the aim)
 function dogSee(w) { const H0 = w.d3.height || 0.4, a = w._dsee || (w._dsee = [V(), V(), V()]); w.d3.anchor('head', a[0]); a[1].set(w.dpos.x, w.dpos.y + H0 * 0.6, w.dpos.z); w.d3.anchor('tail', a[2]); a[2].y = Math.max(a[2].y, w.dpos.y + H0 * 0.4); return a; }
 function seeFrac(w, C, pts) { if (!pts || !pts.length) return 1; let k = 0; for (const p of pts) if (w.cam.clear(p, C) > 0.97) k++; return k / pts.length; }
-// ...and the real thing: rays against every visible mesh in the town (props, flower beds, people, other dogs too)
+// ...and the real thing: rays against every visible mesh in the town (props, flower beds, people, other dogs too).
+// Other dogs count by their simple hit shapes: a ray at a skinned body bends every triangle first, tens of ms each.
 function viewBlockers(w) {
   if (w._vb && w.t - w._vbT < 0.5) return w._vb;
   const out = [], skip = new Set([w.d3.root, w.owner.root, w.leash.mesh]);
   const visit = (o) => {
-    if (!o.visible || skip.has(o)) return;
+    if (skip.has(o)) return;
+    if (o.material === proxyMaterial()) { out.push(o); return; } // (never drawn, so before the next line)
+    if (!o.visible) return;
     if ((o.isMesh || o.isInstancedMesh) && !o.isSkinnedMesh) { const m = o.material; if (m && !Array.isArray(m) && !m.transparent && m.side !== THREE.BackSide && m.colorWrite !== false && m.fog !== false) out.push(o); }
-    if (o.isSkinnedMesh && o.parent) out.push(o); // other dogs
     for (const c of o.children) visit(c);
   };
   visit(w.world.scene);

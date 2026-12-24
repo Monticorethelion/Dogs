@@ -40,7 +40,14 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   const AIM_ANG = 32;          // the "typical" throw angle the reach band is measured with
   const HOME_X = X0 + 82;      // where the dog waits / drops the disc
 
-  const gy = () => Math.round(H * 0.63);   // ground line: less empty sky, room for the field + cards below
+  const groundY = () => Math.round(H * 0.63);   // ground line: less empty sky, room for the field + cards below
+  let ground = groundY(); const gy = () => ground;
+  // Folding or unfolding the phone moves the ground: everything placed above it goes along.
+  function followGround() {
+    const dy = groundY() - ground; if (!dy) return;
+    ground += dy; S.idleArc = null;
+    for (const q of [S.disc, S.ring, ...(S.disc?.trail || []), ...(S.path || []), ...(S.preview?.arc || [])]) if (q) q.y += dy;
+  }
   const VW = () => W / S.zoom;  // visible world width
   const dogScale = () => 0.58;
 
@@ -284,6 +291,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   const ev = {
     hideNav: true,
     update(dt) {
+      followGround();
       if (!(dt > 0)) return; // (a paused frame changes nothing; also keeps chase() away from 0/0)
       S.t += dt; S.msgT += dt; S.fx.update(dt);
       if (S.calls) { for (const c of S.calls) c.t += dt; S.calls = S.calls.filter(c => c.t < 1.7); } S.excite = Math.max(0, S.excite - dt * 0.4);
@@ -347,7 +355,6 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
         // (handled above)
       } else if (S.phase === 'ready' || S.phase === 'intro') {
         const far = Math.max(S.reachM * M, S.preview ? S.preview.x - X0 : 0);
-        if (S.idleH !== H) { S.idleH = H; S.idleArc = null; } // (unfolding the phone moves the ground)
         S.idleArc ??= arcPoints(S.reachStrength ?? 0.4, AIM_ANG);
         const apex = S.preview && S.preview.arc ? S.preview.arc.apex : S.idleArc.apex;
         fitZoom(dt, apex, Math.max(300, far + 110), 0.8);

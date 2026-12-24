@@ -4,6 +4,11 @@
 //           - every crossing can be walked across (kerb to kerb) under the same rules as the game (clampWalk)
 //           - both pavements of every street are linked to each other on foot
 //           - flood fill of everything you can stand on: any island that is cut off from the streets is listed
+//  map:     - real touches: "Last walk" takes every loop this dog could draw, and refuses one that is too long for it;
+//             a double tap on "Last walk" or "Surprise" leaves the loop alone;
+//             a finished walk leaves no textures behind
+//  meet:    - while your dog meets a neighbour's, the camera's sight lines never test a skinned (bone-bent) body: each
+//             one costs tens of milliseconds. The other dog and its person must still count as in the way
 //  live:    - a loop past the Waggle Café with its bowl across the road: you go over on a zebra crossing, drink, and
 //             walk back over it on your own; then the walk carries on to home
 //           - dropped on the far pavement mid-street, or in the middle of the park, standing still: you're walked back
@@ -145,6 +150,88 @@ report('across any street from anywhere: linked, and no silly detours', !st.edge
 console.log(`INFO  ground you can stand on: main area ${st.mainArea} m²${st.islands.length ? '; cut-off islands nothing can take you to (the sand past the grass verge of Shore Road): ' + JSON.stringify(st.islands) : ', no islands'}`);
 }
 
+// ------------------------------------------------------------------ the map, with real touches (with --only: letter M)
+if (!args.only || args.only.includes('M')) {
+  const q = await browser.newPage({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, hasTouch: true });
+  q.on('pageerror', e => errors.push(String(e))); await q.goto(`http://localhost:${port}/index.html?demo=basic&scene=walk`);
+  await q.waitForFunction(() => window.__game && window.__game.scene);
+  const loops = await q.evaluate(async () => {
+    const T = window.__town = await import('/js/walk/town.js'), { makeDog } = await import('/js/state.js'), g = window.__game, H = T.HOME;
+    g.state.dogs = [['Pip', 2], ['Rex', 30]].map(([name, ageMonths]) => makeDog({ name, breed: 'mutt', ageMonths }, g.now())); g.state.activeDogId = g.state.dogs[0].id; g.go('walk');
+    // loops a finger can draw for the puppy (1520 m at most) that only pass the limit on the way home: by the last street, or by the
+    // last two when a quick finger skips the corner; and a loop that is over the limit well before the way home
+    const r = {}, far = q => T.routeMetres(q) > 1520;
+    const grow = q => {
+      const last = q.at(-1), home = T.hasEdge(last, H) ? [H] : T.shortestPath(last, H).slice(1), all = [...q, ...home];
+      if (q.length > 3 && !far(q) && home.length < 3 && far(all)) { if (home.length < 2) r.street ??= all; else if (far([...q, home[0]])) r.corner ??= all; }
+      if (q.length > 4 && far(q.slice(0, -1)) && T.routeMetres(all) < 3000 && home.length < 2) r.long ??= all;
+      if (q.length < 9 && T.routeMetres(q) < 2600) for (const n of T.ADJ[last]) if (!q.includes(n)) grow([...q, n]);
+    };
+    grow([H]); return r;
+  });
+  const css = p => q.evaluate(([x, y]) => { const g = window.__game, c = g.canvas.getBoundingClientRect(); return { x: c.left + x / 540 * c.width, y: c.top + y / g.H * c.height }; }, p);
+  const frames = () => q.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const tapAt = async p => { const c = await css(p); await q.touchscreen.tap(c.x, c.y); await frames(); };
+  const spot = async id => { await q.waitForFunction(id => window.__game.ui.buttons.some(b => b.id === id && !b.disabled), id, { timeout: 9000 }); return q.evaluate(id => { const b = window.__game.ui.buttons.find(b => b.id === id); return [b.x + b.w / 2, b.y + b.h / 2]; }, id); };
+  const tap = async id => tapAt(await spot(id)), dog = i => q.evaluate(i => { const c = window.__game.scene._s.chips[i]; return [c.x + c.w / 2, c.y + c.h / 2]; }, i).then(tapAt);
+  const route = () => q.evaluate(() => window.__game.scene._s.route.join('')), said = () => q.evaluate(() => (window.__game.scene._s.note || {}).msg || '');
+  const cdp = await q.context().newCDPSession(q), send = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const draw = async ids => { // from corner to corner on the map (the same place as mapRect() in scenes/walk.js)
+    const pts = await q.evaluate(ids => { const T = window.__town, top = 190, room = window.__game.H - 104 - 132 - top, s = Math.min(520 / T.MAP_W, room / T.MAP_H); return ids.map(id => [(540 - T.MAP_W * s) / 2 + T.NODES[id].x * s, top + (room - T.MAP_H * s) / 2 + T.NODES[id].y * s]); }, ids);
+    for (const [i, p] of pts.entries()) { await send(i ? 'touchMove' : 'touchStart', [await css(p)]); await frames(); }
+    await send('touchEnd', []); await frames();
+  };
+  // set off on the loop just drawn, turn back at the door (the map still shows the loop) and clear the map
+  const setOff = async () => { await tap('walk_go'); await tap('walk_end'); await tap('dlg_home'); await tap('walk_clear'); };
+  for (const [how, ids] of [['by the last street', loops.street], ['past a skipped corner', loops.corner]]) {
+    await dog(0); await draw(how.includes('skipped') ? [...ids.slice(0, -2), ids.at(-1)] : ids); const drawn = await route(); await setOff(); await tap('walk_last'); const again = await route();
+    report(`"Last walk" takes the loop this dog has just set off on (over the limit only on the way home, ${how})`, drawn === ids.join('') && again === drawn, JSON.stringify({ drawn, again, said: await said() }));
+    if (again) await tap('walk_clear');
+  }
+  await dog(1); await draw(loops.long); const long = await route(); await setOff(); await dog(0); await tap('walk_last');
+  report('"Last walk" still refuses a loop that is too long for a younger dog', long === loops.long.join('') && !await route() && /too long for Pip/.test(await said()), JSON.stringify({ long, said: await said() }));
+  // a double tap: the first tap fills the map, and the button that takes its place must not get the second one
+  await dog(1);
+  for (const [id, name, next] of [['walk_last', 'Last walk', 'walk_undo'], ['walk_clear', 'Surprise', 'walk_clear']]) {
+    const c = await css(await spot(id)); await q.touchscreen.tap(c.x, c.y); await frames(); const once = await route(); await q.waitForTimeout(80); await q.touchscreen.tap(c.x, c.y); await frames(); const twice = await route();
+    await q.waitForTimeout(700); await tap(next); const later = await route();
+    report(`a double tap on "${name}" keeps the whole loop, and ${next === 'walk_undo' ? 'Undo' : 'Clear'} works a moment later`, once.length > 3 && twice === once && later === (next === 'walk_undo' ? once.slice(0, -1) : ''), JSON.stringify({ once, twice, later }));
+    if (later) await tap('walk_clear');
+    await q.waitForTimeout(700);
+  }
+  // a walk that is over gives its graphics memory back: the same short walk three times, really drawn
+  const kept = [];
+  for (let k = 0; k < 3; k++) {
+    await tap('walk_last'); await tap('walk_go'); await spot('walk_end'); await q.waitForTimeout(1000); await tap('walk_end'); await tap('dlg_home'); await tap('walk_clear');
+    kept.push(await q.evaluate(() => { const m = window.__game.gfx.renderer.info.memory; return { textures: m.textures, geometries: m.geometries }; }));
+  }
+  report('a finished walk leaves no textures behind (after the first and the third walk)', kept[2].textures <= kept[0].textures, JSON.stringify(kept));
+  await q.close();
+}
+// ------------------------------------------------------------------ meet
+if (args.meet !== '0') {
+  const q = await browser.newPage({ viewport: { width: 412, height: 915 }, hasTouch: true });
+  await q.goto(`http://localhost:${port}/index.html?demo=basic&scene=walk`); await q.waitForTimeout(2500);
+  const r = await q.evaluate(async () => {
+    const g = window.__game; g.timeScale = 1e-4;
+    const THREE = await import('/vendor/three/three.module.min.js'), run = await import('/js/walk3d/run.js'), D = g.scene.debug, real = THREE.SkinnedMesh.prototype.raycast;
+    let skinned = 0; THREE.SkinnedMesh.prototype.raycast = function (...a) { skinned++; return real.apply(this, a); };
+    D.start(); D.jump('friend'); const w = D.w, e = w.active, seen = new Set();
+    for (let t = 0; t < 25 && !(e.phase === 'chat' && e.t - e.at > 2); t += 1 / 15) { run.simulate(w, 1 / 15, { step: 1 / 15 }); seen.add(e.phase); }
+    const during = skinned, k = e.k; w.world.scene.updateMatrixWorld();
+    // is it on the line from your dog's chest to a lens just behind it, by the camera's own list of things in the way?
+    const inWay = (root, at) => {
+      const from = w.dpos.clone(); from.y += w.d3.height * 0.6; const dir = at.clone().sub(from), L = dir.length() + 0.5;
+      const hits = new THREE.Raycaster(from, dir.normalize(), 0.06, L).intersectObjects(w._vb, false);
+      return hits.some(h => { for (let o = h.object; o; o = o.parent) if (o === root) return true; return false; });
+    };
+    const chest = k.dpos.clone(); chest.y += k.d3.height * 0.5; const head = k.p.head(chest.clone());
+    return { phases: [...seen].join(), skinned: during, dog: inWay(k.d3.root, chest), person: inWay(k.p.root, head) };
+  });
+  report("meeting a neighbour's dog: no sight line tests a skinned body", /chat/.test(r.phases) && r.skinned === 0, JSON.stringify(r));
+  report('meeting a neighbour\'s dog: the other dog and its person still count as in the way', r.dog && r.person);
+  await q.close();
+}
 // ------------------------------------------------------------------ live
 if (args.live !== '0') {
   await page.evaluate(async () => {
@@ -657,6 +744,115 @@ if (args.live !== '0') {
     for (let i = 0; i < 25 && !back; i++) { const r = await page.evaluate(() => window.__lc.sim(2, false)); jay += r.jay; n += r.n; t += 2; info = await page.evaluate(() => window.__lc.info()); if (i === 1) await shot('stray_' + kind + '_hint'); if (info.lane < 1.5 && !info.rejoin) back = { t, ...info }; }
     report(`dropped ${kind === 'across' ? 'across the road mid-street' : 'in the park'}, standing still: walked back`, !!back && !jay, `start ${JSON.stringify(at)} -> ${JSON.stringify(back || info)} road frames off a crossing ${jay}/${n}`);
   }
+}
+// ---- the pages around the walk, and the choices for people who play by keyboard or screen reader (on their own: --static 0 --live 0 --only QRSTU) ----
+const SCREENS = [[360, 640], [412, 915], [884, 1104], [915, 412]], pages = k => !args.only || args.only.includes(k);
+// the words of one drawn frame, each with its box in the game's own units
+const words = () => page.evaluate(async () => {
+  const g = window.__game, c = g.canvas.getContext('2d'), draw = c.fillText, out = [], frame = () => new Promise(r => requestAnimationFrame(r)); await frame(); await frame();
+  c.fillText = function (s, x, y, mw) {
+    const m = this.getTransform(), k = g.pixelRatio, q = this.measureText(s), w = Math.min(mw || 1e9, q.width), x0 = x - (this.textAlign === 'center' ? w / 2 : this.textAlign === 'right' ? w : 0);
+    out.push({ s: String(s), x0: (m.a * x0 + m.e) / k, x1: (m.a * (x0 + w) + m.e) / k, y0: (m.d * (y - q.actualBoundingBoxAscent) + m.f) / k, y1: (m.d * (y + q.actualBoundingBoxDescent) + m.f) / k }); return draw.apply(this, arguments);
+  };
+  // (words scrolled out of sight don't count: follow the clipped areas)
+  const old = { save: c.save, restore: c.restore, rect: c.rect, clip: c.clip }, stack = []; let cut = [-1e9, 1e9], last = null;
+  c.save = function () { stack.push(cut); old.save.call(this); }; c.restore = function () { cut = stack.pop() || cut; old.restore.call(this); };
+  c.rect = function (x, y, w, h) { const m = this.getTransform(), k = g.pixelRatio; last = [(m.d * y + m.f) / k, (m.d * (y + h) + m.f) / k]; old.rect.call(this, x, y, w, h); };
+  c.clip = function () { if (last) cut = [Math.max(cut[0], last[0]), Math.min(cut[1], last[1])]; last = null; old.clip.apply(this, arguments); };
+  const note = out.push.bind(out); out.push = w => { const y0 = Math.max(w.y0, cut[0]), y1 = Math.min(w.y1, cut[1]); if (y1 > y0) note({ ...w, y0, y1, whole: w.y0 >= cut[0] && w.y1 <= cut[1] }); };
+  await frame(); out.length = 0; await frame(); c.fillText = draw; for (const k in old) delete c[k]; return out.slice();
+});
+const onScreen = async (name, wh, size) => { await page.setViewportSize({ width: wh[0], height: wh[1] }); await page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [wh[0], wh[1]], { polling: 50 }); await page.evaluate(s => window.__game.ui.setPref('textSize', s), size); const l = await words(); if (args.shots) await page.screenshot({ path: path.join(out, `${name}_${wh.join('x')}_${size}.png`) }); return l; };
+const normal = async () => { await page.setViewportSize({ width: 412, height: 915 }); await page.evaluate(() => { window.__game.ui.setPref('textSize', 'normal'); window.__game.ui.assist = false; }); };
+if (pages('Q')) { // Q) by screen reader a choice waits four times as long, and an answer late in that time still counts; by touch it is over after about 9 s (on a loop with junctions that passes Market Lane first)
+  await page.evaluate(async () => { window.__run = await import('/js/walk3d/run.js'); window.__game.timeScale = 1e-4; });
+  const BTN = { friend: ['walk_play', 26], fork: ['walk_fork0', 33], gift: ['walk_market', 29], bench: ['walk_rest', 33] };
+  for (const [type, [btn, wait]] of Object.entries(BTN)) for (const reader of [true, false]) {
+    const asked = await page.evaluate(([type, reader]) => {
+      const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s; g.ui.assist = false; if (g.sceneName !== 'walk') g.go('walk'); const d = g.state.dogs.at(-1); S.dogId = d.id; d.needs.energy = d.needs.thirst = 100; g.state.walk.rest = {};
+      D.start([...'ACFIMPOLHEA']); S.w.forks = type === 'fork' ? 0 : 9; S.w.flopCD = 1e9; D.jump(type); g.ui.assist = reader; const e = S.w.active; if (!e || e.type !== type) return false;
+      window.__q = { w: S.w, e, t: 0, said: new Set(), res: { ...S.w.res } }; window.__qs = (sec) => { const q = window.__q; for (let t = 0; t < sec && q.w.active === q.e; t += 1 / 15) { window.__run.simulate(q.w, 1 / 15, { lead: false, step: 1 / 15 }); if (window.__run.choiceOpen(q.e)) q.t += 1 / 15; for (const f of q.w.floats) q.said.add(f.msg); } return q.w.active === q.e; };
+      for (let i = 0; i < 60 && !window.__run.choiceOpen(e); i++) window.__qs(0.5); return window.__run.choiceOpen(e);
+    }, [type, reader]);
+    if (!asked) { report(`choice ${type}: it is asked`, false); continue; }
+    if (!reader) { const t = await page.evaluate(() => { window.__qs(60); return window.__q.t; }); report(`choice ${type}, by touch, not answered: over by itself`, t > 7 && t < 9.5, `after ${t.toFixed(1)} s`); continue; }
+    const open = await page.evaluate(s => window.__qs(s), wait); await words();
+    const r = await page.evaluate(btn => { const g = window.__game, q = window.__q, w = q.w, there = g.ui.buttons.some(b => b.id === btn), t = q.t; if (there) g.ui.press(btn); window.__qs(60); return { asked: +t.toFixed(1), there, fun: +(w.res.fun - q.res.fun).toFixed(1), bond: +(w.res.bond - q.res.bond).toFixed(1), shop: !!w.shopAfter, picked: q.e.choice, said: [...q.said].join(' / ') }; }, btn);
+    const paid = { friend: r.fun >= 10, fork: r.picked === 0, gift: r.shop, bench: r.bond >= 2 }[type];
+    report(`choice ${type}, by screen reader, answered after ${wait} s: it still counts`, open && r.there && paid && !/On we go/.test(r.said), JSON.stringify(r));
+  }
+  // asked by keyboard, answered by finger later than touch alone would allow: the touch must not end the choice before the finger lifts
+  const at = await page.evaluate(() => {
+    const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s, d = g.state.dogs.at(-1); g.ui.assist = false; S.dogId = d.id; d.needs.energy = d.needs.thirst = 100; g.state.walk.rest = {}; D.start([...'ACFIMPOLHEA']); S.w.forks = 9; S.w.flopCD = 1e9; D.jump('bench');
+    const w = S.w, e = w.active; window.__q = { w, e, t: 0, said: new Set(), res: { ...w.res } }; for (let i = 0; i < 60 && !window.__run.choiceOpen(e); i++) window.__qs(0.5); g.ui.assist = true; window.__qs(15); return window.__run.choiceOpen(e);
+  }); await words();
+  const b = await page.evaluate(() => { const g = window.__game, b = g.ui.buttons.find(b => b.id === 'walk_rest'), k = g.canvas.clientWidth / 540; return b && [g.offX + (b.x + b.w / 2) * k, g.offY + (b.y + b.h / 2) * k]; });
+  if (b) { await page.mouse.move(...b); await page.mouse.down(); await page.evaluate(() => window.__qs(0.3)); await words(); await page.mouse.up(); await words(); }
+  const got = await page.evaluate(() => { const q = window.__q; window.__qs(60); return { late: !!q.e.timedOut, bond: +(q.w.res.bond - q.res.bond).toFixed(1) }; });
+  report('choice bench, by keyboard, answered by finger after 15 s: it still counts', at && !!b && !got.late && got.bond >= 2, JSON.stringify({ at, b: !!b, ...got }));
+  await normal(); await page.evaluate(() => { window.__game.timeScale = 1; });
+}
+const clash = l => { const o = []; l.forEach((a, i) => l.slice(i + 1).forEach(b => { if (a.s !== b.s && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 2 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 4) o.push(`"${a.s}" on "${b.s}"`); })); return o; };
+// the results card of one short walk, filled with these results (a new walk for every screen would take the browser's memory)
+const results = (name, r) => page.evaluate(([name, r]) => {
+  const g = window.__game, W = g.scenes.walk, S = W._s; if (g.sceneName !== 'walk') g.go('walk');
+  if (!window.__sum) { S.dogId = g.state.dogs.at(-1).id; g.state.walk.rest = {}; W.debug.start(); W.debug.finish(); window.__sum = S.sum; }
+  S.mode = 'summary'; S.sum = { ...window.__sum, scroll: 0, maxScroll: 0, t: 9, dog: { ...window.__sum.dog, name }, ...r };
+}, [name, r]);
+if (pages('R')) { // R) the results card: no words over each other, also with a long name in large text
+  for (const wh of SCREENS.slice(0, 3)) for (const size of ['normal', 'large']) {
+    await results('Butterscotch', { nose: 1, heel: 2, dragged: 1, scooped: 1, tags: 1, finds: ['pinecone', 'shell', 'stick'] });
+    const l = await onScreen('results', wh, size), bad = clash(l); report(`results card ${wh.join('x')} ${size}: no words over each other`, l.some(w => /good heels/.test(w.s)) && !bad.length, bad.join('; '));
+  }
+  await normal();
+}
+if (pages('U')) { // U) the results card after a long, eventful walk: every word can be read (dragging the card where it is too full) and nothing is over anything
+  for (const wh of SCREENS) for (const size of ['normal', 'large']) {
+    await results('Otis', {
+      scooped: 2, nose: 2, heel: 2, dragged: 1, tags: 1, finds: ['treat', 'treat', 'marble', 'shell', 'shell', 'feather'], friends: ['Dumpling', 'Scout', 'Duchess', 'Noodle', 'Mochi'], places: ['Market Lane', 'Crumb Lane Bakery', 'Daisy Row', 'Seaglass Beach', 'Clover Park', 'Puddleby Pond', 'Foster Centre'], shopAfter: true, d: { bond: 10, fun: 41, energy: -61, thirst: -51, clean: -11 }, alerts: [['water', 'Thirsty after the walk: water bowl!', '#3d7fae'], ['bed', 'Tired paws from the walk: nap time', '#7a62a8']],
+    });
+    const read = new Set(), bad = new Set(); let l = await onScreen('long_results', wh, size), k = 0;
+    for (; k < 12; k++) {
+      l.filter(w => w.whole).forEach(w => read.add(w.s)); clash(l).forEach(b => bad.add(b)); const was = l.map(w => w.s + Math.round(w.y0)).join();
+      const at = await page.evaluate(() => { const g = window.__game, r = g.canvas.getBoundingClientRect(), b = g.ui.buttons.find(b => b.id === 'walk_to_market'); return [r.left + r.width / 2, r.top + b.y / g.H * r.height - 12, r.height]; });
+      await page.mouse.move(at[0], at[1]); await page.mouse.down(); await page.mouse.move(at[0], at[1] - at[2] * 0.08, { steps: 4 }); await page.mouse.up(); l = await words(); if (l.map(w => w.s + Math.round(w.y0)).join() === was) break;
+    }
+    if (args.shots) await page.screenshot({ path: path.join(out, `long_results_${wh.join('x')}_${size}_end.png`) });
+    const said = [...read].join(' '), miss = ['Finds (', 'Dumpling', 'Mochi', 'Market Lane', 'Foster Centre', '2 junctions', '2 scooped!', 'good heels', 'Bond', '+10', 'Energy', '-61', 'Clean', '-11', 'Thirsty after', 'nap time', 'next walk.', 'Lovely!'].filter(w => !said.includes(w));
+    const b = await page.evaluate(() => { const g = window.__game, b = g.ui.buttons.find(b => b.id === 'walk_done'), r = g.canvas.getBoundingClientRect(); return b.y + b.h < g.H && [r.left + (b.x + b.w / 2) / 540 * r.width, r.top + (b.y + b.h / 2) / g.H * r.height]; });
+    if (b) await page.mouse.click(...b); const left = await page.evaluate(() => window.__game.scenes.walk._s.mode);
+    report(`full results card ${wh.join('x')} ${size}: all of it can be read, "Lovely!" closes it`, !bad.size && !miss.length && left === 'map', `${k} drags${miss.length ? ', never seen: ' + miss.join(', ') : ''}${bad.size ? ', ' + bad.size + ' overlaps: ' + [...bad].slice(0, 6).join('; ') : ''}${left === 'map' ? '' : ', still open'}`);
+  }
+  await normal();
+}
+if (pages('S')) { // S) the map's forecast is told to its end, whatever the dog is called
+  for (const name of ['Biscuit', 'Marshmallow', 'Sir Barksalot', 'Mwmwmwmwmwmw']) for (const wh of SCREENS) for (const size of ['normal', 'large']) {
+    await page.evaluate(name => { const g = window.__game, d = g.state.dogs.at(-1); d.name = name; d.needs.energy = 100; g.state.walk.rest = {}; g.go('walk', { dogId: d.id, route: [...'AEHEA'] }); }, name);
+    const l = await onScreen('forecast_' + name.replace(' ', ''), wh, size), H = await page.evaluate(async () => window.__game.H - (await import('/js/nav.js')).NAV_H), i = l.findIndex(w => /^Uses \d/.test(w.s)), f = i < 0 ? [] : l.slice(i, i + 4).filter(w => w.x0 < 40 && w.y0 > H - 72), said = f.map(w => w.s).join(' ');
+    report(`forecast for ${name} ${wh.join('x')} ${size}`, /rests? .*\d+ min$|\d+ min rest$/.test(said) && f.every(w => w.x1 < 260 && w.y1 < H - 8), said);
+  }
+  // ...and every dog's card says its name in letters you can read, cut short where it is too wide
+  for (const name of ['Pip', 'Butterscotch', 'Wwwwwwwwwwww']) for (const wh of SCREENS) for (const size of ['normal', 'large']) {
+    await page.evaluate(name => { const g = window.__game; g.state.dogs.at(-1).name = name; g.go('walk', { dogId: g.state.dogs[0].id }); }, name);
+    const l = await onScreen('card_' + name, wh, size), k = await page.evaluate(() => window.__game.scale), w = l.filter(w => w.s.startsWith(name.slice(0, 3)) && w.x0 > 270)[0], px = w ? (w.y1 - w.y0) * k : 0;
+    report(`card of ${name} ${wh.join('x')} ${size}`, !!w && px >= 5.5 && w.x1 <= 540 - 12 && (name === 'Pip' ? w.s === name : true), w ? `"${w.s}" ${px.toFixed(1)} px high` : 'no name');
+  }
+  await normal();
+}
+if (pages('T')) { // T) by keyboard: when the button you pressed goes away, the next Enter must not open the earnings page
+  const key = async k => { await page.keyboard.press(k); await page.waitForTimeout(700); return page.evaluate(() => (document.activeElement || {})._id || ''); };
+  await page.evaluate(() => { const g = window.__game; g.state.walk.lastRoute = [...'AEHEA']; g.state.dogs[0].needs.energy = 100; g.state.walk.rest = {}; g.go('walk', { dogId: g.state.dogs[0].id }); document.activeElement.blur(); });
+  let at = ''; for (let i = 0; i < 20 && at !== 'walk_last'; i++) at = await key('Tab');
+  const next = at === 'walk_last' ? await key('Enter') : 'never got to Last walk', route = await page.evaluate(() => window.__game.scenes.walk._s.route.join('')); await key('Enter');
+  const after = await page.evaluate(() => ({ scene: window.__game.sceneName, dialog: window.__game.ui.dialogStack.map(d => d.title).join() }));
+  report('Enter on "Last walk" keeps you among the walk\'s own buttons', route === 'AEHEA' && /^walk_/.test(next) && after.scene === 'walk' && !after.dialog, `then on ${next}, Enter again -> ${JSON.stringify(after)}`);
+  // a page that takes a moment to draw its first buttons: the focus is still there afterwards
+  const kept = await page.evaluate(async () => {
+    const g = window.__game, u = g.ui, wait = ms => new Promise(r => setTimeout(r, ms)), id = () => (document.activeElement || {})._id || 'nowhere'; g.go('walk'); await wait(700); [...document.querySelectorAll('#dg-a11y button')].find(b => b._id === 'nav_shop').focus(); const from = id();
+    g.go('shop'); for (const k of ['buttons', 'zones']) Object.defineProperty(u, k, { get: () => [], set() {}, configurable: true }); await wait(600); for (const k of ['buttons', 'zones']) { delete u[k]; u[k] = []; } await wait(900); return [from, id()];
+  });
+  report('to a page that is slow to draw: the keyboard keeps its place', kept[0] === 'nav_shop' && kept[1] === 'nav_shop', kept.join(' -> '));
+  await normal();
 }
 // overhead views of the paint, for people to look at: the café's junction (two streets at a tight angle) and the café's
 // own mid-street crossing, from a loop whose bowl is across the road

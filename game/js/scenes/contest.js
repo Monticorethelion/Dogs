@@ -317,7 +317,7 @@ function drawHub(ctx) {
   });
 
   // venues
-  const shelfH = H < 1000 ? 84 : 118;
+  const shelfH = H < 1000 ? 98 : 118;
   const dog = selDog();
   let vy0 = py + ph + 16;
   if (H > 1040 && dog) { recordStrip(ctx, dog, 20, vy0, W - 40, 46); vy0 += 60; }
@@ -521,15 +521,15 @@ function shelf(ctx, x, y, w, h) {
   ctx.fillStyle = '#9b6234'; roundRect(ctx, x + 10, sy, w - 20, 12, 5); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
   ctx.fillStyle = '#7a4a2b'; ctx.fillRect(x + 30, sy + 12, 10, 8); ctx.fillRect(x + w - 40, sy + 12, 10, 8);
   if (!tr.length) {
-    ctx.save(); ctx.globalAlpha = 0.18; drawTrophy(ctx, x + w * (h < 90 ? 0.38 : 0.5), sy, h < 90 ? 0.6 : 0.75, 1, 0); ctx.restore();
+    ctx.save(); ctx.globalAlpha = 0.18; drawTrophy(ctx, x + w * (h < 110 ? 0.38 : 0.5), sy, h < 110 ? 0.6 : 0.75, 1, 0); ctx.restore();
     return;
   }
   const show = tr.slice(-9);
-  const step = Math.min(56, (w - 40) / show.length);
+  const step = Math.min(56, (w - 40) / show.length), k = Math.min(1, (h - 62) / 56); // (a low shelf: smaller prizes, so they stand below its words)
   show.forEach((r, i) => {
     const tx = x + 30 + step * i + step / 2 - 6;
-    if (r.kind === 'cup' || r.place === 1) drawTrophy(ctx, tx, sy, 0.62 + r.cls * 0.04, 1, game.time + i);
-    else drawRosette(ctx, tx, sy - 36, 0.68, r.place, game.time + i);
+    if (r.kind === 'cup' || r.place === 1) drawTrophy(ctx, tx, sy, (0.62 + r.cls * 0.04) * k, 1, game.time + i);
+    else drawRosette(ctx, tx, sy - 36 * k, 0.68 * k, r.place, game.time + i);
   });
 }
 
@@ -646,7 +646,7 @@ function drawIntro(ctx) {
     }
   }
   // prizes line
-  text(ctx, `1st prize: ${PRIZE_MONEY[S.cls]} coins + ${PRIZE_PAW[S.cls]} paw points`, W / 2, H - 100, { size: 16, color: PAL.cocoa });
+  text(ctx, `1st prize: ${PRIZE_MONEY[S.cls]} coins + ${PRIZE_PAW[S.cls]} paw points`, W / 2, H - 100, { size: 16, color: PAL.cocoa, stroke: { color: PAL.cream, width: 5 } }); // (straight on the 3D floor: carpet or grass)
   ui.button(ctx, { id: 'contest_back', x: 24, y: H - 82, w: 150, h: 62, label: 'Back', style: 'secondary', onTap: () => { S.mode = 'hub'; } });
   ui.button(ctx, { id: 'contest_start', x: 190, y: H - 82, w: W - 214, h: 62, label: S.practice ? "Let's go!" : "Let's go! (1 entry)", onTap: startEvent });
 }
@@ -900,9 +900,9 @@ function drawPractice(ctx) {
     ctx.fillStyle = 'rgba(90,61,49,0.13)'; roundRect(ctx, bx, by, bw, 22, 11); ctx.fill();
     ctx.fillStyle = C.color; roundRect(ctx, bx, by, Math.max(22, bw * S.skillShown / 100), 22, 11); ctx.fill();
     ctx.lineWidth = 2.5; ctx.strokeStyle = C.dark; roundRect(ctx, bx, by, bw, 22, 11); ctx.stroke();
-    text(ctx, `+${gn.gain.toFixed(1)} skill`, W / 2, by + 52, { size: 24, color: PAL.good });
+    text(ctx, gn.gain > 0 ? `+${gn.gain.toFixed(1)} skill` : 'As good as it gets!', W / 2, by + 52, { size: 24, color: PAL.good });
     const fl = practiceFullLeft(dog, sm.type, now);
-    text(ctx, gn.tapered ? `${dog.name} is getting tired of drills: gains are small until tomorrow.` : fl ? `${fl} more full-value practice${fl === 1 ? '' : 's'} today. Contests teach the most!` : 'That was the last full-value practice today.',
+    if (gn.gain > 0) text(ctx, gn.tapered ? `${dog.name} is getting tired of drills: gains are small until tomorrow.` : fl ? `${fl} more full-value practice${fl === 1 ? '' : 's'} today. Contests teach the most!` : 'That was the last full-value practice today.',
       W / 2, by + 92, { size: 14, color: gn.tapered ? PAL.coral : PAL.cocoa, maxWidth: W - 90 });
     ctx.strokeStyle = 'rgba(90,61,49,0.2)'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(60, by + 118); ctx.lineTo(W - 60, by + 118); ctx.stroke(); ctx.setLineDash([]);
     const perks = sm.type === 'disc' ? ['Faster sprint to the disc', 'Higher, surer leaps', 'Quicker off the mark'] : ['Faster around the course', 'Wider timing window', 'Bigger Championship chances'];
@@ -947,7 +947,7 @@ function podiumOverlays(ctx, pod, sm, T, t) {
       ctx.font = font(15); const pw = Math.min(bw - 12, ctx.measureText(e.result.label).width + 18);
       ctx.fillStyle = 'rgba(255,250,240,0.92)'; ctx.strokeStyle = 'rgba(90,61,49,0.45)'; ctx.lineWidth = 1.5;
       roundRect(ctx, b.x - pw / 2, sy - 11, pw, 22, 11); ctx.fill(); ctx.stroke();
-      text(ctx, e.result.label, b.x, sy + 1, { size: 15, color: PAL.ink, maxWidth: pw - 10 });
+      text(ctx, e.result.label, b.x, sy + 1, { size: 15, color: PAL.ink, maxWidth: pw - 10, oneLine: true });
     }
   }
   const y = pod.youTop();

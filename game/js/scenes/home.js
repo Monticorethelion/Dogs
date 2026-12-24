@@ -145,7 +145,7 @@ export const home = {
     return {
       get scene() { return self.scene3; }, get camera() { return self.rig.camera; },
       fx: self.fx, sfx: n => audio.play(n), now: () => game.now(), time: () => game.time,
-      actors: () => self.list, active: () => self.activeActor(), toast: (m, ic) => ui.toast(m, { icon: ic }), save: () => game.save(),
+      actors: () => self.list, active: () => self.activeActor(), toast: (m, ic) => ui.toast(m, { icon: ic }), save: () => game.save(), use: id => useItem(game.state, id),
       home: () => game.state.home, world: () => self.makeWorld(),
       camPos: () => self.rig.camera.position, camYaw: () => self.rig.state.yaw,
       focus: (f, s = 0.8) => { self.focusK = { kind: 'stage', actor: self.activeActor() }; self.rig.focus(f, s); },
@@ -484,18 +484,18 @@ export const home = {
     if (this.pet.active) this.pet.end(true);
     const c = this.ctrl;
     if (c) {
-      const done = c.done;
+      const done = c.done, w = c.actor; // (the dog it was with: another one may have been picked since)
       if (prev === 'bath' && c.leave) c.leave();
       c.dispose(); this.ctrl = null;
-      if (a && (prev === 'brush' || prev === 'bath')) {
-        a.release(); a.lean = a.leanT = 0;
-        if (done) a.plan([{ type: 'do', fn: x => { x.hop(130); audio.play('bark'); } },
+      if (prev === 'brush' || prev === 'bath') {
+        w.release(); w.lean = w.leanT = 0;
+        if (done) w.plan([{ type: 'do', fn: x => { x.hop(130); audio.play('bark'); } },
           { type: 'pose', pose: 'sit', dur: 2.2, expression: 'excited', tailWag: 1, lookAt: 'camera', face: 'camera', onStart: x => {
             x.chest(_v); this.fx.burst3('sparkle', _v, 12, { speed: [0.4, 1], size: 22, jitter: 0.1 });
             this.fx.text3(_v.clone().setY(_v.y + x.h * 0.9), prev === 'bath' ? 'Squeaky clean!' : 'Silky soft!', prev === 'bath' ? '#4a7fd8' : '#c8644a', 28);
           } }]);
       }
-      if (prev === 'tug' && a) { a.leanT = 0; if (a.isDoing('tug')) a.release(); }
+      if (prev === 'tug') { w.leanT = 0; if (w.isDoing('tug')) w.release(); }
       for (const o of this.list) if (o.isDoing('fetch') || o.isDoing('groom') || o.isDoing('bath')) o.release();
     }
     this.mode = mode; this.press = null;
@@ -946,11 +946,11 @@ export const home = {
       if (this.treat && !this.treat.done) return;
       if (this.activeActor() && this.activeActor().dog.hiding && !this.hidingReady(this.activeActor().dog)) { /* a treat is food: allowed */ }
       this.dismissNear(true);
-      useItem(st, itemId); this.treat = giveTreat(this.env(), itemId); game.save(); return;
+      this.treat = giveTreat(this.env(), itemId); return;
     }
     if (this.pour && !this.pour.done) return;
     this.dismissNear(true);
-    useItem(st, itemId); this.pour = createPour(this.env(), 'food', itemId); game.save();
+    this.pour = createPour(this.env(), 'food', itemId);
   },
   doWater() { if (this.pour && !this.pour.done) return; if (this.mode !== 'room') this.setMode('room'); this.dismissNear(true); this.pour = createPour(this.env(), 'water', 'water'); },
 
@@ -1467,7 +1467,7 @@ export const home = {
   drawMenu(ctx, t) {
     const st = game.state, isFood = this.menu === 'food';
     const ids = isFood ? this.ownedFood() : this.ownedToys();
-    const rowH = 66, w = W - 40, h = ids.length ? ids.length * (rowH + 8) + 64 : 172;
+    const rowH = Math.min(66, (bottomY() - 80) / ids.length - 8), w = W - 40, h = ids.length ? ids.length * (rowH + 8) + 64 : 172; // (a full larder on a short screen: lower rows, so all of them fit)
     const x = 20, y = bottomY() - h - 8;
     ui.toastY = Math.max(HUD_H + 40, y - 40); // messages float above the menu, never over it
     panel(ctx, x, y, w, h, { fill: PAL.cream, r: 22 });
@@ -1488,9 +1488,9 @@ export const home = {
       } });
       if (isFood) { if (it.kind === 'treat') icon(ctx, 'bone', x + 52, ry + rowH / 2, 32, '#e8c08c'); else { ctx.save(); ctx.translate(x + 52, ry + rowH / 2); ctx.scale(0.85, 0.85); actionIcon(ctx, 'feed', 0, 0, 1, t); ctx.restore(); } }
       else drawToy(ctx, id, x + 52, ry + rowH / 2, 1.45, id === 'disc' ? -0.15 : id === 'rope' ? -0.2 : 0);
-      text(ctx, it.name, x + 96, ry + rowH / 2 - 9, { size: 20, align: 'left', color: PAL.ink });
+      text(ctx, it.name, x + 96, ry + rowH / 2 - (rowH < 50 ? 6 : 9), { size: 20, align: 'left', color: PAL.ink });
       const sub = isFood ? (it.kind === 'treat' ? `Hand-feed  ·  +${it.fill} food  +${it.happy || 0} fun` : `Into the bowl  ·  +${it.fill} food${it.happy ? `  +${it.happy} fun` : ''}`) : (id === 'rope' ? 'Tug of war!' : id === 'squeaky' ? 'Throw it. Squeak squeak!' : 'Throw and fetch');
-      text(ctx, sub, x + 96, ry + rowH / 2 + 14, { size: 14, align: 'left', color: PAL.cocoa, weight: 700 });
+      text(ctx, sub, x + 96, ry + rowH / 2 + 14, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: w - 166, oneLine: true });
       if (isFood) text(ctx, '×' + st.inventory[id], x + w - 44, ry + rowH / 2, { size: 20, color: PAL.cocoa });
     });
   },

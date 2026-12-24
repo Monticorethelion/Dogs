@@ -1,6 +1,6 @@
 // Toy checks on a stepped clock: a dog with a toy in its mouth is interrupted by the buttons and taps a player uses. The
 // toy must be free again at once and the dog must do what it was asked. Exits 1 if something is broken.
-// Usage: node tools/playcheck.mjs [--root path/to/repo] [--part fetch|own] [--seed 7]
+// Usage: node tools/playcheck.mjs [--root path/to/repo] [--part fetch|own|other|invite] [--seed 7]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -109,6 +109,49 @@ const parts = {
       else ok(r.did != null && r.mouth == null && r.inBasket && (how !== 'cuddle' || r.closeUpEnds != null), `own toy, ${how}: does it without the toy in its mouth ${s}`);
       await p.done('own toy, ' + how);
     }));
+  },
+  // you pick another dog while one is playing or being groomed, then press Done: the first dog must get on with its life,
+  // and a finished grooming is cheered by the dog that was groomed
+  async other() {
+    await Promise.all(['tug', 'brush'].map(async how => {
+      const p = await open(DOGS, { rope: 1, brush: 1 });
+      const r = await p.ev(how => {
+        const h = window.__game.scene, [a, b] = h.list, out = {};
+        if (how === 'tug') { __press('act_play'); __press('toy_rope'); } else __press('act_brush');
+        if (__until(() => h.ctrl.ready(), 20) == null) return { failed: 'the dog never got ready' };
+        __go(1); __press('dog_1'); out.picked = h.activeDog().name; __go(1);
+        if (how === 'brush') { const s = []; h.fx.text3 = (at, t) => s.push([t, Math.hypot(at.x - a.x, at.z - a.z) < Math.hypot(at.x - b.x, at.z - b.z) ? a.dog.name : b.dog.name]); h.ctrl.progress = 1; h.ctrl.done = true; __press('done'); __go(4); out.cheers = s; return out; }
+        __press('done'); out.pose = a.pose; out.free = __until(() => !a.isDoing('tug') && a.pose !== 'bow', 60); out.upright = __until(() => Math.abs(a.lean) < 0.01, 5) != null; out.moves = __until(() => a.moving, 60);
+        return out;
+      }, how);
+      const s = JSON.stringify(r);
+      if (how === 'tug') ok(r.picked === 'Pip' && r.free != null && r.free <= 1 && r.upright && r.moves != null, `tug, another dog picked, Done: the first dog stops tugging at once ${s}`);
+      else ok(r.picked === 'Pip' && r.cheers && r.cheers.some(c => c[0] === 'Silky soft!' && c[1] === 'Otis') && !r.cheers.some(c => c[1] === 'Pip'), `brush, another dog picked, Done: the brushed dog is the one that cheers ${s}`);
+      await p.done(how + ', another dog picked');
+    }));
+  },
+  // the other dog is restless and thinks of something new all the time: the dog that is busy with you, or hiding, is not talked into a game
+  async invite() {
+    const p = await open(DOGS, { ball: 1, rope: 1, kibble: 3, brush: 1, shampoo: 3 });
+    for (const how of ['fetch', 'call', 'floor', 'finger', 'trick', 'feed', 'water', 'brush', 'bath', 'tug', 'hide']) {
+      const r = await p.ev(async how => {
+        const g = window.__game, s = g.state; for (const d of s.dogs) Object.assign(d.needs, { hunger: 60, thirst: 60, fun: 60, energy: 90, clean: 50 }); s.home.food = null; s.home.water = 0; s.activeDogId = s.dogs[0].id; g.go('home'); __go(2);
+        const h = g.scene, [a, o] = h.list, tag = { fetch: 'fetch', call: 'come', floor: 'come', finger: 'follow', trick: 'trick', feed: 'eat', water: 'drink', brush: 'groom', bath: 'bath', tug: 'tug', hide: 'hide' }[how], out = { asked: false, calledOff: false, thoughts: 0 }; let n = 0;
+        a.release(); a.x = 0.9; a.z = -1.1; h.overview(); __go(0.5);
+        if (how === 'fetch') { __press('act_play'); __press('toy_ball'); __go(2); __flick(); } else if (how === 'floor') __tapFloor(); else if (how === 'feed') { __press('act_feed'); __press('food_kibble'); } else if (how === 'tug') { __press('act_play'); __press('toy_rope'); }
+        else if (how === 'hide') { a.dog.hiding = { at: g.now(), coax: 0 }; __go(6); } else if (how === 'finger') h.onDown({ x: 100, y: 700, id: 1 }); else if (how === 'trick') await h.castTrick([0, 1, 2, 3, 4, 5].map(i => ({ x: 200 + i * 25, y: 500 }))); else __press('act_' + how);
+        if (['brush', 'bath', 'tug'].includes(how)) { __go(0.5); __press('dog_1'); } // you pick another dog meanwhile
+        out.done = __until(() => {
+          const busy = a.isDoing(tag) || a.isDoing('near'); out.asked ||= busy;
+          if (o.busy()) out.thoughts++; o.release(); o.idleFor = 9; o.dog.needs.energy = 90;
+          __frame(); if (busy && a.isDoing('play')) out.calledOff = true;
+          return out.calledOff || (how === 'fetch' ? h.ctrl.offering : ['brush', 'bath', 'tug', 'hide'].includes(how) ? n++ > 160 : how === 'finger' ? out.asked && n++ > 60 : out.asked && !a.isDoing(tag) && !a.isDoing('near'));
+        }, 40);
+        if (how === 'fetch') out.ball = h.ctrl.state; if (how === 'finger') h.onUp({ x: 100, y: 700, id: 1 }); return out;
+      }, how);
+      ok(r.asked && !r.calledOff && r.done != null, `invite, ${how}: the dog is not called off ${JSON.stringify(r)}`);
+    }
+    await p.done('invite');
   },
 };
 for (const k of args.part ? [args.part] : Object.keys(parts)) { try { await parts[k](); } catch (e) { ok(false, `${k}: ${e.message.split('\n')[0]}`); } }

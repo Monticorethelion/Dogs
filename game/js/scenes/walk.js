@@ -2,7 +2,7 @@
 // (walk3d/run.js): you lead your dog around the real streets of the loop on a physical leash, with moments
 // (walk3d/events3d.js) along the way. Step 3: a summary card over the dog sitting at your front door.
 import { game } from '../game.js';
-import { ui, PAL, text, panel, roundRect, wrapText, icon, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, wrapText, measureWrap, icon, font, tpx, FONT } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { stageOf, activeDog, clamp } from '../state.js';
@@ -28,7 +28,7 @@ const STAGE = {
   senior: { range: 1100, speed: 82, cost: 1.9, rest: 40, label: 'Gentle pace' },
 };
 
-const S = { mode: 'map', route: [], trace: [], drawing: false, dogId: null, fx: [], t: 0, w: null, sum: null, warned: false, note: null };
+const S = { mode: 'map', route: [], trace: [], drawing: false, dogId: null, fx: [], t: 0, w: null, sum: null, warned: false, note: null, filledT: 0 };
 // one-line note on the map (replaces stacking toasts that covered the dog cards)
 function note(msg) { S.note = { msg, t: 0 }; }
 
@@ -70,15 +70,22 @@ function forecast(dog) {
   return { m, cost, after: clamp(dog.needs.energy - cost), over: over > 0, P };
 }
 
+// How long a loop may get for this dog. Only the way home, by one street or two, may go past it.
+const longest = (dog) => dog ? params(dog).range * 1.6 : 3000;
+const pathTo = (a, b) => town.hasEdge(a, b) ? [a, b] : town.shortestPath(a, b);
+function tooLong(loop, dog) { // could this dog's loop not have been drawn?
+  const home = pathTo(loop.at(-3), town.HOME).join() === loop.slice(-3).join() ? 2 : 1;
+  return town.routeMetres(loop.slice(0, -home)) > longest(dog);
+}
+
 function extendTo(id) {
   const r = S.route, last = r[r.length - 1];
   if (id === last) return;
   if (r.length > 1 && id === r[r.length - 2]) { r.pop(); audio.play('step'); return; }
-  let path = town.hasEdge(last, id) ? [last, id] : town.shortestPath(last, id);
+  const path = pathTo(last, id);
   if (!path || path.length > 3) return;
-  const dog = selDog(), cap = dog ? params(dog).range * 1.6 : 3000;
   const next = r.concat(path.slice(1));
-  if (town.routeMetres(next) > cap && id !== town.HOME) {
+  if (town.routeMetres(next) > longest(selDog()) && id !== town.HOME) {
     if (!S.warned) { note('That is far enough for one walk!'); S.warned = true; }
     return;
   }
@@ -221,14 +228,27 @@ function drawSummary(ctx) {
   ctx.font = font(18);
   const visited = s.places.length ? lineWrap(ctx, s.places.join(', '), valW) : [];
   const friendsL = lineWrap(ctx, s.friends.length ? s.friends.join(', ') : 'none this time', valW);
-  const extraLines = Math.max(0, visited.length - 1) + Math.max(0, friendsL.length - 1);
-  const nRows = 1 + (s.places.length ? 1 : 0) + (s.scooped || s.missed ? 1 : 0) + (s.heel || s.dragged ? 1 : 0) + (s.tags ? 1 : 0) + (s.nose ? 1 : 0), nD = 4 + (s.d.clean < -4 ? 1 : 0);
+  const rows = [['Friends met', friendsL]];
+  if (visited.length) rows.push(['Visited', visited]);
+  if (s.nose) rows.push([`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, PAL.good]);
+  if (s.scooped || s.missed) rows.push(['Good citizen', s.missed ? `${s.scooped} scooped, ${s.missed} missed` : `${s.scooped} scooped!`, s.missed ? PAL.terracotta : PAL.good]);
+  if (s.tags) rows.push(['Park chase', `${s.tags} tag${s.tags === 1 ? '' : 's'} with new pals`, PAL.good]);
+  if (s.heel || s.dragged) rows.push(['Leash manners', [s.heel ? `${s.heel} good heel${s.heel === 1 ? '' : 's'}` : '', s.dragged ? `pulled ahead ${s.dragged}x` : ''].filter(Boolean).join(', '), s.dragged > s.heel ? PAL.terracotta : PAL.good]);
+  let extraLines = 0;
+  for (const r of rows) { // long ones take a second line, so a label and its value never meet
+    ctx.font = font(18); if (!Array.isArray(r[1])) r[1] = lineWrap(ctx, r[1], valW); const vw = Math.min(valW, Math.max(...r[1].map(l => ctx.measureText(l).width)));
+    ctx.font = font(19); r[0] = lineWrap(ctx, r[0], cw - 68 - vw - 12); extraLines += Math.max(r[0].length, r[1].length) - 1;
+  }
+  const nRows = rows.length, nD = 4 + (s.d.clean < -4 ? 1 : 0);
   const extras = [];
   if (s.shopAfter) extras.push({ id: 'walk_to_market', label: 'Market Lane', icon: 'bag', onTap: () => leaveSummary('shop') });
   if (s.alerts.length) extras.push({ id: 'walk_to_care', label: 'Care at home', icon: 'house', onTap: () => leaveSummary('home') });
-  const full = 236 + 34 + findRows * 50 + nRows * 34 + extraLines * 24 + 6 + nD * 32 + s.alerts.length * 40 + 50 + 100 + (extras.length ? 66 : 0);
+  const rest = `${s.dog.name} needs about ${Math.round(s.restMin)} minutes of rest before the next walk.`;
+  const lh = Math.max(24, tpx(18) * 1.12), rowFull = Math.max(34, lh + 8); // a line of a row, and a whole row, as high as their words
+  const full = 236 + 34 + findRows * 50 + nRows * rowFull + extraLines * lh + 6 + nD * 32 + s.alerts.length * 40 + measureWrap(ctx, rest, cw - 68, 16) + 8 + 100 + (extras.length ? 66 : 0);
   const ch = Math.min(H - 30, full), cx = (W - cw) / 2, cy = (H - ch) / 2 + 10 + (1 - ease) * 80;
-  const squeeze = full > H - 30 ? (H - 30 - full) / Math.max(1, nRows + nD + s.alerts.length) : 0; // tall summaries tighten up on short phones
+  // tall summaries tighten up on short phones, but never closer than their words; what still doesn't fit is scrolled
+  const squeeze = full > H - 30 ? Math.max(lh + 1 - rowFull, (H - 30 - full) / Math.max(1, nRows + nD + s.alerts.length)) : 0;
   ctx.save(); ctx.globalAlpha = ease;
   panel(ctx, cx, cy, cw, ch, { fill: PAL.cream, r: 28 });
   // ribbon header
@@ -254,13 +274,15 @@ function drawSummary(ctx) {
   panel(ctx, cx + 200, cy + 154, 180, 48, { fill: PAL.butter, r: 24, shadow: false });
   icon(ctx, 'paw', cx + 224, cy + 178, 22); text(ctx, `+${s.pp} Paw Points`, cx + 304, cy + 179, { size: 19, maxWidth: 140 });
 
-  let y = cy + 236;
-  const rowH = 34 + squeeze;
-  const row = (label, val, col) => {
-    const lines = Array.isArray(val) ? val : [val];
-    text(ctx, label, cx + 34, y, { size: 19, align: 'left', color: PAL.cocoa });
-    lines.forEach((l, i) => text(ctx, l, cx + cw - 34, y + i * 24, { size: 18, align: 'right', color: col || PAL.ink, maxWidth: valW }));
-    y += rowH + (lines.length - 1) * 24;
+  const by = cy + ch - 86, top = cy + 212, room = by - (extras.length ? 72 : 8) - top;
+  s.scroll = clamp(s.scroll || 0, 0, s.maxScroll || 0); s.area = { y0: top, y1: top + room };
+  ctx.save(); ctx.beginPath(); ctx.rect(cx + 4, top, cw - 8, room); ctx.clip();
+  let y = cy + 236 - s.scroll;
+  const rowH = rowFull + squeeze;
+  const row = ([label, lines, col]) => {
+    label.forEach((l, i) => text(ctx, l, cx + 34, y + i * lh, { size: 19, align: 'left', color: PAL.cocoa }));
+    lines.forEach((l, i) => text(ctx, l, cx + cw - 34, y + i * lh, { size: 18, align: 'right', color: col || PAL.ink, maxWidth: valW }));
+    y += rowH + (Math.max(label.length, lines.length) - 1) * lh;
   };
   text(ctx, `Finds (${s.finds.length})`, cx + 34, y, { size: 19, align: 'left', color: PAL.cocoa });
   y += 34;
@@ -269,17 +291,12 @@ function drawSummary(ctx) {
       const col = i % 2, fx = cx + 24 + col * (cw - 48) / 2, fy = y + Math.floor(i / 2) * 50, cwid = (cw - 48) / 2 - 8;
       ctx.fillStyle = 'rgba(199,182,232,0.28)'; roundRect(ctx, fx, fy - 22, cwid, 44, 14); ctx.fill();
       drawItemArt(ctx, id, fx + 26, fy, 0.95);
-      text(ctx, itemName(id) + (n > 1 ? ` x${n}` : ''), fx + 50, fy + 1, { size: 17, align: 'left', color: PAL.ink, maxWidth: cwid - 56 });
+      text(ctx, itemName(id) + (n > 1 ? ` x${n}` : ''), fx + 50, fy + 1, { size: 17, align: 'left', color: PAL.ink, maxWidth: cwid - 56, oneLine: true });
     });
     y += Math.ceil(findList.length / 2) * 50;
   } else { text(ctx, 'Nothing picked up this time', cx + 34, y, { size: 17, align: 'left', color: PAL.cocoa }); y += 50; }
   if (s.lost) { text(ctx, `${s.lost} find${s.lost === 1 ? '' : 's'} rolled away (tap faster!)`, cx + 34, y - 8, { size: 16, align: 'left', color: PAL.terracotta }); y += 42; }
-  row('Friends met', friendsL);
-  if (visited.length) row('Visited', visited);
-  if (s.nose) row(`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, PAL.good);
-  if (s.scooped || s.missed) row('Good citizen', s.missed ? `${s.scooped} scooped, ${s.missed} missed` : `${s.scooped} scooped!`, s.missed ? PAL.terracotta : PAL.good);
-  if (s.tags) row('Park chase', `${s.tags} tag${s.tags === 1 ? '' : 's'} with new pals`, PAL.good);
-  if (s.heel || s.dragged) row('Leash manners', [s.heel ? `${s.heel} good heel${s.heel === 1 ? '' : 's'}` : '', s.dragged ? `pulled ahead ${s.dragged}x` : ''].filter(Boolean).join(', '), s.dragged > s.heel ? PAL.terracotta : PAL.good);
+  rows.forEach(row);
   y += 6;
   const deltas = [['Bond', 'heart', s.d.bond, PAL.coral], ['Fun', 'ball', s.d.fun, undefined], ['Energy', 'bolt', s.d.energy, '#f2c14e'], ['Water', 'drop', s.d.thirst, '#6cb7e6']];
   if (s.d.clean < -4) deltas.push(['Clean', 'sparkle', s.d.clean, PAL.sky]);
@@ -293,7 +310,7 @@ function drawSummary(ctx) {
     ctx.fillStyle = PAL.cocoa; ctx.fillRect(mid - 1, y - 10, 2, 20);
     const r = Math.round(v);
     text(ctx, (r > 0 ? '+' : '') + r, cx + cw - 34, y, { size: 19, align: 'right', color: v >= 0 ? PAL.good : PAL.terracotta });
-    y += 32 + squeeze;
+    y += Math.max(lh + 1, 32 + squeeze);
   }
   // care alerts: never pretend everything is fine
   for (const [ic, msg, col] of s.alerts) {
@@ -301,13 +318,19 @@ function drawSummary(ctx) {
     ctx.save(); ctx.translate(W / 2, y + 4); ctx.scale(pulse, pulse); ctx.translate(-W / 2, -y - 4);
     panel(ctx, cx + 30, y - 14, cw - 60, 36, { fill: '#fde3d8', r: 18, border: PAL.terracotta, shadow: false });
     icon(ctx, ic, cx + 54, y + 4, 24, col);
-    text(ctx, msg, cx + 74, y + 5, { size: 18, align: 'left', color: PAL.terracotta, maxWidth: cw - 120 });
+    text(ctx, msg, cx + 74, y + 5, { size: 18, align: 'left', color: PAL.terracotta, maxWidth: cw - 120, oneLine: true });
     ctx.restore();
-    y += 40 + squeeze;
+    y += Math.max(39, 40 + squeeze);
   }
-  wrapText(ctx, `${s.dog.name} needs about ${Math.round(s.restMin)} minutes of rest before the next walk.`, cx + 34, y + 2, cw - 68, { size: 16, color: PAL.cocoa, weight: 700 });
-  ctx.restore();
-  const by = cy + ch - 86;
+  y += 2 + wrapText(ctx, rest, cx + 34, y + 2, cw - 68, { size: 16, color: PAL.cocoa, weight: 700 });
+  s.maxScroll = Math.max(0, y + s.scroll - top - room);
+  if (s.maxScroll > 0) { // more below (or above): the shop's scroll bar and fade
+    const bh = Math.max(40, room * room / (room + s.maxScroll));
+    ctx.fillStyle = 'rgba(90,61,49,0.3)'; roundRect(ctx, cx + cw - 14, top + (room - bh) * s.scroll / s.maxScroll, 5, bh, 3); ctx.fill();
+    if (s.scroll < s.maxScroll - 4) { const g = ctx.createLinearGradient(0, top + room - 26, 0, top + room); g.addColorStop(0, 'rgba(59,42,34,0)'); g.addColorStop(1, 'rgba(59,42,34,0.16)'); ctx.fillStyle = g; ctx.fillRect(cx + 4, top + room - 26, cw - 8, 26); }
+    ui.zone('walk_more', cx, top, cw, room, 'Show the rest of the walk', () => { s.scroll = s.scroll >= s.maxScroll ? 0 : s.scroll + room * 0.8; });
+  }
+  ctx.restore(); ctx.restore();
   if (extras.length) {
     const ew = (cw - 80 - (extras.length - 1) * 10) / extras.length;
     extras.forEach((b, i) => ui.button(ctx, { ...b, x: cx + 40 + i * (ew + 10), y: by - 64, w: ew, h: 56, size: 19, style: 'secondary' }));
@@ -329,7 +352,9 @@ function drawDogChips(ctx) {
     ctx.save(); roundRect(ctx, x + 3, y + 3, cw - 6, h - 6, 18); ctx.clip();
     drawDog(ctx, d, { x: x + 44, y: y + h - 14, scale: 0.36, facing: 1, pose: rest ? 'sleep' : 'sit', t: S.t + i, expression: rest ? 'sleepy' : 'happy', tailWag: sel ? 1 : 0.4, now: game.now() });
     ctx.restore();
-    text(ctx, d.name, x + 82, y + 22, { size: 19, align: 'left', maxWidth: cw - 92, oneLine: true });
+    // a wide name is cut short before it gets too small to read (the card below has all of it)
+    let nm = d.name; ctx.font = `800 ${tpx(11) * 0.75}px ${FONT}`; while (nm.length > 3 && ctx.measureText(nm).width > cw - 92) nm = nm.slice(0, nm.endsWith('…') ? -2 : -1) + '…';
+    text(ctx, nm, x + 82, y + 22, { size: 19, align: 'left', maxWidth: cw - 92, oneLine: true });
     text(ctx, stageOf(d, game.now()).label, x + 82, y + 44, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: cw - 87, oneLine: true });
     if (rest) {
       ctx.fillStyle = PAL.lilac; roundRect(ctx, x + 84, y + 58, cw - 92, 24, 12); ctx.fill();
@@ -411,9 +436,11 @@ function drawMapScene(ctx) {
     ctx.fillStyle = f.after < 15 ? PAL.coral : '#e6a93a'; ctx.fillRect(bx + 22 + bw * f.after / 100, by, bw * (dog.needs.energy - f.after) / 100, 14);
     ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, bx + 22, by, bw, 14, 7); ctx.stroke();
     {
-      ctx.font = font(15, 700);
-      const ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `Uses ${Math.round(f.cost)} energy, then ${dog.name} rests ${Math.round(restMinutes(f.P, f.m))} min`, 214).slice(0, 2);
-      ln.forEach((l, i) => text(ctx, l, 30, y0 + (ln.length > 1 ? 79 : 86) + i * 18, { size: ln.length > 1 ? 14 : 15, align: 'left', color: f.over ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: 214 }));
+      ctx.font = font(15, 700); const lh = Math.max(18, tpx(14));
+      const uses = `Uses ${Math.round(f.cost)} energy, then`, mins = `${Math.round(restMinutes(f.P, f.m))} min`;
+      let ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `${uses} ${dog.name} rests ${mins}`, 226);
+      if (ln.length > 2) ln = lineWrap(ctx, `${uses} ${mins} rest`, 226); // (no room for a long name; the dog is chosen above)
+      ln.forEach((l, i) => text(ctx, l, 30, y0 + (ln.length > 1 ? 97 - (ln.length - 1 - i) * lh : 86), { size: ln.length > 1 ? 14 : 15, align: 'left', color: f.over ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: 226 }));
     }
   } else {
     text(ctx, `${dog.name} · ${STAGE[stageId(dog)] ? STAGE[stageId(dog)].label : ''}`, 30, y0 + 30, { size: 20, align: 'left', maxWidth: 222 });
@@ -423,9 +450,12 @@ function drawMapScene(ctx) {
       text(ctx, 'marks things to find', 58, y0 + 85, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 194, oneLine: true });
     } else text(ctx, 'Trace a loop from Home!', 30, y0 + 84, { size: 15, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: 222, oneLine: true });
   }
+  // "Surprise" and "Last walk" fill in a loop and turn into Clear and Undo: a double tap must not take it apart again
+  const twice = () => S.t - S.filledT < 0.5;
   ui.button(ctx, { id: 'walk_clear', x: 262, y: y0 + 14, w: 116, h: 40, label: S.route.length > 1 ? 'Clear' : 'Surprise', size: 18, style: 'secondary',
     onTap: () => {
-      if (S.route.length > 1) { S.route = []; S.warned = false; return; }
+      if (S.route.length > 1) { if (!twice()) { S.route = []; S.warned = false; } return; }
+      S.filledT = S.t;
       S.route = town.suggestLoop(params(dog).range * 0.85 / town.M_PER_UNIT, 'sug' + Math.floor(game.now() / 1000) + ':' + (S.sugN = (S.sugN || 0) + 1), todaySpots(), new Set(game.state.walk.used));
       const n = routeSpots(), places = S.route.slice(1, -1).filter(id => town.placeAt[id]).map(id => town.placeAt[id].name);
       note(places.length ? `Surprise loop via ${places.slice(0, 2).join(' & ')}${n ? ` · ${n} sparkle spot${n === 1 ? '' : 's'}` : ''}` : `Surprise loop${n ? ` with ${n} sparkle spot${n === 1 ? '' : 's'}` : ''}!`);
@@ -436,8 +466,8 @@ function drawMapScene(ctx) {
   ui.button(ctx, { id: 'walk_go', x: 262, y: y0 + 60, w: W - 286, h: 48, label, icon: rest || sleepy ? undefined : 'paw', disabled: !done || !!rest || sleepy, size: rest ? 17 : 22, onTap: tryStartWalk });
   const last = (st.walk && st.walk.lastRoute || []).filter(id => town.NODES[id]);
   if (S.route.length < 2 && last.length > 2 && last[0] === town.HOME) ui.button(ctx, { id: 'walk_last', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Last walk', size: 18, style: 'secondary', // the same loop again
-    onTap: () => { if (town.routeMetres(last) > params(dog).range * 1.6) return note(`That loop is too long for ${dog.name}`); S.route = last; audio.play('success'); } });
-  else ui.button(ctx, { id: 'walk_undo', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Undo', size: 18, style: 'secondary', disabled: S.route.length < 2, onTap: () => { S.route.pop(); if (S.route.length === 1) S.route = []; } });
+    onTap: () => { if (tooLong(last, dog)) return note(`That loop is too long for ${dog.name}`); S.route = last; S.filledT = S.t; audio.play('success'); } });
+  else ui.button(ctx, { id: 'walk_undo', x: 390, y: y0 + 14, w: W - 414, h: 40, label: 'Undo', size: 18, style: 'secondary', disabled: S.route.length < 2, onTap: () => { if (twice()) return; S.route.pop(); if (S.route.length === 1) S.route = []; } });
 
   // one note at a time, just above the bottom panel (never stacks over the dog cards)
   if (S.note) {
@@ -511,16 +541,20 @@ export const walk = {
       return;
     }
     if (S.mode === 'walk' && S.w) walkDown(S.w, p);
+    const m = S.mode === 'summary' && S.sum; if (m && m.maxScroll > 0 && p.y > m.area.y0 && p.y < m.area.y1) m.drag = { id: p.id, y: p.y + m.scroll };
   },
   onMove(p) {
     if (S.mode === 'map' && S.drawing) { mapPoint(p); return; }
     if (S.mode === 'walk' && S.w) walkMove(S.w, p);
+    const m = S.mode === 'summary' && S.sum; if (m && m.drag && m.drag.id === p.id) m.scroll = clamp(m.drag.y - p.y, 0, m.maxScroll);
   },
   onUp(p) {
     if (S.mode === 'map') { S.drawing = false; S.trace = []; if (routeComplete()) { const n = routeSpots(); note(`Route ready! ${n ? n + ' sparkle spot' + (n === 1 ? '' : 's') + ' on the way' : 'Tap "Let\'s go!"'}`); } return; }
     if (S.mode === 'walk' && S.w) walkUp(S.w, p);
+    if (S.sum) S.sum.drag = null;
   },
   onCancel(p) {
+    if (S.sum) S.sum.drag = null;
     if (S.mode === 'map') { S.drawing = false; S.trace = []; }
     const f = S.mode === 'walk' && S.w && S.w.ptrs.get(p.id ?? 1);
     if (f) { f.used = true; walkUp(S.w, p); } // (a used finger lifts without flicking, tugging or leading)

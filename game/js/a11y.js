@@ -23,11 +23,11 @@ export function initA11y(canvas) {
   const status = document.createElement('p'); box.appendChild(status);
   const words = document.createElement('div'); box.appendChild(words);
   const els = new Map(); // button id -> element
-  let scene = null, said = null, dlg = null, opener = null;
+  let scene = null, said = null, dlg = null, opener = null, lost = null;
   ui.announce = str => { live.textContent = ''; clearTimeout(said); said = setTimeout(() => { live.textContent = str; }, 60); };
   // Playing through these buttons gives more time in the contests (ui.assist); a finger on the canvas ends that.
   box.addEventListener('focusin', () => { ui.assist = true; });
-  canvas.addEventListener('pointerdown', () => { ui.assist = false; });
+  canvas.addEventListener('pointerdown', () => { ui.assist = false; lost = null; });
   // Enter / Space belong to the focused button, not to the scene's own key handling
   box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
 
@@ -56,7 +56,7 @@ export function initA11y(canvas) {
   const sync = () => {
     if (game.sceneName !== scene) { scene = game.sceneName; if (SCENES[scene]) ui.announce(SCENES[scene]); }
     box.inert = !!document.getElementById('dg-sheet'); // the backup sheet is open: only its own buttons count
-    const s = canvas.clientWidth / W, seen = new Set(), focused = box.contains(document.activeElement) && document.activeElement._id;
+    const s = canvas.clientWidth / W, seen = new Set(), held = box.contains(document.activeElement) && document.activeElement._id, focused = held || lost; // (lost: the page had no buttons yet to move the focus to)
     // an open dialog is a dialog here too; when it closes, the focus goes back to what opened it
     const sheet = ui.dialogStack.length ? null : ui.sheetNow, from = sheet || { b: 0, z: 0 }; // (a card over the page counts as one: only what was drawn after it)
     const top = ui.dialogStack[ui.dialogStack.length - 1] || (sheet ? (dlg && dlg.key === sheet.key ? dlg : sheet) : null);
@@ -70,26 +70,29 @@ export function initA11y(canvas) {
     const tab = b => /^nav_/.test(b.id); // the tab bar comes last, after everything on the page
     const btns = ui.buttons.slice(from.b);
     for (const b of [...btns.filter(b => !tab(b)), ...ui.zones.slice(from.z), ...btns.filter(tab)]) {
-      if (/_track$|^detail_/.test(b.id) || seen.has(b.id) || b.y > H || b.y + b.h < 0) continue; // (volume tracks have − and + buttons; detail_* only catch stray taps)
+      if (/_track$|^detail_/.test(b.id) || seen.has(b.id) || !b.show && (b.y > H || b.y + b.h < 0)) continue; // (volume tracks have − and + buttons; detail_* only catch stray taps)
       seen.add(b.id);
       let el = els.get(b.id);
       if (!el) {
         el = document.createElement('button'); el.type = 'button'; el._id = b.id; els.set(b.id, el);
         el.addEventListener('click', () => { ui.assist = true; ui.press(b.id); });
+        el.addEventListener('focus', () => { const z = ui.zones.find(z => z.id === b.id); if (z && z.show) z.show(); });
       }
       if (at.nextSibling !== el) { const f = document.activeElement === el; box.insertBefore(el, at.nextSibling); if (f) el.focus(); }
       at = el;
       const label = nameOf(b); if (el.textContent !== label) el.textContent = label;
-      const css = `left:${Math.round(game.offX + b.x * s)}px;top:${Math.round(game.offY + b.y * s)}px;width:${Math.round(b.w * s)}px;height:${Math.round(b.h * s)}px`;
+      const y = b.show ? Math.max(0, Math.min(H - b.h, b.y)) : b.y; // (scrolled out of sight: waits at the edge of the screen)
+      const css = `left:${Math.round(game.offX + b.x * s)}px;top:${Math.round(game.offY + y * s)}px;width:${Math.round(b.w * s)}px;height:${Math.round(b.h * s)}px`;
       if (el._css !== css) { el._css = css; el.style.cssText = css; }
       if (el._on !== b.on) { el._on = b.on; if (b.on == null) el.removeAttribute('aria-pressed'); else el.setAttribute('aria-pressed', String(!!b.on)); }
       if (el._off !== !!b.disabled) { el._off = !!b.disabled; el.setAttribute('aria-disabled', String(el._off)); }
     }
     for (const [id, el] of els) if (!seen.has(id)) { el.remove(); els.delete(id); }
     // whoever moves by keyboard or screen reader never loses their place when the page changes
-    if (focused && (back || !els.has(focused))) {
-      const all = [...box.querySelectorAll('button')], el = els.get(back) || all.find(e => !/^nav_|(^|_)(end|leave|back)$/.test(e._id)) || all.find(e => !/_(end|leave)$/.test(e._id)); // (the first thing to do here, never a way out)
-      if (el) el.focus();
+    lost = null;
+    if (focused && (back || !held || !els.has(focused))) {
+      const all = [...box.querySelectorAll('button')], el = els.get(back) || els.get(focused) || all.find(e => !/^nav_|(^|_)(end|leave|back|wallet)$/.test(e._id)) || all.find(e => !/_(end|leave)$|(^|_)wallet$/.test(e._id)); // (the first thing to do here, never a way out or the coins)
+      if (el) el.focus(); else lost = focused;
     }
     const d = game.state && activeDog(game.state), n = d && d.needs;
     const now = !d ? 'No dogs at home yet.' : `${d.name}: ` + (n ? ['hunger', 'thirst', 'clean', 'energy', 'fun'].filter(k => k in n).map(k => `${{ hunger: 'food', thirst: 'water' }[k] || k} ${Math.round(n[k] / 10) * 10}%`).join(', ') : '') + `, bond ${Math.round(d.bond || 0)}%. ${game.state.money || 0} coins.`;
