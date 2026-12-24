@@ -1,7 +1,7 @@
 // Manners Showcase checks on a stepped clock: enters by the real buttons and follows the guide drawn on the cue mat with a real
 // pointer. Whatever signs a dog has learnt, copying the guide must be read as the trick the judge called, at the first try.
 // Also: a full trophy shelf leaves its own title and count readable on every kind of phone.
-// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|stay|signs]
+// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|stay|skill|signs]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -122,6 +122,14 @@ if (want('stay')) { // only the finger that holds the Stay can end it
     ok(held ? m.pts >= 5 : m.pts < 5 && /too soon/.test(m.line), `stay: ${name}: "${m.line}" ${m.pts}`);
   }
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+}
+if (want('skill')) { // the results name the skill the dog really gained
+  await newDog({ sit: 100 });
+  for (const skill of [100, 99.8, 60]) for (const prac of [true, false]) {
+    await ev(v => { const d = __game.state.dogs[0]; d.skills = { disc: v }; delete d.practiceDay; }, skill); await enter('disc', { prac }); await ev(() => { __game.scene._S.event.state.auto = true; }); const end = await until([], 90);
+    const r = await ev(() => { __go(4); return { words: __mat().words.filter(w => /[+(]\+?[\d.]+( skill|\))$|best/.test(w)).join(' | '), now: __game.state.dogs[0].skills.disc }; }), said = +(r.words.match(/\+([\d.]+)/)?.[1] || 0), real = Math.round((r.now - skill) * 10) / 10;
+    ok(end === 'over' && said === real && (skill < 100 ? said > 0 : !/\+/.test(r.words)), `skill: ${prac ? 'practice' : 'contest'}, ${skill} to ${r.now}, says "${r.words}"`);
+  }
 }
 // The words on the shelf look the same whatever stands on it: rosettes of another colour, cups of another size.
 for (const [w, h] of want('shelf') ? [[360, 640], [412, 915], [884, 1104], [915, 412]] : []) for (const size of ['normal', 'large']) {
