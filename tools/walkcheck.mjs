@@ -822,6 +822,12 @@ if (pages('S')) { // S) the map's forecast is told to its end, whatever the dog 
     const l = await onScreen('forecast_' + name.replace(' ', ''), wh, size), H = await page.evaluate(async () => window.__game.H - (await import('/js/nav.js')).NAV_H), i = l.findIndex(w => /^Uses \d/.test(w.s)), f = i < 0 ? [] : l.slice(i, i + 4).filter(w => w.x0 < 40 && w.y0 > H - 72), said = f.map(w => w.s).join(' ');
     report(`forecast for ${name} ${wh.join('x')} ${size}`, /rests? .*\d+ min$|\d+ min rest$/.test(said) && f.every(w => w.x1 < 260 && w.y1 < H - 8), said);
   }
+  // ...and every dog's card says its name in letters you can read, cut short where it is too wide
+  for (const name of ['Pip', 'Butterscotch', 'Wwwwwwwwwwww']) for (const wh of SCREENS) for (const size of ['normal', 'large']) {
+    await page.evaluate(name => { const g = window.__game; g.state.dogs.at(-1).name = name; g.go('walk', { dogId: g.state.dogs[0].id }); }, name);
+    const l = await onScreen('card_' + name, wh, size), k = await page.evaluate(() => window.__game.scale), w = l.filter(w => w.s.startsWith(name.slice(0, 3)) && w.x0 > 270)[0], px = w ? (w.y1 - w.y0) * k : 0;
+    report(`card of ${name} ${wh.join('x')} ${size}`, !!w && px >= 5.5 && w.x1 <= 540 - 12 && (name === 'Pip' ? w.s === name : true), w ? `"${w.s}" ${px.toFixed(1)} px high` : 'no name');
+  }
   await normal();
 }
 if (pages('T')) { // T) by keyboard: when the button you pressed goes away, the next Enter must not open the earnings page
