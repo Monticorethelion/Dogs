@@ -5,6 +5,10 @@
 export const ONE_SHOTS = { roll: 1.7, spin: 1.5, jump: 1.15, shakeoff: 1.6, scratch: 2.4 };
 export const DURATION = { eat: 3, drink: 3, shake: 2.2, dig: 2.6, sniff: 2.6, paw: 2.2, bow: 2, beg: 2.6, stand: 0.6, sit: 0.8, lie: 1,
   sleep: 1, belly: 1.2, playdead: 1.4 };
+// Getting onto its back is never a flip, whoever asks for 'belly': it lies down, rolls over slowly, then settles.
+// lie: s lying first; rate: speed of the 'roll' pose; from, at: that pose's time (s) when it starts to tip over, and when
+// the dog is as far over as in 'belly' (so the roll takes 2 s)
+const OVER = { lie: 0.9, rate: 0.32, from: 0.1, at: 0.74 };
 const MOVERS = { stand: 1, sniff: 1 };
 const SPIN_PIV = 0.5, SPIN_EX = 0.8; // spin pivot: how far it moves back / sideways with the curl (measured, see spin)
 
@@ -576,6 +580,7 @@ export class Animator {
     this.action = 'stand'; this.base = 'stand'; this.eff = 'stand';
     this.t = 0; this.T = Math.random() * 10; this.blendK = 1; this.blendDur = 0.5;
     this.speed = 1; this.loop = true; this.hold = false; this.done = true;
+    this.via = null; // 'lie' | 'roll' while on the way to 'belly' (see OVER)
     this.override = null; // { name, t, dur } internal (idle sit, petting belly...)
     this.idle = { next: 2 + Math.random() * 3, kind: null, t: 0, dur: 0, look: null };
     this.ctx = { L, D, rest, st: this.st, h: L.withers, lg: L.front[0].S[1], lgF: L.front[0].S[1] - L.front[0].W[1], sp: 0, turn: 0, T: 0, t: 0,
@@ -599,33 +604,45 @@ export class Animator {
     this._go(name);
   }
   _go(name, dur) {
+    const via = this.via;
+    if (name === 'belly') {
+      if (via) return;
+      if (!this.first && this.eff !== 'belly' && this.eff !== 'playdead') { this._over(this.eff === 'lie' && this.t > 0.5 ? 'roll' : 'lie'); return; }
+    }
+    this.via = null;
     if (this.eff === name && !(name in ONE_SHOTS)) return;
+    this._play(name, dur);
+  }
+  _over(step) { this.via = step; if (step !== this.eff) this._play(step, 0.6); if (step === 'roll') { this.st.side = 0; this.t = OVER.from; } }
+  _play(name, dur) {
     copyPose(this.clean, this.snap); copyPose(this.vel, this.drift); this.driftK = 1; // the old pose keeps its momentum for a moment
     this.eff = name; this.t = 0; this.blendK = 0;
-    this.blendDur = dur ?? (name === 'roll' ? 0.45 : name in ONE_SHOTS ? 0.3 : name === 'belly' || this.prevEff === 'belly' || name === 'playdead' ? 0.75 : 0.5);
+    this.blendDur = dur ?? (name === 'roll' ? 0.45 : name in ONE_SHOTS ? 0.3 : this.prevEff === 'belly' ? 1.1 : name === 'belly' || name === 'playdead' ? 0.75 : 0.5);
     this.prevEff = name;
   }
   setOverride(name, dur) { // internal behaviour (idle sit, belly while petted); null to clear
     if (name) { if (!this.override || this.override.name !== name) { this.override = { name, t: 0, dur }; this._go(name, 0.6); } else this.override.dur = dur; }
-    else if (this.override) { this.override = null; this._go(this.done && this.action in ONE_SHOTS ? this.base : this.action, 0.6); }
+    else if (this.override) { this.override = null; this._go(this.done && this.action in ONE_SHOTS ? this.base : this.action, this.eff === 'belly' ? undefined : 0.6); }
   }
 
   update(dt, sp, turn) {
     const c = this.ctx;
-    this.T += dt; this.t += dt * this.speed;
+    this.T += dt; this.t += dt * (this.via === 'roll' ? OVER.rate : this.via ? 1 : this.speed);
+    if (this.via === 'lie' && this.t >= OVER.lie) this._over('roll');
+    else if (this.via === 'roll' && this.t >= OVER.at) { this.via = null; this._play('belly'); }
     c.T = this.T; c.t = this.t; c.sp = sp; c.turn = this.turnS += (turn - this.turnS) * (1 - Math.exp(-dt / 0.12)); // the spine follows a turn, it does not snap into it
     // one-shot completion
-    const cur = this.override ? this.override.name : this.eff;
-    if (!this.override && cur in ONE_SHOTS && this.t >= ONE_SHOTS[cur]) {
+    const cur = this.eff;
+    if (!this.override && !this.via && cur in ONE_SHOTS && this.t >= ONE_SHOTS[cur]) {
       this.done = true;
       if (!this.hold) this._go(this.base === cur ? 'stand' : this.base, 0.45);
       else this.t = ONE_SHOTS[cur] - 1e-3;
-    } else if (!this.override && !this.loop && !this.done && !(cur in ONE_SHOTS) && this.t >= (DURATION[cur] || 1)) { // (one-shots run their full length above)
+    } else if (!this.override && !this.via && !this.loop && !this.done && !(cur in ONE_SHOTS) && this.t >= (DURATION[cur] || 1)) { // (one-shots run their full length above)
       this.done = true; this._go(this.base === cur ? 'stand' : this.base, 0.5);
     } else if (this.loop && !(cur in ONE_SHOTS) && this.t > (DURATION[cur] || 0.6) * 0.5) this.done = true;
     if (this.override) { this.override.t += dt; if (this.override.dur && this.override.t > this.override.dur) this.setOverride(null); }
     // live pose
-    const name = this.override ? this.override.name : this.eff;
+    const name = this.eff;
     c.t = this.t;
     const P = this.live;
     neutral(c, P);

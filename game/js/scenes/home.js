@@ -33,7 +33,7 @@ import { Actor3D, solidSkip } from '../room3d/actor3d.js';
 import { poopMesh, animatePoop, glowSprite, ringMesh, gloomMesh } from '../room3d/props.js';
 import { disposeTree, canvasTex } from '../room3d/kit.js';
 import { createFx } from '../home/fx.js';
-import { homeBrain, poopDelay, releaseLocks, goNap, spotFor, foodColor, leaveBed, parkTasks, inCorridor, hideTasks, bowlSpot, hideSpot } from '../home/brain.js';
+import { homeBrain, poopDelay, releaseLocks, goNap, spotFor, foodColor, leaveBed, parkTasks, inCorridor, hideTasks, bowlSpot, hideSpot, onItsWay } from '../home/brain.js';
 import { createPetting } from '../home/petting.js';
 import { drawHud, actionIcon, HUD_H } from '../home/hud.js';
 import { SHOPS } from '../shop/street.js';
@@ -156,7 +156,7 @@ export const home = {
       bottom: bottomY, fit: halfW => fitDist(halfW),
       nearUp: (a, o) => self.summon(a, { ...o, keep: true }), nearDown: (a, quick) => { if (self.near && (!a || self.near.actor === a)) self.dismissNear(quick); },
       onPetUnit: (a, info) => self.onPetUnit(a, info), onRough: (a) => self.onRough(a),
-      nearSpot: (a, base) => self.nearSpot(a, base), onRoll: (a, on) => self.onBellyRoll(a, on), onRegion: (a, r) => self.onPetRegion(a, r),
+      nearSpot: (a, base) => self.nearSpot(a, base), onRoll: (a, on) => self.onBellyRoll(a, on), onRegion: (a, r) => self.onPetRegion(a, r), onGoOn: a => self.onGoOn(a),
     };
   },
   ownedToys() { const inv = game.state.inventory; return Object.keys(inv).filter(id => ITEMS[id] && ITEMS[id].kind === 'toy' && inv[id] > 0); },
@@ -609,8 +609,10 @@ export const home = {
     const f = this.solveShot(s);
     return { target: f.target.clone(), dist: f.dist, yaw, pitch };
   },
+  // the dog goes on to its bowl, its bed or its toy after a pet on the way: the camera goes along
+  onGoOn(a) { if (this.focusK.kind === 'petside' && this.focusK.actor === a) this.setFocus(a.isDoing('eat') || a.isDoing('drink') ? 'meal' : 'dog', a); },
   onPetRegion(a, region) {
-    const fk = this.focusK, pet = this.pet; if (!pet.active || pet.actor !== a || pet.rolled || fk.actor !== a) return;
+    const fk = this.focusK, pet = this.pet; if (!pet.active || pet.actor !== a || pet.rolled || pet.standing || fk.actor !== a) return;
     const now = game.time; if (now - (this._regionCamT || 0) < 1.2) return;
     if ((region === 'back' || region === 'body') && fk.kind === 'near') { // it stands up into a long back rub
       this._regionCamT = now; if (pet.task && pet.base === 'sit') pet.task.pose = 'stand'; this.setFocus('petside', a); }
@@ -1232,6 +1234,12 @@ export const home = {
       if (this.mode === 'throw') return;
       if (d.dog.hiding && !this.isNear(d)) { this.press.coax = true; this.coaxTap(d); return; }
       game.state.activeDogId = d.dog.id;
+      if (onItsWay(d)) { // off to its bowl, its bed or a toy: it stops for you, on its feet, and goes on when you let go
+        if (this.near) this.dismissNear(true);
+        const n = d.dog.needs; if (d.isDoing('drink') && n.thirst < 50) d.emote('water', 2); else if (d.isDoing('eat') && n.hunger < 50) d.emote('food', 2);
+        this.pet.begin(d, p, hit, { standing: true }); this.press.petting = true; if (this.focusK.kind !== 'petside' || this.focusK.actor !== d) this.setFocus('petside', d);
+        return;
+      }
       const busy = ['bath', 'groom', 'tug', 'fetch', 'eat', 'drink', 'treat'].some(t => d.isDoing(t));
       if (busy) { this.setFocus(d.isDoing('eat') || d.isDoing('drink') ? 'meal' : 'dog', d); d.d3.pet({ point: hit.point, region: hit.region }); this.press.inPlace = true; d.head(_v); this.fx.hearts3(_v, 1); return; }
       if (this.isNear(d)) { this.pet.begin(d, p, hit); this.press.petting = true; return; }

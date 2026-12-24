@@ -136,7 +136,7 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
     // it comes forward as it learns to trust you, and shrinks back when it is startled
     const z = lerp(-0.3, 0.24, o.near), nz = lerp(p.z, z, 1 - Math.exp(-dt * 3.2)), v = dt ? (nz - p.z) / dt : 0; p.z = nz; const f = o.away * 0.6, w = wrap(f - p.face); p.face += clamp(w * Math.min(1, dt * 5), -4 * dt, 4 * dt);
     r.position.set(p.x, 0.012, p.z); r.rotation.y = p.face; const moving = Math.abs(v) > 0.06; d3.setSpeed(moving ? v : 0); if (!p.shot) { const a = moving && v > 0 ? 'stand' : o.pose; if (d3.action !== a) d3.setAction(a); }
-    d3.setExpression(o.expression); d3.setWag(o.wag); d3.setPosture(o.low ? { crouch: 0.4 * o.low, up: -0.5 * o.low } : null); const h = o.ptr ? touch(p, o.ptr) : []; d3.pet(h.length ? { point: h[0].point, region: d3.regionAt(h[0]) } : null);
+    d3.setExpression(o.expression); d3.setWag(o.wag); d3.setPosture(o.low ? { crouch: 0.4 * o.low, up: -0.5 * o.low } : null); const h = o.ptr ? touch(p, o.ptr) : []; d3.pet(h.length ? { point: h[0].point, region: d3.regionAt(h[0]), roll: true } : null);
     if (o.look) { const q = ahead(o.look, camera.position.z - p.z - d3.length * 0.7), e = _v.copy(q); toEye(p); e.y = Math.min(e.y, _e.y + 0.12); d3.lookAt(e); } else if (o.away > 0.4) d3.lookAt(_v.set(p.x + 0.8, 0.05, p.z + 0.5)); else d3.lookAt(toEye(p)); d3.update(dt, now()); pools.set(p.i, p.x, p.z, d3.length * 0.95, d3.length * 0.8);
   }
 

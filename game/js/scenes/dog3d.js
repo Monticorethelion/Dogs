@@ -161,7 +161,7 @@ export const dog3d = {
       if (s.look === 'camera' && !s.finger) d.lookAt(cam); else if (!s.finger) d.lookAt(null); // (keeps facing you while petted, as at home)
       if (s.petRegion) { // the hand stays where it first touched (in the dog's space), it does not chase the leaning head
         if (!d._petLocal || d._petRegion !== s.petRegion) { d._petLocal = d.root.worldToLocal(this.regionPoint(d, s.petRegion)); d._petRegion = s.petRegion; }
-        d.pet({ point: d.root.localToWorld(d._petLocal.clone()), region: s.petRegion });
+        d.pet({ point: d.root.localToWorld(d._petLocal.clone()), region: s.petRegion, roll: true });
       } else d._petLocal = null;
       d.update(dt, game.now());
     }
@@ -281,7 +281,7 @@ export const dog3d = {
     if (hits.length) {
       const h = hits[0]; const d = s.dogs.find(x => x.hitMeshes.includes(h.object));
       s.finger = { d, id: p.id }; s.petRegion = null;
-      d.pet({ point: h.point, region: d.regionAt(h) }); s.fingerHit = { p: { x: p.x, y: p.y }, region: d.regionAt(h) }; s.lastRegion = s.fingerHit.region;
+      d.pet({ point: h.point, region: d.regionAt(h), roll: true }); s.fingerHit = { p: { x: p.x, y: p.y }, region: d.regionAt(h) }; s.lastRegion = s.fingerHit.region;
       return;
     }
     s.rig.gesture.down(p);
@@ -291,7 +291,7 @@ export const dog3d = {
     if (s.finger) {
       const d = s.finger.d;
       const hits = gfx.pick(p, d.hitMeshes);
-      if (hits.length) { const r = d.regionAt(hits[0]); d.pet({ point: hits[0].point, region: r }); s.fingerHit = { p: { x: p.x, y: p.y }, region: r }; s.lastRegion = r; }
+      if (hits.length) { const r = d.regionAt(hits[0]); d.pet({ point: hits[0].point, region: r, roll: true }); s.fingerHit = { p: { x: p.x, y: p.y }, region: r }; s.lastRegion = r; }
       d.lookAt(hits.length ? hits[0].point : null);
       return;
     }

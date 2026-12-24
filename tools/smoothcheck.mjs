@@ -79,7 +79,7 @@ async function poses(id, dog) {
     const one = { roll: 1.7, spin: 1.5, jump: 1.15, shakeoff: 1.6, scratch: 2.4 };
     d3.setIdle(false); for (let i = 0; i < 90; i++) { d3.update(1 / 60); T.frame(); }
     for (let i = 1; i < seq.length; i++) {
-      T.reset(); d3.setAction(seq[i], { loop: !one[seq[i]] }); const n = Math.round((one[seq[i]] ? one[seq[i]] + 0.6 : 1.3) * 60);
+      T.reset(); d3.setAction(seq[i], { loop: !one[seq[i]] }); const n = Math.round((one[seq[i]] ? one[seq[i]] + 0.6 : seq[i] === 'belly' ? 4 : 1.3) * 60);
       for (let k = 0; k < n; k++) { d3.update(1 / 60); T.frame(); }
       out.push({ move: seq[i - 1] + ' > ' + seq[i], pop: +T.pop.toFixed(2), at: T.where, pops: T.pops, flips: T.flips, sunk: +Math.max(0, T.sunk).toFixed(2), skate: +(T.skate / 60).toFixed(2) });
     }

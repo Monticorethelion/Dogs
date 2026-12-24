@@ -4,6 +4,7 @@
 //   const a = new Actor3D(dog, { x, z, heading, brain, now, parent });   parent: group for loose carried toys
 //   each frame: a.update(dt, world)   world: { now, actors, finger:{x,z}|null, camPos: Vector3, ... }
 //   a.plan([...]) a.queue(...) a.hold(pose, opts) a.release() a.hop(px) a.squashImpulse(v) a.emote(kind, s) a.look(vec3, s)
+//   a.interrupt(pose, opts)   holds a pose like hold(), but what the dog was doing goes on when that task ends (a new plan drops it)
 //   a.head(out) a.mouth(out) (world)  a.headScreen() (logical px)  a.pick(p) -> { point, region } | null
 // Tasks:
 //   { type:'goto', x, z, run, stop = 0.06, speedMul, face }           face: angle | {x,z} | 'camera' (on arrival)
@@ -42,7 +43,7 @@ export class Actor3D {
     this.x = x; this.z = z; this.heading = heading; this.y = 0; this.vy = 0; this.base = 0; this.baseT = 0;
     this.brain = brain || (() => null);
     this.pose = 'stand'; this.expression = 'happy'; this.tailWag = 0.5; this.lookAt = null;
-    this.t = Math.random() * 10; this.tasks = []; this.cur = null; this.memo = {};
+    this.t = Math.random() * 10; this.tasks = []; this.cur = null; this.paused = null; this.memo = {};
     this.sq = 0; this.vsq = 0; this.wiggle = 0; this.lean = 0; this.leanT = 0;
     this.bubble = null; this.idleFor = 0; this.moving = false; this.speed = 0; this.turnRate = 0;
     this.lookOverride = null; this.lookOverrideT = 0;
@@ -60,12 +61,19 @@ export class Actor3D {
 
   // ---------------------------------------------------------- task API (same shape as DogActor)
   // (the step that would have put its toy down goes with the old plan, so a new plan without the toy puts it down here)
-  plan(tasks) { this._end(); if (this.carry && !tasks.some(t => t.toy)) this.setCarry(null); this.tasks = [...tasks]; this.cur = null; return this; }
+  plan(tasks) { if (this.paused) { this._end(); this._resume(); } this._end(); if (this.carry && !tasks.some(t => t.toy)) this.setCarry(null); this.tasks = [...tasks]; this.cur = null; return this; }
   queue(...tasks) { this.tasks.push(...tasks); return this; }
   busy() { return !!this.cur || this.tasks.length > 0; }
-  isDoing(tag) { return (this.cur && this.cur.tag === tag) || this.tasks.some(t => t.tag === tag); }
+  isDoing(tag) { const p = this.paused, on = (c, q) => !!(c && c.tag === tag) || q.some(t => t.tag === tag); return on(this.cur, this.tasks) || !!p && on(p.cur, p.tasks); }
   hold(pose = 'stand', opts = {}) { const t = { type: 'pose', pose, dur: Infinity, ...opts }; this.plan([t]); this._start(t); this.cur = t; this.tasks.shift(); return t; }
   release() { this.plan([]); }
+  interrupt(pose, opts = {}) {
+    const t = { type: 'pose', pose, dur: Infinity, ...opts };
+    if (this.paused) this._end(); else this.paused = { cur: this.cur, tasks: this.tasks };
+    this.tasks = []; this.cur = t; this._onResume = t.onResume; this._start(t); return t;
+  }
+  _resume() { const p = this.paused; this.paused = null; this.cur = p.cur; this.tasks = p.tasks; }
+  _goOn() { const f = this._onResume; this._onResume = null; this._resume(); if (f) f(this); }
   hop(px = 100) { if (this.y <= 0.001) { const hm = px * 0.0011 * clamp(this.h / 0.35, 0.6, 1.3); this.vy = Math.sqrt(2 * 9.8 * hm); } }
   squashImpulse(v = 0.3) { this.vsq += v * 12; }
   emote(kind, dur = 2.2) { this.bubble = { kind, t: 0, dur }; }
@@ -102,8 +110,9 @@ export class Actor3D {
     if (this.lookOverrideT > 0) { this.lookOverrideT -= dt; if (this.lookOverrideT <= 0) this.lookOverride = null; }
 
     if (!this.cur) {
-      if (!this.tasks.length) { const more = this.brain(this, world); if (more && more.length) this.tasks.push(...more); }
-      if (this.tasks.length) { this.cur = this.tasks.shift(); this._start(this.cur); }
+      if (this.paused && !this.tasks.length) this._goOn();
+      if (!this.cur && !this.tasks.length) { const more = this.brain(this, world); if (more && more.length) this.tasks.push(...more); }
+      if (!this.cur && this.tasks.length) { this.cur = this.tasks.shift(); this._start(this.cur); }
     }
     this.moving = false; this._turned = false; this.upright = false;
     const mood = moodOf(this.dog), n = this.dog.needs;
@@ -114,7 +123,8 @@ export class Actor3D {
     const t = this.cur, h0 = this.heading;
     if (t) {
       t.age += dt;
-      if (t.type === 'goto' || t.type === 'follow') {
+      if ((t.type === 'goto' || t.type === 'follow') && this.d3.tipped) { t.age -= dt; this.speed = this.coast = 0; if (t.expression) expression = t.expression; } // on its back or side: up on its feet first, it never slides along like that
+      else if (t.type === 'goto' || t.type === 'follow') {
         let tx = t.x, tz = t.z;
         if (t.type === 'follow') { const p = t.target && t.target(this); if (p) { tx = p.x; tz = p.z; } else t.done = true; }
         if (!t.free) { const w = ROOM.walk; tx = clamp(tx, w.x0 - 0.15, w.x1 + 0.15); tz = clamp(tz, w.z0 - 0.15, w.z1 + 0.15); }
@@ -183,7 +193,7 @@ export class Actor3D {
     if (this.moving) this.memo.faceAfter = null;
     if (faceT != null && pose !== 'sleep' && !this._turned) {
       const df = wrap(faceT - this.heading); this._turn(df, 5, dt);
-      if (Math.abs(df) > 0.7 && (pose === 'sit' || pose === 'lie' || pose === 'bow')) this.upright = true; // gets up to turn round, then sits
+      if (Math.abs(df) > 0.7 && (pose === 'sit' || pose === 'lie' || pose === 'bow' || pose === 'belly' && !this.d3.tipped)) this.upright = true; // gets up to turn round, then sits
     }
     if (this.memo.faceAfter != null && Math.abs(wrap(this.memo.faceAfter - this.heading)) < 0.03) this.memo.faceAfter = null;
     if (pose !== 'sleep') {
@@ -201,7 +211,7 @@ export class Actor3D {
     if (this.moving) { this.coast = this.speed; }
     else if (this.coast > 0.02 && dt > 0) {
       this.coast *= Math.exp(-dt / 0.09);
-      if (!this.noFloorClamp && pose !== 'sleep' && !(t && SCRIPTED.has(t.tag))) { this.x += Math.sin(this.heading) * this.coast * dt; this.z += Math.cos(this.heading) * this.coast * dt; } else this.coast = 0;
+      if (!this.noFloorClamp && pose !== 'sleep' && !(t && SCRIPTED.has(t.tag) && !t.coast)) { this.x += Math.sin(this.heading) * this.coast * dt; this.z += Math.cos(this.heading) * this.coast * dt; } else this.coast = 0;
     } else this.coast = 0;
     this.heading = wrap(this.heading);
     this.turnRate = dt > 0 ? wrap(this.heading - h0) / dt : 0;

@@ -19,6 +19,9 @@
 //   d3.setWag(0..1) d3.setPanting(0..1) d3.setDirty(0..1)
 //   d3.pet(hit | null)             hit = { point: worldVec3, region } while a finger strokes the dog; null when it lifts.
 //                                  The dog leans into the hand, closes its eyes, ears soften, tail goes, leg kicks on belly rubs.
+//                                  It stays on its feet. hit.roll = true: after a while of petting, a dog that isn't going
+//                                  anywhere may roll over for its belly by itself (the home room decides that on its own).
+//   d3.tipped, d3.onBack          on its side or back right now (it can't walk like that); settled belly up
 //   d3.bark() d3.yawn() d3.sneeze() small overlay reactions (no sound: the scene plays audio)
 // Picking:
 //   d3.hitMeshes                   array to pass to gfx.pick(p, d3.hitMeshes)
@@ -517,6 +520,8 @@ export function createDog3D(dog, opts = {}) {
     get actionDone() { return animator.done; },
     get expression() { return face.expr; },
     get petting() { return pet.w; },
+    get tipped() { return Math.cos(animator.clean.roll) < 0.75; },
+    get onBack() { return animator.eff === 'belly' && animator.blendK >= 1; },
 
     update(dt, now) {
       dt = Math.min(0.1, Math.max(0, dt || 0));
@@ -575,7 +580,7 @@ export function createDog3D(dog, opts = {}) {
         G[0].set(P.eyeY, P.eyeP); G[1].set(P.eyeY, P.eyeP);
       }
       // while petted upright, never tip the head back so far that the face turns away from the person
-      if (pw > 0.01 && !FLOOR_POSES[animator.override ? animator.override.name : animator.eff]) {
+      if (pw > 0.01 && !FLOOR_POSES[animator.eff]) {
         const up = P.pitch + P.neckP + P.headP, cap = sculpt ? 0.2 : 0.45; // world-ish nose-up angle (a sitting body is pitched up too)
         if (up > cap) { const ex = (up - cap) * pw; P.headP -= ex * 0.7; P.neckP -= ex * 0.3; }
       }
@@ -641,7 +646,7 @@ export function createDog3D(dog, opts = {}) {
       return k;
     },
     _tailCarriage(dt, P) {
-      const A = animator, name = A.override ? A.override.name : A.eff, D = inst.D;
+      const A = animator, name = A.eff, D = inst.D;
       const w = st.tailW || (st.tailW = { sit: 0, lie: 0, belly: 0 });
       const k = 1 - Math.exp(-dt / 0.22);
       w.sit += ((TAIL_SIT[name] ? 1 : 0) - w.sit) * k;
@@ -709,7 +714,7 @@ export function createDog3D(dog, opts = {}) {
     // Ground contact: CPU-skin a sparse set of torso/head vertices; nothing may sink below the floor, and in floor
     // poses (lying, on the back, rolling) the body is pitched and lowered so rump and chest both rest on the floor.
     _ground(P, rig, dt) {
-      const A = animator, F = inst.floor, name = A.override ? A.override.name : A.eff;
+      const A = animator, F = inst.floor, name = A.eff;
       // eased in and out on its own clock, so going from one floor pose to another, or getting up, never drops the hold at once
       const fT = FLOOR_POSES[name] || 0; st.floorW = clamp((st.floorW ?? fT) + clamp(fT - (st.floorW ?? fT), -dt / 0.5, dt / 0.5), 0, 1);
       const fw = sm(st.floorW);
@@ -891,7 +896,7 @@ export function createDog3D(dog, opts = {}) {
     pet(hit) {
       if (!hit || !hit.point) { pet.set(null); return; }
       _v.copy(hit.point); root.worldToLocal(_v);
-      pet.set(_v, hit.region || 'body');
+      pet.set(_v, hit.region || 'body', !!hit.roll);
     },
     bark() { face.play('bark'); },
     yawn() { face.play('yawn'); },
