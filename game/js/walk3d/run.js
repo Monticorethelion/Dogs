@@ -270,7 +270,7 @@ function endEvent(w, e) {
 const ROAM_GRACE = 2.5;  // s after reaching where you tapped (or dragged you on to) before the route takes over again
 export const CHOICE_T = 9; // s a choice waits (park, bench, market, friend chat, which way) before it carries on for you
 const askT = (e, w) => { const c = EV[e.type] && EV[e.type].choiceT; return (typeof c === 'function' ? c(w, e) : c) || CHOICE_T; }; // a moment can ask for less (a follow-up offer)
-const choiceT = (e, w) => askT(e, w) * (ui.assist ? 4 : 1);
+const choiceT = (e, w) => askT(e, w) * (e.slow ? 4 : 1);
 function autoWalk(w, dt) {
   const e = w.active;
   if (w.leadByPlayer && !w.leadTo) { w.leadByPlayer = false; w.roamEnd = w.t; } // got where you tapped
@@ -315,10 +315,11 @@ export function choiceOpen(e) {
   return !!e && !e.finish && ((e.type === 'friend' && e.phase === 'chat') || (e.type === 'park' && e.phase === 'ask') || (e.type === 'bench' && e.phase === 'ask') || e.type === 'fork' || (e.type === 'gift' && e.phase === 'ask'));
 }
 function choiceTimeout(w, e, dt) {
-  if (!choiceOpen(e)) { e.chT = 0; return; }
+  if (!choiceOpen(e)) { e.chT = 0; e.slow = false; return; }
   if (!e.chT) ui.announce({ friend: 'A dog to meet! Play, or wave bye?', park: 'The park! Off-leash, or keep walking?', bench: 'A bench. Rest, or keep walking?', fork: 'Which way?', gift: 'The market! Visit after the walk?' }[e.type]);
   e.chT = (e.chT || 0) + dt; // one steady clock: a finger on the screen doesn't freeze it
-  if (ui.assist) e.late = Math.max(0, e.chT - askT(e, w)); // the extra time to choose is added to the moment's own limits
+  if (ui.assist) e.slow = true; // by screen reader or keyboard: more time, and a finger on the screen doesn't take it back
+  if (e.slow) e.late = Math.max(0, e.chT - askT(e, w)); // the extra time to choose is added to the moment's own limits
   if (e.chT < choiceT(e, w)) return;
   e.timedOut = true;
   if (e.type === 'friend') { e.phase = 'bye'; e.at = e.t; }
