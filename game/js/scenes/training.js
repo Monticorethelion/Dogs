@@ -553,20 +553,23 @@ function finishReward(d, kind) {
   const res = applyLearning(game.state, d, T.id, amount, now);
   tireDog(d); d.bond = clamp(d.bond + 0.5);
   T.reps++; T.gained += res.gain;
-  const wp = wordSpot('above', 150);
+  const wp = wordSpot('above', 150), known = res.before >= RELIABLE;
   if (res.gain > 0 && !res.milestones.length) S.fx.text('+' + res.gain, wp.x, wp.y, { size: 34, color: PAL.butter });
-  else S.fx.text('Brain full!', wp.x, wp.y, { size: 26, color: PAL.rose });
+  else S.fx.text(known ? 'Rock-solid!' : 'Brain full!', wp.x, wp.y, { size: 26, color: PAL.rose });
   const praise = nameFill(PRAISE[Math.floor(Math.random() * PRAISE.length)], d);
-  say(res.gain > 0 ? `${praise} ${t.name} +${res.gain}.${clicked ? ' Sign-only bonus!' : ''} ${kind === 'pet' ? 'Pets help, treats work faster.' : ''}`.trim() : nameFill(`${praise} {name}'s head is full for today, new learning resumes tomorrow.`, d));
+  say(res.gain > 0 ? `${praise} ${t.name} +${res.gain}.${clicked ? ' Sign-only bonus!' : ''} ${kind === 'pet' ? 'Pets help, treats work faster.' : ''}`.trim() : nameFill(known ? `${praise} {name} knows ${t.name} by heart.` : `${praise} {name}'s head is full for today, new learning resumes tomorrow.`, d));
   for (const ms of res.milestones) queueCele(d, T.id, ms);
   T.phase = 'after'; T.t = 0;
   game.save();
 }
 
+// Why a treat would teach nothing now: the trick is at 100% already, or today's learning is used up.
+const noLearning = (d, id) => (d.tricks[id] || 0) >= RELIABLE ? 'reliable' : learnLeft(d, game.now()) <= 0 ? 'full' : null;
 function giveReward(kind) {
   const d = dog(), T = S.T; if (!T || T.phase !== 'reward' || T.fly) return;
-  if (kind === 'treat' && learnLeft(d, game.now()) <= 0) { // nothing left to learn today: a treat would be wasted
-    ui.toast(`${d.name}'s head is full today. Save the treat!`, { icon: 'bone' }); kind = 'pet';
+  const no = noLearning(d, T.id);
+  if (kind === 'treat' && no) { // a treat would be wasted
+    ui.toast(no === 'full' ? `${d.name}'s head is full today. Save the treat!` : `${d.name} knows this by heart. Save the treat!`, { icon: 'bone' }); kind = 'pet';
   }
   if (kind === 'treat') {
     if (!useItem(game.state, 'treat')) { ui.toast('No treats left', { icon: 'bone' }); return; }
@@ -701,7 +704,7 @@ function doStep() {
   if (T.phase === 'lure') { T.butterfly = null; enterPose(d); T.nameMax = T.nameLeft = 60; } // (no hurry: finding the button takes longer)
   else if (T.phase === 'name') { drawSign(d, T.id); judgeName(d); }
   else if (T.phase === 'cue' && !T.cue.fired) { T.cue.clicked = Math.random() < clickChance(d, T.id); drawSign(d, T.id); judgeCue(d); }
-  else if (T.phase === 'reward') giveReward(treats() && learnLeft(d, game.now()) > 0 ? 'treat' : 'pet');
+  else if (T.phase === 'reward') giveReward(treats() && !noLearning(d, T.id) ? 'treat' : 'pet');
 }
 function stepZone(d) { // one button that stays put and always holds the next step
   const T = S.T, t = TRICKS[T.id], b = dogBox(); if (T.phase === 'done') return;
@@ -1237,10 +1240,10 @@ function drawTeach(ctx, d) {
   } else if (T.phase === 'reward') {
     const pulse = 1 + Math.sin(game.time * 6) * 0.03;
     ctx.save(); ctx.translate(W / 2, by + 40); ctx.scale(pulse, pulse); ctx.translate(-W / 2, -by - 40);
-    const left = learnLeft(d, game.now()), full = left <= 0, est = gainFor(d, T.id, game.now(), { reward: 'treat' });
-    ui.button(ctx, { id: 'reward_treat', x: 24, y: by + 8, w: W / 2 - 36, h: 64, label: full ? 'Brain full' : `Treat ×${treats()}`, icon: 'bone', disabled: !treats() || full, onTap: () => giveReward('treat') });
-    if (!full && left < est) text(ctx, `Only +${left} more today`, 24 + (W / 2 - 36) / 2, by - 6, { size: 14, color: PAL.terracotta, stroke: { color: PAL.white, width: 4 } });
-    else if (full) text(ctx, 'Pets only: no learning left today', W / 2, by - 6, { size: 14, color: PAL.terracotta, stroke: { color: PAL.white, width: 4 } });
+    const left = learnLeft(d, game.now()), no = noLearning(d, T.id), est = gainFor(d, T.id, game.now(), { reward: 'treat' });
+    ui.button(ctx, { id: 'reward_treat', x: 24, y: by + 8, w: W / 2 - 36, h: 64, label: no === 'full' ? 'Brain full' : `Treat ×${treats()}`, icon: 'bone', disabled: !treats() || !!no, onTap: () => giveReward('treat') });
+    if (!no && left < est) text(ctx, `Only +${left} more today`, 24 + (W / 2 - 36) / 2, by - 6, { size: 14, color: PAL.terracotta, stroke: { color: PAL.white, width: 4 } });
+    else if (no) text(ctx, no === 'full' ? 'Pets only: no learning left today' : `Pets only: ${d.name} knows this by heart`, W / 2, by - 6, { size: 14, color: PAL.terracotta, stroke: { color: PAL.white, width: 4 } });
     ui.button(ctx, { id: 'reward_pet', x: W / 2 + 12, y: by + 8, w: W / 2 - 36, h: 64, label: 'Praise pet', icon: 'heart', style: 'secondary', color: PAL.rose, onTap: () => giveReward('pet') });
     ctx.restore();
   } else if (T.phase === 'done') {
