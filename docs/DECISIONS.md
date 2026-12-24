@@ -56,6 +56,8 @@ Dates are in UTC. Quotes are Monti's own words.
 | 2026-12-23 | Comments pinned on the new pictures. Knees lying down: "very sharp knees. not indicative of dog anatomy", "sharp". From above: retriever and beagle "this looks good", dachshund "square, but the right direction, still need to slim this". Asleep: "I liked the previous laydown pose for the front legs more, just needs to not swallow the paw they lay on", and about the shoulders "bump?", "yeah, big bump on top now". | So a sleeping dog rests its chin on a front paw (this replaces "between its front paws" above). |
 | 2026-12-23 | Merge the new poses (PR 35) and send the APK: picked "Merge and send APK". | Lying, sleeping, belly up, begging and lifted paws for all ten breeds. |
 | 2026-12-23 | Belly up, with four phone screenshots: "Let's are broken in this pose." (the legs), then two photos of real dogs on their backs. | The photos show knees fallen open, hind feet trailing toward the tail, and front paws folded over the chest. |
+| 2026-12-24 | Petting: "The dogs flip to readily and I didn't even get the progression of pet first, then they decide they want to flip over for belly rubs. Almost painfully fast flip." | A tap on a dog that was walking to its water flipped it over. |
+| 2026-12-24 | Petting a dog that is on its way somewhere: "Maybe they stay standing And let you pet them upright, but then they continue to their goal." Monti confirmed with "That's right." that this goes for any goal, such as food or a toy. | "He flipped over really fast and kept drifting to the water bowl upside-down." |
 
 ## Engineering rules learnt along the way
 

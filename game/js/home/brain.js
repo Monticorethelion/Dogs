@@ -90,6 +90,11 @@ export function bowlSpot(a, bowl) {
   return { x: bowl.x + dx / d * off, z: bowl.z + dz / d * off * 0.6, face: { x: bowl.x, z: bowl.z } };
 }
 
+// On its way to something it wants (a drink, its food, its bed, a toy, a quiet corner)? Then a pet is a stop on the way:
+// it stands and enjoys it, and goes on afterwards. (Also true while it stands there being petted.)
+const GOALS = new Set(['eat', 'drink', 'nap', 'poop', 'toy']);
+export function onItsWay(a) { const c = a.paused ? a.paused.cur : a.cur || a.tasks[0]; return !!c && c.type === 'goto' && GOALS.has(c.tag); }
+
 // ---------------------------------------------------------------- care routines
 // waitFor: () => bool  (the bowl is still being filled: trot over now, sit by it wagging, eat once it is full)
 const waitAtBowl = (sp, bowl, tag, waitFor) => waitFor ? [{ type: 'pose', pose: 'sit', dur: 6, tag, ignoreFinger: true, face: sp.face, noTurn: true, expression: 'excited', tailWag: 1,
@@ -315,9 +320,9 @@ export function homeBrain(a, world) {
     case 'toy': {
       const toy = world.toys[Math.floor(Math.random() * world.toys.length)];
       const B = ROOM.basket, bx = B.x - 0.1, bz = B.z + B.r + 0.05 + a.len * 0.54; // from the front: beside it there is only a gap to the plant
-      return [{ type: 'goto', x: bx, z: bz, stop: 0.05, noAvoid: true, face: { x: B.x, z: B.z } }, { type: 'pose', pose: 'dig', dur: 0.9, face: { x: B.x, z: B.z }, onStart: () => world.sfx('pop') },
+      return [{ type: 'goto', x: bx, z: bz, stop: 0.05, tag: 'toy', noAvoid: true, face: { x: B.x, z: B.z } }, { type: 'pose', pose: 'dig', dur: 0.9, face: { x: B.x, z: B.z }, onStart: () => world.sfx('pop') },
         { type: 'do', fn: a => { a.setCarry(toy); a.hop(60); world.sfx(toy === 'squeaky' ? 'squeak' : 'pop'); } },
-        { type: 'goto', ...spotFor(a, world), run: true, expression: 'excited', tailWag: 1 },
+        { type: 'goto', ...spotFor(a, world), run: true, tag: 'toy', expression: 'excited', tailWag: 1 },
         { type: 'pose', pose: 'lie', dur: R(3, 5), expression: 'happy', tailWag: 0.8, onTick: (a, dt, t) => { t.c = (t.c || 0) - dt; if (t.c <= 0) { t.c = 0.9; a.squashImpulse(0.05); if (toy === 'squeaky') world.sfx('squeak'); } } },
         { type: 'do', fn: a => { a.setCarry(null); a.mouth(_p); world.fx.burst3('sparkle', _p, 3, { speed: [0.1, 0.3], size: 14 }); a.dog.needs.fun = clamp(a.dog.needs.fun + 5); } }];
     }

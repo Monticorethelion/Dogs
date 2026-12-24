@@ -243,7 +243,7 @@ export function createBrush(env) {
       return this.task;
     },
     look() { return this.bliss > 0.25 ? 'camera' : this.hit ? this.hit.point : 'camera'; },
-    ready() { return !this.done && this.turnT > 0.9 && a.cur === this.task && Math.abs(wrapA(this.task.face - a.heading)) < 0.08; },
+    ready() { return !this.done && this.turnT > 0.9 && a.cur === this.task && Math.abs(wrapA(this.task.face - a.heading)) < 0.08 && (this.task.pose !== 'belly' || a.d3.onBack); },
     grid() {
       if (!this.cells) {
         this.cells = sampleCoat(env, a, this.stages[this.si].keep);
