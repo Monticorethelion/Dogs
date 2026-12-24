@@ -109,12 +109,28 @@ function putClockRight(state, now) {
   const top = state.lastSim, by = top - now;
   const back = o => { for (const k in o) { if (o[k] > now && typeof o[k] === 'number') o[k] -= by; else if (o[k] && typeof o[k] === 'object') back(o[k]); } };
   // (a dog that was here before gets its real age back)
-  for (const d of [...state.dogs, ...(state.alumni || []).map(a => a.dog)]) if (d.arrivedAt > now) d.birthAt -= by;
-  back(state); state.clockTop = top;
+  for (const d of everyDog(state)) {
+    const moved = d.arrivedAt > now; if (moved) d.birthAt -= by;
+    d.clockFix = { by: (d.clockFix?.by || 0) + (moved ? by : 0), seen: d.clockFix?.seen ?? d.lastStageSeen };
+  }
+  back(state); state.clockTop = top; state.clockFrom = now;
   state.mail?.sort((a, b) => b.at - a.at);
+}
+const everyDog = state => [...state.dogs, ...(state.alumni || []).map(a => a.dog)];
+// The clock is past the old time again. If it jumped there soon after it was put back, it was right before and wrong in between:
+// give the dogs their birthdays back, or a puppy would be grown up at once.
+const CLOCK_BLIP = 12 * 3600e3;
+function clockCaughtUp(state) {
+  const blip = state.lastSim < state.clockTop - CLOCK_SLACK && state.lastSim - state.clockFrom < CLOCK_BLIP;
+  for (const d of everyDog(state)) {
+    if (blip && d.clockFix) { d.birthAt += d.clockFix.by; d.arrivedAt += d.clockFix.by; if (d.clockFix.seen) d.lastStageSeen = d.clockFix.seen; }
+    delete d.clockFix;
+  }
+  delete state.clockFrom;
 }
 export function simulateTime(state, now) {
   if (state.lastSim - now > CLOCK_SLACK && now > OLDEST_CLOCK) putClockRight(state, now);
+  else if (state.clockFrom && now >= state.clockTop) clockCaughtUp(state);
   // (hours up to clockTop were already lived through once, before the clock was put back)
   const dtH = (now - (now >= state.clockTop ? Math.max(state.clockTop, state.lastSim) : state.lastSim)) / 3600e3;
   if (!(dtH > 0)) return;

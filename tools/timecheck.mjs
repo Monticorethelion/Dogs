@@ -48,4 +48,11 @@ for (const [ahead, what] of [[1440, '60 days'], [30, '30 hours']]) {
 { const g = phone(), born = g.d.birthAt; g.at(1); const food = g.d.needs.hunger; g.at(0.95); ok(g.d.needs.hunger === food && g.d.birthAt === born, 'clock 3 minutes back: nothing changes');
   g.at(2); ok(near(g.d.needs.hunger, 98.5, 0.1), `  and the hours still count once (food ${g.d.needs.hunger.toFixed(1)})`); }
 for (const [back, what] of [[-9000 * 24, 'to 2002'], [-240, '10 days']]) { const g = phone(); g.at(1).at(back).at(back + 0.2).at(2); ok(near(g.d.needs.hunger, 98.5, 0.3) && g.d.bond === 60 && ageLabel(g.d, T0) === '3 years', `clock back ${what} for a moment, then right again: food ${g.d.needs.hunger.toFixed(1)}, trust ${g.d.bond}, ${ageLabel(g.d, T0)}`); }
+// A clock that is right, falls back for a moment and is right again must not make a young dog older, or send "grew up" letters.
+for (const days of [1, 3, 10, 60]) {
+  const s = newGame(T0), at = h => simulateTime(s, T0 + (200 * 24 + h) * HOUR), t = T0 + 200 * 24 * HOUR; s.flags.introDone = true; s.foster.nextArrivalAt = t + 1e13;
+  const pup = makeDog({ name: 'Pup', ageMonths: 2 }, t - 24 * HOUR), old = makeDog({ name: 'Old', ageMonths: 40 }, T0 + 24 * HOUR); s.dogs.push(pup, old); s.lastSim = t - HOUR; at(0); s.mail = [];
+  at(-days * 24); const between = ageLabel(pup, t - days * 24 * HOUR); at(-days * 24 + 1); at(1);
+  ok(ageLabel(pup, t + HOUR) === '3 months' && near(daysInCare(pup, t + HOUR), 1, 0.1) && !s.mail.length, `clock ${days} days back for an hour, then right again: the puppy is ${ageLabel(pup, t + HOUR)} old (${between} meanwhile), ${s.mail.length} letters`);
+}
 console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0);
