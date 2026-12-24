@@ -784,22 +784,23 @@ if (pages('Q')) { // Q) by screen reader a choice waits four times as long, and 
   await normal(); await page.evaluate(() => { window.__game.timeScale = 1; });
 }
 const clash = l => { const o = []; l.forEach((a, i) => l.slice(i + 1).forEach(b => { if (a.s !== b.s && Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 2 && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 4) o.push(`"${a.s}" on "${b.s}"`); })); return o; };
+// the results card of one short walk, filled with these results (a new walk for every screen would take the browser's memory)
+const results = (name, r) => page.evaluate(([name, r]) => {
+  const g = window.__game, W = g.scenes.walk, S = W._s; if (g.sceneName !== 'walk') g.go('walk');
+  if (!window.__sum) { S.dogId = g.state.dogs.at(-1).id; g.state.walk.rest = {}; W.debug.start(); W.debug.finish(); window.__sum = S.sum; }
+  S.mode = 'summary'; S.sum = { ...window.__sum, scroll: 0, maxScroll: 0, t: 9, dog: { ...window.__sum.dog, name }, ...r };
+}, [name, r]);
 if (pages('R')) { // R) the results card: no words over each other, also with a long name in large text
   for (const wh of SCREENS.slice(0, 3)) for (const size of ['normal', 'large']) {
-    await page.evaluate(() => {
-      const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s; if (g.sceneName !== 'walk') g.go('walk'); const d = g.state.dogs.at(-1); d.name = 'Butterscotch'; S.dogId = d.id; g.state.walk.rest = {};
-      D.start(); Object.assign(S.w.res, { nose: 1, heel: 2, dragged: 1, scooped: 1, tags: 1 }); S.w.res.finds.push('pinecone', 'shell', 'stick'); D.finish(); S.sum.t = 9;
-    });
+    await results('Butterscotch', { nose: 1, heel: 2, dragged: 1, scooped: 1, tags: 1, finds: ['pinecone', 'shell', 'stick'] });
     const l = await onScreen('results', wh, size), bad = clash(l); report(`results card ${wh.join('x')} ${size}: no words over each other`, l.some(w => /good heels/.test(w.s)) && !bad.length, bad.join('; '));
   }
   await normal();
 }
 if (pages('U')) { // U) the results card after a long, eventful walk: every word can be read (dragging the card where it is too full) and nothing is over anything
   for (const wh of SCREENS) for (const size of ['normal', 'large']) {
-    await page.evaluate(() => {
-      const g = window.__game, D = g.scenes.walk.debug, S = g.scenes.walk._s; if (g.sceneName !== 'walk') g.go('walk'); const d = g.state.dogs.at(-1); d.name = 'Otis'; S.dogId = d.id; g.state.walk.rest = {}; D.start();
-      Object.assign(S.w.res, { scooped: 2, nose: 2, heel: 2, dragged: 1, tags: 1, splashes: 1 }); S.w.res.finds.push('treat', 'treat', 'marble', 'shell', 'shell', 'feather'); D.finish();
-      Object.assign(S.sum, { t: 9, friends: ['Dumpling', 'Scout', 'Duchess', 'Noodle', 'Mochi'], places: ['Market Lane', 'Crumb Lane Bakery', 'Daisy Row', 'Seaglass Beach', 'Clover Park', 'Puddleby Pond', 'Foster Centre'], shopAfter: true, d: { bond: 10, fun: 41, energy: -61, thirst: -51, clean: -11 }, alerts: [['water', 'Thirsty after the walk: water bowl!', '#3d7fae'], ['bed', 'Tired paws from the walk: nap time', '#7a62a8']] });
+    await results('Otis', {
+      scooped: 2, nose: 2, heel: 2, dragged: 1, tags: 1, finds: ['treat', 'treat', 'marble', 'shell', 'shell', 'feather'], friends: ['Dumpling', 'Scout', 'Duchess', 'Noodle', 'Mochi'], places: ['Market Lane', 'Crumb Lane Bakery', 'Daisy Row', 'Seaglass Beach', 'Clover Park', 'Puddleby Pond', 'Foster Centre'], shopAfter: true, d: { bond: 10, fun: 41, energy: -61, thirst: -51, clean: -11 }, alerts: [['water', 'Thirsty after the walk: water bowl!', '#3d7fae'], ['bed', 'Tired paws from the walk: nap time', '#7a62a8']],
     });
     const read = new Set(), bad = new Set(); let l = await onScreen('long_results', wh, size), k = 0;
     for (; k < 12; k++) {
