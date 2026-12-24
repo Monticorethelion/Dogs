@@ -4,9 +4,11 @@
 //   chin        : chin lifts, neck stretches, eyes close, mouth relaxes open
 //   back        : back arches up into the stroke, rump lifts, leans toward the hand, tail high and fast
 //   body/chest  : leans into the hand, chest pushes forward, head turns to look
-//   belly       : rolls onto its back (belly pose) and kicks a hind leg in a scratch reflex
+//   belly       : on its feet it leans in like for a flank rub; on its back it kicks a hind leg in a scratch reflex
+// A touch never flips the dog. With { roll: true } it may roll over by itself, once it has been petted for a while.
 //   tail        : looks back over its shoulder, wiggles
 const TAU = Math.PI * 2;
+const WARM = 4, ASK = 0.5; // s of petting before a belly rub is on the cards, then s of the hand on its belly
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const REGIONS = ['head', 'chin', 'ears', 'back', 'belly', 'chest', 'tail', 'body'];
 
@@ -15,15 +17,15 @@ export class Petting {
     this.active = false; this.region = null; this.w = 0;
     this.rw = Object.fromEntries(REGIONS.map(r => [r, 0]));
     this.p = [0, 0, 0]; this.prev = null; this.vel = [0, 0, 0]; this.strokes = 0; this.dur = 0; this.bellyHold = 0;
-    this.grace = 0; this.lickT = 1.2; this.lick = -1; this.bellyT = 0;
+    this.grace = 0; this.lickT = 1.2; this.lick = -1; this.bellyT = 0; this.warm = 0; this.roll = false; this.backW = 0;
   }
-  set(localPoint, region) {
+  set(localPoint, region, roll = false) {
     // a finger that slips off the coat for a moment (or a missed pick) must not break the moment: keep going briefly
     if (!localPoint) { if (this.active) this.grace = 0.45; this.prev = null; return; }
     this.grace = 0;
-    this.active = true; this.region = REGIONS.includes(region) ? region : 'body';
+    this.active = true; this.roll = roll; this.region = REGIONS.includes(region) ? region : 'body';
     // once on its back, a hand anywhere on the torso is still a belly rub (the dog does not flip back for a flank)
-    if (this.bellyHold > 0 && (this.region === 'body' || this.region === 'back' || this.region === 'chest')) this.region = 'belly';
+    if (this.backW > 0.5 && (this.region === 'body' || this.region === 'back' || this.region === 'chest')) this.region = 'belly';
     this.p[0] = localPoint.x; this.p[1] = localPoint.y; this.p[2] = localPoint.z;
   }
   // P: pose to modify; A: animator; ctx: { T, L, rest, headPos (model) }
@@ -37,12 +39,14 @@ export class Petting {
       if (this.prev) for (let i = 0; i < 3; i++) this.vel[i] += ((this.p[i] - this.prev[i]) / Math.max(dt, 1e-3) - this.vel[i]) * 0.2;
       this.prev = this.p.slice(); this.dur += dt;
     } else { this.dur = 0; for (let i = 0; i < 3; i++) this.vel[i] *= 0.9; }
-    // belly: roll over while rubbed, stay a moment after
-    const restAction = A.eff;
-    // (the roll starts on the first belly stroke, however long the hand was elsewhere before)
+    // belly: petted long enough and standing still, it rolls over while rubbed there and stays a moment after
+    const over = !!A.override && A.override.name === 'belly', still = Math.abs(A.ctx.sp) < 0.02;
+    this.warm = clamp(this.warm + (this.active ? dt : -dt * 0.5), 0, WARM + 2);
     this.bellyT = this.active && this.region === 'belly' ? this.bellyT + dt : 0;
-    if (this.bellyT > 0.08 && !['jump', 'spin', 'roll', 'shakeoff'].includes(restAction)) { if (!A.override || A.override.name !== 'belly') A.setOverride('belly', 0); this.bellyHold = 1.6; }
-    else if (A.override && A.override.name === 'belly') { this.bellyHold -= dt; if (this.bellyHold <= 0) A.setOverride(null); }
+    if (over && !still) A.setOverride(null);
+    else if (this.bellyT > (over ? 0 : ASK) && this.roll && still && (over || this.warm >= WARM && ['stand', 'sit', 'lie'].includes(A.eff))) { if (!over) A.setOverride('belly', 0); this.bellyHold = 1.6; }
+    else if (over && !A.via) { this.bellyHold -= dt; if (this.bellyHold <= 0) A.setOverride(null); }
+    this.backW += ((A.eff === 'belly' ? 1 : 0) - this.backW) * (1 - Math.exp(-dt * 5));
     if (this.w < 0.002) return 0;
     const T = ctx.T, h = ctx.L.withers, rw = this.rw, w = this.w;
     // smoothed hand side (-1..1) so stroking across the middle doesn't flip the lean from one frame to the next
@@ -81,15 +85,16 @@ export class Petting {
       P.px += clamp(this.vel[2], -0.5, 0.5) * 0.01 * b; P.bend += side * 0.18 * b;
       P.headY += side * 0.18 * b; P.neckY += side * 0.12 * b; P.tailUp += 0.35 * b; P.earUp -= 0.35 * b;
     }
-    if (rw.body > 0.001 || rw.chest > 0.001) {
-      const b = rw.body + rw.chest;
-      P.roll += side * 0.1 * rw.body; P.px += side * 0.02 * h * rw.body; P.bend += side * 0.12 * rw.body;
-      P.headY += side * 0.3 * rw.body;
+    const flank = rw.body + rw.belly * (1 - this.backW); // (a tummy rub on its feet is a flank rub)
+    if (flank > 0.001 || rw.chest > 0.001) {
+      const b = flank + rw.chest;
+      P.roll += side * 0.1 * flank; P.px += side * 0.02 * h * flank; P.bend += side * 0.12 * flank;
+      P.headY += side * 0.3 * flank;
       P.headP += 0.22 * rw.chest; P.neckP += 0.15 * rw.chest; P.pz += 0.02 * h * rw.chest; P.pitch += 0.05 * rw.chest;
       P.earUp -= 0.3 * b;
     }
-    if (rw.belly > 0.001) {
-      const b = rw.belly;
+    if (rw.belly * this.backW > 0.001) {
+      const b = rw.belly * this.backW;
       // scratch-reflex kick of the hind leg nearest the hand
       const li = side > 0 ? 2 : 3;
       const kick = Math.max(0, Math.sin(T * TAU * 2.6)) * (0.6 + 0.4 * Math.sin(T * 1.3));

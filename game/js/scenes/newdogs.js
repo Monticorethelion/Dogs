@@ -84,12 +84,12 @@ export const newdogs = {
 
   onDown(p) {
     const s = this.s, hits = gfx.pick(p, s.dogs.flatMap(d => d.hitMeshes));
-    if (hits.length) { const d = s.dogs.find(x => x.hitMeshes.includes(hits[0].object)); s.finger = d; d.pet({ point: hits[0].point, region: d.regionAt(hits[0]) }); return; }
+    if (hits.length) { const d = s.dogs.find(x => x.hitMeshes.includes(hits[0].object)); s.finger = d; d.pet({ point: hits[0].point, region: d.regionAt(hits[0]), roll: true }); return; }
     s.rig.gesture.down(p);
   },
   onMove(p) {
     const s = this.s; if (!s.finger) return s.rig.gesture.move(p);
-    const hits = gfx.pick(p, s.finger.hitMeshes); if (hits.length) s.finger.pet({ point: hits[0].point, region: s.finger.regionAt(hits[0]) });
+    const hits = gfx.pick(p, s.finger.hitMeshes); if (hits.length) s.finger.pet({ point: hits[0].point, region: s.finger.regionAt(hits[0]), roll: true });
   },
   onUp(p) { const s = this.s; if (s.finger) { s.finger.pet(null); s.finger = null; } else s.rig.gesture.up(p); },
   onCancel(p) { if (this.s.finger) this.onUp(p); else this.s.rig.gesture.cancel(); }, // the phone took the touch away: no finger is left on the screen

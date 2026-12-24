@@ -31,7 +31,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
 | Screen | Look | What you do |
 |---|---|---|
 | Title and intro | 3D | Title hillside with your own dogs on Continue (code in `game/js/title3d/`: hill, toy logo; `game/js/intro3d/`: Mari's reception and three kennels; checks in `tools/introcheck.mjs`). The intro at Hazelbrook Rescue picks your first foster. |
-| Home | 3D | A cosy room, 4.6 by 4.3 m, with floor space for three big dogs. Dogs walk around furniture, walls and each other; toys bounce off furniture. Pet (by body region), feed, water, treats, brush, bathe, play with toys (fetch, tug, squeaky), naps, poop clean-up. Neglected dogs hide and must be coaxed. Baths go scrub and rinse in the tub (the water lands where your finger touches the dog), then the dog hops out to shake and be towelled on the floor. Drag on the floor or walls to orbit the camera, pinch to zoom. |
+| Home | 3D | A cosy room, 4.6 by 4.3 m, with floor space for three big dogs. Dogs walk around furniture, walls and each other; toys bounce off furniture. Pet (by body region; upright first, then a dog that has had a good while of it may lie down and slowly roll over for a belly rub; a dog on its way to its bowl, bed or a toy stands still for its pets and then goes on), feed, water, treats, brush, bathe, play with toys (fetch, tug, squeaky), naps, poop clean-up. Neglected dogs hide and must be coaxed. Baths go scrub and rinse in the tub (the water lands where your finger touches the dog), then the dog hops out to shake and be towelled on the floor. Drag on the floor or walls to orbit the camera, pinch to zoom. |
 | Walks | 3D | Draw a loop on the map of Bramblewick. You and the dog then walk it automatically on a physical leash, with a steady camera. A drag or tap starts free roam. Moments happen along the way (poop, puddles, finds, friends, the café, the park, forks), and a choice left alone moves on after about 9 seconds. Every junction has a zebra crossing, and the game walks you back if you end up off the route. The camera zooms out at junctions when you're off the path. |
 | Trick School | 3D yard | 13 tricks. Teach in three steps (coax the pose with a treat, draw the sign, reward), then practise. Learnt signs also work outside the school. |
 | Contests | 3D | Disc Dash, Manners Showcase (obedience) and Clover Dash (agility), each with 5 classes, then a results podium. The page says in words how many entries each dog has left, its class and its podiums. In Manners the mat shows a dog's own sign where it has one. |
@@ -77,7 +77,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   squeezed into a sharp wedge), and `flankL/R` push the flank out in front of the thigh when the dog lies down, which fills the dip between hip and
   knee. Their skin weights are baked (`knees` and `flanks` in `skin.py`). `tuckIn` (`sculpt.js`) draws in the haunches of wide breeds
   (dachshund, corgi, pug) when they lie. In the poses (`anim.js`), a positive `pt` bends a paw the natural way (wrist limp, pads back); a negative one
-  folds it up onto the leg. A sharp wrist bend is shared between two joints (`carp` and `paw`), or the leg looks pinched. Asleep, the head turns a little aside and its chin
+  folds it up onto the leg. On its back a leg is set by the way each of its bones points (`setLimb`), not by where the paw goes, and the neck tucks until the back rests on the floor. A sharp wrist bend is shared between two joints (`carp` and `paw`), or the leg looks pinched. Asleep, the head turns a little aside and its chin
   is brought to rest on top of that front paw, nose included (`_ground` in `dog3d.js`; `overForeleg` says how high the leg is). That keeps the head up enough for
   the back to run into the neck without a hump. The dachshund's legs are too short, so its chin lies beside the paw. Long ears lie on the floor or over a front leg, and elbows that would go through it slide outward
   (`solveLeg`). A lying dog's back stays level: the hips rest high on the folded hind legs, thighs upright against the flank, and only the
@@ -117,6 +117,8 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   measures another checkout for comparison.
 - `posecheck.mjs`: puts every breed at four ages into every pose and measures parts that get lost: sunk into the floor, hidden in
   the body, or pinched thin at a joint, front legs that go through the head asleep, and hindquarters too wide for the chest. It lists the worst ones; run it after changing a pose or a shape. `--of 1/4` splits the breeds.
+- `petcheck.mjs`: petting at home: a touch never flips a dog, belly rubs are earned and the roll is slow, and a dog on its way
+  somewhere stops upright and then goes on. `--root` measures another checkout for comparison.
 - `fostercheck.mjs`: plays the arrival, every family's farewell and the adoption by their real buttons, and opens every
   Foster centre card and letter. `--part`, `--of` and `--demo` split it so parts can run side by side.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.

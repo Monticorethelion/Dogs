@@ -40,7 +40,7 @@ function base(setKind, dog, now, { home = 'house', warm = false, fov = 32, acces
     put(x, z, face = 0) { d3.root.position.set(x, 0, z); s.heading = face; d3.root.rotation.y = face; },
     act(a) { if (d3.action !== a) d3.setAction(a); },
     hit(p) { d3.root.updateMatrixWorld(true); const h = gfx.pick(p, d3.hitMeshes); return h.length ? d3.regionAt(h[0]) : null; },
-    stroke(p) { const h = p ? gfx.pick(p, d3.hitMeshes) : []; d3.pet(h.length ? { point: h[0].point, region: d3.regionAt(h[0]) } : null); },
+    stroke(p) { const h = p ? gfx.pick(p, d3.hitMeshes) : []; d3.pet(h.length ? { point: h[0].point, region: d3.regionAt(h[0]), roll: true } : null); },
     screen(v) { _w.copy(v).project(camera); return { x: (_w.x + 1) / 2 * W, y: (1 - _w.y) / 2 * H }; },
     at(name) { return s.screen(name === 'base' ? _v.copy(d3.root.position) : d3.anchor(name, _v)); },
     // screen span of the dog's flanks (your hands go there)

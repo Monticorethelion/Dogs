@@ -5,6 +5,10 @@
 export const ONE_SHOTS = { roll: 1.7, spin: 1.5, jump: 1.15, shakeoff: 1.6, scratch: 2.4 };
 export const DURATION = { eat: 3, drink: 3, shake: 2.2, dig: 2.6, sniff: 2.6, paw: 2.2, bow: 2, beg: 2.6, stand: 0.6, sit: 0.8, lie: 1,
   sleep: 1, belly: 1.2, playdead: 1.4 };
+// Getting onto its back is never a flip, whoever asks for 'belly': it lies down, rolls over slowly, then settles.
+// lie: s lying first; rate: speed of the 'roll' pose; from, at: that pose's time (s) when it starts to tip over, and when
+// the dog is as far over as in 'belly' (so the roll takes 2 s)
+const OVER = { lie: 0.9, rate: 0.32, from: 0.1, at: 0.74 };
 const MOVERS = { stand: 1, sniff: 1 };
 const SPIN_PIV = 0.5, SPIN_EX = 0.8; // spin pivot: how far it moves back / sideways with the curl (measured, see spin)
 
@@ -20,11 +24,11 @@ export const CH = ['px', 'py', 'pz', 'pitch', 'yaw', 'roll', 'arch', 'bend', 'tw
   'jaw', 'tongue', 'droop', 'lap', 'sniff', 'scapL', 'scapR', 'eyeY', 'eyeP', 'lidUL', 'lidUR', 'lidDL', 'lidDR', 'browL', 'browR', 'browIn',
   'earUp', 'earL', 'earR', 'earFold', 'tailUp', 'tailCurl', 'tailSide', 'wag', 'wagHz', 'quiet', 'breathK', 'lipUp', 'lipW'];
 const ANGLES = { yaw: 1, roll: 1 };
-const LCH = ['x', 'y', 'z', 'flat', 'pt', 'hk', 'elb', 'str']; // (elb: elbows drop to the floor instead of pointing back; str: the wrist stays in line with the forearm)
+const LCH = ['x', 'y', 'z', 'flat', 'pt', 'hk', 'elb', 'str', 'kx', 'ky']; // (elb: elbows drop to the floor instead of pointing back; str: the wrist stays in line with the forearm)
 
 export function newPose() {
   const P = {}; for (const k of CH) P[k] = 0;
-  P.legs = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, flat: 1, pt: 0, hk: 0, elb: 0, str: 0 }));
+  P.legs = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, flat: 1, pt: 0, hk: 0, elb: 0, str: 0, kx: 0, ky: 0 }));
   return P;
 }
 export function copyPose(a, b) { for (const k of CH) b[k] = a[k]; for (let i = 0; i < 4; i++) for (const k of LCH) b.legs[i][k] = a.legs[i][k]; return b; }
@@ -51,7 +55,7 @@ function neutral(c, P) {
   P.earFold = c.foldBase;
   P.breath = 0.5 + 0.5 * Math.sin(c.T * TAU * 0.33);
   P.wag = 0.3; P.wagHz = 2.2; P.breathK = 1;
-  for (let i = 0; i < 4; i++) { const r = restLeg(c, i), l = P.legs[i]; l.x = r[0]; l.y = r[1]; l.z = r[2]; l.flat = 1; l.pt = 0; l.hk = 0; l.elb = 0; l.str = 0; }
+  for (let i = 0; i < 4; i++) { const r = restLeg(c, i), l = P.legs[i]; l.x = r[0]; l.y = r[1]; l.z = r[2]; l.flat = 1; l.pt = 0; l.hk = 0; l.elb = 0; l.str = 0; l.kx = 0; l.ky = 0; }
 }
 // rotate a rest-space point by the pose's pelvis transform (approximation that ignores spine bends)
 function bodyPt(c, P, p, out = [0, 0, 0]) {
@@ -84,6 +88,21 @@ function setLegBody(c, P, i, off, o = {}) {
   const p = bodyPt(c, P, [r[0] + off[0], r[1] + off[1], r[2] + off[2]]);
   l.x = p[0]; l.y = p[1]; l.z = p[2];
   l.flat = o.flat ?? 0; l.pt = o.pt ?? 0; l.hk = o.hk ?? l.hk;
+}
+// a leg carried in the air (a dog on its back), given by the way each of its bones points, seen from the body:
+// [outward, toward the back, toward the head]. Upper bone, lower bone, and for a hind leg the foot below the hock.
+// pt folds the paw over, str keeps that fold at the wrist; w blends it in from the leg's pose so far.
+function setLimb(c, P, i, up, low, foot, pt, str = 0, w = 1) {
+  const sd = i % 2 ? -1 : 1, F = i < 2 ? c.L.front[i] : c.L.hind[i - 2], l = P.legs[i], J = i < 2 ? [F.S, F.E, F.W] : [F.H, F.K, F.Hk, F.A];
+  const n = v => { const q = Math.hypot(...v); return v.map(x => x / q); }, len = k => Math.hypot(...J[k].map((v, e) => v - J[k + 1][e]));
+  const at = [...J[0]], ds = [n(up), n(low), foot && n(foot)], go = (d, q) => { at[0] += sd * d[0] * q; at[1] += d[1] * q; at[2] += d[2] * q; };
+  go(ds[0], len(0)); const K = [...at]; go(ds[1], len(1));
+  // (the middle joint lies off the line from the first to the last: that side is where it must bend to)
+  const v = at.map((x, e) => x - J[0][e]), k = K.map((x, e) => x - J[0][e]), t = (k[0] * v[0] + k[1] * v[1] + k[2] * v[2]) / (v[0] ** 2 + v[1] ** 2 + v[2] ** 2), b = k.map((x, e) => x - v[e] * t);
+  const bz = Math.max(0.15 * Math.hypot(...b), (i < 2 ? -1 : 1) * b[2]), to = { flat: 0, pt, str, elb: 0, kx: clamp(sd * b[0] / bz, -4, 4), ky: clamp(b[1] / bz + 0.25, -4, 4) };
+  if (foot) { go(ds[2], len(2)); const r = J[2].map((x, e) => x - J[3][e]); to.hk = Math.atan2(r[2], r[1]) - Math.atan2(-ds[2][2], -ds[2][1]); }
+  [to.x, to.y, to.z] = bodyPt(c, P, at);
+  for (const k in to) l[k] = lerp(l[k], to[k], w);
 }
 // pitch (nose up) that brings rest point q to height yq after the pelvis drops to height yp
 function pitchFor(c, q, yp, yq) {
@@ -268,15 +287,16 @@ const POSES = {
   belly(c, P) {
     // relaxed belly-up: slightly to one side, spine in a soft C, elbows and wrists bent with curled paws,
     // frog-legged hind legs, head turned to look at the person; paws twitch and kick, chest heaves
-    const L = c.L, pr = c.rest.pelvis, T = c.T, h = c.h, lgF = c.lgF;
+    const L = c.L, pr = c.rest.pelvis, T = c.T;
     P.roll = Math.PI * 0.84 + 0.04 * Math.sin(T * 0.7); P.py = L.rRy * (L.sculpt ? 0.72 : 0.9) - pr[1]; P.pitch = 0.05; P.bend = L.sculpt ? 0.2 : 0.3; P.arch = L.sculpt ? 0.06 : -0.12;
+    // elbows folded so the front paws flop over the chest, knees fallen open, hind feet trailing toward the tail; one leg of each pair hangs looser than the other
     for (const i of [0, 1]) {
-      const tw = kick(T, i);
-      setLegBody(c, P, i, fromShoulder(c, i, 0.12, -0.42 - 0.12 * tw, 0.25 + 0.1 * tw), { flat: 0, pt: 0.8 - 0.3 * tw });
+      const tw = kick(T, i), o = i ? 0.12 : -0.08;
+      setLimb(c, P, i, [0.38, -0.15, -0.9 - o], [-0.4, -0.9 + o, 0.18 + o - 0.2 * tw], null, 2.4 + o - 0.6 * tw);
     }
     for (const i of [2, 3]) {
-      const s = i === 2 ? 1 : -1, tw = kick(T, i);
-      setLegBody(c, P, i, [s * (0.28 + 0.03 * tw) * h, lgF * (0.4 - 0.14 * tw), lgF * (0.2 + 0.12 * tw)], { flat: 0, pt: 0.1, hk: 0.75 - 0.3 * tw });
+      const tw = kick(T, i), o = i === 2 ? 0.25 : -0.1;
+      setLimb(c, P, i, [0.65, -0.45 + o, 0.8 - 1.2 * o - 0.25 * tw], [0.2, -0.5 + o, -0.85], [0.05, -0.8 + o + 0.2 * tw, -0.55], 0.4 - 0.2 * tw);
     }
     // head rolls toward the side the belly faces, so face and belly are seen together (upside-down grin)
     // (a sculpted dog lays its neck out along the floor, however high it carries its head when it stands)
@@ -290,11 +310,11 @@ const POSES = {
     // "bang!": flopped over onto its side and most of the way onto its back, legs stuck up stiffly in the air, head
     // lolled back, tongue out, eyes shut (one peeks now and then)
     // (side 'R' flops the other way: mirrored, so a scene can keep the belly toward its camera)
-    const L = c.L, pr = c.rest.pelvis, h = c.h, lgF = c.lgF, m = c.st.side ? -1 : 1;
+    const L = c.L, pr = c.rest.pelvis, m = c.st.side ? -1 : 1;
     P.roll = m * Math.PI * 0.74; P.py = lerp(L.rRx, L.rRy, 0.45) * 0.95 - pr[1]; P.pitch = 0.02; P.bend = -0.08 * m;
     const tw = (i) => 0.04 * Math.sin(c.T * 1.1 + i * 1.7); // the faintest limp sway
-    for (const i of [0, 1]) setLegBody(c, P, i, [(i ? -1 : 1) * 0.04 * h, lgF * (0.06 + tw(i)), lgF * (0.16 + 0.06 * i)], { flat: 0, pt: 0.6, hk: 0 });
-    for (const i of [2, 3]) setLegBody(c, P, i, [(i === 2 ? 1 : -1) * 0.05 * h, lgF * (0.05 + tw(i)), -lgF * (0.04 + 0.06 * (i - 2))], { flat: 0, pt: 0.6, hk: 0.35 });
+    for (const i of [0, 1]) setLimb(c, P, i, [0.2, -0.4, -0.8 + 0.3 * i], [-0.25, -0.9, 0.25 + 0.2 * i + tw(i)], null, 2.4);
+    for (const i of [2, 3]) setLimb(c, P, i, [0.25, -0.6, 0.75 - 0.2 * (i - 2)], [0.05, -0.7, -0.65 + tw(i)], [0, -0.9, -0.4 + tw(i)], 0.6);
     P.neckP = 0.12; P.neckY = -0.3 * m; P.headY = -0.25 * m; P.headR = 0.45 * m; P.headP = 0.18;
     if (L.sculpt) { P.neckP = backNeck(c); P.headP = -0.45 - P.neckP; P.arch = 0.06; } // (neck and head laid back along the floor, as in the belly-up pose)
     P.lidUL = P.lidUR = 1; P.tongue = 0.9; P.droop = 1; P.jaw = 0.35; P.quiet = 1;
@@ -320,8 +340,10 @@ const POSES = {
     const ySide = L.rRx * 1.0 - pr[1], yBack = L.rRy * 0.95 - pr[1];
     P.py = cs >= 0 ? lerp(yLie, lerp(yLie, ySide, fl), side) : lerp(yBack, ySide, side);
     const tuck = fl;
-    for (const i of [0, 1]) { const l = P.legs[i]; const o = fromShoulder(c, i, -0.06, -0.6, 0.2), w = restLeg(c, i), b = bodyPt(c, P, [w[0] + o[0], w[1] + o[1], w[2] + o[2]]); l.x = lerp(l.x, b[0], tuck); l.y = lerp(l.y, b[1], tuck); l.z = lerp(l.z, b[2], tuck); l.flat *= 1 - tuck; l.pt = lerp(l.pt, 1.3, tuck); }
-    for (const i of [2, 3]) { const l = P.legs[i]; const b = bodyPt(c, P, [restLeg(c, i)[0], restLeg(c, i)[1] + c.lgF * 0.55, restLeg(c, i)[2] + c.lgF * 0.2]); l.x = lerp(l.x, b[0], tuck); l.y = lerp(l.y, b[1], tuck); l.z = lerp(l.z, b[2], tuck); l.flat *= 1 - tuck; l.hk = lerp(l.hk, 0.9, tuck); l.pt = lerp(l.pt, 0.6, tuck); }
+    // on its back the legs hang as in the belly-up pose; on the way there and back they are folded, clear of the floor
+    const hang = tuck * sm((0.3 - cs) / 0.7);
+    for (const i of [0, 1]) { const o = fromShoulder(c, i, -0.06, -0.6, 0.2); setLegBodyBlend(c, P, i, o, tuck, { pt: 1.3 }); setLimb(c, P, i, [0.25, -0.45, -0.65 - 0.15 * i], [-0.1, -0.85 + 0.2 * i, 0.4 + 0.2 * i], null, 2.4, 0, hang); }
+    for (const i of [2, 3]) { setLegBodyBlend(c, P, i, [0, c.lgF * 0.55, c.lgF * 0.2], tuck, { pt: 0.6, hk: 0.9 }); setLimb(c, P, i, [0.35, -0.4 - 0.15 * (i - 2), 0.85 - 0.2 * (i - 2)], [0.1, -0.5, -0.85], [0, -0.85, -0.45], 0.5, 0, hang); }
     if (L.sculpt) for (const l of P.legs) l.y = Math.max(l.y, 0.09 * c.h * tuck); // (the lower legs are carried over the floor, not through it)
     // head low and level with the body; on its back it turns its head to the side and grins (like the belly-up pose)
     P.neckP = lerp(P.neckP, -0.12, fl); P.headP = lerp(P.headP, -0.12, fl);
@@ -544,7 +566,7 @@ function armTo(c, P, i, dir, reach, k, pt, bob = 0) {
 function setLegBodyBlend(c, P, i, off, k, o) {
   const l = P.legs[i], r = restLeg(c, i);
   const p = bodyPt(c, P, [r[0] + off[0], r[1] + off[1], r[2] + off[2]]);
-  l.x = lerp(l.x, p[0], k); l.y = lerp(l.y, p[1], k); l.z = lerp(l.z, p[2], k); l.flat = lerp(l.flat, 0, k); l.pt = lerp(l.pt, o.pt || 0, k);
+  l.x = lerp(l.x, p[0], k); l.y = lerp(l.y, p[1], k); l.z = lerp(l.z, p[2], k); l.flat = lerp(l.flat, 0, k); l.pt = lerp(l.pt, o.pt || 0, k); if (o.hk != null) l.hk = lerp(l.hk, o.hk, k);
 }
 
 // --------- animator: actions + blending + idle ---------
@@ -558,6 +580,7 @@ export class Animator {
     this.action = 'stand'; this.base = 'stand'; this.eff = 'stand';
     this.t = 0; this.T = Math.random() * 10; this.blendK = 1; this.blendDur = 0.5;
     this.speed = 1; this.loop = true; this.hold = false; this.done = true;
+    this.via = null; // 'lie' | 'roll' while on the way to 'belly' (see OVER)
     this.override = null; // { name, t, dur } internal (idle sit, petting belly...)
     this.idle = { next: 2 + Math.random() * 3, kind: null, t: 0, dur: 0, look: null };
     this.ctx = { L, D, rest, st: this.st, h: L.withers, lg: L.front[0].S[1], lgF: L.front[0].S[1] - L.front[0].W[1], sp: 0, turn: 0, T: 0, t: 0,
@@ -581,33 +604,45 @@ export class Animator {
     this._go(name);
   }
   _go(name, dur) {
+    const via = this.via;
+    if (name === 'belly') {
+      if (via) return;
+      if (!this.first && this.eff !== 'belly' && this.eff !== 'playdead') { this._over(this.eff === 'lie' && this.t > 0.5 ? 'roll' : 'lie'); return; }
+    }
+    this.via = null;
     if (this.eff === name && !(name in ONE_SHOTS)) return;
+    this._play(name, dur);
+  }
+  _over(step) { this.via = step; if (step !== this.eff) this._play(step, 0.6); if (step === 'roll') { this.st.side = 0; this.t = OVER.from; } }
+  _play(name, dur) {
     copyPose(this.clean, this.snap); copyPose(this.vel, this.drift); this.driftK = 1; // the old pose keeps its momentum for a moment
     this.eff = name; this.t = 0; this.blendK = 0;
-    this.blendDur = dur ?? (name === 'roll' ? 0.45 : name in ONE_SHOTS ? 0.3 : name === 'belly' || this.prevEff === 'belly' || name === 'playdead' ? 0.75 : 0.5);
+    this.blendDur = dur ?? (name === 'roll' ? 0.45 : name in ONE_SHOTS ? 0.3 : this.prevEff === 'belly' ? 1.1 : name === 'belly' || name === 'playdead' ? 0.75 : 0.5);
     this.prevEff = name;
   }
   setOverride(name, dur) { // internal behaviour (idle sit, belly while petted); null to clear
     if (name) { if (!this.override || this.override.name !== name) { this.override = { name, t: 0, dur }; this._go(name, 0.6); } else this.override.dur = dur; }
-    else if (this.override) { this.override = null; this._go(this.done && this.action in ONE_SHOTS ? this.base : this.action, 0.6); }
+    else if (this.override) { this.override = null; this._go(this.done && this.action in ONE_SHOTS ? this.base : this.action, this.eff === 'belly' ? undefined : 0.6); }
   }
 
   update(dt, sp, turn) {
     const c = this.ctx;
-    this.T += dt; this.t += dt * this.speed;
+    this.T += dt; this.t += dt * (this.via === 'roll' ? OVER.rate : this.via ? 1 : this.speed);
+    if (this.via === 'lie' && this.t >= OVER.lie) this._over('roll');
+    else if (this.via === 'roll' && this.t >= OVER.at) { this.via = null; this._play('belly'); }
     c.T = this.T; c.t = this.t; c.sp = sp; c.turn = this.turnS += (turn - this.turnS) * (1 - Math.exp(-dt / 0.12)); // the spine follows a turn, it does not snap into it
     // one-shot completion
-    const cur = this.override ? this.override.name : this.eff;
-    if (!this.override && cur in ONE_SHOTS && this.t >= ONE_SHOTS[cur]) {
+    const cur = this.eff;
+    if (!this.override && !this.via && cur in ONE_SHOTS && this.t >= ONE_SHOTS[cur]) {
       this.done = true;
       if (!this.hold) this._go(this.base === cur ? 'stand' : this.base, 0.45);
       else this.t = ONE_SHOTS[cur] - 1e-3;
-    } else if (!this.override && !this.loop && !this.done && !(cur in ONE_SHOTS) && this.t >= (DURATION[cur] || 1)) { // (one-shots run their full length above)
+    } else if (!this.override && !this.via && !this.loop && !this.done && !(cur in ONE_SHOTS) && this.t >= (DURATION[cur] || 1)) { // (one-shots run their full length above)
       this.done = true; this._go(this.base === cur ? 'stand' : this.base, 0.5);
     } else if (this.loop && !(cur in ONE_SHOTS) && this.t > (DURATION[cur] || 0.6) * 0.5) this.done = true;
     if (this.override) { this.override.t += dt; if (this.override.dur && this.override.t > this.override.dur) this.setOverride(null); }
     // live pose
-    const name = this.override ? this.override.name : this.eff;
+    const name = this.eff;
     c.t = this.t;
     const P = this.live;
     neutral(c, P);

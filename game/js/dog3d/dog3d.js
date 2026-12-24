@@ -19,6 +19,9 @@
 //   d3.setWag(0..1) d3.setPanting(0..1) d3.setDirty(0..1)
 //   d3.pet(hit | null)             hit = { point: worldVec3, region } while a finger strokes the dog; null when it lifts.
 //                                  The dog leans into the hand, closes its eyes, ears soften, tail goes, leg kicks on belly rubs.
+//                                  It stays on its feet. hit.roll = true: after a while of petting, a dog that isn't going
+//                                  anywhere may roll over for its belly by itself (the home room decides that on its own).
+//   d3.tipped, d3.onBack          on its side or back right now (it can't walk like that); settled belly up
 //   d3.bark() d3.yawn() d3.sneeze() small overlay reactions (no sound: the scene plays audio)
 // Picking:
 //   d3.hitMeshes                   array to pass to gfx.pick(p, d3.hitMeshes)
@@ -520,6 +523,8 @@ export function createDog3D(dog, opts = {}) {
     get actionDone() { return animator.done; },
     get expression() { return face.expr; },
     get petting() { return pet.w; },
+    get tipped() { return Math.cos(animator.clean.roll) < 0.75; },
+    get onBack() { return animator.eff === 'belly' && animator.blendK >= 1; },
 
     update(dt, now) {
       dt = Math.min(0.1, Math.max(0, dt || 0));
@@ -578,7 +583,7 @@ export function createDog3D(dog, opts = {}) {
         G[0].set(P.eyeY, P.eyeP); G[1].set(P.eyeY, P.eyeP);
       }
       // while petted upright, never tip the head back so far that the face turns away from the person
-      if (pw > 0.01 && !FLOOR_POSES[animator.override ? animator.override.name : animator.eff]) {
+      if (pw > 0.01 && !FLOOR_POSES[animator.eff]) {
         const up = P.pitch + P.neckP + P.headP, cap = sculpt ? 0.2 : 0.45; // world-ish nose-up angle (a sitting body is pitched up too)
         if (up > cap) { const ex = (up - cap) * pw; P.headP -= ex * 0.7; P.neckP -= ex * 0.3; }
       }
@@ -643,7 +648,7 @@ export function createDog3D(dog, opts = {}) {
       return k;
     },
     _tailCarriage(dt, P) {
-      const A = animator, name = A.override ? A.override.name : A.eff, D = inst.D;
+      const A = animator, name = A.eff, D = inst.D;
       const w = st.tailW || (st.tailW = { sit: 0, lie: 0, belly: 0 });
       const k = 1 - Math.exp(-dt / 0.22);
       w.sit += ((TAIL_SIT[name] ? 1 : 0) - w.sit) * k;
@@ -711,10 +716,12 @@ export function createDog3D(dog, opts = {}) {
     // Ground contact: CPU-skin a sparse set of torso/head vertices; nothing may sink below the floor, and in floor
     // poses (lying, on the back, rolling) the body is pitched and lowered so rump and chest both rest on the floor.
     _ground(P, rig, dt) {
-      const A = animator, F = inst.floor, name = A.override ? A.override.name : A.eff;
+      const A = animator, F = inst.floor, name = A.eff;
       // eased in and out on its own clock, so going from one floor pose to another, or getting up, never drops the hold at once
       const fT = FLOOR_POSES[name] || 0; st.floorW = clamp((st.floorW ?? fT) + clamp(fT - (st.floorW ?? fT), -dt / 0.5, dt / 0.5), 0, 1);
       const fw = sm(st.floorW);
+      // on its back the neck tucks just far enough for the head to clear the floor, or a puppy's big skull would prop its body up in the air
+      if (st.nape > 1e-3) { P.neckP -= st.nape; P.headP += 0.5 * st.nape; rig.apply(P, sec); }
       let m = floorMeasure(F, rig);
       // both corrections run through soft springs: which point of the coat happens to touch first can change from one
       // frame to the next, and following that at once made the whole body jump
@@ -734,7 +741,7 @@ export function createDog3D(dog, opts = {}) {
       }
       // lift out of the floor; in floor poses also settle down onto it (but never push the head through)
       const torso = Math.min(m.front, m.rear);
-      const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly' || name === 'lie') ? (name === 'belly' ? 0.015 : name === 'lie' ? 0.035 : 0.06) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
+      const sink = rig.L.sculpt && (name === 'sleep' || name === 'belly' || name === 'playdead' || name === 'lie') ? (name === 'belly' || name === 'playdead' ? 0.015 : name === 'lie' ? 0.035 : 0.06) * rig.L.withers * fw : 0; // (a sleeping body is soft: it presses into the floor a little and rests on its side, not on one point)
       const dy = ease('y', (fw > 0.01 ? Math.max(-m.all, -torso * fw) : Math.max(0, -m.all)) - sink, -m.all > G.y ? 34 : 16); // up out of the floor quickly, down onto it softly
       if (Math.abs(dy) >= 1e-5) {
         P.py += dy;
@@ -742,6 +749,10 @@ export function createDog3D(dog, opts = {}) {
         rig.apply(P, sec);
       }
       if (!sculpt) return;
+      if (name === 'belly' || name === 'playdead') {
+        const L = rig.L, gap = Math.min(m.front, m.rear) - m.head - 0.004 * L.withers; // (how much lower than the body the head lies)
+        st.nape = clamp((st.nape || 0) + gap / (Math.hypot(L.N1[1] - L.N0[1], L.N1[2] - L.N0[2]) + 0.1 * L.withers) * Math.min(1, dt * 5), 0, 0.7);
+      } else st.nape = (st.nape || 0) * Math.exp(-dt * 6);
       // asleep, the chin comes to rest on the floor whatever the length of the neck: the neck is lowered (or raised) a little until it does
       const L = rig.L, on = name === 'sleep' ? fw : 0, chinTo = () => { if (Math.abs(st.chin) > 1e-3 || st.nod > 1e-3) { P.neckP += st.chin; P.headP -= st.chin + st.nod; rig.apply(P, sec); } };
       if (on > 0.5) {
@@ -887,7 +898,7 @@ export function createDog3D(dog, opts = {}) {
     pet(hit) {
       if (!hit || !hit.point) { pet.set(null); return; }
       _v.copy(hit.point); root.worldToLocal(_v);
-      pet.set(_v, hit.region || 'body');
+      pet.set(_v, hit.region || 'body', !!hit.roll);
     },
     bark() { face.play('bark'); },
     yawn() { face.play('yawn'); },
