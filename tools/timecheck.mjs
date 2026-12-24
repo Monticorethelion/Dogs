@@ -55,4 +55,9 @@ for (const days of [1, 3, 10, 60]) {
   at(-days * 24); const between = ageLabel(pup, t - days * 24 * HOUR); at(-days * 24 + 1); at(1);
   ok(ageLabel(pup, t + HOUR) === '3 months' && near(daysInCare(pup, t + HOUR), 1, 0.1) && !s.mail.length, `clock ${days} days back for an hour, then right again: the puppy is ${ageLabel(pup, t + HOUR)} old (${between} meanwhile), ${s.mail.length} letters`);
 }
+// Put back twice before it is right again: the days in between were lived through once already, so they cost nothing.
+for (const [one, two] of [[1, 2], [5, 10], [10, 20]]) {
+  const g = phone(); g.at(2400); g.fill(); g.d.hiding = false; g.d.lowH = 0; const trust = g.d.bond = 60, at = h => g.at(2400 + h); at(-one * 24).at(-one * 24 + 0.1); at(-two * 24).at(-two * 24 + 0.1); at(0.3);
+  ok(g.d.needs.hunger > 97 && !g.d.hiding && g.d.bond === trust, `clock ${one} days back, then ${two}, then right again: food ${g.d.needs.hunger.toFixed(0)}, trust ${g.d.bond}${g.d.hiding ? ', hiding' : ''}`);
+}
 console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0);
