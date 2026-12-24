@@ -1,7 +1,7 @@
 // Home room checks: runs the real home scene on a stepped clock (no waiting for frames) and reports how the room
 // works for one puppy and for three big dogs. Exits 1 if something is broken.
 // Usage: node tools/roomcheck.mjs [--root path/to/repo] [--mins 4] [--seed 7] [--shots /tmp/dir]
-//        [--part bowls|menu|life|care|corners|passing]
+//        [--part feed|bowls|menu|life|care|corners|passing]
 //   --root lets you measure another checkout (e.g. the old room) with the same checks; --shots saves key moments.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -246,7 +246,49 @@ async function menu(id) {
   }
   report(id, 'console errors', errors, !errors.length); await page.close();
 }
+// a treat or a meal leaves the larder only when a dog really gets it, whatever you do in between, and never pays twice
+async function feed(half) { // (two pages share the work)
+  const { page, errors } = await open([PACKS.big3[0], { name: 'Pip', breed: 'corgi', ageMonths: 20 }]);
+  await page.evaluate(() => { window.__game.gfx.renderer.render = () => {}; }); // (the buttons are enough here: the 3D picture is the slow part)
+  const setup = (item, stock) => page.evaluate(([item, stock]) => {
+    const g = window.__game, s = g.state; g.ui.closeDialog(); s.home.food = { item: null, amount: 0, happy: 0 }; s.home.water = 0; s.activeDogId = s.dogs[0].id; Object.assign(s.inventory, { treat: 0, feast_tin: 0, kibble: 0, brush: 1, shampoo: 1, [item]: stock });
+    s.dogs.forEach(d => Object.assign(d.needs, { hunger: 60, thirst: 95, energy: 90, clean: 40, fun: 60 })); g.go('home'); window.__step(1.5);
+    window.__do = id => { window.__frame(); window.__frame(); if (!g.debug.pressButton(id)) throw new Error('no button ' + id); };
+    window.__feed = id => { window.__do('act_feed'); window.__do('food_' + id); };
+    window.__got = id => ({ used: stock - s.inventory[id], got: Math.round(s.dogs.reduce((n, d) => n + d.needs.hunger - 60, 0) + s.home.food.amount) });
+  }, [item, stock]);
+  // [what, item, stock, seconds until you do the next thing, that thing, helpings the dogs must get (null: 0 or 1)]
+  const cases = [
+    ['treat, left alone', 'treat', 3, 0, '', 1], ['the last treat, left alone', 'treat', 1, 0, '', 1],
+    ...['act_call', 'act_water', 'act_brush', 'act_bath', 'act_cuddle', 'floor', 'nav_shop', 'dog_1'].map(b => [`treat, ${b} after 1 s`, 'treat', 3, 1, b, null]),
+    ...[2, 2.6, 4].map(s => [`treat, act_call after ${s} s`, 'treat', 3, s, 'act_call', s > 3 ? 1 : null]),
+    ...[1, 2.5, 6].map(s => [`two treats, ${s} s apart`, 'treat', 3, s, 'again', s > 5 ? 2 : null]), ['the last treat twice', 'treat', 1, 2.5, 'again', 1],
+    ['kibble, left alone', 'kibble', 3, 0, '', 1], ['roast tin, left alone', 'feast_tin', 1, 0, '', 1], ['kibble, Shop after 0.3 s', 'kibble', 3, 0.3, 'nav_shop', 0], ['roast tin, Shop after 0.5 s', 'feast_tin', 1, 0.5, 'nav_shop', 0],
+    ['roast tin, Shop after 1.2 s', 'feast_tin', 1, 1.2, 'nav_shop', 1], ['kibble, act_call after 0.3 s', 'kibble', 3, 0.3, 'act_call', 1], ['kibble, Android Back after 0.3 s', 'kibble', 3, 0.3, 'back', 1],
+  ];
+  const fill = { treat: 5, kibble: 35, feast_tin: 80 };
+  for (const [what, item, stock, secs, next, want] of cases.filter((c, i) => i % 2 === half)) {
+    await setup(item, stock);
+    const r = await page.evaluate(([item, secs, next]) => {
+      const g = window.__game, h = g.scene; window.__feed(item); window.__step(secs);
+      if (next === 'again') { window.__do('act_feed'); window.__frame(); window.__frame(); const b = g.ui.buttons.find(b => b.id === 'food_' + item); if (b) b.onTap(); else h.menu = null; } // (no row: that was the last one)
+      else if (next === 'back') window.doggameBack();
+      else if (next === 'floor') { window.__frame(); const [x, y] = [[100, 700], [440, 700], [270, 850], [80, 500], [460, 500]].find(([x, y]) => { const q = g.gfx.groundPoint({ x, y }); return !h.pickDog({ x, y }) && q && Math.abs(q.x) < 1.9 && Math.abs(q.z) < 1.8; }); g.debug.tap(x, y); }
+      else if (next) window.__do(next);
+      window.__step(20, () => !h.treat && !h.pour && !h.list.some(a => a.isDoing('treat'))); window.__step(0.5); return window.__got(item);
+    }, [item, secs, next]);
+    report('feed', what, r, Math.abs(r.got - r.used * fill[item]) <= 2 && (want == null ? r.used <= (next === 'again' ? 2 : 1) : r.used === want));
+  }
+  // the app is closed while your hand still holds the treat, or while the bag is over the bowl: after the restart nothing is missing
+  for (const [item, secs] of [['treat', 1], ['treat', 6], ['kibble', 0.3], ['kibble', 1.2]].filter((c, i) => i % 2 === half)) {
+    await setup(item, 3); await page.evaluate(([item, secs]) => { window.__feed(item); window.__step(secs); window.__game.save(); }, [item, secs]);
+    const saved = await page.evaluate(async item => { const { loadState } = await import('./js/state.js'), s = loadState(); return { used: 3 - s.inventory[item], got: Math.round(s.dogs.reduce((n, d) => n + d.needs.hunger - 60, 0) + s.home.food.amount) }; }, item);
+    report('feed', `${item}, app closed after ${secs} s`, saved, Math.abs(saved.got - saved.used * fill[item]) <= 2 && saved.used === (secs > 1 ? 1 : 0));
+  }
+  report('feed', 'console errors', errors, !errors.length); await page.close();
+}
 const parts = {
+  feed: () => [feed(0), feed(1)],
   menu: () => [menu('puppy')],
   bowls: () => [['mutt', 'lab', 'corgi'], ['shiba', 'dachshund', 'poodle'], ['husky', 'beagle'], ['pug', 'collie']].map(bowls),
   passing: () => [passing('big3')], life: () => Object.keys(PACKS).map(life), care: () => Object.keys(PACKS).map(care), corners: () => [corners('big3')],
