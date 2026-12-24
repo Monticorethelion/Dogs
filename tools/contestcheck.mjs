@@ -1,7 +1,7 @@
 // Manners Showcase checks on a stepped clock: enters by the real buttons and follows the guide drawn on the cue mat with a real
 // pointer. Whatever signs a dog has learnt, copying the guide must be read as the trick the judge called, at the first try.
 // Also: a full trophy shelf leaves its own title and count readable on every kind of phone.
-// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|signs]
+// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|stay|signs]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -109,6 +109,19 @@ if (want('fold')) { // folding or unfolding the phone moves the ground: the ring
     const end = await until(['caught', 'missed']), pts = await ev(() => __game.scene._S.event.state.scores[0]?.pts); plain ||= pts; ok(fly === 'flight' && end === 'caught' && Math.abs(pts - plain) < 0.5, `fold: ${name}: a throw within reach is ${end}, ${pts} points`);
   }
   await resize(...small); const r = await ev(() => { const r = __game.canvas.getBoundingClientRect(); return { x: r.left, y: r.top, k: r.width / 540 }; }); Object.assign(box, r);
+}
+if (want('stay')) { // only the finger that holds the Stay can end it
+  const cdp = await page.context().newCDPSession(page), A = { id: 0, p: [270, 950] }, B = { id: 1, p: [420, 1000] }, C = { id: 1, p: [420, 930] };
+  const touch = async (type, ...l) => { await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: l.map(({ id, p }) => { const [x, y] = at(p); return { x, y, id }; }) }); await go(0.05); }; await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  await newDog({ sit: 100, down: 100, shake: 100, spin: 100, jump: 100, beg: 100, bow: 100 }); await ev(() => { __game.state.dogs[0].bond = 100; });
+  for (const [name, held, play] of [['one finger', true, async s => { await go(s); await touch('touchEnd'); }],
+    ['a second finger comes, moves and goes', true, async s => { await touch('touchStart', A, B); await touch('touchMove', A, C); await touch('touchEnd', A); await go(s - 1); await touch('touchEnd'); }],
+    ['the holding finger goes, the second stays', false, async () => { await touch('touchStart', A, B); await touch('touchEnd', B); await touch('touchEnd'); }]]) {
+    await enter('obedience', { cls: 2 }); await ev(() => { const r = __game.scene._S.event.routine; r.unshift(r.splice(r.findIndex(k => k.kind === 'hold'), 1)[0]); }); await until(['input']); // (the Stay comes first)
+    await touch('touchStart', A); await go(1); await play(await ev(() => __game.scene._S.event.item().secs)); const m = await ev(() => { const s = __game.scene._S.event.state; return { line: s.judgeLine, pts: s.marks.at(-1)?.pts }; });
+    ok(held ? m.pts >= 5 : m.pts < 5 && /too soon/.test(m.line), `stay: ${name}: "${m.line}" ${m.pts}`);
+  }
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 }
 // The words on the shelf look the same whatever stands on it: rosettes of another colour, cups of another size.
 for (const [w, h] of want('shelf') ? [[360, 640], [412, 915], [884, 1104], [915, 412]] : []) for (const size of ['normal', 'large']) {
