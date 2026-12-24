@@ -2,7 +2,7 @@
 // (walk3d/run.js): you lead your dog around the real streets of the loop on a physical leash, with moments
 // (walk3d/events3d.js) along the way. Step 3: a summary card over the dog sitting at your front door.
 import { game } from '../game.js';
-import { ui, PAL, text, panel, roundRect, wrapText, measureWrap, icon, font, tpx } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, wrapText, measureWrap, icon, font, tpx, FONT } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { stageOf, activeDog, clamp } from '../state.js';
@@ -352,7 +352,9 @@ function drawDogChips(ctx) {
     ctx.save(); roundRect(ctx, x + 3, y + 3, cw - 6, h - 6, 18); ctx.clip();
     drawDog(ctx, d, { x: x + 44, y: y + h - 14, scale: 0.36, facing: 1, pose: rest ? 'sleep' : 'sit', t: S.t + i, expression: rest ? 'sleepy' : 'happy', tailWag: sel ? 1 : 0.4, now: game.now() });
     ctx.restore();
-    text(ctx, d.name, x + 82, y + 22, { size: 19, align: 'left', maxWidth: cw - 92, oneLine: true });
+    // a wide name is cut short before it gets too small to read (the card below has all of it)
+    let nm = d.name; ctx.font = `800 ${tpx(11) * 0.75}px ${FONT}`; while (nm.length > 3 && ctx.measureText(nm).width > cw - 92) nm = nm.slice(0, nm.endsWith('…') ? -2 : -1) + '…';
+    text(ctx, nm, x + 82, y + 22, { size: 19, align: 'left', maxWidth: cw - 92, oneLine: true });
     text(ctx, stageOf(d, game.now()).label, x + 82, y + 44, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: cw - 87, oneLine: true });
     if (rest) {
       ctx.fillStyle = PAL.lilac; roundRect(ctx, x + 84, y + 58, cw - 92, 24, 12); ctx.fill();
