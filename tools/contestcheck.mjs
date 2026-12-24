@@ -98,7 +98,7 @@ for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (con
       __go(0.05); c.fillText = draw; return box.map(b => c.getImageData(...b.map(v => Math.round(v * k()))).data);
     };
     const diff = (a, b) => a.map((d, i) => { let n = 0; for (let j = 0; j < d.length; j += 4) if (Math.abs(d[j] - b[i][j]) + Math.abs(d[j + 1] - b[i][j + 1]) + Math.abs(d[j + 2] - b[i][j + 2]) > 30) n++; return n; });
-    return { cup, rosettes: diff(show(2, 0), show(3, 0)), cups: diff(show(1, 0), show(1, 4)), box: box.map(b => b.map(Math.round)) };
+    return { rosettes: diff(show(2, 0), show(3, 0)), cups: diff(show(1, 0), show(1, 4)), box: box.map(b => b.map(Math.round)), cup };
   }, size);
   if (args.shots) await page.screenshot({ path: path.join(args.shots, `shelf_${w}x${h}_${size}.png`) });
   ok(r.box.length === 2 && ![...r.rosettes, ...r.cups].some(n => n), `shelf ${w}x${h} ${size}: nothing stands in front of its words (covered pixels: rosettes ${r.rosettes}, cups ${r.cups})`); if (h === 640) ok(r.cup, `shelf ${w}x${h} ${size}: the cards above it keep the name of their cup`);
