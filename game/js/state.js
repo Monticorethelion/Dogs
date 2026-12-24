@@ -106,7 +106,7 @@ const STEP_H = 0.25;
 // so nothing waits for it to catch up. A few minutes are just waited out, and so is a clock from before the game existed (that one is wrong now).
 const CLOCK_SLACK = 10 * 60e3, OLDEST_CLOCK = Date.UTC(2026, 0, 1);
 function putClockRight(state, now) {
-  const top = state.lastSim, by = top - now, tops = [...(state.clockTops || []).filter(t => t > top), top]; // (put back twice: every time reached so far counts)
+  const top = state.lastSim, by = top - now, tops = [...(state.clockTops || [state.clockTop || 0]).filter(t => t > top), top]; // (put back twice: every time reached so far counts; older saves know only the last one)
   const back = o => { for (const k in o) { if (o[k] > now && typeof o[k] === 'number') o[k] -= by; else if (o[k] && typeof o[k] === 'object') back(o[k]); } };
   // (a dog that was here before gets its real age back)
   for (const d of everyDog(state)) {
