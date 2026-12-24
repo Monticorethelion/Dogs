@@ -145,7 +145,7 @@ export const home = {
     return {
       get scene() { return self.scene3; }, get camera() { return self.rig.camera; },
       fx: self.fx, sfx: n => audio.play(n), now: () => game.now(), time: () => game.time,
-      actors: () => self.list, active: () => self.activeActor(), toast: (m, ic) => ui.toast(m, { icon: ic }), save: () => game.save(),
+      actors: () => self.list, active: () => self.activeActor(), toast: (m, ic) => ui.toast(m, { icon: ic }), save: () => game.save(), use: id => useItem(game.state, id),
       home: () => game.state.home, world: () => self.makeWorld(),
       camPos: () => self.rig.camera.position, camYaw: () => self.rig.state.yaw,
       focus: (f, s = 0.8) => { self.focusK = { kind: 'stage', actor: self.activeActor() }; self.rig.focus(f, s); },
@@ -944,11 +944,11 @@ export const home = {
       if (this.treat && !this.treat.done) return;
       if (this.activeActor() && this.activeActor().dog.hiding && !this.hidingReady(this.activeActor().dog)) { /* a treat is food: allowed */ }
       this.dismissNear(true);
-      useItem(st, itemId); this.treat = giveTreat(this.env(), itemId); game.save(); return;
+      this.treat = giveTreat(this.env(), itemId); return;
     }
     if (this.pour && !this.pour.done) return;
     this.dismissNear(true);
-    useItem(st, itemId); this.pour = createPour(this.env(), 'food', itemId); game.save();
+    this.pour = createPour(this.env(), 'food', itemId);
   },
   doWater() { if (this.pour && !this.pour.done) return; if (this.mode !== 'room') this.setMode('room'); this.dismissNear(true); this.pour = createPour(this.env(), 'water', 'water'); },
 

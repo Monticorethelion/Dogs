@@ -2,7 +2,7 @@
 // and bathing. Everything happens on the real 3D dog, up close: the camera flies in, the brush and sponge
 // follow your finger over the fur (picked on the dog's body), progress is coverage of the coat.
 // env (from scenes/home.js): { scene, camera, fx, sfx, toast, save, now(), time(), home(), world(), active(),
-//   focus({ target, dist, pitch, yaw }, s), camYaw(), rayPoint(p, dist), planePoint(p, y), bottom() }
+//   use(id) (one item out of the larder), focus({ target, dist, pitch, yaw }, s), camYaw(), rayPoint(p, dist), planePoint(p, y), bottom() }
 // Each factory returns a controller with update(dt), optional pdown/pmove/pup, draw2d(ctx) and dispose().
 import { THREE, gfx } from '../gfx/gfx.js';
 import { W } from '../config.js';
@@ -66,7 +66,7 @@ export function createPour(env, kind, itemId) {
         this.poured = true;
         const home = env.home();
         if (kind === 'water') home.water = 100;
-        else {
+        else if (env.use(itemId)) { // out of the larder only as it lands in the bowl: leaving the room before that costs nothing
           const it = ITEMS[itemId] || {};
           home.food = home.food || { item: null, amount: 0, happy: 0 };
           home.food.item = itemId; home.food.amount = Math.min(130, (home.food.amount || 0) + (it.fill || 30)); home.food.happy = (home.food.happy || 0) + (it.happy || 0);
@@ -110,6 +110,7 @@ export function giveTreat(env, itemId) {
     { type: 'pose', pose: 'sit', dur: 0.9, expression: 'excited', tailWag: 1, face: 'camera', lookAt: () => bone.visible ? bone.position : 'camera', tag: 'treat', onStart: x => { env.sfx('yip'); x.squashImpulse(0.2); } },
     { type: 'pose', pose: 'beg', dur: 1.1, expression: 'excited', tailWag: 1, face: 'camera', lookAt: () => bone.visible ? bone.position : 'camera', tag: 'treat', onStart: () => { env.sfx('yip'); fly.t = 0; } },
     { type: 'pose', pose: 'eat', dur: 2.2, expression: 'blissful', tailWag: 1, tag: 'treat', face: 'camera', onTick: x => { x.d3.chew && x.d3.chew(0.8); }, onEnd: x => { x.d3.chew && x.d3.chew(0); }, onStart: x => {
+      if (!env.use(itemId)) return; // used up only now that the dog has it: a treat that is called off stays in the larder
       env.sfx('eat'); const n = x.dog.needs;
       n.hunger = clamp(n.hunger + (it.fill || 5)); n.fun = clamp(n.fun + (it.happy || 3));
       x.dog.bond = clamp(x.dog.bond + 1 * (1 - x.dog.bond / 130));
