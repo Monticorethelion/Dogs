@@ -886,7 +886,7 @@ function draw(ctx) {
     ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H); ctx.restore();
   }
   drawNav(ctx, 'training');
-  if (S.cele) { drawCele(ctx, d); S.fx.draw(ctx, { overlay: true }); }
+  if (S.cele) { ui._frame.length = 0; if (S.mode !== 'teach') { ui._zones.length = 0; ui.zone('cele_ok', 0, 0, W, H, 'Continue', dismissCele); } drawCele(ctx, d); S.fx.draw(ctx, { overlay: true }); }
 }
 
 // "It clicked!" held beat: the camera pushes in gently on the dog (world only; UI stays put).
