@@ -122,6 +122,19 @@ if (want('stay')) { // only the finger that holds the Stay can end it
     await touch('touchStart', A); await go(1); await play(await ev(() => __game.scene._S.event.item().secs)); const m = await ev(() => { const s = __game.scene._S.event.state; return { line: s.judgeLine, pts: s.marks.at(-1)?.pts }; });
     ok(held ? m.pts >= 5 : m.pts < 5 && /too soon/.test(m.line), `stay: ${name}: "${m.line}" ${m.pts}`);
   }
+  // the same for a trick's sign: a palm that comes and goes while you draw changes nothing, and a cancelled palm neither
+  for (const [name, off] of [['one finger', ''], ['a second finger comes and goes', 'lift'], ['the phone takes a second finger away', 'cancel']]) {
+    await enter('obedience', { cls: 2 }); await ev(() => { const r = __game.scene._S.event.routine; r.unshift(r.splice(r.findIndex(k => k.kind === 'trick'), 1)[0]); }); await until(['input']);
+    const cue = await ev(() => { const l = __game.scene._S.event.cuePath(); return l.length > 2 ? l : [l[0], [(l[0][0] + l.at(-1)[0]) / 2, (l[0][1] + l.at(-1)[1]) / 2], l.at(-1)]; }), half = Math.floor(cue.length / 2);
+    await touch('touchStart', { id: 0, p: cue[0] });
+    for (let i = 1; i < cue.length; i++) {
+      if (i === half && off === 'lift') { await touch('touchStart', { id: 0, p: cue[i - 1] }, B); await touch('touchMove', { id: 0, p: cue[i - 1] }, C); await touch('touchEnd', C); }
+      if (i === half && off === 'cancel') await ev(() => { const e = __game.scene._S.event, p = { id: 99, x: 420, y: 930 }; e.onDown(p); e.onCancel(p); });
+      await touch('touchMove', { id: 0, p: cue[i] });
+    }
+    await touch('touchEnd', { id: 0, p: cue.at(-1) }); const m = await ev(() => { const s = __game.scene._S.event.state; return { line: s.judgeLine, m: s.marks[0] }; });
+    ok(m.m?.ok && m.m.pts >= 7, `sign: ${name}: "${m.line}" ${JSON.stringify(m.m)}`);
+  }
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 }
 if (want('skill')) { // the results name the skill the dog really gained
