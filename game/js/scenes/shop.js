@@ -944,7 +944,7 @@ export const shop = {
     ctx.fillStyle = 'rgba(90,61,49,0.28)'; ctx.fillText(title, x0 + 1, tyy + 3);
     ctx.lineWidth = Math.max(5, fs * 0.2); ctx.strokeStyle = PAL.cream; ctx.strokeText(title, x0, tyy);
     ctx.fillStyle = '#a3432d'; ctx.fillText(title, x0, tyy); ctx.restore();
-    const long = this.mode === 'store' && measureWrap(ctx, subtitle, mw, 15, 1, 800) > tpx(15) * 2.5; // (the tabs below say the same)
+    const long = this.mode === 'store' && measureWrap(ctx, subtitle, mw, 15, 1, 800) > Math.min(tpx(15) * 2.5, 44); // (no room under the name; the tabs below say the same)
     if (subtitle && !long) text(ctx, subtitle, x0 + 2, 64, { size: 15, align: 'left', color: PAL.cocoa, maxWidth: mw, ...(this.mode === 'street' || this.mode === 'bag' ? { oneLine: true } : {}) });
     this.drawBagButton(ctx);
   },
