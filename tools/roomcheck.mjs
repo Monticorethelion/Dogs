@@ -1,7 +1,7 @@
 // Home room checks: runs the real home scene on a stepped clock (no waiting for frames) and reports how the room
 // works for one puppy and for three big dogs. Exits 1 if something is broken.
 // Usage: node tools/roomcheck.mjs [--root path/to/repo] [--mins 4] [--seed 7] [--shots /tmp/dir]
-//        [--part feed|bowls|menu|life|care|corners|passing]
+//        [--part feed|header|bowls|menu|life|care|corners|passing]
 //   --root lets you measure another checkout (e.g. the old room) with the same checks; --shots saves key moments.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -287,8 +287,43 @@ async function feed(half) { // (two pages share the work)
   }
   report('feed', 'console errors', errors, !errors.length); await page.close();
 }
+// the top of the page: the dog's name, the Family or Foster tag, the age line, the portraits and the coins keep apart, on every kind of phone
+async function header() {
+  const { page, errors } = await open(PACKS.big3);
+  await page.evaluate(() => { // what one frame draws: every word with its box, every filled shape with its box
+    const P = __game.ctx, keep = {}, pts = []; let on = null; // (the game's own canvas: portraits are drawn on others)
+    const box = (c, x0, y0, x1, y1) => { const m = c.getTransform(), k = __game.pixelRatio; return [(m.a * x0 + m.e) / k, (m.d * y0 + m.f) / k, (m.a * x1 + m.e) / k, (m.d * y1 + m.f) / k]; };
+    const wrap = (n, f) => { keep[n] = P[n]; P[n] = function (...a) { if (on) f(this, a); return keep[n].apply(this, a); }; };
+    wrap('beginPath', () => { pts.length = 0; }); wrap('moveTo', (c, a) => pts.push([a[0], a[1]])); wrap('lineTo', (c, a) => pts.push([a[0], a[1]])); wrap('arcTo', (c, a) => pts.push([a[0], a[1]], [a[2], a[3]]));
+    wrap('arc', (c, a) => pts.push([a[0] - a[2], a[1] - a[2]], [a[0] + a[2], a[1] + a[2]]));
+    wrap('fill', c => { if (pts.length) on.shapes.push(box(c, Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1])))); });
+    wrap('fillText', (c, [s, x, y, mw]) => { const m = c.measureText(s), k = mw && m.width > mw ? mw / m.width : 1; on.words.push({ s: String(s), squeezed: k, px: parseFloat(c.font.match(/([\d.]+)px/)[1]) * c.getTransform().a / __game.pixelRatio, box: box(c, x - m.actualBoundingBoxLeft * k, y - m.actualBoundingBoxAscent, x + m.actualBoundingBoxRight * k, y + m.actualBoundingBoxDescent) }); });
+    window.__draws = () => { on = { words: [], shapes: [] }; const g = __game, r = g.gfx.renderer, d = r.render; r.render = () => {}; __frame(); r.render = d; const o = on; on = null; return o; };
+  });
+  for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (const size of ['normal', 'large']) {
+    await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 });
+    const r = await page.evaluate(size => {
+      const g = window.__game, s = g.state, d = s.dogs[0], bad = [], out = { looks: 0, tightestGap: 99, smallestNamePx: 99, narrowestName: 1, smallestAgePx: 99 }; g.ui.setPref('textSize', size); s.activeDogId = d.id; window.__frame();
+      const inside = (a, b) => a[0] >= b[0] - 1 && a[1] >= b[1] - 1 && a[2] <= b[2] + 1 && a[3] <= b[3] + 1, area = b => (b[2] - b[0]) * (b[3] - b[1]);
+      for (const name of ['Pip', 'Crumpet', 'Butterscotch', 'Marshmallow', 'Wwwwwwwwwwww', 'Mmmmmmmmmmmm']) for (const status of ['foster', 'adopted']) for (const [m, p] of [[85, 5], [12650, 1840], [888888, 88888]]) for (const hiding of [null, { at: g.now(), coax: 0 }]) for (const months of [11, 130]) {
+        Object.assign(d, { name, status, hiding, birthAt: g.now() - (months + 0.5) * 24 * 3600e3 }); s.money = m; s.pawPoints = p; const { words, shapes } = window.__draws(), tag = status === 'adopted' ? 'Family' : 'Foster', what = `${name} ${tag} ${m}, ${months} months${hiding ? ', hiding' : ''}`;
+        const word = t => words.find(q => q.s === t && q.box[1] < 110), pill = q => shapes.filter(b => inside(q.box, b)).reverse().sort((a, b) => area(a) - area(b))[0]; // (the last one drawn: the first is its shadow)
+        const nm = word(name), tg = word(tag), coins = word(g.ui.fmt(m)); if (!nm || !tg || !coins) { bad.push(what + ': not all drawn'); continue; }
+        const parts = { name: nm.box, tag: pill(tg), coins: pill(coins) }; if (!parts.tag || area(parts.tag) > 9000) { bad.push(what + ': the tag sticks out of its pill'); continue; }
+        const sub = words.filter(q => q.box[1] > 40 && q.box[3] < 118 && q.box[0] < 300 && q !== nm && q !== tg && /[♀♂·]|mo|yr|year|puppy|young|adult|senior|hiding/i.test(q.s)); sub.forEach((q, i) => { out.smallestAgePx = Math.min(out.smallestAgePx, +(q.px * g.scale).toFixed(1)); parts['age line ' + (i + 1)] = q.box; }); if (!sub.length) bad.push(what + ': no age line');
+        s.dogs.forEach((_, i) => { const x = 540 - 42 - (s.dogs.length - 1 - i) * 54; parts['portrait ' + (i + 1)] = [x - 24, 58, x + 24, 108]; }); parts['need bars'] = words.find(q => q.s === 'Food').box.with(2, 520);
+        const l = Object.entries(parts); out.looks++; out.smallestNamePx = Math.min(out.smallestNamePx, nm.px * g.scale); out.narrowestName = Math.min(out.narrowestName, +nm.squeezed.toFixed(2));
+        for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const [[k, a], [n, b]] = [l[i], l[j]]; if (k.slice(0, 4) === n.slice(0, 4) || /coins|portrait/.test(k) && /portrait|bars/.test(n)) continue; const gap = Math.max(a[0] - b[2], b[0] - a[2], a[1] - b[3], b[1] - a[3]); if (/name|tag|coins/.test(k + n)) out.tightestGap = Math.min(out.tightestGap, gap); if (gap < 1) bad.push(`${what}: ${k} on ${n} by ${Math.round(-gap)}`); }
+      }
+      out.tightestGap = +out.tightestGap.toFixed(1); out.smallestNamePx = +out.smallestNamePx.toFixed(1); return { ...out, bad: bad.length, first: [...new Set(bad.map(b => b.replace(/^(\S+ \S+) \d+/, '$1')))].slice(0, 12) };
+    }, size);
+    await page.evaluate(() => { const d = window.__game.state.dogs[0]; Object.assign(d, { name: 'Butterscotch', status: 'adopted', hiding: null }); Object.assign(window.__game.state, { money: 128400, pawPoints: 12650 }); });
+    await shot(page, `header_${w}x${h}_${size}`); report('header', `name, tag and coins ${w}x${h} ${size}`, r, !r.bad && r.smallestNamePx >= 10 && r.narrowestName >= 0.7);
+  }
+  report('header', 'console errors', errors, !errors.length); await page.close();
+}
 const parts = {
-  feed: () => [feed(0), feed(1)],
+  feed: () => [feed(0), feed(1)], header: () => [header()],
   menu: () => [menu('puppy')],
   bowls: () => [['mutt', 'lab', 'corgi'], ['shiba', 'dachshund', 'poodle'], ['husky', 'beagle'], ['pug', 'collie']].map(bowls),
   passing: () => [passing('big3')], life: () => Object.keys(PACKS).map(life), care: () => Object.keys(PACKS).map(care), corners: () => [corners('big3')],
