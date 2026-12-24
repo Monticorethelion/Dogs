@@ -1,7 +1,7 @@
 // Manners Showcase checks on a stepped clock: enters by the real buttons and follows the guide drawn on the cue mat with a real
 // pointer. Whatever signs a dog has learnt, copying the guide must be read as the trick the judge called, at the first try.
 // Also: a full trophy shelf leaves its own title and count readable on every kind of phone.
-// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|stay|skill|cues|prize|signs]
+// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|stay|skill|cues|prize|podium|signs]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -164,6 +164,21 @@ if (want('prize')) { // the 1st prize line stands out from what is behind it (4.
     ok(r >= 4.5, `prize: ${type} ${w}x${h}: contrast ${r.toFixed(1)} to 1`);
   }
   await resize(412, 915);
+}
+if (want('podium')) { // each score on the podium stays on one line on its pill, below the dog's name
+  await newDog({ sit: 100 }); await ev(() => { __game.state.dogs[0].skills = { disc: 60 }; }); await enter('disc'); await ev(() => { __game.scene._S.event.state.auto = true; }); await until([], 90); await ev(() => __go(5));
+  for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (const size of ['normal', 'large']) {
+    await resize(w, h);
+    const r = await ev(size => {
+      const g = __game, E = g.scene._S.summary.entrants, c = g.canvas.getContext('2d'), draw = c.fillText, said = []; g.ui.setPref('textSize', size);
+      E.slice(0, 3).forEach((e, i) => { e.result.label = ['27.9s clear', '34.0s clear', '45.2s (2F)'][i]; }); __go(0.2);
+      c.fillText = function (t, x, y) { if (this.textAlign === 'center') said.push([String(t), x, y, parseFloat(this.font.match(/([\d.]+)px/)[1])]); return draw.apply(this, arguments); }; __go(0.05); c.fillText = draw;
+      return E.slice(0, 3).map(e => { const at = s => said.filter(t => t[0] === s).sort((a, b) => a[2] - b[2])[0], score = at(e.result.label), name = at(e.dog); return { score: e.result.label, px: score && score[3] * g.scale, gap: score && name && score[2] - name[2] - (score[3] + name[3]) * 0.36 }; });
+    }, size);
+    if (args.shots) await page.screenshot({ path: path.join(args.shots, `podium_${w}x${h}_${size}.png`) });
+    ok(r.every(o => o.px && o.gap > 0), `podium ${w}x${h} ${size}: ${r.map(o => o.px ? `"${o.score}" ${o.px.toFixed(1)} px high, ${o.gap?.toFixed(0)} below the name` : `"${o.score}" is broken up`).join(', ')}`);
+  }
+  await ev(() => __game.ui.setPref('textSize', 'normal')); await resize(412, 915);
 }
 // The words on the shelf look the same whatever stands on it: rosettes of another colour, cups of another size.
 for (const [w, h] of want('shelf') ? [[360, 640], [412, 915], [884, 1104], [915, 412]] : []) for (const size of ['normal', 'large']) {
