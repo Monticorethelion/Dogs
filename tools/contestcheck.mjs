@@ -112,11 +112,12 @@ if (want('fold')) { // folding or unfolding the phone moves the ground: the ring
 }
 if (want('stay')) { // only the finger that holds the Stay can end it
   const cdp = await page.context().newCDPSession(page), A = { id: 0, p: [270, 950] }, B = { id: 1, p: [420, 1000] }, C = { id: 1, p: [420, 930] };
+  // (touchEnd names the fingers that lift)
   const touch = async (type, ...l) => { await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: l.map(({ id, p }) => { const [x, y] = at(p); return { x, y, id }; }) }); await go(0.05); }; await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
   await newDog({ sit: 100, down: 100, shake: 100, spin: 100, jump: 100, beg: 100, bow: 100 }); await ev(() => { __game.state.dogs[0].bond = 100; });
-  for (const [name, held, play] of [['one finger', true, async s => { await go(s); await touch('touchEnd'); }],
-    ['a second finger comes, moves and goes', true, async s => { await touch('touchStart', A, B); await touch('touchMove', A, C); await touch('touchEnd', A); await go(s - 1); await touch('touchEnd'); }],
-    ['the holding finger goes, the second stays', false, async () => { await touch('touchStart', A, B); await touch('touchEnd', B); await touch('touchEnd'); }]]) {
+  for (const [name, held, play] of [['one finger', true, async s => { await go(s); await touch('touchEnd', A); }],
+    ['a second finger comes, moves and goes', true, async s => { await touch('touchStart', A, B); await touch('touchMove', A, C); await touch('touchEnd', C); await go(s - 1); await touch('touchEnd', A); }],
+    ['the holding finger goes, the second stays', false, async () => { await touch('touchStart', A, B); await touch('touchEnd', A); await touch('touchEnd', B); }]]) {
     await enter('obedience', { cls: 2 }); await ev(() => { const r = __game.scene._S.event.routine; r.unshift(r.splice(r.findIndex(k => k.kind === 'hold'), 1)[0]); }); await until(['input']); // (the Stay comes first)
     await touch('touchStart', A); await go(1); await play(await ev(() => __game.scene._S.event.item().secs)); const m = await ev(() => { const s = __game.scene._S.event.state; return { line: s.judgeLine, pts: s.marks.at(-1)?.pts }; });
     ok(held ? m.pts >= 5 : m.pts < 5 && /too soon/.test(m.line), `stay: ${name}: "${m.line}" ${m.pts}`);
