@@ -1,7 +1,7 @@
 // Manners Showcase checks on a stepped clock: enters by the real buttons and follows the guide drawn on the cue mat with a real
 // pointer. Whatever signs a dog has learnt, copying the guide must be read as the trick the judge called, at the first try.
 // Also: a full trophy shelf leaves its own title and count readable on every kind of phone.
-// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|stay|skill|cues|signs]
+// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|stay|skill|cues|prize|signs]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -148,6 +148,22 @@ if (want('cues')) { // the judge calls every trick of a Novice round once
   });
   ok(!r[0].twice, `cues: Novice rounds that call one trick twice and leave another out: ${r[0].twice} of ${r[0].n}`);
   ok(!r.some(o => o.bad), `cues: rounds that call the pose the dog rests in, or the last trick again, by class: ${r.map(o => o.bad).join()}`);
+}
+if (want('prize')) { // the 1st prize line stands out from what is behind it (4.5:1)
+  await newDog({ sit: 100 });
+  for (const type of ['obedience', 'disc', 'agility']) for (const [w, h] of [[360, 640], [412, 915]]) {
+    await resize(w, h);
+    const r = await ev(type => {
+      const g = __game, s = g.state; delete s.contest; s.inventory.disc = 1; g.go('contest'); __go(0.3); g.debug.pressButton('rules_ok'); __go(0.2); g.debug.pressButton('enter_' + type); __go(2);
+      const c = g.canvas.getContext('2d'), draw = c.fillText, k = g.pixelRatio; let b = null, ink = true;
+      c.fillText = function (t, x, y) { if (/^1st prize/.test(t)) { const q = this.measureText(t); b = [x - q.width / 2, y - q.actualBoundingBoxAscent, q.width, q.actualBoundingBoxAscent + q.actualBoundingBoxDescent].map(v => Math.round(v * k)); if (!ink) return; } return draw.apply(this, arguments); };
+      const shot = on => { ink = on; __go(0.05); const p = document.createElement('canvas'); [p.width, p.height] = [b[2], b[3]]; const q = p.getContext('2d'), u = g.gfx.canvas.width / g.canvas.width; g.gfx.render(0); q.drawImage(g.gfx.canvas, b[0] * u, b[1] * u, b[2] * u, b[3] * u, 0, 0, b[2], b[3]); q.drawImage(g.canvas, ...b, 0, 0, b[2], b[3]); return q.getImageData(0, 0, b[2], b[3]).data; };
+      const A = shot(true), B = shot(false); c.fillText = draw; const lum = (d, i) => [0, 1, 2].reduce((n, j) => { const v = d[i + j] / 255; return n + [0.2126, 0.7152, 0.0722][j] * (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0);
+      const diff = []; for (let i = 0; i < A.length; i += 4) diff.push([Math.abs(lum(A, i) - lum(B, i)), i]); diff.sort((a, b) => b[0] - a[0]); const top = diff.slice(0, Math.ceil(diff.length * 0.08)), mean = d => top.reduce((n, [, i]) => n + lum(d, i), 0) / top.length, a = mean(A), z = mean(B); return (Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05);
+    }, type);
+    ok(r >= 4.5, `prize: ${type} ${w}x${h}: contrast ${r.toFixed(1)} to 1`);
+  }
+  await resize(412, 915);
 }
 // The words on the shelf look the same whatever stands on it: rosettes of another colour, cups of another size.
 for (const [w, h] of want('shelf') ? [[360, 640], [412, 915], [884, 1104], [915, 412]] : []) for (const size of ['normal', 'large']) {
