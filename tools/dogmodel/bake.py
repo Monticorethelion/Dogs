@@ -44,6 +44,7 @@ def one(breed, age, V, T, A, src):
         v = q['v']; f = q['q']; t = np.concatenate([f[:, [0, 1, 2]], f[f[:, 2] != f[:, 3]][:, [0, 2, 3]]]); k = len(v)
         n = master.normals(v, t); n[-1] = coat.unit(v[-1] - v[-15:-1].mean(0)) if tg0(q) else n[-1]; w = np.zeros((k, len(names)))
         for b, x in q['w'].items(): w[:, names.index(b)] = x
+        if q['tag'] == 'claw': w[:] = W[np.argmin(((pc - v.mean(0)) ** 2).sum(1))]  # a claw moves with the skin it grows from, or it comes off when the paw folds
         mm = {a: np.zeros(k) for a in MASKS}; tg = q['tag']; z = np.zeros(k); pt = dict(mask=z, light=z, dark=z, sad=z, mask2=z); lf, cd = z, np.tile([0., 0, -1], (k, 1)); o = np.ones(k)
         if tg == 'tail':
             pt = coat.patterns(S, P, L, v, n, np.full(k, 'tail'), z, 'tail', q['along'], q['under']); lf, cd = coat.fur(P, L, v, n, None, z, {}, 'tail', q['along'], q['dir'])
