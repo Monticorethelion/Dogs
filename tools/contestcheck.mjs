@@ -1,7 +1,7 @@
 // Manners Showcase checks on a stepped clock: enters by the real buttons and follows the guide drawn on the cue mat with a real
 // pointer. Whatever signs a dog has learnt, copying the guide must be read as the trick the judge called, at the first try.
 // Also: a full trophy shelf leaves its own title and count readable on every kind of phone.
-// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf]
+// Usage: node tools/contestcheck.mjs [--shots <folder>] [--part shelf|fold|signs]
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -87,9 +87,32 @@ async function show(name, { stroke = () => null, look = () => {} } = {}) {
 // Read as the trick that was called: done (6 and up) or "A brave try!" (2). Any other trick is 1, a stroke that isn't read gets nothing.
 const fair = (name, res) => { ok(Object.keys(res).length === 5, `${name}: five cues ${Object.keys(res).join(', ')}`); for (const [id, r] of Object.entries(res)) ok(r.read && r.pts >= 2, `${name}: the guide for ${id} is read as ${id} "${r.line}"`); };
 
+const want = part => !args.part || args.part === part;
+const done = async () => { ok(!errors.length, `no console errors ${errors.slice(0, 2).join(' | ')}`); await browser.close(); server.close(); console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0); };
+const resize = async (w, h) => { await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 }); };
+// Into an event by its buttons. cls: the class of the show, prac: practice.
+async function enter(type, { cls = 0, prac = false } = {}) {
+  await ev(([type, cls]) => { const s = __game.state, d = s.dogs[0]; delete s.contest; d.needs.energy = 100; s.inventory.disc = 1; (s.flags ??= {}).rulesSeen = { disc: 1, agility: 1, obedience: 1 }; __game.go('contest'); __go(0.3); s.contest.dogClasses = { [d.id]: { disc: 0, obedience: 0, agility: 0, [type]: cls } }; __go(0.1); }, [type, cls]);
+  await press((prac ? 'practice_' : 'enter_') + type); if (!prac) await press('contest_start');
+}
+const until = (phases, max = 40) => ev(([ph, max]) => { const at = () => __game.scene._S.event ? __game.scene._S.event.state.phase : 'over'; for (let s = 0; s < max && !ph.includes(at()) && at() !== 'over'; s += 0.05) __go(0.05, 0); return at(); }, [phases, max]);
+
+if (want('fold')) { // folding or unfolding the phone moves the ground: the ring and the flying disc go with it
+  await newDog({ sit: 100 }); await ev(() => { __game.state.dogs[0].skills = { disc: 60 }; }); const small = [412, 915], big = [884, 1104];
+  const swipe = async () => { const b = await ev(() => { const r = __game.canvas.getBoundingClientRect(); return { x: r.left, y: r.top, k: r.width / 540, H: __game.H }; }); Object.assign(box, b); await draw(Array.from({ length: 12 }, (_, i) => [180 + i * 13, b.H * 0.75 - i * 8.5])); };
+  await enter('disc', { cls: 2 }); await until(['ready']); const up = []; for (const s of [small, big, small]) { await resize(...s); up.push(await ev(() => { __go(0.1); const s = __game.scene._S.event.state; return Math.round(s.idleArc[0].y - s.ring.y); })); }
+  ok(up.every(h => Math.abs(h - up[0]) < 2), `fold: the ring's height above the hand stays the same: ${up.join()}`);
+  let plain = 0;
+  for (const [name, from, ...sizes] of [['no fold', small], ['unfolded in flight', small, big], ['unfolded and folded in flight', small, big, small], ['folded in flight', big, small]]) {
+    await resize(...from); await enter('disc'); await until(['ready']); await ev(() => { __game.scene._S.event.state.wind = 0; }); await swipe(); await go(0.9); const fly = await ev(() => __game.scene._S.event.state.phase);
+    for (const s of sizes) { await resize(...s); await go(0.1); }
+    const end = await until(['caught', 'missed']), pts = await ev(() => __game.scene._S.event.state.scores[0]?.pts); plain ||= pts; ok(fly === 'flight' && end === 'caught' && Math.abs(pts - plain) < 0.5, `fold: ${name}: a throw within reach is ${end}, ${pts} points`);
+  }
+  await resize(...small); const r = await ev(() => { const r = __game.canvas.getBoundingClientRect(); return { x: r.left, y: r.top, k: r.width / 540 }; }); Object.assign(box, r);
+}
 // The words on the shelf look the same whatever stands on it: rosettes of another colour, cups of another size.
-for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (const size of ['normal', 'large']) {
-  await page.setViewportSize({ width: w, height: h }); await page.waitForFunction(([w, h]) => innerWidth === w && Math.abs(__game.scale - Math.min(w / 540, h / __game.H)) < 1e-6, [w, h], { polling: 50 });
+for (const [w, h] of want('shelf') ? [[360, 640], [412, 915], [884, 1104], [915, 412]] : []) for (const size of ['normal', 'large']) {
+  await resize(w, h);
   const r = await ev(async size => {
     const g = __game, c = g.canvas.getContext('2d', { willReadFrequently: true }), draw = c.fillText, k = () => g.pixelRatio; g.ui.setPref('textSize', size); let box = [], cup = false;
     const show = (place, cls) => {
@@ -104,7 +127,7 @@ for (const [w, h] of [[360, 640], [412, 915], [884, 1104], [915, 412]]) for (con
   ok(r.box.length === 2 && ![...r.rosettes, ...r.cups].some(n => n), `shelf ${w}x${h} ${size}: nothing stands in front of its words (covered pixels: rosettes ${r.rosettes}, cups ${r.cups})`); if (h === 640) ok(r.cup, `shelf ${w}x${h} ${size}: the cards above it keep the name of their cup`);
 }
 await ev(() => { __game.ui.setPref('textSize', 'normal'); __game.state.trophies = []; }); await page.setViewportSize({ width: 412, height: 915 });
-if (args.part === 'shelf') { await browser.close(); server.close(); console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0); }
+if (!want('signs')) await done();
 
 await newDog({ sit: 100, shake: 60 });
 fair('no own signs', await show('plain'));
@@ -121,6 +144,4 @@ ok(other.down.pts === 1 && /That was Sit/.test(other.down.line), `Sit's circle w
 await newDog({ sit: 100, down: 100, shake: 100, spin: 100, speak: 100 }, { sit: 'tap-paw', down: 'zigzag', shake: 'circle', spin: 'swipe-down-long' });
 fair('signs swapped around', await show('swapped'));
 
-ok(!errors.length, `no console errors ${errors.slice(0, 2).join(' | ')}`);
-await browser.close(); server.close();
-console.log(fails ? `${fails} FAILED` : 'ALL GOOD'); process.exit(fails ? 1 : 0);
+await done();
