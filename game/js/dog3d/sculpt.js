@@ -5,7 +5,6 @@ import { THREE } from '../gfx/gfx.js';
 import { lin, mixc } from './params.js';
 import { smooth as sm } from '../maths.js';
 
-
 export const SCULPTED = ['mutt', 'lab', 'corgi', 'shiba', 'dachshund', 'poodle', 'husky', 'beagle', 'pug', 'collie'];
 const TYPES = { u1: Uint8Array, i1: Int8Array, u2: Uint16Array, i2: Int16Array };
 const files = new Map(), loading = new Map();

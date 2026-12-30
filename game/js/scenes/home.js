@@ -25,6 +25,7 @@ import { activeDog, clamp, useItem, hasItem, simHooks } from '../state.js';
 import { TRICKS } from '../data/tricks.js';
 import { ITEMS } from '../data/items.js';
 import { gfx, THREE } from '../gfx/gfx.js';
+import { quickRays } from '../gfx/rays.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { ACTIONS } from '../dog3d/dog3d.js';
 import { buildRoom } from '../room3d/room.js';
@@ -777,7 +778,7 @@ export const home = {
         dir.multiplyScalar(1 / D);
         const rc = this._rc ??= new THREE.Raycaster(); rc.set(T, dir); rc.far = D; rc.near = Math.min(0.4, D * 0.4); // (the bowl or toy right at the subject is part of the shot)
         const R3 = this.room, blockers = this._blk ??= [];
-        blockers.length = 0; for (const o of [R3.group.getObjectByName('furniture'), R3.cloth, R3.bed, R3.shade]) if (o) blockers.push(o);
+        blockers.length = 0; for (const o of [R3.group.getObjectByName('furniture'), R3.cloth, R3.bed, R3.shade]) if (o) { o.traverse(quickRays); blockers.push(o); }
         const hit = rc.intersectObjects(blockers, true)[0];
         if (hit && hit.distance < D - 0.02) {
           // look over the bed / table / plant from a little higher first (keeps the shot's size); only if that fails,

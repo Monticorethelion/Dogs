@@ -55,7 +55,6 @@ function legs(vals, th) {
   return out;
 }
 
-
 // Even spacing before smoothing: sparse fast strokes (few touch samples) and dense slow ones look the same.
 function densify(raw, len) { return resample(raw, Math.max(16, Math.min(96, Math.round(len / 6)))); }
 

@@ -9,8 +9,7 @@
 //     proj(cam, vec3, out)              world -> logical { x, y, behind }
 //     groundAt(cam, px, py, out)        logical point -> point on the ground plane (or null above the horizon)
 //     pxPerM(cam, vec3)                 screen pixels per metre (vertical) at a world point
-//     spotFor(cam, px, heightM, wantPx, minPy, maxPy) ground point in column px where something heightM tall shows wantPx tall
-//   props: makeRosette(place) makeTrophy() makeStand(color) (Object3D, dispose with disposeTree)
+//   props: makeStand(color) (Object3D, dispose with disposeTree)
 //   makeConfetti(n) -> { mesh, burst(center vec3, spread), update(dt), dispose() }
 //   personSpec(look)  contest people looks (data.js) -> walk3d/people3d.js spec
 //   createVenueView(type, dog, opts)  venue intro / practice view: the venue, the announcer and the player's dog

@@ -9,7 +9,6 @@ import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, triGe
 import { boneMesh } from '../room3d/props.js';
 import { TAU, lehmer as seeded } from '../maths.js';
 
-
 // Painted backdrop: sky, clouds, far hills, rows of round trees and a roof peeking over (wrapped on a curved wall).
 function backdropTex() {
   return canvasTex(1024, 256, (c, w, h) => {

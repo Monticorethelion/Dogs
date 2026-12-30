@@ -15,8 +15,9 @@ import { kit, roundedBox, blob, cyl, lathe, vcMat, canvasTex, disposeTree } from
 import { makeContacts } from '../contest3d/venue3d.js';
 import { makeKeeper } from '../shop3d/keepers3d.js';
 import { paw } from '../shop3d/items3d-kit.js';
+import { clamp, lerp, wrapAngleTrig as wrap } from '../maths.js';
 
-const PI = Math.PI, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, u) => a + (b - a) * u, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const PI = Math.PI;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _e = new THREE.Vector3(), _o = new THREE.Object3D(), _c = new THREE.Color();
 const F = 1150, BAY = 1.36, MS = 1.32, DESK = 0.74;        // focal length in screen pixels; kennel width; Mari's scale; desk height
 const FONT = "'Baloo 2', Nunito, sans-serif", FLAG = ['#f27f62', '#ffd25e', '#7cc3ea', '#8fd39a', '#f49ab4', '#b9a4ec'];

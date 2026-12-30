@@ -10,7 +10,7 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 const _q = Q(), _q2 = Q(), _q3 = Q();
 const _bw = V(), _bx = V(), _bq = Q();
-const _a = V(), _b = V(), _c = V(), _d = V(), _t = V(), _h = V(), _p = V(), _x = V(), _y = V();
+const _a = V(), _b = V(), _c = V(), _d = V(), _t = V(), _p = V(), _x = V(), _y = V();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -36,24 +36,28 @@ export class Rig {
       const P = names.map(r);
       const d0 = names.slice(0, -1).map((_, k) => P[k + 1].clone().sub(P[k]).normalize());
       const l = names.slice(0, -1).map((_, k) => P[k + 1].distanceTo(P[k]));
-      return { front, names, idx: names.map(k => this.B[k]), P, d0, l, side: s === 'L' ? 1 : -1 };
+      return { front, names, idx: names.map(k => this.B[k]), P, d0, l, side: s === 'L' ? 1 : -1, basis: d0.map(d => restBasis(d, X)), bend: null, bendNow: V(), turn: null, turnNow: names.map(Q), solved: false };
     });
+    this.spine = [[this.B.spine1, 0.3], [this.B.spine2, 0.35], [this.B.spine3, 0.35]];
+    this.fangs = ['fangUL', 'fangUR', 'fangLL', 'fangLR'].map(k => this.B[k]).filter(i => i !== undefined);
+    // the bones each leg hangs from: the legs are solved on these, and solving them leaves these alone
+    const chain = new Set(); for (const R of this.legs) for (let i = this.parent[R.idx[0]]; i >= 0; i = this.parent[i]) chain.add(i);
+    const all = this.bones.map((_, i) => i);
+    this.trunk = all.filter(i => chain.has(i) || this.legs.some(R => R.idx[0] === i)); this.limbs = all.filter(i => !chain.has(i));
     this.ear = ['L', 'R'].map(s => ({ i0: this.B['ear' + s + '0'], i1: this.B['ear' + s + '1'], side: s === 'L' ? 1 : -1 }));
     this.earLay = [0, 0]; // (how far a long ear is turned out to lie on the floor)
     this.tail = []; for (let i = 0; i < model.L.NT; i++) this.tail.push(this.B['tail' + i]);
     this.eyes = ['L', 'R'].map((s, i) => ({ eye: this.B['eye' + s], up: this.B['lidU' + s], dn: this.B['lidD' + s], mid: this.B['lidM' + s], brow: this.B['brow' + s], e: model.L.eyes[i] }));
   }
 
-
-  // model matrices for all bones (parents first: creation order)
-  fk() {
-    const bs = this.bones, mm = this.mm;
-    for (let i = 0; i < bs.length; i++) {
-      const b = bs[i];
+  // model matrices for the given bones, all of them by default (parents first: creation order)
+  fk(list = null) {
+    const bs = this.bones, mm = this.mm, n = list ? list.length : bs.length;
+    for (let k = 0; k < n; k++) {
+      const i = list ? list[k] : k, b = bs[i], p = this.parent[i];
       _m.compose(b.position, b.quaternion, b.scale);
       if (b.unscale) { _m.premultiply(_m2.makeScale(1 / b.unscale.x, 1 / b.unscale.y, 1 / b.unscale.z)); b.matrix.copy(_m); b.matrixWorldNeedsUpdate = true; } // (the haunch swells, the shin and foot under it keep their size)
-      const p = this.parent[i];
-      if (p < 0) mm[i].copy(_m); else mm[i].multiplyMatrices(mm[p], _m);
+      if (p < 0) mm[i].copy(_m); else mulAffine(mm[p].elements, _m.elements, mm[i].elements);
     }
   }
   modelPos(i, out) { return out.setFromMatrixPosition(this.mm[i]); }
@@ -61,18 +65,21 @@ export class Rig {
 
   // ---------------- apply a pose ----------------
   apply(P, S) {
+    this.applyTrunk(P); this.applyFeatures(P);
+    if (this.L.sculpt) this.applyLids(P);
+    this.applyEars(P, S); this.applyTail(P, S); this.applyLegs(P);
+  }
+  // after apply(): the same pose with only the body's place, the neck, the head's pitch and the legs changed (floor contact)
+  settle(P) { this.applyTrunk(P); this.applyLegs(P); }
+
+  applyTrunk(P) {
     const bs = this.bones, B = this.B, rp = this.restPos;
     // pelvis
     const pel = bs[B.pelvis];
     pel.position.copy(rp[B.pelvis]).add(_t.set(P.px, P.py, P.pz));
     _e.set(-P.pitch, P.yaw, P.roll, 'YXZ'); pel.quaternion.setFromEuler(_e);
     // spine: arch (+ = hump), bend (+ = curve left), twist
-    const sp = [[B.spine1, 0.3], [B.spine2, 0.35], [B.spine3, 0.35]];
-    for (const [i, w] of sp) { _e.set(P.arch * w, P.bend * w, P.twist * w, 'YXZ'); bs[i].quaternion.setFromEuler(_e); }
-    // breathing (leaf bones)
-    const br = P.breath * (P.breathK || 1);
-    bs[B.ribs].scale.set(1 + br * 0.035, 1 + br * 0.05, 1 + br * 0.02);
-    bs[B.belly].scale.set(1 + br * 0.03, 1 + br * 0.045, 1);
+    for (let k = 0; k < 3; k++) { const w = this.spine[k][1]; _e.set(P.arch * w, P.bend * w, P.twist * w, 'YXZ'); bs[this.spine[k][0]].quaternion.setFromEuler(_e); }
     // neck + head
     const ns1 = 0.5 - (P.neckS || 0);                                        // (neckS: less of the bend at the root of the neck, more half way up)
     _e.set(-P.neckP * ns1, P.neckY * 0.5, 0, 'YXZ'); bs[B.neck1].quaternion.setFromEuler(_e);
@@ -81,6 +88,17 @@ export class Rig {
     bs[B.neck2].position.copy(rp[B.neck2]).multiplyScalar(nx);
     bs[B.head].position.copy(rp[B.head]).multiplyScalar(nx).addScaledVector(_t.set(0, 0, 1), P.headPush || 0);
     _e.set(-P.headP, P.headY, P.headR, 'YXZ'); bs[B.head].quaternion.setFromEuler(_e);
+    // scapulae (gait reach)
+    _e.set(P.scapL, 0, 0, 'YXZ'); bs[B.scapL].quaternion.setFromEuler(_e);
+    _e.set(P.scapR, 0, 0, 'YXZ'); bs[B.scapR].quaternion.setFromEuler(_e);
+  }
+
+  applyFeatures(P) {
+    const bs = this.bones, B = this.B, rp = this.restPos;
+    // breathing (leaf bones)
+    const br = P.breath * (P.breathK || 1);
+    bs[B.ribs].scale.set(1 + br * 0.035, 1 + br * 0.05, 1 + br * 0.02);
+    bs[B.belly].scale.set(1 + br * 0.03, 1 + br * 0.045, 1);
     // jaw + tongue + nose
     // (sculpted dogs smile with parted lips)
     const smile = this.L.sculpt ? 0.06 * clamp01(P.lipUp || 0) * (1 - clamp01((P.jaw || 0) * 2)) : 0;
@@ -102,37 +120,30 @@ export class Rig {
     if (B.tongue2 !== undefined) { _e.set(dr * 0.45 - lap * 0.3, 0, 0, 'YXZ'); bs[B.tongue2].quaternion.setFromEuler(_e); }
     // canines grow out of the gums only when the mouth is fairly open (no teeth in a smile, never a grimace)
     const tk = Math.min(1, Math.max(0, (jw - 0.3) / 0.3)), ts = 0.001 + tk * tk * (3 - 2 * tk);
-    for (const k of ['fangUL', 'fangUR', 'fangLL', 'fangLR']) if (B[k] !== undefined) bs[B[k]].scale.setScalar(ts);
+    for (const i of this.fangs) bs[i].scale.setScalar(ts);
     const ns = 1 + P.sniff * 0.08; bs[B.nose].scale.set(ns, 1 - P.sniff * 0.04, 1);
     // mouth corners: smile pulls them up and back, a frown drops them; they follow the jaw a little
     // (a frown only droops the corners a little: the lips are split from the jaw there and must stay closed)
     const sR = this.L.sR, lu0 = (P.lipUp || 0), lu = (lu0 < 0 ? lu0 * 0.35 : lu0) - P.jaw * 0.25;
-    for (const [s, k] of [[1, 'lipL'], [-1, 'lipR']]) {
-      bs[B[k]].position.copy(rp[B[k]]).add(_t.set(s * ((P.lipW || 0) * 0.12 + (this.L.sculpt ? 0.10 * Math.max(0, lu) : 0)) * sR, lu * sR * (this.L.sculpt ? 0.50 : 0.28), -Math.abs(lu) * sR * 0.1 - P.jaw * sR * 0.1));
-    }
-    // scapulae (gait reach)
-    for (const s of ['L', 'R']) {
-      const sw = s === 'L' ? P.scapL : P.scapR;
-      _e.set(sw, 0, 0, 'YXZ'); bs[B['scap' + s]].quaternion.setFromEuler(_e);
-    }
+    const lipX = (P.lipW || 0) * 0.12 + (this.L.sculpt ? 0.10 * Math.max(0, lu) : 0), lipY = lu * sR * (this.L.sculpt ? 0.50 : 0.28), lipZ = -Math.abs(lu) * sR * 0.1 - P.jaw * sR * 0.1;
+    bs[B.lipL].position.copy(rp[B.lipL]).add(_t.set(lipX * sR, lipY, lipZ));
+    bs[B.lipR].position.copy(rp[B.lipR]).add(_t.set(-lipX * sR, lipY, lipZ));
     // face
-    for (const [k, E] of this.eyes.entries()) {
-      const e = E.e, side = k ? -1 : 1;
+    for (let k = 0; k < 2; k++) {
+      const E = this.eyes[k], e = E.e, side = k ? -1 : 1;
       // gaze and eyelids are drawn by the eye shader (dog3d.js sets its uniforms from P)
       const bu = k ? P.browR : P.browL;
       bs[E.brow].position.copy(rp[E.brow]).add(_t.set(0, bu * this.L.re * 0.32, 0));
       bs[E.brow].quaternion.setFromAxisAngle(_y.fromArray(e.f), -side * P.browIn * 0.42);
     }
-    if (this.L.sculpt) this.applyLids(P);
-    // ears
-    this.applyEars(P, S);
-    // tail
-    this.applyTail(P, S);
-    // legs (IK) need the body chain's model matrices
-    this.fk();
+  }
+
+  applyLegs(P) {
+    const bs = this.bones, rp = this.restPos;
+    this.fk(this.trunk); // the legs are solved (IK) in the frames of the bones they hang from
     // (sculpted dogs: a folded hind leg carries its thigh out beside the flank, the round haunch of a sitting dog)
     const tuck = (this.L.tuckIn || 0) / 0.55;                              // (a lying dog with wide haunches draws them in against its body)
-    if (this.L.sculpt) for (const i of [2, 3]) {
+    if (this.L.sculpt) for (let i = 2; i < 4; i++) {
       const l = P.legs[i], b = this.legs[i].idx[0], f = clamp01(((l.hk || 0) + Math.max(0, P.pitch) - 0.6) / 0.8), k = f * f * (3 - 2 * f) * clamp01(Math.cos(P.roll) * 2 - 1) * clamp01(l.flat ?? 1), h = this.L.withers, e = k * Math.min(0.55, 1 - clamp01(P.pitch / 0.6)); // (e: lying, not sitting)
       bs[b].position.copy(rp[b]).add(_t.set((i === 2 ? 1 : -1) * ((0.035 * k - 0.05 * e) * h - tuck * e), (0.03 * k + 0.02 * e - 0.02 * (k - e) * this.pp) * h, 0.05 * k * h)); 
       const sy = 1 - 0.35 * e; bs[b].scale.set(1 + 0.15 * k + 0.4 * e, sy, 1 + 1.0 * k + 0.2 * e);                                          // (lying, thigh and shin are a little shorter, so the knee stays back against the haunch)
@@ -143,22 +154,22 @@ export class Rig {
     }
     for (let i = 0; i < 4; i++) this.solveLeg(i, P.legs[i], P);
     // (the muscle over the hip turns half way with a folded thigh and swells, so the haunch is one broad oval)
-    if (this.hips) for (const i of [2, 3]) {
+    if (this.hips) for (let i = 2; i < 4; i++) {
       const b = bs[this.hips[i - 2]], k = this.legs[i].fold, e = this.legs[i].rest; b.quaternion.identity().slerp(bs[this.legs[i].idx[0]].quaternion, HIP.r * k);
       b.position.copy(rp[this.hips[i - 2]]).add(_t.set((i === 2 ? 1 : -1) * (HIP.x * k - 0.12 * e - tuck / this.L.withers * e), 0.03 * k, 0.03 * k + 0.08 * e).multiplyScalar(this.L.withers)); b.scale.set(1 + HIP.sx * k - 0.3 * e, 1 + HIP.sy * k, 1 + 0.3 * k);
     }
     // (lying, the flank in front of the thigh swells out beside it: hip and knee join in one round haunch, with no dip between)
-    if (this.flanks) for (const i of [2, 3]) {
+    if (this.flanks) for (let i = 2; i < 4; i++) {
       const e = this.legs[i].rest || 0;
       bs[this.flanks[i - 2]].position.copy(rp[this.flanks[i - 2]]).add(_t.set((i === 2 ? 1 : -1) * (0.22 - 0.08 * this.pp) * e, 0, -0.06 * e).multiplyScalar(this.L.withers));
     }
     // (the skin round the knee turns half way between thigh and shin, so a folded knee stays round)
-    if (this.knees) for (const i of [2, 3]) {
+    if (this.knees) for (let i = 2; i < 4; i++) {
       const b = bs[this.knees[i - 2]], t = bs[this.legs[i].idx[0]], e = this.legs[i].rest || 0;
       b.quaternion.identity().slerp(bs[this.legs[i].idx[1]].quaternion, 0.5); b.matrixAutoUpdate = false; b.unscale = t.scale;
       b.position.copy(rp[this.knees[i - 2]]).multiplyScalar((this.legs[i].sy ?? 1) * (1 - 0.15 * e));
     }
-    this.fk(); // leg bones changed: keep model matrices current (ground contact, anchors)
+    this.fk(this.limbs); // keep the other model matrices current (ground contact, anchors)
   }
 
   // Sculpted dogs have real eyelids: shells that turn about the line through the corners of the eye.
@@ -169,8 +180,8 @@ export class Rig {
   }
   lidEdge(up, down) { return Math.sin(1.0 + this.lidTurn(up, down)[0]); }
   applyLids(P) {
-    for (const [k, E] of this.eyes.entries()) {
-      const [u, d] = this.lidTurn((k ? P.lidUR : P.lidUL) - 0.14 * clamp01(P.browIn), k ? P.lidDR : P.lidDL);
+    for (let k = 0; k < 2; k++) {
+      const E = this.eyes[k], [u, d] = this.lidTurn((k ? P.lidUR : P.lidUL) - 0.14 * clamp01(P.browIn), k ? P.lidDR : P.lidDL);
       _x.fromArray(E.e.x);
       this.bones[E.up].quaternion.setFromAxisAngle(_x, -u); this.bones[E.dn].quaternion.setFromAxisAngle(_x, -d);
       // worried or sad: the lid slopes down toward the outer corner
@@ -247,10 +258,14 @@ export class Rig {
   }
 
   // once per frame, before the first apply(): how far a knee or an elbow may swing round in this frame
-  frame(dt) { this.bendStep = dt > 0 ? 9 * dt : 0; for (const R of this.legs) if (R.bendNow) {
-    (R.bend || (R.bend = V())).copy(R.bendNow);
-    const t = R.turn || (R.turn = R.idx.map(Q)); for (let k = 0; k < t.length; k++) t[k].copy(R.turnNow[k]);
-  } }
+  frame(dt) {
+    this.bendStep = dt > 0 ? 9 * dt : 0;
+    for (const R of this.legs) if (R.solved) {
+      (R.bend || (R.bend = V())).copy(R.bendNow);
+      if (!R.turn) R.turn = R.idx.map(Q);
+      for (let k = 0; k < R.turn.length; k++) R.turn[k].copy(R.turnNow[k]);
+    }
+  }
 
   // how high the top of front leg i is right under a point (0 when the point is not over it)
   overForeleg(i, p) {
@@ -259,18 +274,19 @@ export class Rig {
     return d < R * 1.6 ? (a.y + (b.y - a.y) * t + R) * smooth((1.6 - d / R) / 0.6) : 0;
   }
 
-  // the two long bones of a leg from A toward goal, the middle joint on the pole's side
+  // the two long bones of a leg from A toward goal, the middle joint on the pole's side. Fills _leg: joints K and G, the hinge,
+  // the bend direction and the second bone's rotation (the first bone's is worked out once, when the leg has settled).
   reach(R, A, goal, pole, pq) {
-    const sy = R.sy ?? 1, l1 = R.l[0] * sy, l2 = R.l[1] * sy;
+    const sy = R.sy ?? 1, l1 = R.l[0] * sy, l2 = R.l[1] * sy, { K, G, pperp, dir } = _leg;
     const AT = _b.copy(goal).sub(A);
     let dist = AT.length();
     const dmax = (l1 + l2) * 0.999, dmin = Math.abs(l1 - l2) * 1.05 + 1e-4;
     if (dist > dmax) { AT.multiplyScalar(dmax / dist); dist = dmax; }
     if (dist < dmin) { AT.multiplyScalar(dmin / Math.max(dist, 1e-6)); dist = dmin; }
-    const dir = AT.clone().normalize();
+    dir.copy(AT).normalize();
     const ca = Math.max(-1, Math.min(1, (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)));
     const sa = Math.sqrt(1 - ca * ca);
-    const pperp = pole.clone().addScaledVector(dir, -pole.dot(dir));
+    pperp.copy(pole).addScaledVector(dir, -pole.dot(dir));
     if (pperp.lengthSq() < 1e-8) pperp.set(0, 0, R.front ? -1 : 1);
     pperp.normalize();
     // knees and elbows swing round, they never flip: when the leg passes close to the line it bends along, the bend
@@ -282,13 +298,12 @@ export class Rig {
         if (Math.abs(an) > this.bendStep) pperp.copy(was).applyAxisAngle(dir, Math.sign(an) * this.bendStep);
       }
     }
-    const K = A.clone().addScaledVector(dir, l1 * ca).addScaledVector(pperp, l1 * sa);
-    const G = A.clone().add(AT);
-    R.err = G.distanceTo(goal);
+    K.copy(A).addScaledVector(dir, l1 * ca).addScaledVector(pperp, l1 * sa);
+    G.copy(A).add(AT);
     // hinge: perpendicular to the leg plane, oriented like the body x axis
-    const hinge = _h.crossVectors(pperp, dir).normalize();
-    if (R.front) hinge.negate(); // (elbows point back, knees forward)
-    return { q1: basisRot(R.d0[0], X, K.clone().sub(A).normalize(), hinge, Q()), q2: basisRot(R.d0[1], X, G.clone().sub(K).normalize(), hinge, Q()), G, K, hinge, pperp };
+    _leg.hinge.crossVectors(pperp, dir).normalize();
+    if (R.front) _leg.hinge.negate(); // (elbows point back, knees forward)
+    basisRot(R.basis[1], _along.copy(G).sub(K).normalize(), _leg.hinge, _leg.q2);
   }
 
   // Analytic IK. target = wrist / ankle position in dog space. Front: arm->fore (elbow points back);
@@ -297,17 +312,12 @@ export class Rig {
     const R = this.legs[i], bs = this.bones;
     const rootIdx = R.idx[0];
     const parentIdx = this.parent[rootIdx];
-    const A = this.modelPos(rootIdx, _a);
+    const S = _leg, A = this.modelPos(rootIdx, _a), upright = Math.cos(P.roll), flat = leg.flat ?? 1;
     const T = _t.set(leg.x, leg.y, leg.z);
     // body frame (yaw/pitch/roll of the parent) for poles and hinge
     const pq = this.modelQuat(parentIdx, _q3);
     const pole = _p.set(R.side * (R.spread || 0), -0.25 + 0.2 * (R.rest || 0) - (R.low || 0), R.front ? -1 : 1).applyQuaternion(pq); if (R.front && leg.elb) pole.y -= 3 * leg.elb;
     if (leg.kx || leg.ky) pole.add(_hint.set(R.side * leg.kx, leg.ky, 0).applyQuaternion(pq)); // (a leg carried in the air says itself which way it bends)
-    // paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
-    const pawQ = (lower) => {
-      _q.setFromAxisAngle(Y, P.yaw).slerp(lower, 1 - (leg.flat ?? 1));
-      return _q.multiply(_q2.setFromAxisAngle(X, leg.pt || 0));
-    };
     let goal = T;
     if (!R.front) {
       // hock position: ankle + rest metatarsal vector rotated by hk about the body side axis
@@ -317,30 +327,32 @@ export class Rig {
     }
     // a bent wrist bends over its whole length: half of the turn is taken above the paw, or the skin there would fold flat
     const wrist = R.front && R.idx.length > 3;
-    let S = this.reach(R, A, goal, pole, pq), qw = null;
+    this.reach(R, A, goal, pole, pq);
     if (wrist) for (let n = 0; n < 4; n++) {
-      if (Math.cos(P.roll) > 0.8) pole.x += 5 * R.side * Math.max(0, 0.075 - S.K.y / this.L.withers); // (an elbow that meets the floor slides outward along it, it does not go through)
-      qw = (qw || Q()).copy(S.q2).slerp(pawQ(S.q2), 0.5 * (1 - (leg.str || 0)) * smooth((S.q2.angleTo(_q) - 0.3) / 0.7));
-      goal = _d.copy(T).sub(_c.copy(R.P[3]).sub(R.P[2]).applyQuaternion(qw));
-      S = this.reach(R, A, goal, pole, pq);
+      if (upright > 0.8) pole.x += 5 * R.side * Math.max(0, 0.075 - S.K.y / this.L.withers); // (an elbow that meets the floor slides outward along it, it does not go through)
+      const paw = pawTurn(P.yaw, S.q2, flat, leg.pt, _q);
+      _qw.copy(S.q2).slerp(paw, 0.5 * (1 - (leg.str || 0)) * smooth((S.q2.angleTo(paw) - 0.3) / 0.7));
+      goal = _d.copy(T).sub(_c.copy(R.P[3]).sub(R.P[2]).applyQuaternion(_qw));
+      this.reach(R, A, goal, pole, pq);
     }
-    (R.bendNow || (R.bendNow = V())).copy(S.pperp).applyQuaternion(_bq.copy(pq).invert());
+    basisRot(R.basis[0], _along.copy(S.K).sub(A).normalize(), S.hinge, S.q1);
+    R.solved = true; R.bendNow.copy(S.pperp).applyQuaternion(_bq.copy(pq).invert());
     bs[R.idx[0]].quaternion.copy(pq).invert().multiply(S.q1);
     bs[R.idx[1]].quaternion.copy(S.q1).invert().multiply(S.q2);
     let qlast = S.q2;
     if (!R.front) {
-      const q3 = basisRot(R.d0[2], X, T.clone().sub(S.G).normalize(), S.hinge, Q());
-      bs[R.idx[2]].quaternion.copy(S.q2).invert().multiply(q3);
-      qlast = q3;
+      basisRot(R.basis[2], _along.copy(T).sub(S.G).normalize(), S.hinge, _qm);
+      bs[R.idx[2]].quaternion.copy(S.q2).invert().multiply(_qm);
+      qlast = _qm;
     }
-    pawQ(qlast);
-    if (wrist) { bs[R.idx[2]].quaternion.copy(S.q2).invert().multiply(qw); qlast = qw; }
+    pawTurn(P.yaw, qlast, flat, leg.pt, _q);
+    if (wrist) { bs[R.idx[2]].quaternion.copy(S.q2).invert().multiply(_qw); qlast = _qw; }
     bs[R.idx[R.idx.length - 1]].quaternion.copy(qlast).invert().multiply(_q);
     // on its side or its back the legs are carried, not stood on: no joint may snap round faster than a limb can move
-    const n = R.idx.length, now = R.turnNow || (R.turnNow = R.idx.map(Q));
+    const n = R.idx.length, now = R.turnNow;
     for (let k = 0; k < n; k++) {
       const q = bs[R.idx[k]].quaternion, last = k === n - 1;
-      if (this.bendStep && R.turn && (last || Math.cos(P.roll) < 0.9)) {
+      if (this.bendStep && R.turn && (last || upright < 0.9)) {
         const lim = this.bendStep * (last ? 2.2 : 1.8), an = R.turn[k].angleTo(q);
         if (an > lim) { _q2.copy(q); q.copy(R.turn[k]).slerp(_q2, lim / an); }
       }
@@ -350,17 +362,27 @@ export class Rig {
 }
 
 const _hint = new THREE.Vector3();
-// rotation taking rest basis (d0, h0) to (d, h): R = M1 * M0^T
-const _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();
-const _u1 = V(), _w0 = V(), _w1 = V(), _hh = V();
-function basisRot(d0, h0, d, h, out) {
-  _hh.copy(h0).addScaledVector(d0, -h0.dot(d0)).normalize();
-  _w0.crossVectors(_hh, d0);
-  _m0.makeBasis(_hh, d0, _w0);
+const _leg = { q1: Q(), q2: Q(), K: V(), G: V(), hinge: V(), pperp: V(), dir: V() }, _along = V(), _qw = Q(), _qm = Q();
+// paw: flat on the ground (body yaw only) blended with following the lower leg, plus curl
+function pawTurn(yaw, lower, flat, curl, out) { return out.setFromAxisAngle(Y, yaw).slerp(lower, 1 - flat).multiply(_q2.setFromAxisAngle(X, curl || 0)); }
+// The rotation that takes a bone's rest direction d0 and hinge h0 to a direction d and hinge h: M1 * M0^T.
+// restBasis gives M0^T, which never changes for a bone; basisRot does the rest.
+const _m1 = new THREE.Matrix4(), _u1 = V(), _w1 = V();
+function restBasis(d0, h0) {
+  const h = h0.clone().addScaledVector(d0, -h0.dot(d0)).normalize();
+  return new THREE.Matrix4().makeBasis(h, d0, V().crossVectors(h, d0)).transpose();
+}
+function basisRot(basis, d, h, out) {
   _u1.copy(h).addScaledVector(d, -h.dot(d)).normalize();
   _w1.crossVectors(_u1, d);
-  _m1.makeBasis(_u1, d, _w1);
-  _m0.transpose();
-  _m1.multiply(_m0);
-  return out.setFromRotationMatrix(_m1);
+  return out.setFromRotationMatrix(_m1.makeBasis(_u1, d, _w1).multiply(basis));
+}
+// out = a * b for matrices whose last row is 0 0 0 1 (element arrays; out must be neither a nor b)
+function mulAffine(a, b, out) {
+  const a0 = a[0], a1 = a[1], a2 = a[2], a4 = a[4], a5 = a[5], a6 = a[6], a8 = a[8], a9 = a[9], a10 = a[10];
+  for (let c = 0; c < 16; c += 4) {
+    const x = b[c], y = b[c + 1], z = b[c + 2];
+    out[c] = a0 * x + a4 * y + a8 * z; out[c + 1] = a1 * x + a5 * y + a9 * z; out[c + 2] = a2 * x + a6 * y + a10 * z;
+  }
+  out[12] += a[12]; out[13] += a[13]; out[14] += a[14]; // (the last row is already 0 0 0 1)
 }

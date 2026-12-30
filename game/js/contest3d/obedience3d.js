@@ -235,5 +235,5 @@ export function createObedienceStage(dog, judgeLook = {}) {
   return stage;
 }
 
-// the person's right arm group
+// the person's right arm group (personArms finds both arms and keeps them on the person)
 const findArm = (p) => { personArms(p); return p._armR; };

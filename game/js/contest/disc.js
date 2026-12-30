@@ -161,8 +161,8 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     audio.play('whistle'); audio.play('bark');
   }
 
-  // a floating call-out on a backing pill (reads over the busy crowd), always inside the safe area
-  // ...or pinned to a 3D point (projected every frame, so it stays on the dog while the camera moves)
+  // a floating call-out on a backing pill (reads over the busy crowd), always inside the safe area, pinned to a 3D point
+  // (projected every frame, so it stays on the dog while the camera moves)
   function calloutW(wp, dy, str, color, size = 22) { (S.calls ||= []).push({ x: 0, y: 0, w: wp, dy, str, color, size, t: 0 }); }
   // particles anchored in the world: spawned around (0, 0) and tagged with their 3D anchor (a point, or a function for a
   // live one), projected each frame in draw

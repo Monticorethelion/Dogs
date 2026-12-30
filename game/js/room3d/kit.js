@@ -2,6 +2,7 @@
 // (many static parts -> one draw call), canvas textures and disposal.
 //   const k = kit();  k.add(geo, '#hex', { p:[x,y,z], r:[x,y,z], s:[x,y,z] | n });  k.mesh(material?) -> Mesh
 //   roundedBox(w, h, d, r)  pillowy box (soft toy look)      blob(rx, ry, rz)  squashed sphere
+//   triGeo(a, b, c)  one triangle   radialTex(size, stops)  soft round blob   lawnTex({ seed, ... })  mown grass
 //   lathe(points[[r,y]...], seg)   canvasTex(w, h, paint(ctx, w, h), { repeat })   disposeTree(obj)
 import { THREE } from '../gfx/gfx.js';
 import { TAU, lehmer } from '../maths.js';

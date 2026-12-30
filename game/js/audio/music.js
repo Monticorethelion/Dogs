@@ -12,6 +12,7 @@
 // two-operator FM electric piano, pads are soft detuned triangles through a slowly breathing lowpass.
 
 import { mulberry32 as rng } from '../maths.js';
+
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 const degToMidi = (root, deg) => root + 12 * Math.floor(deg / 7) + MAJOR[((deg % 7) + 7) % 7];

@@ -31,7 +31,7 @@ export function makeCamBrain(world) {
       const dx = C.x - T.x, dy = C.y - T.y, dz = C.z - T.z;
       // houses: oriented boxes (rotation about Y)
       for (const h of near.houses) {
-        const c = Math.cos(h.ry), s = Math.sin(h.ry);
+        const c = h.cos ??= Math.cos(h.ry), s = h.sin ??= Math.sin(h.ry); // (they never turn)
         // world -> local: rotate by -ry
         const ox = T.x - h.x, oz = T.z - h.z;
         const lx = ox * c - oz * s, lz = ox * s + oz * c, ldx = dx * c - dz * s, ldz = dx * s + dz * c;
@@ -168,14 +168,15 @@ function blocks(T, C, a) {
   return k > 0.02 && k < 0.98 && off < 0.55;
 }
 // ray-vs-box in local coords, segment param t in [0,1]
+let tmin = 0, tmax = 1;
+function slab(o, d, a, b) { // narrows tmin..tmax to the part between two faces; false: none left
+  if (Math.abs(d) < 1e-9) return !(o < a || o > b);
+  const t1 = (a - o) / d, t2 = (b - o) / d, enter = t1 > t2 ? t2 : t1, leave = t1 > t2 ? t1 : t2;
+  if (enter > tmin) tmin = enter; if (leave < tmax) tmax = leave; return !(tmin > tmax);
+}
 function slab3(ox, oy, oz, dx, dy, dz, x0, y0, z0, x1, y1, z1) {
-  let tmin = 0, tmax = 1;
-  const ax = [[ox, dx, x0, x1], [oy, dy, y0, y1], [oz, dz, z0, z1]];
-  for (const [o, d, a, b] of ax) {
-    if (Math.abs(d) < 1e-9) { if (o < a || o > b) return 1; continue; }
-    let t1 = (a - o) / d, t2 = (b - o) / d; if (t1 > t2) { const q = t1; t1 = t2; t2 = q; }
-    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2; if (tmin > tmax) return 1;
-  }
+  tmin = 0; tmax = 1;
+  if (!slab(ox, dx, x0, x1) || !slab(oy, dy, y0, y1) || !slab(oz, dz, z0, z1)) return 1;
   return tmin <= 0 ? 1 : tmin; // the target itself is inside: nothing to do
 }
 function sphere(T, dx, dy, dz, cx, cy, cz, r) {

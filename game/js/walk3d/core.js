@@ -118,8 +118,8 @@ export function lanePts(w) {
 }
 export function laneDist(w, x, z, s0 = w.prog - LANE_BACK, s1 = w.prog + LANE_AHEAD, out = null) {
   const L = lanePts(w); let best = 1e9;
-  for (let i = 1; i < L.length; i++) {
-    const a = L[i - 1], b = L[i]; if (b.s < s0 || a.s > s1) continue;
+  for (let i = Math.max(1, w.path.seg(s0)); i < L.length; i++) { // (points are in order of s)
+    const a = L[i - 1], b = L[i]; if (b.s < s0) continue; if (a.s > s1) break;
     const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1; let t = ((x - a.x) * dx + (z - a.z) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
     const d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t); if (d < best) { best = d; if (out) out.s = a.s + (b.s - a.s) * t; }
   }

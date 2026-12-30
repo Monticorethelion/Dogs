@@ -8,7 +8,7 @@
 //   pod.layout({ baseY, top })                 podium base on screen row baseY; nothing (YOU marker included) above `top`
 //   pod.setTime(T)                             results timeline (contest.js S.t): blocks rise, dogs land, cheering
 //   pod.block(rank) -> { x, top, x0, x1, bottom } projected front face of a block (logical px)   (rank 0 = 1st)
-//   pod.dogTop(rank) -> { x, y }               just above that dog's head; pod.youTop() for your dog wherever it is
+//   pod.youTop() -> { x, y }                   just above your dog's head, wherever it is
 //   pod.dispose()
 import { gfx, THREE } from '../gfx/gfx.js';
 import { W, H } from '../config.js';

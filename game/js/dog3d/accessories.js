@@ -2,10 +2,11 @@
 // (head slot: party hat, beanie, sun hat, crown/tiara, hair bow). Simple soft shapes parented to bones so they
 // follow the rig; sweaters are a skinned shell copied from the body surface. Charms swing on a spring.
 import { THREE } from '../gfx/gfx.js';
+import { raycastPosed } from '../gfx/rays.js';
 import { ITEMS } from '../data/items.js';
 import { itemMesh, disposeItem } from '../shop3d/items3d.js';
 import { fitNeck, neckBand, neckScarf, STRAP, ROLL } from './neckfit.js';
-import { clamp } from '../maths.js';
+import { clamp, smooth as sm } from '../maths.js';
 
 const texCache = new Map();
 function patternTex(pattern, c1, c2) {
@@ -64,7 +65,7 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
   // ---------- neck ----------
   const nk = fitNeck(model), H = L.withers, R = nk.R, skins = [], soft = [];
   const half = clamp(R * 0.17, 0.018 * H, 0.034 * H), thick = 0.011 * H, lift = 0.004 * H; // a strap: half its width, how thick, how far off the skin
-  const worn = (g, m) => { const o = new THREE.SkinnedMesh(geo(g), m); o.bind(skeleton, bindMatrix); o.frustumCulled = false; if (opts.parent) opts.parent.add(o); skins.push(o); meshes.push(o); return o; };
+  const worn = (g, m) => { const o = new THREE.SkinnedMesh(geo(g), m); o.bind(skeleton, bindMatrix); o.frustumCulled = false; o.raycast = raycastPosed; if (opts.parent) opts.parent.add(o); skins.push(o); meshes.push(o); return o; };
   const tied = (group, p, { si, sw }) => { // a knot or a bow: moves exactly as the band it is tied to
     group.position.set(...p); group.updateMatrixWorld(true);
     group.traverse((o) => { if (!o.isMesh) return; const g = o.geometry.clone().applyMatrix4(o.matrixWorld), n = g.attributes.position.count; g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array.from({ length: n * 4 }, (_, i) => si[i % 4]), 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => sw[i % 4]), 4)); worn(g, o.material); });
@@ -163,7 +164,7 @@ function seatHat(model, w) {
 // The coat lies flat under a strap, a scarf or a knit: this dog's own copy of the fur lengths. soft: [[where, how wide, how gently it ends, how far round], ..]
 function flattened(model, nk, soft, knit, hats) {
   const src = model.geo.attributes.furD; if (!src || !(soft.length || knit || hats.length)) return null;
-  const f = src.array.slice(), P = model.geo.attributes.position.array, cut = knit && knitCut(model, nk), sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+  const f = src.array.slice(), P = model.geo.attributes.position.array, cut = knit && knitCut(model, nk);
   for (let i = 0; i < nk.h.length; i++) {
     let k = 1; const d = nk.h[i];
     for (const [c, w, e, round] of soft) { let q = sm((Math.abs(d - c) - w) / e + 1); if (round && q < 1) { const a = Math.abs(nk.angle(P[i * 3], P[i * 3 + 1], P[i * 3 + 2])) / round, reach = 1 - clamp((d - nk.d0) / (w * 2), 0, 1); q = Math.max(q, sm((a - reach) / 0.15 + 1)); } k = Math.min(k, q); }
@@ -302,7 +303,7 @@ function sweaterMesh(it, model, nk, skeleton, bindMatrix, geo, mat, tex) {
   };
   m.customProgramCacheKey = () => 'dog3d-sweater-v5' + facing.length;
   const mesh = new THREE.SkinnedMesh(g, m);
-  mesh.bind(skeleton, bindMatrix); mesh.castShadow = true; mesh.frustumCulled = false;
+  mesh.bind(skeleton, bindMatrix); mesh.castShadow = true; mesh.frustumCulled = false; mesh.raycast = raycastPosed;
   return mesh;
 }
 

@@ -1,8 +1,4 @@
-// Close-up helpers shared by cuddle, brushing and bathing: a big, centred, front-view dog.
-//   closeupOpts(dog, L, { pose, now, t, groundY, widthFrac }) -> drawDog opts (view:'front', big scale)
-//   coverGrid(dog, o, step) -> [{x,y,v}]  sample points that lie on the dog (for coverage-based progress)
-//   drawCoat(ctx, dog, o, paint)  draws the dog, then paint(c) with 'source-atop' so marks follow the coat outline
-//   drawBackdrop(ctx, L, kind)  soft focus overlay over the room ('cuddle' | 'brush' | 'bath')
+// Close-up helpers shared by cuddle, brushing and bathing: the hand, the grip, petting ripples and a soft vignette.
 import { W } from '../config.js';
 import { clamp } from '../state.js';
 import { PAL } from '../ui.js';

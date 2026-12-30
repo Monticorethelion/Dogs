@@ -3,6 +3,7 @@
 // walk/events.js happen in the street around you (events3d.js). The camera follows behind and can be orbited
 // (one finger on the sky, two fingers anywhere) and pinched. 2D HUD on top: progress, needs, prompts, mini-map.
 import { THREE, gfx } from '../gfx/gfx.js';
+import { quickRays } from '../gfx/rays.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { game } from '../game.js';
 import { ui, PAL, text, panel, roundRect, icon, font, splitLines } from '../ui.js';
@@ -76,7 +77,7 @@ export function createWalk({ dog, P, stage, seed, track, route, routeM, hooks })
     tens: 0, strain: 0, brace: false, hand: V(), yank: 0, shake: 0, hurry: 0,
     act: 'stand', curAct: 'stand', expr: 'happy', curExpr: '', wag: 0.7, look: null,
     floats: [], parts: [], items: [], trophies: [], npcs: [], passers: [], prompt: null, banner: null, visited: new Set(),
-    res: { finds: [], friends: [], places: [], nose: 0, bond: 0, fun: 0, energy: 0, thirst: 0, clean: 0, pp: 0, scooped: 0, missed: 0, heel: 0, dragged: 0, splashes: 0, tags: 0, sniffs: 0, eaten: 0, petted: 0 },
+    res: { finds: [], friends: [], places: [], nose: 0, bond: 0, fun: 0, energy: 0, thirst: 0, clean: 0, pp: 0, scooped: 0, missed: 0, heel: 0, dragged: 0, splashes: 0, lost: 0, tags: 0, sniffs: 0, eaten: 0, petted: 0 },
     dirt: clamp(1 - dog.needs.clean / 100, 0, 1) * 0.6, chipBump: 0, interacted: false, moved: 0,
     camMode: 0, yawOff: 0, pitch: CAMS[0].pitch, cam: makeCamBrain(world), distK: 1, camHead: 0, camUser: -9,
     flopCD: 10, whiffT: 7 + Math.random() * 4, idleT: 0, ending: 0, shopAfter: false, offLeash: false, pantT: 0,
@@ -1168,11 +1169,11 @@ function inCrown(w, C) {
 const _lc = new THREE.Vector3(), _oc = new THREE.Vector3();
 function ownerBoxes(w) {
   if (w._obT === w.t && w._ob) return w._ob;
-  const out = w._ob || (w._ob = []); out.length = 0;
+  const out = w._ob || (w._ob = []); let n = 0;
   w.owner.root.updateMatrixWorld();
   // (each part's own box corners, carried into the world: an arm swung forward stays a slim arm, not a fat world box)
-  w.owner.root.traverse(o => { if (o.isMesh && o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox; for (let k = 0; k < 8; k++) out.push(new THREE.Vector3(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z).applyMatrix4(o.matrixWorld)); } });
-  w._obT = w.t; return out;
+  w.owner.root.traverse(o => { if (o.isMesh && o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox; for (let k = 0; k < 8; k++) (out[n++] ||= new THREE.Vector3()).set(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z).applyMatrix4(o.matrixWorld); } });
+  out.length = n; w._obT = w.t; return out;
 }
 // share of the screen your body covers (0..1) seen from `cam` (any camera: the real one, or a candidate view): each
 // part's box is projected and rasterised onto a coarse grid, so arms and legs count but the gaps between them don't
@@ -1205,7 +1206,7 @@ function viewBlockers(w) {
   const out = [], skip = new Set([w.d3.root, w.owner.root, w.leash.mesh]);
   const visit = (o) => {
     if (!o.visible || skip.has(o)) return;
-    if ((o.isMesh || o.isInstancedMesh) && !o.isSkinnedMesh) { const m = o.material; if (m && !Array.isArray(m) && !m.transparent && m.side !== THREE.BackSide && m.colorWrite !== false && m.fog !== false) out.push(o); }
+    if ((o.isMesh || o.isInstancedMesh) && !o.isSkinnedMesh) { const m = o.material; if (m && !Array.isArray(m) && !m.transparent && m.side !== THREE.BackSide && m.colorWrite !== false && m.fog !== false) out.push(quickRays(o)); }
     if (o.isSkinnedMesh && o.parent) out.push(o); // other dogs
     for (const c of o.children) visit(c);
   };
@@ -1484,7 +1485,7 @@ function solidsOf(w) {
   const out = [];
   const visit = (o) => {
     if (!o.visible || o.name === 'dog3d' || o.userData.noCam) return;
-    if (o.isMesh && !o.isSkinnedMesh) { const m = o.material; if (m && !Array.isArray(m) && !m.transparent && m.depthWrite !== false && m.colorWrite !== false) out.push(o); }
+    if (o.isMesh && !o.isSkinnedMesh) { const m = o.material; if (m && !Array.isArray(m) && !m.transparent && m.depthWrite !== false && m.colorWrite !== false) out.push(quickRays(o)); }
     for (const c of o.children) visit(c);
   };
   visit(w.world.scene);

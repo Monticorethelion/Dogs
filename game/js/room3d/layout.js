@@ -64,7 +64,8 @@ export function nearestFree(x, z, pad = 0.08) {
 // A dog on the floor is three circles in a row (chest and head, belly, hips), sized by its length. bodyPush says how
 // far to move it so that none of them is inside a piece of furniture, `extra` circles or a wall.
 const BODY = [[0.46, 0.13], [0.06, 0.19], [-0.34, 0.15]]; // [offset along the body, radius], as shares of the length
-export const solids = () => furniture().filter(f => f.h >= 0.12); // bowls are low enough to step over
+let tall = null;
+export const solids = () => tall ||= furniture().filter(f => f.h >= 0.12); // bowls are low enough to step over
 const skirt = f => f.r + (f.k === 'table' ? 0.09 : f.k === 'basket' || f.k === 'plant' ? 0.03 : 0); // cloth, rim and leaves reach past r
 export function bodyPush(x, z, heading, len, { skip = null, extra = null } = {}) {
   const s = Math.sin(heading), c = Math.cos(heading), list = extra ? solids().concat(extra) : solids();

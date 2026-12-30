@@ -54,8 +54,15 @@ export const font = (px, weight = 800) => `${weight} ${tpx(px)}px ${FONT}`;
 export const displayFont = (px) => `800 ${px}px ${DISPLAY_FONT}`;
 
 // Lighten (amt > 0) or darken (amt < 0) a #rrggbb colour. Non-hex colours are returned unchanged.
+const shades = new Map(); // (buttons and coats ask for the same few every frame)
 export function shade(hex, amt) {
-  if (typeof hex !== 'string' || hex[0] !== '#' || (hex.length !== 7 && hex.length !== 4)) return hex;
+  if (typeof hex !== 'string') return hex;
+  const key = hex + '|' + amt; let s = shades.get(key);
+  if (s === undefined) { if (shades.size > 2000) shades.clear(); shades.set(key, s = mixShade(hex, amt)); }
+  return s;
+}
+function mixShade(hex, amt) {
+  if (hex[0] !== '#' || (hex.length !== 7 && hex.length !== 4)) return hex;
   let h = hex.slice(1); if (h.length === 3) h = h.split('').map(c => c + c).join('');
   const n = parseInt(h, 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
   if (amt >= 0) { r += (255 - r) * amt; g += (255 - g) * amt; b += (255 - b) * amt; }

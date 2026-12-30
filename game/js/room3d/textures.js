@@ -1,4 +1,5 @@
 // Runtime canvas textures for the 3D home: wallpapers, floors, rugs, the window sky, little pictures.
+// Colours come from the shared decor catalog (room.js DECOR) so the shop swatches match the room.
 import { DECOR } from '../room.js';
 import { canvasTex } from './kit.js';
 import { TAU } from '../maths.js';

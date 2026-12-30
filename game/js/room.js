@@ -42,12 +42,10 @@ export const DECOR = {
   },
 };
 
-
 // ---------------------------------------------------------------- time of day
 export function hourOf(now) { const d = new Date(now); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export function daylight(h) { return smooth(5.5, 8, h) * (1 - smooth(18, 20.5, h)); }
-
 
 function miniPaw(ctx, x, y, rot, c) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = c;
@@ -55,14 +53,6 @@ function miniPaw(ctx, x, y, rot, c) {
   for (const [px, py] of [[-8, -3], [-3, -8], [3, -8], [8, -3]]) { ctx.beginPath(); ctx.ellipse(px, py, 3, 3.8, 0, 0, 7); ctx.fill(); }
   ctx.restore();
 }
-
-
-// ---------------------------------------------------------------- rugs
-
-
-// ---------------------------------------------------------------- window with live sky
-
-
 
 // ---------------------------------------------------------------- bowls
 export function drawBowl(ctx, x, y, kind, level = 0, { t = 0, foodColor = '#a8683a', slosh = 0 } = {}) {

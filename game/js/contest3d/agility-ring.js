@@ -9,7 +9,6 @@ import { vcMat, roundedBox, blob, cyl, canvasTex, disposeTree, triGeo, lawnTex }
 import { chunkKit } from './agility-kit.js';
 import { TAU, lehmer as seeded } from '../maths.js';
 
-
 // the course strip: freshly mown, lighter, soft edges (alpha), with faint chalk side lines
 function stripTex() {
   return canvasTex(64, 128, (c, w, h) => {

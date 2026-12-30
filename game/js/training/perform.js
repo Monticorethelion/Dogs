@@ -11,7 +11,6 @@
 import { TRICKS, TRICK_IDS } from '../data/tricks.js';
 import { clamp01 } from '../maths.js';
 
-
 // Chance 0..~0.98 that the dog does the trick when asked.
 export function successChance(dog, trickId) {
   const m = dog.tricks?.[trickId] || 0;

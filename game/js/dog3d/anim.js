@@ -3,6 +3,7 @@
 // Space: dog space (root bone space): metres, Y up, dog faces +Z, left = +X. Leg targets = wrist / ankle points.
 
 import { TAU, clamp, fract, lerp, plateau as bump, smooth as sm } from '../maths.js';
+
 export const ONE_SHOTS = { roll: 1.7, spin: 1.5, jump: 1.15, shakeoff: 1.6, scratch: 2.4 };
 export const DURATION = { eat: 3, drink: 3, shake: 2.2, dig: 2.6, sniff: 2.6, paw: 2.2, bow: 2, beg: 2.6, stand: 0.6, sit: 0.8, lie: 1,
   sleep: 1, belly: 1.2, playdead: 1.4 };
