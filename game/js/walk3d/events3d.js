@@ -384,7 +384,7 @@ export const EV = {
         const ct = e.t - e.at; w.expr = 'blissful'; w.wag = 1; w.look = k.p.head(_w); setAct(w, 'sit');
         k.goto(w.dpos.clone().lerp(k.pos, 0.7).lerp(w.dpos, ct < 0.8 ? 0 : 0), 0.9);
         if (ct > 0.8) { k.p.pose = 'crouch'; k.p.pet = Math.min(1, (ct - 0.8) * 2); k.p.petTarget = dogHead(w, V()); if (!e.petted && ct > 1.3) { e.petted = true; hearts(w, 3); audio.play('heart'); w.res.bond += 0.5; } w.petHit = { point: dogHead(w, V()), region: 'head' }; }
-        if (ct > 20) e.phase = 'bye'; // (the choice clock usually says bye first)
+        if (ct > 20 + (e.late || 0)) e.phase = 'bye'; // (the choice clock usually says bye first)
         return;
       }
       k.p.pose = 'stand'; k.p.pet = 0;
@@ -619,7 +619,7 @@ export const EV = {
       if (e.od0 == null) e.od0 = od;
       if (k < 0 && touched && od > Math.max(5.5, e.od0 + 2) && w.world.nearestStreet(w.opos.x, w.opos.z, {}).d >= KERB_U) k = pickAt(w.opos, 5.5);
       if (k >= 0) return w.takeFork(e, k, true);
-      if (e.t > 30) return w.takeFork(e, e.planned, false, true);
+      if (e.t > 30 + (e.late || 0)) return w.takeFork(e, e.planned, false, true);
     },
     cleanup(w, e) { w.props.remove(e.sign); if (e.arrows) for (const m of e.arrows) w.props.remove(m); },
   },

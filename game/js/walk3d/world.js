@@ -861,6 +861,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       }
     },
     dispose() {
+      sun.dispose(); // (its shadow map)
       CROSSINGS.length = BASE_CROSSINGS; crossVer++; // drop this walk's mid-street crossings
       for (const o of disposables) o.dispose && o.dispose();
       disposables.length = 0;

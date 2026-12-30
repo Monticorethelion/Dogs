@@ -279,7 +279,7 @@ export function acceptOffer(state, offerId, now) {
 // Fewer, weightier letters: they thin out as the dog settles in.
 export const LETTER_DAYS = [1, 4, 9, 16, 26, 40, 60, 90];
 export function letterDay(i) { return i < LETTER_DAYS.length ? LETTER_DAYS[i] : 90 + 45 * (i - LETTER_DAYS.length + 1); }
-export const LETTERS_PER_DAY = 2; // mailbox cap per game day; extra letters still add their photo to the album
+export const LETTERS_PER_DAY = 2; // mailbox cap per game day; a letter over it comes on the next free day
 
 // Each family's photo settings rotate so an album never repeats: home turf first, then days out.
 const SCENE_BY_HOME = { flat: ['sofa', 'park', 'snow', 'beach'], house: ['garden', 'sofa', 'beach', 'snow', 'park'], farm: ['field', 'garden', 'snow', 'sofa'],
@@ -471,18 +471,19 @@ export function deliverLetters(state, now, rnd = Math.random) {
     alum.nextLetterAt ??= alum.homedAt + letterDay(alum.letterIdx) * DAY;
     let guard = 0;
     while (now >= alum.nextLetterAt && guard++ < 12) {
-      const at = alum.nextLetterAt;
+      let at = alum.nextLetterAt;
+      const next = alum.homedAt + letterDay(alum.letterIdx + 1) * DAY;
+      if (now < next) { // this one is for the mailbox: on a day with LETTERS_PER_DAY letters already, it waits for the next free day
+        while (state.mail.filter(m => m.kind === 'letter' && Math.floor(m.at / DAY) === Math.floor(at / DAY)).length >= LETTERS_PER_DAY) at += DAY;
+        if (at > now) { alum.nextLetterAt = at; break; }
+      }
       const letter = makeLetter(state, alum, alum.letterIdx, at, rnd);
       alum.letterIdx++;
-      alum.nextLetterAt = alum.homedAt + letterDay(alum.letterIdx) * DAY;
+      alum.nextLetterAt = next;
       alum.letters.push(letter); // every photo goes in the album
       if (alum.letters.length > 12) alum.letters.shift();
-      // ...but only the latest reaches the mailbox when catching up after a long break,
-      // and at most LETTERS_PER_DAY letters arrive on any one day (the rest wait in the album)
+      // ...but only the latest reaches the mailbox when catching up after a long break
       if (now >= alum.nextLetterAt) { alum.extraPhotos = (alum.extraPhotos || 0) + 1; continue; }
-      const day = Math.floor(at / DAY);
-      const sameDay = state.mail.filter(m => m.kind === 'letter' && Math.floor(m.at / DAY) === day).length;
-      if (sameDay >= LETTERS_PER_DAY) { alum.extraPhotos = (alum.extraPhotos || 0) + 1; continue; }
       const fam = FAMILY_BY_ID[alum.family];
       // an older unread letter from the same dog is folded into this one (one weighty letter, not a pile)
       const old = state.mail.findIndex(m => m.kind === 'letter' && m.dogId === alum.dog.id && !m.read);
