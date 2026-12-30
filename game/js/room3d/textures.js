@@ -1,6 +1,4 @@
 // Runtime canvas textures for the 3D home: wallpapers, floors, rugs, the window sky, little pictures.
-// Colours come from the shared decor catalog (room.js DECOR) so the shop swatches match the room.
-import { THREE } from '../gfx/gfx.js';
 import { DECOR } from '../room.js';
 import { canvasTex } from './kit.js';
 
@@ -210,4 +208,3 @@ export function ballTex(base = '#d6e85a') {
 export function stripeTex(a = '#a9d6f0', b = '#fff6ea') {
   return canvasTex(64, 64, (c, w, h) => { c.fillStyle = a; c.fillRect(0, 0, w, h); c.fillStyle = b; for (let x = 0; x < w; x += 16) c.fillRect(x, 0, 6, h); grain(c, w, h, 0.08, 300, 4); }, { repeat: true });
 }
-export { THREE };

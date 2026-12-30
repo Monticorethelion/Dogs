@@ -16,7 +16,7 @@ export class Petting {
   constructor() {
     this.active = false; this.region = null; this.w = 0;
     this.rw = Object.fromEntries(REGIONS.map(r => [r, 0]));
-    this.p = [0, 0, 0]; this.prev = null; this.vel = [0, 0, 0]; this.strokes = 0; this.dur = 0; this.bellyHold = 0;
+    this.p = [0, 0, 0]; this.prev = null; this.vel = [0, 0, 0]; this.dur = 0; this.bellyHold = 0;
     this.grace = 0; this.lickT = 1.2; this.lick = -1; this.bellyT = 0; this.warm = 0; this.roll = false; this.backW = 0;
   }
   set(localPoint, region, roll = false) {

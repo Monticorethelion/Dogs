@@ -106,7 +106,7 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
       const r = simThrow(st, AIM_ANG); sims.push([st, r.m, r.ok]); far = Math.max(far, r.m);
       if (r.ok && r.m > best) { best = r.m; bestS = st; }
     }
-    S.reachM = Math.round(best); S._sims = sims; S.reachStrength = bestS;
+    S.reachM = Math.round(best); S.reachStrength = bestS;
     const want = Math.min(far, best * 1.35);
     const hit = sims.find(([, m]) => m >= want);
     S.powerMax = Math.max(Math.min(1, bestS + 0.1), hit ? hit[0] : 1);
@@ -158,12 +158,10 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     S.landing = landingOf(S.disc); S.path = [];
     { const dc = { ...S.disc, sim: true }; for (let i = 1; i < 900 && !(dc.vy > 0 && dc.y > gy() - 6); i++) { stepDisc(dc, 1 / 60); if (i % 3 === 0) S.path.push({ x: dc.x, y: dc.y, t: i / 60 }); } }
     S.dg.react = reactTime(); S.dg.mode = 'react'; S.preview = null;
-    S.handT = 0;
     audio.play('whistle'); audio.play('bark');
   }
 
   // a floating call-out on a backing pill (reads over the busy crowd), always inside the safe area
-  function callout(x, y, str, color, size = 22) { (S.calls ||= []).push({ x, y, str, color, size, t: 0 }); }
   // ...or pinned to a 3D point (projected every frame, so it stays on the dog while the camera moves)
   function calloutW(wp, dy, str, color, size = 22) { (S.calls ||= []).push({ x: 0, y: 0, w: wp, dy, str, color, size, t: 0 }); }
   // particles anchored in the world: spawned around (0, 0) and tagged with their 3D anchor (a point, or a function for a
@@ -282,7 +280,6 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
   }
 
   const ev = {
-    hideNav: true,
     update(dt) {
       if (!(dt > 0)) return; // (a paused frame changes nothing; also keeps chase() away from 0/0)
       S.t += dt; S.msgT += dt; S.fx.update(dt);
@@ -544,8 +541,6 @@ export function createDisc({ dog, cls, onFinish, practice = false }) {
     // 3D: free the stage (contest.js switches the gfx view afterwards)
     dispose() { if (stage) { stage.dispose(); stage = null; } },
     get stage() { return stage; },
-    // test hooks: start a fresh throw; ability numbers; landing of a disc state
-    _reset: () => resetThrow(), _dbg: () => ({ maxJump, reach, dogSpeed, mouthDX: S.mouthDX, mouthH: S.mouthH }), _mouth: () => mouth(), _leap: () => leap(),
   };
 
   // Wind in words (no numbers): strength band + direction. The HUD shows it as a windsock + arrows.

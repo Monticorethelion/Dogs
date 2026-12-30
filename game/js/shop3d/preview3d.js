@@ -11,7 +11,7 @@ import { THREE } from '../gfx/gfx.js';
 import { ITEMS, wearSlot } from '../data/items.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { makeContacts } from '../contest3d/venue3d.js';
-import { kit, roundedBox, blob, cyl, lathe, vcMat, canvasTex, disposeTree } from '../room3d/kit.js';
+import { kit, roundedBox, blob, lathe, vcMat, canvasTex, disposeTree } from '../room3d/kit.js';
 import { buildRoom } from '../room3d/room.js';
 import { ROOM, HZ } from '../room3d/layout.js';
 

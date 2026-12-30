@@ -52,17 +52,6 @@ export function pxPerM(cam, v) {
   proj(cam, v, _q1); proj(cam, _v.copy(v).setY(v.y + 1), _q2);
   return Math.abs(_q1.y - _q2.y);
 }
-// The ground point in screen column px where an object heightM tall projects wantPx tall (rows minPy..maxPy searched).
-export function spotFor(cam, px, heightM, wantPx, minPy, maxPy, out = new THREE.Vector3()) {
-  let lo = minPy, hi = maxPy; // nearer the bottom = nearer the camera = taller
-  for (let i = 0; i < 22; i++) {
-    const mid = (lo + hi) / 2;
-    if (!groundAt(cam, px, mid, out)) { lo = mid; continue; }
-    if (pxPerM(cam, out) * heightM > wantPx) hi = mid; else lo = mid;
-  }
-  if (!groundAt(cam, px, (lo + hi) / 2, out)) out.set(0, 0, -4);
-  return out;
-}
 
 // ---------------------------------------------------------------- textures
 function lawnTex(base = '#8fc471', seed = 11) {
@@ -233,7 +222,6 @@ function tent(k, x, z, s, cols, R) {
   for (let i = 0; i < n; i++) { const a = i / n * TAU; k.add(blob(0.11 * s, 0.09 * s, 0.05 * s, 6, 4), cols[1], { p: [x + Math.cos(a) * r * 1.1, h + 0.02, z + Math.sin(a) * r * 1.1], r: [0, -a, 0] }); }
   k.add(cyl(0.025 * s, 0.025 * s, 0.5 * s, 5), '#8a6a55', { p: [x, h * 1.85 + 0.2 * s, z] });
   k.add(triGeo([x, h * 1.85 + 0.42 * s, z], [x + 0.3 * s, h * 1.85 + 0.34 * s, z], [x, h * 1.85 + 0.24 * s, z]), cols[0] === '#fff6ea' ? cols[1] : cols[0]);
-  void R;
 }
 function tree(k, x, z, s, R) {
   k.add(cyl(0.07 * s, 0.1 * s, 1.3 * s, 6), '#8a6249', { p: [x, 0.65 * s, z] });
@@ -341,16 +329,6 @@ export function trophyInto(k, M = null) {
   return k;
 }
 export const trophyMat = () => vcMat({ roughness: 0.32, metalness: 0.12, emissive: new THREE.Color('#4a3200'), emissiveIntensity: 0.35 });
-export function makeRosette(place = 1, s = 1) {
-  const m = rosetteInto(kit(), place).mesh(vcMat({ roughness: 0.6 }), { cast: true, receive: false });
-  m.scale.setScalar(s);
-  return m;
-}
-export function makeTrophy(s = 1) {
-  const m = trophyInto(kit()).mesh(trophyMat(), { cast: true, receive: false });
-  m.scale.setScalar(s);
-  return m;
-}
 // A round show stand (a little drum with a ribbon band), top at y = h.
 export function makeStand(col = '#f6ead6', band = '#ef8a6a', r = 0.5, h = 0.18) {
   const k = kit();
@@ -726,7 +704,7 @@ function fixHall(scene, owned, anim, R) {
 //     stands a few steps behind it in column ax (same world scale: a puppy really is that small beside a person), head
 //     just under the speech bubble (headTop); a short establishing dolly-in.
 //   opts.mode 'practice': the dog alone at (W/2, gy), celebrating.
-//   view.layout({ gy, ax, dx, dogPx, headTop })   view.setRivals(field) (kept for the contract: the field is listed in 2D)
+//   view.layout({ gy, ax, dx, dogPx, headTop })
 //   view.headPx() / view.announcerHeadPx()
 const PERSON_H = 1.35;   // the announcer's height (a toy-like show: people a little small beside the dogs)
 export function createVenueView(type, dog, opts = {}) {
@@ -799,7 +777,6 @@ export function createVenueView(type, dog, opts = {}) {
       v.fitWings(camera, 24);
       d3.lookAt(camera.position);
     },
-    setRivals() {},
     tick(dt) {
       t += dt;
       if (!L) return;

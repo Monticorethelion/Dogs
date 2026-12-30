@@ -14,7 +14,7 @@ import * as town from '../walk/town.js';
 import { drawSpotIcon } from '../walk/town.js';
 import { buildTrack } from '../walk/events.js';
 import { drawItemArt } from '../walk/people.js';
-import { createWalk, disposeWalk, walkUpdate, walkDraw, walkDown, walkMove, walkUp, simulate, camOrbit, camZoom, camCycle, CAMS, maybeFork, camGuard, camSnap } from '../walk3d/run.js';
+import { createWalk, disposeWalk, walkUpdate, walkDraw, walkDown, walkMove, walkUp, simulate, camOrbit, camZoom, camCycle, CAMS, camGuard, camSnap } from '../walk3d/run.js';
 import { DISP, wp, frameAt, V, collarPt } from '../walk3d/core.js';
 import { EV } from '../walk3d/events3d.js';
 import { PXM, WALK_U } from '../walk3d/world.js';
@@ -47,7 +47,6 @@ const restLeft = (dog) => Math.max(0, (game.state.walk.rest[dog.id] || 0) - game
 const fmtTime = (ms) => { const s = Math.ceil(ms / 1000), m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, '0')}`; };
 const fmtDist = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m) + ' m');
 const itemName = (id) => (ITEMS[id] && ITEMS[id].name) || id;
-const pxToM = (px) => px / PX_PER_UNIT * town.M_PER_UNIT;
 
 // ===================================================================== MAP (step 1)
 const CHIP_Y = 84; // dog cards sit under the shared header
@@ -146,7 +145,7 @@ function finishWalk(early) {
   game.save();
   S.sum = {
     dog, early, dist, pp, finds: r.finds.slice(), friends: r.friends.slice(), places: r.places.slice(), scooped: r.scooped, missed: r.missed,
-    heel: r.heel, dragged: r.dragged, splashes: r.splashes, lost: r.lost, tags: r.tags,
+    heel: r.heel, dragged: r.dragged, splashes: r.splashes, tags: r.tags,
     d: { bond: dog.bond - before.bond, fun: dog.needs.fun - before.fun, energy: dog.needs.energy - before.energy, thirst: dog.needs.thirst - before.thirst, clean: dog.needs.clean - before.clean },
     t: 0, restMin, shopAfter: w.shopAfter, nose: r.nose, hearts: [], win: null,
     alerts: walkAlerts(dog, { thirst: dog.needs.thirst - before.thirst, energy: dog.needs.energy - before.energy, clean: dog.needs.clean - before.clean }, r),
@@ -216,7 +215,7 @@ function drawSummary(ctx) {
   ctx.fillStyle = S.w ? 'rgba(59,42,34,0.28)' : PAL.paper; ctx.fillRect(0, 0, W, H);
   const k = Math.min(1, s.t * 3), ease = 1 - Math.pow(1 - k, 3);
   const counts = {}; for (const f of s.finds) counts[f] = (counts[f] || 0) + 1;
-  const findList = Object.entries(counts), findRows = Math.max(1, Math.ceil(findList.length / 2)) + (s.lost ? 1 : 0);
+  const findList = Object.entries(counts), findRows = Math.max(1, Math.ceil(findList.length / 2));
   const cw = 500, valW = cw - 200;
   ctx.font = font(18);
   const visited = s.places.length ? lineWrap(ctx, s.places.join(', '), valW) : [];
@@ -273,7 +272,6 @@ function drawSummary(ctx) {
     });
     y += Math.ceil(findList.length / 2) * 50;
   } else { text(ctx, 'Nothing picked up this time', cx + 34, y, { size: 17, align: 'left', color: PAL.cocoa }); y += 50; }
-  if (s.lost) { text(ctx, `${s.lost} find${s.lost === 1 ? '' : 's'} rolled away (tap faster!)`, cx + 34, y - 8, { size: 16, align: 'left', color: PAL.terracotta }); y += 42; }
   row('Friends met', friendsL);
   if (visited.length) row('Visited', visited);
   if (s.nose) row(`Let ${s.dog.name} pick the way`, `${s.nose} junction${s.nose === 1 ? '' : 's'}`, PAL.good);
@@ -322,7 +320,7 @@ function drawDogChips(ctx) {
   if (!dogs.length) return;
   const n = Math.min(dogs.length, 4), gap = 10, cw = (W - 24 - gap * (n - 1)) / n, y = CHIP_Y, h = 94;
   dogs.slice(0, 4).forEach((d, i) => {
-    const x = 12 + i * (cw + gap), sel = d.id === selDog().id, rest = restLeft(d), P = params(d);
+    const x = 12 + i * (cw + gap), sel = d.id === selDog().id, rest = restLeft(d);
     ui.zone('walk_dog_' + d.id, x, y, cw, h, `Walk with ${d.name}, energy ${Math.round(d.needs.energy)}%${rest ? ', resting' : ''}`, () => { S.dogId = d.id; audio.play('yip'); }, sel);
     panel(ctx, x, y, cw, h, { fill: sel ? '#fff3c4' : PAL.cream, r: 20, border: sel ? PAL.terracotta : PAL.cocoa });
     if (sel) { ctx.lineWidth = 2; ctx.strokeStyle = PAL.terracotta; roundRect(ctx, x + 4, y + 4, cw - 8, h - 8, 16); ctx.stroke(); }

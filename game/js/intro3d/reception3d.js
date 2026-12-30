@@ -115,7 +115,7 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
   const ahead = (p, d) => _e.set((p.x / W) * 2 - 1, -(p.y / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(d).add(camera.position);
   let mode = '', V = {}, cur = null, t = 0, since = 0, chosen = 0;
   function goal() { // what must fit between two screen rows -> camera
-    const top = V.top ?? 90, bot = V.bottom ?? H * 0.6, rows = Math.max(120, bot - top); let y0, y1, wide, x = 0, z = 0, pitch = 0.07, yaw = 0;
+    const top = V.top ?? 90, bot = V.bottom ?? H * 0.6, rows = Math.max(120, bot - top); let y0, y1, wide, x = 0, z = 0, pitch = 0.07;
     if (mode === 'desk') { y0 = 0.46; y1 = 2.2; wide = 1.16; z = -0.05; } else if (mode === 'name') { y0 = DESK + 0.02; y1 = 1.95; wide = 1.06; z = -0.1; }
     else if (mode === 'desk+dog') { // (the dog sits on a padded bench at the front)
       y0 = 0.34; y1 = 2.2; wide = 1.32; z = 0.1; x = 0.12; }

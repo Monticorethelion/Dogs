@@ -3,11 +3,8 @@ import { stageOf, clamp } from '../state.js';
 import { MS_PER_DOG_MONTH } from '../config.js';
 import { BREEDS, defaultCoat } from '../data/breeds.js';
 import { ITEMS } from '../data/items.js';
-import { ui, PAL, roundRect, text, font } from '../ui.js';
-import {
-  CONTESTS, CONTEST_TYPES, RIVAL_TIERS, PROMOTE_PODIUMS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION,
-  PLACE_COLORS, PLACE_DARK,
-} from './data.js';
+import { ui, PAL, roundRect, text } from '../ui.js';
+import { CONTEST_TYPES, RIVAL_TIERS, PROMOTE_PODIUMS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION, PLACE_COLORS, PLACE_DARK } from './data.js';
 
 export const DISPLAY_FONT = (px) => `800 ${px}px "Baloo 2", "Nunito", system-ui, sans-serif`;
 
@@ -430,19 +427,6 @@ export function drawPerson(ctx, x, y, { s = 1, look = {}, facing = 1, arm = 0, a
   ctx.restore();
 }
 
-// Sky with soft gradient and drifting clouds.
-export function drawSky(ctx, W, h, t, top = '#9fd3f0', bottom = '#fdf0dc', camX = 0) {
-  const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, top); g.addColorStop(1, bottom);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, h);
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  for (let i = 0; i < 6; i++) {
-    const cx = ((i * 197 + t * (8 + i * 2) - camX * 0.15) % (W + 260) + W + 260) % (W + 260) - 130, cy = 60 + (i * 53) % (h * 0.45);
-    cloud(ctx, cx, cy, 0.7 + (i % 3) * 0.25);
-  }
-}
-export function cloud(ctx, x, y, s) {
-  ctx.beginPath(); ctx.arc(x, y, 22 * s, 0, 7); ctx.arc(x + 26 * s, y - 10 * s, 26 * s, 0, 7); ctx.arc(x + 54 * s, y, 20 * s, 0, 7); ctx.rect(x, y, 54 * s, 20 * s * 0.9); ctx.fill();
-}
 
 // Bunting flags strung across the top.
 export function drawBunting(ctx, x0, x1, y, sag = 26, t = 0, cols = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose]) {
@@ -473,22 +457,6 @@ export function drawCrowd(ctx, x0, x1, y, t, excite = 0, seed = 1) {
   }
 }
 
-// Speech bubble anchored to a point (tail points down-left/right toward it).
-export function speech(ctx, x, y, str, { w = 260, size = 22, tail = 'down', tx = null, color = PAL.white } = {}) {
-  ctx.font = font(size); const tw = Math.min(w, ctx.measureText(str).width + 36);
-  const bh = size + 26, bx = x - tw / 2, by = y - bh;
-  ctx.save();
-  ctx.fillStyle = 'rgba(59,42,34,0.18)'; roundRect(ctx, bx, by + 5, tw, bh, 18); ctx.fill();
-  ctx.fillStyle = color; roundRect(ctx, bx, by, tw, bh, 18); ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
-  const ax = tx ?? x;
-  ctx.beginPath(); ctx.moveTo(ax - 10, by + bh - 1.5); ctx.lineTo(ax + (tail === 'left' ? -18 : 6), by + bh + 16); ctx.lineTo(ax + 10, by + bh - 1.5);
-  ctx.fillStyle = color; ctx.fill(); ctx.stroke();
-  ctx.fillRect(ax - 8.5, by + bh - 4, 17, 4);
-  text(ctx, str, x, by + bh / 2 + 1, { size, maxWidth: tw - 24 });
-  ctx.restore();
-}
-
 // Venue badge icon (drawn in hub cards and headers).
 export function venueIcon(ctx, type, x, y, s = 1, t = 0) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
@@ -503,4 +471,3 @@ export function venueIcon(ctx, type, x, y, s = 1, t = 0) {
   ctx.restore();
 }
 
-export function classLabel(type, cls) { return CONTESTS[type].classes[cls]; }

@@ -119,4 +119,3 @@ export function proportions(dog, now) {
   return P;
 }
 
-export const dogScale = (P) => P.k;

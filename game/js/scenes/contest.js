@@ -9,30 +9,24 @@ import { audio } from '../audio.js';
 import { SHOPS } from '../shop/street.js';
 import { hasItem, stageOf, clamp } from '../state.js';
 import { CONTESTS, CONTEST_TYPES, CLASS_SHORT, ENTRIES_PER_DAY, ENTRY_ENERGY, PRIZE_MONEY, PRIZE_PAW } from '../contest/data.js';
-import {
-  ensureContestState, entriesLeft, entriesUsed, useEntry, classProgress, PROMOTE_PODIUMS, entryClass, dogClass, isPuppy, makeField, settleContest, ordinal, rivalLine,
-  Particles, drawTrophy, drawRosette, drawPerson, venueIcon, drawBunting, DISPLAY_FONT, makeRng, star, drawCrowd,
-  dogSkills, skillOf, gainSkill, practiceFullLeft, PRACTICE_FULL,
-} from '../contest/common.js';
+import { ensureContestState, entriesLeft, entriesUsed, useEntry, classProgress, PROMOTE_PODIUMS, entryClass, dogClass, isPuppy, makeField, settleContest, ordinal, rivalLine, Particles, drawTrophy, drawRosette, drawPerson, venueIcon, drawBunting, DISPLAY_FONT, star, drawCrowd, skillOf, gainSkill, practiceFullLeft } from '../contest/common.js';
 import { createDisc } from '../contest/disc.js';
 import { createObedience, classTricks, knownForClass, KNOWN_MASTERY } from '../contest/obedience.js';
 import { TRICKS } from '../data/tricks.js';
 import { createAgility } from '../contest/agility.js';
 import { gfx } from '../gfx/gfx.js';
+import { applyLearning } from '../training/learn.js';
 import { createHub3D } from '../contest3d/hub3d.js';
 import { createVenueView } from '../contest3d/venue3d.js';
 import { createPodium3D } from '../contest3d/podium3d.js';
 
-// Rehearsals feed the training piece's mastery (respecting its daily cap) when its module is present.
-let applyLearningImpl = null;
-import('../training/learn.js').then(m => { if (typeof m.applyLearning === 'function') applyLearningImpl = m.applyLearning; }).catch(() => { });
+// Rehearsals feed the training piece's mastery (respecting its daily cap).
 function rehearse(state, dog, ids, now) {
   const out = [];
   for (const id of ids) {
     if (!TRICKS[id]) continue;
     try {
-      if (applyLearningImpl) { const r = applyLearningImpl(state, dog, id, 2, now); if (r && r.gain) out.push({ id, gain: r.gain }); }
-      else { dog.tricks ??= {}; const b = dog.tricks[id] || 0; dog.tricks[id] = Math.min(100, b + 1); if (dog.tricks[id] > b) out.push({ id, gain: dog.tricks[id] - b }); }
+      const r = applyLearning(state, dog, id, 2, now); if (r && r.gain) out.push({ id, gain: r.gain });
     } catch (e) { console.warn(e); }
   }
   return out;
@@ -82,7 +76,7 @@ function syncView() {
   try {
     const dog = selDog();
     if (want === 'hub') { V.obj = createHub3D(); V.obj.layout(hubWindows(), S.dogId); }
-    else if (want.startsWith('intro')) { V.obj = createVenueView(S.type, dog, { mode: 'intro' }); V.obj.setRivals(S.field || []); V.obj.layout(introLayout()); }
+    else if (want.startsWith('intro')) { V.obj = createVenueView(S.type, dog, { mode: 'intro' }); V.obj.layout(introLayout()); }
     else if (want.startsWith('results')) { V.obj = createPodium3D(S.summary); V.obj.layout(resultsLayout()); V.obj.setTime(S.t); }
     else if (want.startsWith('practice')) { V.obj = createVenueView(S.type, dog, { mode: 'practice' }); V.obj.layout(practiceLayout()); }
     V.n++;
@@ -226,9 +220,8 @@ function trickChips(ctx, dog, ids, x, y, w, cols = 2) {
 
 function startEvent() {
   const s = st(), dog = selDog(), now = game.now();
-  const c = ensureContestState(s, now);
+  ensureContestState(s, now);
   if (!S.practice) useEntry(s, dog, now);
-  void c;
   if (dog.needs) dog.needs.energy = clamp(dog.needs.energy - (S.practice ? PRACTICE_ENERGY : ENTRY_ENERGY));
   game.save();
   S.event = CREATE[S.type]({ dog, cls: S.cls, practice: S.practice, onFinish: (res) => finish(res) });
@@ -367,12 +360,6 @@ function recordStrip(ctx, dog, x, y, w, h) {
   ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, x + w - 142, y + h / 2 - 8, 120, 16, 8); ctx.fill();
   ctx.fillStyle = e < ENTRY_ENERGY + 3 ? PAL.coral : PAL.sage; roundRect(ctx, x + w - 142, y + h / 2 - 8, Math.max(16, 120 * e / 100), 16, 8); ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, x + w - 142, y + h / 2 - 8, 120, 16, 8); ctx.stroke();
-}
-
-function chip(ctx, x, y, w, ic, val) {
-  panel(ctx, x, y - 18, w, 36, { fill: '#fff', r: 18, shadow: false });
-  icon(ctx, ic, x + 20, y, 24);
-  text(ctx, val, x + w / 2 + 12, y + 1, { size: 20 });
 }
 
 function venueCard(ctx, type, x, y, w, h, dog, left) {
@@ -557,9 +544,8 @@ function showTrophyCase() {
 // (3D: the info panel below shrinks to its content, the stage takes the spare room; S.introSpare is measured by drawIntro)
 function introAy() { return view('intro') ? introLayout().gy + 6 : 400; }
 function introLayout() {
-  const ay = 400 + (has3D() ? clamp((H - 960) * 0.3, 0, 70) + clamp(S.introSpare || 0, 0, 160) : 0), room = ay - 12 - 276;
+  const ay = 400 + (has3D() ? clamp((H - 960) * 0.3, 0, 70) + clamp(S.introSpare || 0, 0, 160) : 0);
   // your dog is the star: big on the right (its head may rise beside the narrow speech bubble, under the subtitle)
-  void room;
   return { gy: ay - 6, ax: 108, dx: 412, headTop: 268, dogPx: clamp(ay - 6 - 245, 150, H * 0.31), top: 150 };
 }
 function drawIntro(ctx) {
@@ -972,4 +958,3 @@ function placeRibbon(ctx, sm, T, t, ctop) {
   } else participationRibbon(ctx, x, y + 6 * s, s * 1.05, t);
   ctx.restore();
 }
-void font; void makeRng; void ui;

@@ -25,7 +25,6 @@ export function ensureDog(dog, now) {
   dog.arrivedAt ??= now;
   return dog;
 }
-export function dogsAtHome(state) { return state.dogs.length; }
 export function hasRoom(state) { return state.dogs.length < MAX_DOGS_AT_HOME; }
 
 export function addMail(state, m) {

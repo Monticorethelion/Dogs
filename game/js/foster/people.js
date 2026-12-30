@@ -3,11 +3,6 @@
 import { PAL, roundRect, font } from '../ui.js';
 
 const INK = PAL.cocoa;
-function shade(hex, k) { // k<0 darker, k>0 lighter
-  const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
-  const f = v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k);
-  return `rgb(${f(r)},${f(g)},${f(b)})`;
-}
 function blob(ctx, x, y, rx, ry, fill, stroke = INK, lw = 2.5) {
   ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
   if (stroke) { ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.stroke(); }
@@ -74,89 +69,6 @@ export function drawHead(ctx, cx, cy, r, m, t = 0, o = {}) {
     ctx.fillStyle = m.top; ctx.strokeStyle = INK; ctx.lineWidth = lw;
     ctx.beginPath(); ctx.moveTo(cx - r * 1.05, cy - r * 0.35); ctx.bezierCurveTo(cx - r, cy - r * 1.45, cx + r, cy - r * 1.45, cx + r * 1.05, cy - r * 0.35); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.beginPath(); ctx.ellipse(cx + r * 0.6, cy - r * 0.38, r * 0.75, r * 0.14, 0, 0, 7); ctx.fill(); ctx.stroke();
-  }
-  ctx.restore();
-}
-
-// Full-body person, feet at (x,y). m from data/families.js.
-export function drawPerson(ctx, m, x, y, s = 1, t = 0, o = {}) {
-  const kid = m.age === 'kid', elder = m.age === 'elder';
-  const legH = (kid ? 30 : 48) * s, torsoH = (kid ? 34 : elder ? 50 : 54) * s, torsoW = (kid ? 34 : 46) * s, r = (kid ? 21 : 24) * s;
-  const bob = Math.sin(t * (kid ? 5 : 2.4) + x * 0.05) * (kid ? 2.2 : 1.2) * s;
-  const lw = Math.max(1.5, 2.6 * s);
-  ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  ctx.fillStyle = 'rgba(59,42,34,0.16)'; ctx.beginPath(); ctx.ellipse(x, y, torsoW * 0.7, 6 * s, 0, 0, 7); ctx.fill();
-  // legs
-  const pants = m.pants || (kid ? '#4b6fa8' : elder ? '#6f6258' : '#3f4a66');
-  ctx.fillStyle = pants; ctx.strokeStyle = INK; ctx.lineWidth = lw;
-  for (const sx of [-1, 1]) { roundRect(ctx, x + sx * torsoW * 0.22 - 7 * s, y - legH - 2 * s + bob * 0.3, 14 * s, legH, 6 * s); ctx.fill(); ctx.stroke(); }
-  ctx.fillStyle = '#5a3d31';
-  for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(x + sx * torsoW * 0.22 + sx * 3 * s, y - 3 * s, 10 * s, 5.5 * s, 0, 0, 7); ctx.fill(); ctx.stroke(); }
-  // torso
-  const ty = y - legH + bob;
-  ctx.fillStyle = m.top;
-  ctx.beginPath(); ctx.moveTo(x - torsoW * 0.42, ty - torsoH); ctx.lineTo(x + torsoW * 0.42, ty - torsoH);
-  ctx.quadraticCurveTo(x + torsoW * 0.58, ty - torsoH * 0.4, x + torsoW * 0.5, ty);
-  ctx.lineTo(x - torsoW * 0.5, ty); ctx.quadraticCurveTo(x - torsoW * 0.58, ty - torsoH * 0.4, x - torsoW * 0.42, ty - torsoH);
-  ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.18)'; roundRect(ctx, x - torsoW * 0.3, ty - torsoH + 4 * s, torsoW * 0.25, torsoH * 0.5, 6 * s); ctx.fill();
-  // arms
-  const sh = ty - torsoH + 8 * s;
-  for (const sx of [-1, 1]) {
-    const waving = o.wave && sx === (o.waveSide || 1);
-    const hug = o.hug;
-    let ax, ay;
-    if (waving) { const a = -Math.PI / 2 + Math.sin(t * 8) * 0.45 + sx * 0.35; ax = x + sx * torsoW * 0.45 + Math.cos(a) * 34 * s; ay = sh + Math.sin(a) * 34 * s; }
-    else if (hug) { ax = x + sx * torsoW * 0.15; ay = sh + torsoH * 0.6; }
-    else { ax = x + sx * (torsoW * 0.62); ay = sh + (kid ? 30 : 40) * s; }
-    ctx.strokeStyle = INK; ctx.lineWidth = 12 * s + lw * 2; ctx.beginPath(); ctx.moveTo(x + sx * torsoW * 0.42, sh); ctx.lineTo(ax, ay); ctx.stroke();
-    ctx.strokeStyle = m.top; ctx.lineWidth = 12 * s; ctx.beginPath(); ctx.moveTo(x + sx * torsoW * 0.42, sh); ctx.lineTo(ax, ay); ctx.stroke();
-    blob(ctx, ax, ay, 6.5 * s, 6.5 * s, m.skin, INK, lw);
-  }
-  // neck + head
-  ctx.fillStyle = m.skin; ctx.fillRect(x - 5 * s, ty - torsoH - 8 * s, 10 * s, 10 * s);
-  drawHead(ctx, x, ty - torsoH - r * 0.88, r, m, t, o);
-  ctx.restore();
-  return { headY: ty - torsoH - r * 0.88, top: ty - torsoH - r * 2.1 };
-}
-
-// Family group portrait centred at (x, y=feet line). Returns width used.
-export function drawFamily(ctx, fam, x, y, s = 1, t = 0, o = {}) {
-  const ms = [...fam.members].sort((a, b) => (a.age === 'kid') - (b.age === 'kid'));
-  const gap = 44 * s;
-  const adults = ms.filter(m => m.age !== 'kid'), kids = ms.filter(m => m.age === 'kid');
-  const order = [];
-  adults.forEach((m, i) => (i % 2 ? order.push(m) : order.unshift(m)));
-  kids.forEach((m, i) => (i % 2 ? order.push(m) : order.unshift(m)));
-  const total = (order.length - 1) * gap;
-  order.forEach((m, i) => drawPerson(ctx, m, x - total / 2 + i * gap, y + (m.age === 'kid' ? 4 * s : 0), s, t + i * 0.7, { wave: o.wave && i % 2 === 0, waveSide: i < order.length / 2 ? -1 : 1 }));
-  let px = x + total / 2 + 34 * s;
-  for (const pet of fam.pets) { drawPet(ctx, pet, px, y + 2 * s, s * 0.9, t); px += 34 * s; }
-  return total + 60 * s;
-}
-
-export function drawPet(ctx, kind, x, y, s = 1, t = 0) {
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineJoin = 'round'; ctx.lineWidth = 2.4; ctx.strokeStyle = INK;
-  if (kind === 'cat') {
-    const c = '#8d8d96';
-    ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(12, -8); ctx.quadraticCurveTo(28 + Math.sin(t * 2) * 4, -30, 22, -36); ctx.lineWidth = 5; ctx.strokeStyle = INK; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = c; ctx.stroke();
-    ctx.strokeStyle = INK; ctx.lineWidth = 2.4;
-    blob(ctx, 0, -12, 15, 13, c); blob(ctx, 0, -32, 12, 11, c);
-    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * 11, -36); ctx.lineTo(sx * 9, -48); ctx.lineTo(sx * 2, -41); ctx.closePath(); ctx.fillStyle = c; ctx.fill(); ctx.stroke(); }
-    ctx.fillStyle = PAL.ink; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sx * 4.5, -33, 1.8, 2.6, 0, 0, 7); ctx.fill(); }
-    ctx.fillStyle = PAL.rose; ctx.beginPath(); ctx.arc(0, -29, 1.8, 0, 7); ctx.fill();
-  } else if (kind === 'rabbit') {
-    const c = '#f1ebe4';
-    blob(ctx, 0, -10, 14, 11, c); blob(ctx, 8, -24, 10, 9, c);
-    for (const dx of [4, 11]) { ctx.beginPath(); ctx.ellipse(dx, -40, 3.5, 11, 0.1, 0, 7); ctx.fillStyle = c; ctx.fill(); ctx.stroke(); }
-    ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(12, -25, 1.8, 0, 7); ctx.fill();
-    blob(ctx, -13, -9, 4, 4, '#fff');
-  } else { // a small resident dog
-    const c = '#b07a4a';
-    blob(ctx, 0, -12, 17, 11, c); blob(ctx, 14, -26, 10, 9, c);
-    ctx.fillStyle = shade(c, -0.3); ctx.beginPath(); ctx.ellipse(8, -24, 4, 8, 0.3, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = PAL.ink; ctx.beginPath(); ctx.arc(17, -27, 1.8, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(24, -24, 2.4, 0, 7); ctx.fill();
-    ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-15, -14); ctx.quadraticCurveTo(-24, -24 + Math.sin(t * 10) * 5, -22, -30); ctx.stroke();
   }
   ctx.restore();
 }
@@ -230,9 +142,6 @@ export function drawCoordinator(ctx, x, y, s = 1, t = 0, o = {}) {
   ctx.restore();
 }
 
-// Little home illustration for family cards.
-// Half-width of a home drawing at scale 1 (for fitting big homes on screen).
-export const HOME_HALF_W = { flat: 13, loft: 13, boat: 20, bungalow: 19, farm: 19, house: 16, cottage: 16 };
 export function drawHome(ctx, kind, x, y, s = 1, o = {}) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = Math.min(2.2, 4.5 / s);
   const wall = { flat: '#d9a383', house: '#f3dfb8', farm: '#d9644a', cottage: '#ffffff', boat: '#5b84c9', bungalow: '#f0c98a', loft: '#a7a3b5' }[kind] || '#f3dfb8';

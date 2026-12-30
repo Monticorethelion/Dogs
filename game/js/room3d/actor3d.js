@@ -1,5 +1,5 @@
 // Actor3D: a dog that lives on the 3D room floor (metres). It owns a Dog3D (dog3d.js contract) inside a
-// holder group, and runs the same small TASK queue the 2D DogActor had, so home brains stay simple.
+// holder group, and runs a small TASK queue, so home brains stay simple.
 //
 //   const a = new Actor3D(dog, { x, z, heading, brain, now, parent });   parent: group for loose carried toys
 //   each frame: a.update(dt, world)   world: { now, actors, finger:{x,z}|null, camPos: Vector3, ... }
@@ -16,8 +16,8 @@ import { THREE, gfx } from '../gfx/gfx.js';
 const SCRIPTED = new Set(['groom', 'bath', 'held', 'tug', 'near', 'trick', 'fetch']);
 import { createDog3D } from '../dog3d/dog3d.js';
 import { moodOf, stageOf } from '../state.js';
-import { PAL } from '../ui.js';
-import { drawBubbleIcon } from '../dog/actor.js';
+import { PAL, icon } from '../ui.js';
+import { drawBowl } from '../room.js';
 import { ROOM, standSpot, wayRound, noseOut } from './layout.js';
 import { toyMesh } from './props.js';
 import { ITEMS } from '../data/items.js';
@@ -33,6 +33,23 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
 const GRIP = { ball: 'ball', galaxyball: 'ball', disc: 'disc', rope: 'stick', driftwood: 'stick', ring: 'ring' };
 function gripKind(id) { const it = ITEMS[id] || {}; return GRIP[it.art || id] || GRIP[id] || 'plush'; }
+
+// What a thought bubble shows.
+function drawBubbleIcon(ctx, kind, t = 0) {
+  switch (kind) {
+    case 'food': ctx.save(); ctx.scale(0.62, 0.62); drawBowl(ctx, 0, 14, 'food', 0.9); ctx.restore(); break;
+    case 'water': icon(ctx, 'drop', 0, 0, 26); break;
+    case 'sleep': ctx.font = '900 20px sans-serif'; ctx.fillStyle = '#7a8fc9'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('z', -8, 5); ctx.fillText('Z', 8, -4); break;
+    case 'ball': icon(ctx, 'ball', 0, 0, 26); break;
+    case 'bath': icon(ctx, 'sparkle', -6, -2, 18, '#8fd0f2'); icon(ctx, 'sparkle', 8, 4, 12, '#8fd0f2'); break;
+    case 'heart': icon(ctx, 'heart', 0, 2 + Math.sin(t * 8) * 1, 28, PAL.coral); break;
+    case 'bone': icon(ctx, 'bone', 0, 0, 26, '#f3dcc0'); ctx.strokeStyle = PAL.cocoa; break;
+    case 'note': ctx.fillStyle = PAL.cocoa; ctx.font = '900 24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('♪', 0, 1); break;
+    case '!': case '?': ctx.fillStyle = kind === '!' ? PAL.coral : PAL.cocoa; ctx.font = '900 28px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(kind, 0, 2); break;
+    case 'angry': ctx.strokeStyle = '#d84a3a'; ctx.lineWidth = 3; for (let i = 0; i < 4; i++) { ctx.rotate(Math.PI / 2); ctx.beginPath(); ctx.moveTo(3, 3); ctx.quadraticCurveTo(4, 10, 10, 5); ctx.stroke(); } break;
+    default: icon(ctx, kind, 0, 0, 24);
+  }
+}
 
 export class Actor3D {
   constructor(dog, { x = 0, z = 0, heading = 0, brain, now = Date.now(), parent = null } = {}) {

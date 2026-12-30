@@ -152,7 +152,7 @@ export function giveTreat(env, itemId) {
 function sampleCoat(env, a, keep, step = null) {
   const pts = [];
   a.holder.updateMatrixWorld(true);
-  const c = a.chest(v3(0, 0, 0)), cs = gfx.toLogical(c);
+  const c = a.chest(v3(0, 0, 0));
   const ext = [a.head(v3(0, 0, 0)), a.anchor('tail', v3(0, 0, 0)), v3(a.x, a.base, a.z), c.clone().setY(c.y + a.h * 0.6)].map(p => gfx.toLogical(p));
   let x0 = Math.min(...ext.map(q => q.x)), x1 = Math.max(...ext.map(q => q.x)), y0 = Math.min(...ext.map(q => q.y)), y1 = Math.max(...ext.map(q => q.y));
   const pad = Math.max(40, (x1 - x0) * 0.25); x0 -= pad; x1 += pad; y0 -= pad; y1 += pad * 0.5;
@@ -171,7 +171,6 @@ function sampleCoat(env, a, keep, step = null) {
     const n = h.normal ? h.normal.clone().applyMatrix3(nm).normalize() : v3(0, 1, 0);
     pts.push({ local, n, region: h.region, v: 0, s: 1 });
   }
-  void cs;
   return pts;
 }
 function sweepLocal(cells, p0, p1, rad, fn) {
@@ -209,7 +208,7 @@ function stageSpot(a, r = 0.45) {
 export function createBrush(env) {
   const a = env.active();
   const coat = coatOf(a.dog);
-  const dark = shadeHex(coat.base, -0.35), fluffC = shadeHex(coat.base, 0.62);
+  const fluffC = shadeHex(coat.base, 0.62);
   const spot = stageSpot(a);
   const scene = env.scene;
   const size = clamp(a.h / 0.4, 0.45, 1.5);

@@ -30,7 +30,6 @@ export const newdogs = {
     const rig = createCameraRig({ target: [0, 0.3, 0], yaw: 0.25, pitch: 0.2, dist: 2.4, fov: 38, minDist: 0.4, maxDist: 6, minPitch: -0.05, maxPitch: 1.4 });
     this.s = { scene, rig, floor, dogs: [], ready: false, trio: !!params.trio, breed: 0, age: 2, coat: 0, pose: 0, mood: 1, finger: null };
     gfx.use({ scene, camera: rig.camera, update: (dt) => { this.tick(dt); rig.update(dt); } });
-    const s = this.s;
     this.pick(0);
   },
   exit() {

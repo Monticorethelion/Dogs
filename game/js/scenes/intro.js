@@ -4,7 +4,7 @@
 // Skippable at any time (Skip): defaults are filled in and flags.introDone is set. Back goes to the page before.
 // Replayed from Settings (enter({ replay: true })): only Mari's welcome is told again, and nothing is written to the save.
 import { game } from '../game.js';
-import { ui, PAL, text, wrapText, measureWrap, panel, roundRect, icon, font } from '../ui.js';
+import { ui, PAL, text, wrapText, measureWrap, panel, icon, font } from '../ui.js';
 import { W, H, MAX_DOGS_AT_HOME } from '../config.js';
 import { ageLabel, stageOf } from '../state.js';
 import { BREEDS } from '../data/breeds.js';
@@ -324,7 +324,7 @@ export const intro = {
     panel(ctx, 24, top, W - 48, H - top - 24, { fill: PAL.cream, r: 26 });
     text(ctx, prompt, W / 2, top + 40, { size: 26, color: PAL.terracotta });
     this.drawNameField(ctx, top + 72, S[field], placeholder);
-    let x = 40; const cy = top + 162;
+    const cy = top + 162;
     text(ctx, 'or pick one:', W / 2, cy - 4, { size: 16, color: PAL.cocoa });
     const bw = (W - 80 - 3 * 10) / 4;
     sugg.forEach((nm, i) => ui.button(ctx, { id: 'pname_' + nm, x: 40 + i * (bw + 10), y: cy + 12, w: bw, h: 48, label: nm, style: 'secondary', color: S[field] === nm ? PAL.butter : PAL.mint, size: 20, onTap: () => { S[field] = nm; sfx('pop'); } }));

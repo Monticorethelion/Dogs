@@ -13,7 +13,7 @@ import { RESCUE, NEED_INFO } from '../data/names.js';
 import { audio } from '../audio.js';
 import { drawHome } from '../foster/people.js';
 import { softArm } from '../foster/hands.js';
-import { polaroid, dogPhoto, ring, chip, tick, letterPaper, envelope, Particles, CONFETTI, moodFace, beforeTime } from '../foster/art.js';
+import { polaroid, ring, chip, tick, letterPaper, envelope, Particles, CONFETTI, moodFace, beforeTime } from '../foster/art.js';
 import { gfx } from '../gfx/gfx.js';
 import { createStudio } from '../foster3d/studio3d.js';
 import { createCuddle, createArrive, createAdopt, createGoHome } from '../foster3d/stages3d.js';
@@ -31,7 +31,6 @@ let S = null;
 const sfx = (n, o) => { try { audio.play(n, o); } catch (e) { } };
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const ease = u => 1 - Math.pow(1 - clamp01(u), 3);
-const lerp = (a, b, u) => a + (b - a) * u;
 const offerDogs = new WeakMap(); // offer seed -> preview dog (not saved)
 const st = () => game.state;
 const breedName = d => (BREEDS[d.breed] || BREEDS.mutt).name;
@@ -678,7 +677,6 @@ export const foster = {
       drawHome(ctx, fam.home, x + 16, y + 54, 0.8);
       const kids = kidsOf(fam);
       text(ctx, `${HOMES[fam.home]}${kids ? ` · ${kids} kid${kids > 1 ? 's' : ''}` : ''}`, x + 42, y + 53, { size: 13, align: 'left', color: PAL.cocoa, maxWidth: rw - 26, weight: 700, oneLine: true });
-      let px = x + 4;
       text(ctx, 'Active', x, y + 76, { size: 12, align: 'left', color: PAL.cocoa, weight: 700 });
       const ax = x + ctx.measureText('Active').width + 12;
       for (let k = 0; k < 5; k++) { ctx.fillStyle = k < Math.round(fam.activity * 5) ? PAL.coral : 'rgba(90,61,49,0.15)'; ctx.beginPath(); ctx.arc(ax + k * 13, y + 76, 4.5, 0, 7); ctx.fill(); }
@@ -778,7 +776,7 @@ export const foster = {
     ctx.restore();
   },
   drawCuddle(ctx, res) {
-    const { dog, family: fam } = res, fw = S.fw, now = game.now(), t = S.t;
+    const { dog, family: fam } = res, fw = S.fw;
     const pet = S.t - fw.petT < 0.45, licking = S.t - fw.lickT < 0.7;
     const ptr = fw.ptr && S.t - fw.ptr.at < 1.5 ? { x: fw.ptr.x, y: fw.ptr.y } : null;
     const warm = this.warmth(fw), shy = warm < 1 || (dog.personality?.shy > 0.6);
@@ -856,7 +854,7 @@ export const foster = {
     panel(ctx, -205, -36, 410, 72, { fill: allIn ? PAL.sage : PAL.coral, r: 36 });
     text(ctx, allIn ? `${dog.name} is home.` : `Goodbye, ${dog.name}!`, 0, 2, { size: 32, color: PAL.white, stroke: { color: PAL.cocoa, width: 5 }, maxWidth: 380 });
     ctx.restore();
-    const he = dog.sex === 'girl' ? 'she' : 'he', His = dog.sex === 'girl' ? 'Her' : 'His';
+    const he = dog.sex === 'girl' ? 'she' : 'he';
     const cap = fw.winAt != null ? `There ${he} is! ${fam.name} ${fam.members.length > 1 ? 'have' : 'has'} a new best friend.`
       : allIn ? `The door closes and the lights come on. Wave at the window!`
       : fw.waveAt != null ? `${dog.name} waves back with a paw... and trots inside.`

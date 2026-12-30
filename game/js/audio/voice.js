@@ -257,7 +257,6 @@ export function loadSamples(c) {
   }).catch(e => { console.warn('dog samples unavailable, using synthesis', e); samplesPromise = null; return false; });
   return samplesPromise;
 }
-export function samplesReady(c) { return bankCache.has(c); }
 
 // One recorded clip -> out, at playback rate `rate`, with a voice-coloring EQ. Returns its length (s).
 function clip(c, out, t, buf, rate, v, V) {

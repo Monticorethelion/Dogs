@@ -181,7 +181,6 @@ export const HIDES = [
   { id: 'plant', under: 'plant', at: (len, rad) => ({ x: ROOM.plant.x - ROOM.plant.r - rad * 0.5, z: -HZ + 0.04 + len * 0.47, face: 0.42 }) },
   { id: 'basket', under: 'basket', at: (len) => ({ x: HX - 0.07 - len * 0.45, z: ROOM.basket.z + ROOM.basket.r + 0.05 + len * 0.27, face: -Math.PI / 2 + 0.55 }) },
 ];
-export function hideSpot(i = 0, len = 0.4, rad = 0.2) { const h = HIDES[i % HIDES.length]; return { ...h.at(len, rad), under: h.under, id: h.id }; }
 
 // Legacy 2D poop coordinates (logical px from the old flat room) -> floor metres.
 export function legacyToFloor(p, H = 1200) {

@@ -8,7 +8,7 @@ import { game } from './game.js';
 import { ui, PAL, text, wrapText } from './ui.js';
 import { ensureFoster, ensureDog, careNow, readiness, pickApplicants, makeOffer, nextOfferDelay, addMail, deliverLetters, DAY, findDog, pruneMail } from './foster/logic.js';
 import { audio } from './audio.js';
-import { drawGrewUp, Particles, CONFETTI, drawDogFit, sceneBg } from './foster/art.js';
+import { drawGrewUp, Particles, CONFETTI, drawDogFit, livingRoomBg } from './foster/art.js';
 import { drawCoordinator } from './foster/people.js';
 import { panel, roundRect, icon } from './ui.js';
 import { RESCUE } from './data/names.js';
@@ -93,7 +93,7 @@ function maybeShowMissed(state) {
       // the dog waiting by an empty bowl, ears down
       const px = x + 24, py = y + 92, pw = w - 48, ph = 170;
       ctx.save(); ctx.beginPath(); roundRect(ctx, px, py, pw, ph, 16); ctx.clip();
-      sceneBg(ctx, 'sofa', px, py, pw, ph / 0.78, t);
+      livingRoomBg(ctx, px, py, pw, ph / 0.78);
       ctx.fillStyle = 'rgba(70,80,120,0.18)'; ctx.fillRect(px, py, pw, ph);
       drawDogFit(ctx, first, px + pw * 0.28, py + 18, pw * 0.44, ph - 26, { now: game.now(), pose: 'lie', t, expression: 'sad', tailWag: 0.05, facing: 1, key: 'missed', fill: 0.95 });
       // empty bowl

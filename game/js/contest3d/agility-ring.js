@@ -232,6 +232,5 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
     },
   };
   placeCrowd(0, 0);
-  void h;
   return r;
 }

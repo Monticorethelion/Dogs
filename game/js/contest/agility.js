@@ -194,7 +194,6 @@ export function createAgility({ dog, cls, onFinish, practice = false }) {
   }
 
   const ev = {
-    hideNav: true,
     v3,
     // free the 3D course (contest.js switches the 3D view off after this)
     dispose() { v3.dispose(); },

@@ -114,13 +114,12 @@ function pitchFor(c, q, yp, yq) {
 function zAfter(c, q, pitch, pz = 0) {
   const pr = c.rest.pelvis;
   const vy = q[1] - pr[1], vz = q[2] - pr[2];
-  return pr[2] + pz + vy * Math.sin(-pitch) * -1 * 0 + (vz * Math.cos(pitch) - vy * Math.sin(pitch));
+  return pr[2] + pz + (vz * Math.cos(pitch) - vy * Math.sin(pitch));
 }
 
 // --------- gait ---------
 // leg order FL FR HL HR
 const OFF = { walk: [0.25, 0.75, 0, 0.5], trot: [0.5, 0, 0, 0.5], gallop: [0.55, 0.65, 0.05, 0.15] };
-const sp0 = (c) => c.sp || 0;
 function mixPhase(a, b, t) { let d = b - a; d -= Math.round(d); return a + d * t; }
 export function gait(c, P, dt, w = 1) {
   const st = c.st, L = c.L;
@@ -649,7 +648,7 @@ export class Animator {
     POSES[name](c, P);
     if (MOVERS[name] || this.blendK < 1) gait(c, P, dt, MOVERS[name] ? 1 : 0);
     if (name === 'crawl') { // shuffle rate follows the scene's speed
-      const sp = Math.abs(sp0(c)), st = this.st;
+      const sp = Math.abs(c.sp || 0), st = this.st;
       st.crawlW = (st.crawlW ?? 0.15) + ((sp > 0.004 ? 1 : 0.15) - (st.crawlW ?? 0.15)) * Math.min(1, dt * 6);
       // cycle rate from the speed (a stride of ~0.55 foreleg lengths), stride = distance covered per stance
       const f = clamp(sp / Math.max(0.02, c.lgF * 0.55), 0.3, 2.6);

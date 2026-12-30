@@ -281,7 +281,6 @@ export function defaultSign(gestureId) {
   return (defCache[gestureId] = makeSign(raw));
 }
 export function signFor(dog, trickId) { return dog?.signs?.[trickId] || (TRICKS[trickId] ? defaultSign(TRICKS[trickId].gesture) : null); }
-export function hasOwnSign(dog, trickId) { return !!dog?.signs?.[trickId]; }
 
 // Which of the dog's tricks a stroke asks for. Tricks with a personal sign use the template matcher;
 // older tricks without one fall back to the catalogue recogniser.

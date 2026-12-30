@@ -13,7 +13,7 @@ import { Npc } from './npc.js';
 import { navPath, lineClear as footClear } from './nav.js';
 import { laneGoal, laneHint, followPath, walkTo, reachable } from './core.js';
 import { BAKER3D, BRAMBLE3D } from './people3d.js';
-import { wp, frameAt, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, countFriend, popItem, collectItem, loseItem, curNeeds, nameOf, dogNose, dogHead, flat, scr, V, onPave } from './core.js';
+import { wp, frameAt, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, countFriend, popItem, collectItem, curNeeds, nameOf, dogNose, dogHead, flat, scr, V, onPave } from './core.js';
 import { WALK_U, PAVE_HW, ROAD_HW, KERB_U, JUNCTION_R, inParkW, streetDist } from './world.js';
 import { edgeKey } from '../walk/town.js';
 
@@ -26,7 +26,7 @@ const yawTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 function inFront(w, d = 0.6) { const y = w.dyaw; return V(w.dpos.x + Math.sin(y) * d, 0, w.dpos.z + Math.cos(y) * d); }
 // a find waiting to be tapped: how long is left
 function itemMeter(w, e) {
-  const o = e.obj; if (!o || !o.landed || o.got || o.lost) return null;
+  const o = e.obj; if (!o || !o.landed || o.got) return null;
   const L = itemLife(w, o), left = Math.max(0, L - (w.t - o.landAt));
   return { label: `Tap it! ${Math.ceil(left)}`, v: left / L, col: '#e2b04a' };
 }
@@ -311,7 +311,7 @@ export const EV = {
           audio.play('pop');
         }
         if (e.poop && e.t - e.at > 2.1) {
-          e.phase = 'after'; e.at = e.t; e.afterAt = w.t; w.squat = 0; w.prompt = 'Tap the poop to scoop it up!'; floater(w, 'Phew!', null, PAL.cocoa); oneShot(w, 'scratch');
+          e.phase = 'after'; e.at = e.t; w.squat = 0; w.prompt = 'Tap the poop to scoop it up!'; floater(w, 'Phew!', null, PAL.cocoa); oneShot(w, 'scratch');
           const L = 0.5 + (w.d3.length || 0.5) * 0.9; e.step = V(w.dpos.x + Math.sin(w.dyaw) * L, 0, w.dpos.z + Math.cos(w.dyaw) * L); onPave(w, e.step, 0.5);
         }
         return;
@@ -399,7 +399,7 @@ export const EV = {
         return;
       }
       if (e.phase === 'bye') {
-        countFriend(w, e); k.setAct('stand'); k.dogGoto(null); k.p.wave = 1; e.byeAt = e.t;
+        countFriend(w, e); k.setAct('stand'); k.dogGoto(null); k.p.wave = 1;
         const f = frameAt(w, Math.max(0, e.s - 30)); k.goto(V(f.x + f.nx * 4.6, 0, f.z + f.nz * 4.6), 1.1); k.faceTo = null;
         return true;
       }

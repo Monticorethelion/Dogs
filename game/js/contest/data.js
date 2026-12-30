@@ -1,6 +1,4 @@
 // Contest catalog: venues, classes, judges, announcers, rival handlers, prizes.
-// All names are original to DogGame.
-import { PAL } from '../ui.js';
 
 export const CONTEST_TYPES = ['disc', 'obedience', 'agility'];
 
@@ -13,7 +11,7 @@ export const CONTESTS = {
     judge: { name: 'Judge Juniper Hale', look: { skin: '#f1c9a5', hair: '#b5532e', shirt: '#4f8fc0', hat: 'visor' } },
     announcer: { name: 'Sunny Okafor', look: { skin: '#8a5a3c', hair: '#2a1d17', shirt: '#f2c14e', hat: 'cap' } },
     rules: 'Swipe up and to the right to fling the disc. Tap as your dog nears it to leap for a big catch. Three throws, points for distance and catch style.',
-    unit: 'pts', higherIsBetter: true,
+    unit: 'pts',
   },
   obedience: {
     id: 'obedience', name: 'Manners Showcase', venue: 'Lantern Hall', icon: 'ribbon',
@@ -23,7 +21,7 @@ export const CONTESTS = {
     judge: { name: 'Judge Bartholomew Finch', look: { skin: '#f3d2b3', hair: '#d9d4cc', shirt: '#5a3d31', hat: 'bowtie' } },
     announcer: { name: 'Hazel Pennyworth', look: { skin: '#e6b48f', hair: '#6b3e26', shirt: '#c7b6e8', hat: 'bun' } },
     rules: 'The judge calls a trick. Draw its gesture on the mat before the timer runs out. Clean, quick tricks score the most.',
-    unit: 'pts', higherIsBetter: true,
+    unit: 'pts',
   },
   agility: {
     id: 'agility', name: 'Clover Dash Agility', venue: 'Cloverbrook Arena', icon: 'hurdle',
@@ -33,7 +31,7 @@ export const CONTESTS = {
     judge: { name: 'Coach Rosa Wren', look: { skin: '#c98e68', hair: '#1e1a1a', shirt: '#ef8a6a', hat: 'cap' } },
     announcer: { name: 'Dex Calloway', look: { skin: '#f0c7a0', hair: '#e2b155', shirt: '#9cc5a1', hat: 'headset' } },
     rules: 'Your dog runs the course. Tap on the beat for jumps, weaves and the seesaw; swipe right for tunnels, and up or down where the course forks. Misses cost faults (+5 s).',
-    unit: 's', higherIsBetter: false,
+    unit: 's',
   },
 };
 
@@ -110,4 +108,3 @@ export const PROMOTE_PODIUMS = 3;
 
 export const PLACE_COLORS = ['#f2c14e', '#cfd6dc', '#d79a5e'];
 export const PLACE_DARK = ['#b8862b', '#8f9aa3', '#9b6234'];
-export const RIBBON_COLORS = ['#4a7fd8', '#ef8a6a', '#9cc5a1', PAL.lilac];

@@ -10,7 +10,7 @@ import { THREE } from '../gfx/gfx.js';
 import { W, H } from '../config.js';
 
 const _ns = {};
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _p = new THREE.Vector3();
 
 export function makeCamBrain(world) {
   const near = { houses: [], trees: [], lamps: [] };

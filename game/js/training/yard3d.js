@@ -100,7 +100,7 @@ export function buildYard3D() {
   const flagC = ['#f4a3a8', '#ffd97a', '#a9d6f0', '#b8e0b0', '#d7b8f0', '#ffbf8a'];
   let fi = 0;
   for (let x0 = -4.8; x0 < 4.8; x0 += 1.6) {
-    const x1 = x0 + 1.6, y0 = FH + 0.12;
+    const y0 = FH + 0.12;
     const sag = (u) => y0 - Math.sin(u * Math.PI) * 0.14;
     for (let i = 0; i < 10; i++) { const u0 = i / 10, u1 = (i + 1) / 10; k.add(cyl(0.004, 0.004, 0.17, 3).rotateZ(Math.PI / 2 + Math.atan2(sag(u1) - sag(u0), 0.16)), '#8a6a55', { p: [x0 + (u0 + u1) / 2 * 1.6, (sag(u0) + sag(u1)) / 2, FZ + 0.02] }); }
     for (let i = 1; i < 8; i++) {

@@ -5,7 +5,7 @@
 //   lathe(points[[r,y]...], seg)   canvasTex(w, h, paint(ctx, w, h), { repeat })   disposeTree(obj)
 import { THREE } from '../gfx/gfx.js';
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 
 export function matrixOf(o = {}) {
   const p = o.p || [0, 0, 0], r = o.r || [0, 0, 0];

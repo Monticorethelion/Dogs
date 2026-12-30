@@ -1,7 +1,7 @@
 // Home HUD: dog switcher portraits, name/age/stage/tag, need bars, coins, action-bar icons.
 import { game } from '../game.js';
 import { W } from '../config.js';
-import { ui, PAL, text, panel, roundRect, needBar, icon, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, icon, font } from '../ui.js';
 import { drawDog, dogBounds } from '../dog/render.js';
 import { ageLabel, stageOf, moodOf } from '../state.js';
 import { drawBowl, drawToy } from '../room.js';

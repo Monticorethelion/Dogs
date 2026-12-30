@@ -6,7 +6,7 @@
 import { THREE } from '../gfx/gfx.js';
 import { W } from '../config.js';
 import { kit, vcMat, canvasTex, disposeTree } from '../room3d/kit.js';
-import { extr, soft, grid, disc, paw, bone, star } from '../shop3d/items3d-kit.js';
+import { soft, grid, disc, paw, bone, star } from '../shop3d/items3d-kit.js';
 import { GLYPHS } from './glyphs.js';
 
 const WORD = 'DogGame', KERN = -0.027, GAP = 0.055, CREAM = '#fff8ea', EDGE = '#6b4636';

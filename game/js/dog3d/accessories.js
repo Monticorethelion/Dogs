@@ -38,7 +38,7 @@ const HEADWEAR = {
   party: { s: 0.74, in: 0.3, r: [0.1, 0, -0.1], z: 0.06 }, beanie: { snug: true, s: 1.02, in: 0.425, r: [-0.2, 0, 0.05], z: 0 }, straw: { s: 1.32, in: 0.29, r: [0.04, -0.2, -0.08], z: 0.05 },
   crown: { s: 0.66, in: 0.4, r: [0.06, 0, -0.08], z: 0.05 }, bow: { s: 0.56, r: [-0.05, 0, -0.12], z: 0.2 },
 };
-const TAU = Math.PI * 2, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const hexN = (h) => parseInt(String(h || '#888888').replace('#', ''), 16);
 
 export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts = {}) {
@@ -53,7 +53,6 @@ export function buildAccessories(dog, model, bones, skeleton, bindMatrix, opts =
     obj.position.set(worldRestPos[0] - r[0], worldRestPos[1] - r[1], worldRestPos[2] - r[2]);
     b.add(obj); meshes.push(obj); return obj;
   };
-  const hR = L.hR;
   const neckItems = [], headItems = [];
   for (const id of ids) {
     const it = id && ITEMS[id];

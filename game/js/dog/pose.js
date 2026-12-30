@@ -279,7 +279,6 @@ P_.playdead = (r, P, t) => {
 P_.jump = (r, P, t) => {
   P_.stand(r, P, 0);
   const u = fract(t * 0.85);
-  const fr = frontRoot(r, P, _pt);
   let lift = 0, pitch = 0, crouch = 0, tuck = 0;
   if (u < 0.18) { crouch = Math.sin(u / 0.18 * Math.PI); }
   else if (u < 0.82) { const a = (u - 0.18) / 0.64; lift = Math.sin(a * Math.PI) * (P.legLen * 1.3 + 20); pitch = Math.cos(a * Math.PI) * 0.28; tuck = Math.sin(a * Math.PI); }
@@ -297,7 +296,6 @@ P_.jump = (r, P, t) => {
     r[BFX] = lerp(r[BFX], h2.x - P.legLen * 0.48, tuck); r[BFY] = lerp(r[BFY], h2.y + P.legLen * 0.78, tuck);
   }
   r[MOUTH] = 0.9; r[TONGUE] = 0.6; r[EAR] = 0.3; r[EARSWING] = 0.8 * tuck; r[TANG] = -0.2;
-  void fr;
 };
 // Head lowered toward the floor. At depth 1 the muzzle tip dips just inside a bowl (rim ~11 units high):
 // the head height is solved from the snout geometry so long and flat muzzles both reach in without

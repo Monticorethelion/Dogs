@@ -127,7 +127,6 @@ export const ITEMS = {
   rare_pine_plush:  { name: 'Pinecone Plushie', kind: 'toy', rare: true, price: 200, reusable: true, art: 'pineplush', swap: { pinecone: 3, acorn: 2 }, desc: 'A squishy pinecone friend with a happy face. Squeaks!' },
   rare_galaxy_ball: { name: 'Galaxy Marble Ball', kind: 'toy', rare: true, price: 240, reusable: true, art: 'galaxyball', swap: { marble: 3, old_coin: 1 }, desc: 'A swirly ball that shimmers like the night sky.' },
 };
-export function itemsOfKind(kind) { return Object.entries(ITEMS).filter(([, v]) => v.kind === kind).map(([id, v]) => ({ id, ...v })); }
 
 // Which shop sells an item: 'pantry' | 'boutique' | 'home' | null (not sold, e.g. found items, water, rare swaps).
 export function shopOf(id) {
@@ -136,10 +135,6 @@ export function shopOf(id) {
   if (it.kind === 'decor') return 'home';
   if (['food', 'treat', 'grooming', 'toy'].includes(it.kind)) return 'pantry';
   return null;
-}
-// Item id for a decor slot value, e.g. decorItemId('wallpaper','mint') -> 'wallpaper_mint'.
-export function decorItemId(slot, decorId) {
-  return Object.keys(ITEMS).find(k => ITEMS[k].kind === 'decor' && ITEMS[k].slot === slot && ITEMS[k].decor === decorId) || null;
 }
 // Coins the Swap & Sell cart pays for one: found items at full `sell`, anything else half price.
 // Rare swap items ("keepsakes") pay at most what the walk finds traded for them were worth.

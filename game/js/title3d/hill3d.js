@@ -96,7 +96,7 @@ export function createHill({ now = Date.now, cast = [], tagline = '' } = {}) {
   const line = add(new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3)), new THREE.LineBasicMaterial({ color: '#a07b66' }))), tail = add(new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9 * 3), 3)), new THREE.LineBasicMaterial({ color: '#8a6a58' }))); line.frustumCulled = tail.frustumCulled = false;
 
   // ---- the pups
-  const pools = makeContacts(3); add(pools.mesh); const n = cast.length, eye = new THREE.Vector3();
+  const pools = makeContacts(3); add(pools.mesh); const eye = new THREE.Vector3();
   const pups = cast.slice(0, 3).map((c, i) => {
     const d3 = createDog3D(c.dog, { now: now(), lod: i === 0 && cast.length > 1 ? 1 : 0, idle: false, gear: true }), runs = i === 0 && d3.height < 0.46; add(d3.root); // (a big dog can't circle on so small a stage)
     return { d3, c, i, runs, head: 0, mode: 'sit', t: 1 + i * 1.7, hop: -1, a: 0, run: 0, gap: 0, x: 0, z: 0 };

@@ -1,6 +1,6 @@
 // Learning model for tricks: locks, gain per repetition, daily learning cap, milestones.
 // Save data: dog.tricks[id] (0..100), dog.training = { day: 'YYYY-M-D', learned, reps }.
-import { TRICKS, TRICK_IDS } from '../data/tricks.js';
+import { TRICKS } from '../data/tricks.js';
 import { STAGES } from '../config.js';
 import { stageOf, clamp } from '../state.js';
 
@@ -96,4 +96,3 @@ export function tireDog(dog, { energy = 1.5, fun = 2 } = {}) {
   dog.needs.fun = clamp(dog.needs.fun + fun);
 }
 
-export function knownTricks(dog, min = 1) { return TRICK_IDS.filter(id => (dog.tricks?.[id] || 0) >= min); }

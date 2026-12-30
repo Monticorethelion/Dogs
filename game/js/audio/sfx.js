@@ -7,8 +7,6 @@
 import { bark, yip, whine, whimper, growl, growlPlay, howl, yawn, sniff, huff, sneeze, pant, snore } from './voice.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
-const lerp = (a, b, k) => a + (b - a) * k;
-const pick = a => a[Math.floor(Math.random() * a.length)];
 
 const noiseCache = new WeakMap();
 function noiseBuffer(c) {

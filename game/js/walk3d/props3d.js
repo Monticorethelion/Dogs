@@ -55,7 +55,6 @@ export class Props {
     rip.position.y = 0.08; g.add(rip); g.userData = { rip, rx, rz };
     return this.add(g);
   }
-  updatePuddle(g, t) { const k = (t * 0.7) % 1, u = g.userData; u.rip.scale.set(u.rx * (0.2 + k * 0.7), 1, u.rz * (0.2 + k * 0.7)); u.rip.material.opacity = 0.6 * (1 - k); }
   sandwich() {
     return this.add(this.mesh((g, P) => {
       for (const [y, c] of [[0, '#f0d9a6'], [0.035, '#8cbf78'], [0.05, '#e0573c'], [0.065, '#f0d9a6']]) g.add(P.roof, { p: [0, y, 0], s: [0.05, 0.22, 0.26], r: [Math.PI / 2, 0, 0.3] }, c);
@@ -127,7 +126,6 @@ export class Props {
     for (let i = 0; i < 3; i++) { const s = this.sprite(tex, 0.5); s.scale.set(0.25, 0.5, 1); s.position.set((i - 1) * 0.14, 0.3, 0); g.add(s); g.userData.w.push(s); }
     return this.add(g);
   }
-  updateScent(g, t) { g.userData.w.forEach((s, i) => { const k = (t * 0.5 + i / 3) % 1; s.position.y = 0.2 + k * 0.7; s.material.opacity = Math.sin(k * Math.PI); }); }
   signpost(labels, dirs) { // dirs: world yaw for each arrow
     const g = new THREE.Group();
     g.add(this.mesh((g2, P) => g2.add(P.cyl, { p: [0, 0, 0], s: [0.12, 2.6, 0.12] }, '#a77b55')));

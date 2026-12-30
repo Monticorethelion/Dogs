@@ -174,10 +174,6 @@ export function panel(ctx, x, y, w, h, { fill = PAL.cream, r = 22, border = PAL.
 
 // ---- Icons (procedural, original; drawn in a 28x28 box centred on x,y) ----
 const OUT = '#5a3d31';
-export const ICONS = ['heart', 'coin', 'paw', 'bone', 'drop', 'star', 'sparkle', 'bolt', 'ball', 'house', 'back', 'bowl', 'water',
-  'soap', 'shampoo', 'brush', 'leash', 'trophy', 'medal', 'mail', 'gear', 'soundOn', 'soundOff', 'musicOn', 'lock', 'unlock', 'clock',
-  'camera', 'family', 'check', 'close', 'plus', 'minus', 'info', 'gift', 'bag', 'map', 'bed', 'treat', 'rope', 'disc', 'sun', 'moon',
-  'play', 'next', 'calendar', 'dog', 'bath', 'collar', 'help', 'whistle', 'tag', 'pin'];
 export function icon(ctx, name, x, y, s = 28, color) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s / 28, s / 28);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -734,19 +730,3 @@ export const ui = {
   },
 };
 
-// Need bar with icon, used by HUDs. value 0..100
-export function needBar(ctx, x, y, w, value, ic, color) {
-  value = Math.max(0, Math.min(100, +value || 0));
-  const low = value < 25;
-  const t = ui.time;
-  icon(ctx, ic, x + 14, y + 12 + (low ? Math.sin(t * 8) * 1.5 : 0), 24);
-  ctx.save();
-  ctx.fillStyle = 'rgba(90,61,49,0.16)'; roundRect(ctx, x + 32, y + 4, w - 32, 16, 8); ctx.fill();
-  const fw = Math.max(16, (w - 32) * value / 100), c = low ? PAL.coral : (color || PAL.sage);
-  const g = ctx.createLinearGradient(0, y + 4, 0, y + 20);
-  g.addColorStop(0, shade(c, 0.25)); g.addColorStop(1, c);
-  ctx.fillStyle = g; roundRect(ctx, x + 32, y + 4, fw, 16, 8); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.45)'; roundRect(ctx, x + 37, y + 6.5, Math.max(4, fw - 10), 4, 2); ctx.fill();
-  ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, x + 32, y + 4, w - 32, 16, 8); ctx.stroke();
-  ctx.restore();
-}

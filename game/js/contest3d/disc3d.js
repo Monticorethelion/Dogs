@@ -31,7 +31,7 @@ const HAND_Z = -0.85;          // handler stands off the lane on the far side: a
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion();
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 
 export function createDiscStage({ dog, geom }) {
   const G = { ...geom };

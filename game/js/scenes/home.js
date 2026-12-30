@@ -223,7 +223,6 @@ export const home = {
     if (kind === 'overview') { this._ovHold = this.overviewFit(); this._ovT = 0; rig.focus(this._ovHold, 0.9); return; }
     if (!a) return;
     a.chest(_v);
-    const yaw = clamp(rig.state.yaw, -0.95, 0.95);
     if (kind === 'dog' && a.dog.hiding && !a.memo.near) { this.setShot('hide', a, { until: x => !x.dog.hiding || !!x.memo.near, body: 'whole', fill: 0.42, fillW: 0.5, pitch: 0.36, hide: hideSpot(a, this.list), secs: 0.9 }); return; }
     if (kind === 'belly' || kind === 'petside') { const f = this.petFrame(a, kind); this.focusK.yaw = f.yaw; this.focusK.pitch = f.pitch; rig.focus({ target: f.target, dist: f.dist, pitch: f.pitch, yaw: f.yaw }, 1.0); }
     else if (kind === 'near') { const f = this.nearFrame(a, { at }); rig.focus({ target: [f.x, f.y, f.z], dist: f.dist, pitch: f.pitch, yaw: f.yaw }, 0.85); }
@@ -1214,7 +1213,6 @@ export const home = {
     }
     this.finger = { x: p.x, y: p.y };
     if (this.menu) { this.menu = null; return; }
-    const a = this.activeActor();
     if (this.mode === 'throw' && this.ctrl && this.ctrl.down(p)) { this.press = { kind: 'toy', id }; return; }
     if (this.mode === 'tug' && this.ctrl && this.ctrl.down(p)) { this.press = { kind: 'tug', id }; return; }
     if ((this.mode === 'brush' || this.mode === 'bath') && this.ctrl) {

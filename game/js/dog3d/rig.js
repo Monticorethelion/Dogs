@@ -10,7 +10,7 @@ const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 const _q = Q(), _q2 = Q(), _q3 = Q();
 const _bw = V(), _bx = V(), _bq = Q();
 const _a = V(), _b = V(), _c = V(), _d = V(), _t = V(), _h = V(), _p = V(), _x = V(), _y = V();
-const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const LEGS = ['L', 'R', 'L', 'R']; // FL FR HL HR
@@ -37,15 +37,12 @@ export class Rig {
       const l = names.slice(0, -1).map((_, k) => P[k + 1].distanceTo(P[k]));
       return { front, names, idx: names.map(k => this.B[k]), P, d0, l, side: s === 'L' ? 1 : -1 };
     });
-    this.hinge0 = X.clone();
     this.ear = ['L', 'R'].map(s => ({ i0: this.B['ear' + s + '0'], i1: this.B['ear' + s + '1'], side: s === 'L' ? 1 : -1 }));
     this.earLay = [0, 0]; // (how far a long ear is turned out to lie on the floor)
     this.tail = []; for (let i = 0; i < model.L.NT; i++) this.tail.push(this.B['tail' + i]);
     this.eyes = ['L', 'R'].map((s, i) => ({ eye: this.B['eye' + s], up: this.B['lidU' + s], dn: this.B['lidD' + s], mid: this.B['lidM' + s], brow: this.B['brow' + s], e: model.L.eyes[i] }));
-    this._qs = this.bones.map(() => new THREE.Quaternion());
   }
 
-  setRot(name, x, y, z) { const b = this.bones[this.B[name]]; _e.set(x, y, z, 'YXZ'); b.quaternion.setFromEuler(_e); return b; }
 
   // model matrices for all bones (parents first: creation order)
   fk() {
@@ -296,7 +293,7 @@ export class Rig {
   // Analytic IK. target = wrist / ankle position in dog space. Front: arm->fore (elbow points back);
   // hind: thigh->shin to the hock (knee points forward), metatarsal set by leg.hk.
   solveLeg(i, leg, P) {
-    const R = this.legs[i], bs = this.bones, mm = this.mm;
+    const R = this.legs[i], bs = this.bones;
     const rootIdx = R.idx[0];
     const parentIdx = this.parent[rootIdx];
     const A = this.modelPos(rootIdx, _a);
@@ -355,7 +352,7 @@ const _hint = new THREE.Vector3();
 const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 // rotation taking rest basis (d0, h0) to (d, h): R = M1 * M0^T
 const _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();
-const _u0 = V(), _u1 = V(), _w0 = V(), _w1 = V(), _hh = V();
+const _u1 = V(), _w0 = V(), _w1 = V(), _hh = V();
 function basisRot(d0, h0, d, h, out) {
   _hh.copy(h0).addScaledVector(d0, -h0.dot(d0)).normalize();
   _w0.crossVectors(_hh, d0);

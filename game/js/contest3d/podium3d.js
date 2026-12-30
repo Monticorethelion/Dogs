@@ -15,7 +15,7 @@ import { W, H } from '../config.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { buildVenue, aim, proj, makeConfetti, makeContacts, rosetteInto, trophyInto, trophyMat, mergePerson } from './venue3d.js';
 import { makePerson, YOU } from '../walk3d/people3d.js';
-import { kit, vcMat, roundedBox, disposeTree } from '../room3d/kit.js';
+import { kit, vcMat, roundedBox } from '../room3d/kit.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const easeOut = (u) => 1 - Math.pow(1 - clamp(u, 0, 1), 3);
@@ -109,7 +109,6 @@ export function createPodium3D(sm) {
     if (ph === 2 && handler) d.d3.lookAt(handler.head(_v2));
     else d.d3.lookAt(ph === 1 ? _v2.copy(camera.position).setY(d.hh * 0.4) : camera.position);
     d.d3.setPosture(ph === 1 ? { up: -0.5, tilt: 0.12 } : ph === 2 ? { tilt: -0.18 + Math.sin(t * 1.3) * 0.05 } : null);
-    void dt;
   }
 
   let T = 0, t = 0, L = null, burst = 0;
@@ -195,7 +194,6 @@ export function createPodium3D(sm) {
       const a = proj(camera, _v.set(x - BW / 2, h, BD / 2)), c = proj(camera, _v.set(x + BW / 2, 0, BD / 2));
       return { x: (a.x + c.x) / 2, top: a.y, x0: a.x, x1: c.x, bottom: c.y, visible: h > 1e-3 };
     },
-    dogTop(rank) { const d = dogs.find(o => o.rank === rank); return d ? p.headTop(d) : null; },
     // (the YOU tag follows the dog's resting head, not every hop: it sits just above it)
     youTop() {
       if (!youDog) return null;

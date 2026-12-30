@@ -201,7 +201,6 @@ const TRACKS = {
   },
 };
 export const ALIASES = { intro: 'title', gallery: 'title', park: 'walk', menu: 'title', cozy: 'home', cosy: 'home', calm: 'foster', tricks: 'training', market: 'shop' };
-export const TRACK_NAMES = Object.keys(TRACKS);
 export function resolveTrack(name) { return TRACKS[name] ? name : (ALIASES[name] && TRACKS[ALIASES[name]] ? ALIASES[name] : (name ? 'home' : null)); }
 
 // Section plan: loop 0 = intro (4 bars), then A, B, A', breakdown, repeating with new seeds.
@@ -338,4 +337,3 @@ export class MusicPlayer {
     }
   }
 }
-export { compose as _compose, INST as _INST, TRACKS as _TRACKS }; // for tests / debug

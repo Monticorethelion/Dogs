@@ -1,8 +1,8 @@
-// Touch-gesture recogniser for the Manners Showcase (fallback when the training piece's recogniser
-// is not available) plus canonical gesture paths used for hint cards.
+// Touch-gesture recogniser for the Manners Showcase (second opinion when the training piece's recogniser
+// can't place a stroke) plus canonical gesture paths used for hint cards.
 // Gesture names match data/tricks.js: tap-paw, swipe-down, swipe-down-long, swipe-up, swipe-up-long,
 // circle, loop, zigzag, swipe-down-up.
-export const LONG_SWIPE = 230;
+const LONG_SWIPE = 230;
 
 export function recognizeLocal(pts) {
   if (!pts || pts.length < 2) return 'tap-paw';

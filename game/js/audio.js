@@ -30,7 +30,7 @@
 //           doorbell (arrive: a new foster), mail (letter), whistle
 import { SFX } from './audio/sfx.js';
 import { MusicPlayer, resolveTrack } from './audio/music.js';
-import { loadSamples, samplesReady } from './audio/voice.js';
+import { loadSamples } from './audio/voice.js';
 import { game } from './game.js';
 import { growthOf } from './state.js';
 import { BREEDS } from './data/breeds.js';
@@ -81,7 +81,6 @@ export const audio = {
   get sfxVolume() { return prefs.sfxVolume; },
   set sfxVolume(v) { prefs.sfxVolume = Math.max(0, Math.min(1, +v || 0)); savePrefs(); this._apply(); },
   toggleMute() { this.muted = !this.muted; if (!this.muted) this.play('toggle'); return this.muted; },
-  get unlocked() { return !!this.ctx && this.ctx.state === 'running'; },
 
   unlock() {
     if (!this.ctx) {
@@ -157,7 +156,6 @@ export const audio = {
     return { size, voice: dog.id || dog.name || 'dog' };
   },
 
-  get samplesReady() { return !!this.ctx && samplesReady(this.ctx); },
   // Names available to audio.play (for tests / debug).
   get names() { return Object.keys(SFX); },
 };

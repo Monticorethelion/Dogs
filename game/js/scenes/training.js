@@ -10,10 +10,10 @@ import { game } from '../game.js';
 import { ui, PAL, text, panel, roundRect, icon, font, tpx } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
-import { stageOf, growthOf, activeDog, hasItem, useItem, clamp } from '../state.js';
+import { stageOf, growthOf, activeDog, useItem, clamp } from '../state.js';
 import { TRICKS, TRICK_IDS, GESTURES, LURE_TIPS } from '../data/tricks.js';
 import { ITEMS } from '../data/items.js';
-import { recognizeGesture, recognizeForDog, gestureHint, drawGestureGlyph, drawSignGlyph, gestureShape, signShape, shapeAt, makeSign, signClash, signFor, signProgress, isTapStroke } from '../training/gestures.js';
+import { recognizeForDog, gestureHint, drawGestureGlyph, drawSignGlyph, gestureShape, signShape, shapeAt, makeSign, signClash, signFor, signProgress, isTapStroke } from '../training/gestures.js';
 import { createStage } from '../training/stage3d.js';
 import { gfx } from '../gfx/gfx.js';
 import { FX, Trail, drawSparkle } from '../training/fx.js';
@@ -629,7 +629,6 @@ function onDown(p) {
   if (S.cele) { dismissCele(); return; }
   const d = dog(); if (!d) return;
   S.press = { x: p.x, y: p.y, moved: 0 };
-  const L = layout();
   if (S.mode === 'teach') {
     const T = S.T;
     if (T.phase === 'lure') lureMove(T.lure, p, performance.now());
@@ -715,7 +714,7 @@ function sparkleTrail(n = 14) {
 }
 
 function judgeName(d) {
-  const T = S.T, t = TRICKS[T.id], L = layout();
+  const T = S.T, t = TRICKS[T.id];
   const pts = S.trail.pts;
   if (T.newSign) return judgeNewSign(d, pts);
   const r = recognizeForDog(d, pts);
@@ -745,7 +744,7 @@ function judgeName(d) {
 
 // First rep of a new trick: whatever the player draws becomes this dog's sign for it.
 function judgeNewSign(d, pts) {
-  const T = S.T, t = TRICKS[T.id], L = layout(), a = S.a;
+  const T = S.T, t = TRICKS[T.id], a = S.a;
   const bad = (msg) => { S.trail.setResult(false, game.time); play('fail'); T.nameLeft = Math.max(T.nameLeft, 5); say(nameFill(msg, d)); a.bubble = '?'; a.bubbleT = 1.2; a.tiltT = 0.8; };
   const tap = isTapStroke(pts);
   if (tap) {
@@ -760,7 +759,6 @@ function judgeNewSign(d, pts) {
   if (clash) return bad(`That looks like your ${TRICKS[clash].name} sign. Try a different shape so {name} can tell them apart.`);
   d.signs[T.id] = makeSign(pts); T.newSign = false;
   S.trail.setResult(true, game.time); play('success'); play('sparkle'); sparkleTrail(20);
-  const r = recognizeGesture(pts);
   { const p = wordSpot('above', 160); S.fx.text(`${t.name}!`, p.x, p.y, { size: 40, color: PAL.butter }); }
   T.phase = 'reward'; T.t = 0; T.signMade = 0;
   say(nameFill(`That's ${t.name}'s sign now, made by you! Reward {name}: a treat, or rub {him} for a loving pet.`, d), nameFill(`${t.name}'s new sign! Reward {name}: treat, or rub {him}.`, d));

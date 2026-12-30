@@ -2,7 +2,6 @@
 export const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;
-export const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 export const fract = (x) => x - Math.floor(x);
 
 // Deterministic per-dog hash 0..1 (for blink timing, mud spot layout, etc.)
@@ -34,7 +33,6 @@ export function mix(a, b, t) {
   return v;
 }
 export function lum(hex) { const [r, g, b] = parse(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; }
-export function rgba(hex, a) { const [r, g, b] = parse(hex); return `rgba(${r},${g},${b},${a})`; }
 
 // 2-bone IK. Writes the middle joint into out. dir=+1 bends the joint to the left of a->b
 // (for a downward leg: backwards), dir=-1 to the right (forwards).

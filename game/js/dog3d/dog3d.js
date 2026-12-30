@@ -39,12 +39,10 @@
 //      lod 1 = lighter mesh (~60% triangles) for crowds / far dogs. accessory/headwear override the dog's worn items
 //      (null = none). gear = true also shows special-needs gear (glasses, patch, cone, wheel cart). idle = personality-driven idle fidgets while standing still (glance, sniff, sit, scratch, yawn...).
 //   d3.setIdle(bool)               turn idle fidgets on/off (e.g. during scripted moments)
-//   d3.setLod(0|1)                 rebuild at another detail level
 //   d3.chew(0..1)                  jaw chewing amount (eating from the hand)
 //   d3.meshes                      visible meshes (body, eyes, highlights, accessories) e.g. for outlines/layers
 //   d3.info                        { tris, buildMs, bones, lod } for debugging budgets
 //   d3.expression, d3.petting      current expression name; current pet weight 0..1 (eased)
-//   d3.headLocal(outVec3)          head position in dog (root) space
 //   d3.restAnchor(name, outVec3)   an anchor's position in the rest (bind) pose, dog space: stable, for framing
 // Notes: the dog keeps itself out of the floor (root y = floor) and rests rump + chest on it when lying / on its back;
 // fast wags draw a soft motion-blur fan (one extra small draw call per dog, only while wagging hard).
@@ -142,7 +140,7 @@ const _dp2 = new THREE.Vector3();
 let proxyGeo = null;
 function proxySphere() { if (!proxyGeo) proxyGeo = new THREE.SphereGeometry(1, 10, 8); return proxyGeo; }
 
-const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
+const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion();
 const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 
@@ -395,11 +393,10 @@ export function createDog3D(dog, opts = {}) {
   const st = {
     lod: opts.lod || 0, idle: opts.idle !== false, now: opts.now ?? Date.now(),
     speed: 0, turn: 0, wagSet: null, dirtSet: null, look: null, lookV: new THREE.Vector3(), held: null, chew: 0,
-    headY: 0, headP: 0, wagPh: Math.random() * 6, checkT: 0, acc: opts,
+    headY: 0, headP: 0, wagPh: Math.random() * 6, checkT: 0,
     glance: null, idleT: 2 + Math.random() * 3,
   };
   let inst = null;
-  const anim0 = { pers: dog.personality };
   // tail motion-blur ribbon: rows = recent frames, columns = tail joints (dynamic, one small draw call)
   const tailBlur = (() => {
     const H = 5, n = TAIL_NT, geo = new THREE.BufferGeometry();
@@ -584,7 +581,6 @@ export function createDog3D(dog, opts = {}) {
         const up = P.pitch + P.neckP + P.headP, cap = sculpt ? 0.2 : 0.45; // world-ish nose-up angle (a sitting body is pitched up too)
         if (up > cap) { const ex = (up - cap) * pw; P.headP -= ex * 0.7; P.neckP -= ex * 0.3; }
       }
-      // senior: lower head carriage
       const sen = I.D.sen;
       // senior: lower head carriage, a slight sag in the back, ears and tail carried lower
       if (sen) { P.neckP -= (sculpt ? 0.07 : 0.5) * sen; P.headP += (sculpt ? 0.01 : 0.14) * sen; P.arch -= (sculpt ? 0.06 : 0.42) * sen; P.py -= (sculpt ? 0.035 : 0.02) * L.withers * sen; P.earUp -= 0.3 * sen; P.tailUp -= (sculpt ? (I.D.look.tailCurl > 1.5 ? 1.5 : 0.3) : 0.45) * sen; P.tailCurl *= 1 - 0.4 * sen; }
@@ -617,7 +613,7 @@ export function createDog3D(dog, opts = {}) {
       rig.frame(dt);
       rig.apply(P, sec);
       this._ground(P, rig, dt);
-      if (!this._noTailSolve) tailSolve(inst);
+      tailSolve(inst);
       if (contact) contact.update(rig);
       if (animator.eff === 'eat' || animator.eff === 'drink') {
         // muzzle into the bowl, not the head: ease the head-down amount until the nose sits just inside a ~8 cm rim
@@ -891,7 +887,6 @@ export function createDog3D(dog, opts = {}) {
     setPanting(p) { face.pantSet = clamp(p || 0, 0, 1); },
     setDirty(d) { st.dirtSet = d == null ? null : clamp(d, 0, 1); },
     setIdle(b) { st.idle = !!b; if (!b && animator.override && animator.override.idle) animator.setOverride(null); },
-    setLod(l) { l = l ? 1 : 0; if (l !== st.lod) { st.lod = l; teardown(); build(st.now); } },
     chew(v) { st.chew = clamp(v || 0, 0, 1); },
     pet(hit) {
       if (!hit || !hit.point) { pet.set(null); return; }
@@ -928,11 +923,6 @@ export function createDog3D(dog, opts = {}) {
     restAnchor(name, out = new THREE.Vector3()) { const p = inst.anchorRest[name] || inst.anchorRest.head; return out.set(p[0], p[1], p[2]); },
     _rig() { return inst.rig; },
     _anim() { return animator; },
-    _look() { return inst.D.look; }, // (debug: live tail look tuning)
-    _tcol() { return inst.tcol; },
-    // Debug: tail clipping probe. CPU-skins the visible tail vertices and a sample of the torso / leg skin, and
-    // reports tail vertices that are behind the body surface (nearest skin point's normal) or under the floor.
-    // -> { body: count, bodyMax: metres, floor: count, floorMax: metres, n: tail verts tested } (stub: n 0, stub: true)
     // World-space points sampled over the whole posed skin (ears, tail, paws included), CPU-skinned
     // from the rig's current bone matrices. -> Float32Array [x, y, z, ...] (about n points)
     _surfacePts(n = 600) {
@@ -954,85 +944,6 @@ export function createDog3D(dog, opts = {}) {
       }
       return out.subarray(0, k);
     },
-    _tailProbe(minT, eps = 0.003) {
-      const I = inst, M = I.M, G = M.geo, Lb = M.L.body, TV = M.L.tailV, mm = I.rig.mm;
-      // (a stub has no tail mesh of its own: it is part of the body's SDF surface, blended into the rump, so it can
-      // never clip the body or poke through it; the probe reports that instead of returning nothing)
-      if (!TV) return { body: 0, bodyMax: 0, floor: 0, floorMax: 0, n: 0, stub: true, note: 'stub tail is part of the body surface' };
-      if (minT === undefined) minT = Math.max(0.12, TV.tf || 0); // (from where the root flare has blended into the rump)
-      const P = G.attributes.position.array, N = G.attributes.normal.array, SI = G.attributes.skinIndex.array, SW = G.attributes.skinWeight.array;
-      const RB = M.boneDefs.map(d => M.rest[d.name]);
-      const skin = (i, out, nrm) => {
-        let x = 0, y = 0, z = 0, nx = 0, ny = 0, nz = 0;
-        for (let a = 0; a < 4; a++) {
-          const w = SW[i * 4 + a]; if (w <= 0) continue;
-          const bi = SI[i * 4 + a], e = mm[bi].elements, r = RB[bi];
-          const lx = P[i * 3] - r[0], ly = P[i * 3 + 1] - r[1], lz = P[i * 3 + 2] - r[2];
-          x += w * (e[0] * lx + e[4] * ly + e[8] * lz + e[12]); y += w * (e[1] * lx + e[5] * ly + e[9] * lz + e[13]); z += w * (e[2] * lx + e[6] * ly + e[10] * lz + e[14]);
-          if (nrm) { const qx = N[i * 3], qy = N[i * 3 + 1], qz = N[i * 3 + 2]; nx += w * (e[0] * qx + e[4] * qy + e[8] * qz); ny += w * (e[1] * qx + e[5] * qy + e[9] * qz); nz += w * (e[2] * qx + e[6] * qy + e[10] * qz); }
-        }
-        out[0] = x; out[1] = y; out[2] = z;
-        if (nrm) { const l = Math.hypot(nx, ny, nz) || 1; nrm[0] = nx / l; nrm[1] = ny / l; nrm[2] = nz / l; }
-      };
-      if (!I.probeB) {
-        const OKT = { rump: 1, waist: 1, chest: 1, brisket: 1, thigh: 1, legH: 1, legF: 1, shoulder: 1, paw: 1, toe: 1, feather: 1, pom: 1, neck: 1, ruff: 1, body: 1 };
-        const ids = []; for (let i = 0; i < Lb.vcount; i++) if (OKT[Lb.TAGS[Lb.vtag[i]]]) ids.push(i);
-        const step = Math.max(1, Math.floor(ids.length / 3000));
-        I.probeB = ids.filter((_, k) => k % step === 0);
-      }
-      const B = I.probeB, nb = B.length, bp = new Float32Array(nb * 3), bn = new Float32Array(nb * 3), o = [0, 0, 0], on = [0, 0, 0];
-      for (let k = 0; k < nb; k++) { skin(B[k], o, on); bp.set(o, k * 3); bn.set(on, k * 3); }
-      const R = { body: 0, bodyMax: 0, floor: 0, floorMax: 0, n: 0 };
-      // (root check, confirmed by rays: the nearest-skin test alone is fooled where a flexed leg's skin dips inside the
-      // rump, so a root vertex only counts as out when a share of rays from it escapes the whole posed body skin)
-      let SK = null;
-      const escapes = (p) => {
-        if (!SK) {
-          const nv = Lb.vcount; SK = new Float32Array(nv * 3); const t = [0, 0, 0];
-          for (let i = 0; i < nv; i++) { skin(i, t); SK[i * 3] = t[0]; SK[i * 3 + 1] = t[1]; SK[i * 3 + 2] = t[2]; }
-        }
-        const ID = G.index.array, ni = Lb.icount, nv = Lb.vcount;
-        let esc = 0, nd = 0;
-        for (let a = 0; a < 26; a++) {
-          const z = 1 - 2 * (a + 0.5) / 26, rr = Math.sqrt(1 - z * z), ph = a * 2.39996;
-          const dx = rr * Math.cos(ph), dy = z, dz = rr * Math.sin(ph); nd++;
-          let hit = false;
-          for (let f = 0; f < ni && !hit; f += 3) {
-            const i0 = ID[f], i1 = ID[f + 1], i2 = ID[f + 2]; if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-            const ax = SK[i0 * 3], ay = SK[i0 * 3 + 1], az = SK[i0 * 3 + 2];
-            const e1x = SK[i1 * 3] - ax, e1y = SK[i1 * 3 + 1] - ay, e1z = SK[i1 * 3 + 2] - az, e2x = SK[i2 * 3] - ax, e2y = SK[i2 * 3 + 1] - ay, e2z = SK[i2 * 3 + 2] - az;
-            const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x, det = e1x * px + e1y * py + e1z * pz;
-            if (Math.abs(det) < 1e-12) continue;
-            const inv = 1 / det, tx = p[0] - ax, ty = p[1] - ay, tz = p[2] - az, u = (tx * px + ty * py + tz * pz) * inv; if (u < 0 || u > 1) continue;
-            const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x, v = (dx * qx + dy * qy + dz * qz) * inv; if (v < 0 || u + v > 1) continue;
-            if ((e2x * qx + e2y * qy + e2z * qz) * inv > 1e-4) hit = true;
-          }
-          if (!hit) esc++;
-        }
-        return esc / nd;
-      };
-      for (let j = 0; j < TV.t.length; j++) {
-        if (TV.t[j] < minT) {
-          // the buried root must stay inside the body (no root cap poking out of the rump / belly)
-          if (TV.t[j] > -0.1) continue;
-          skin(TV.v0 + j, o);
-          let bd = 1e9, bk = -1;
-          for (let k = 0; k < nb; k++) { const dx = o[0] - bp[k * 3], dy = o[1] - bp[k * 3 + 1], dz = o[2] - bp[k * 3 + 2], d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; bk = k; } }
-          const dp = (o[0] - bp[bk * 3]) * bn[bk * 3] + (o[1] - bp[bk * 3 + 1]) * bn[bk * 3 + 1] + (o[2] - bp[bk * 3 + 2]) * bn[bk * 3 + 2];
-          if (dp > eps && escapes(o) > 0.2) { R.rootOut = (R.rootOut || 0) + 1; if (dp > (R.rootOutMax || 0)) { R.rootOutMax = dp; R.tRoot = TV.t[j]; R.rootTag = Lb.TAGS[Lb.vtag[B[bk]]]; R.rootP = o.map(v => +v.toFixed(3)); R.rootNear = [bp[bk * 3], bp[bk * 3 + 1], bp[bk * 3 + 2]].map(v => +v.toFixed(3)); } }
-          continue;
-        }
-        R.n++; skin(TV.v0 + j, o);
-        if (o[1] < -eps) { R.floor++; if (-o[1] > R.floorMax) { R.floorMax = -o[1]; R.tFloor = TV.t[j]; } }
-        let bd = 1e9, bk = -1;
-        for (let k = 0; k < nb; k++) { const dx = o[0] - bp[k * 3], dy = o[1] - bp[k * 3 + 1], dz = o[2] - bp[k * 3 + 2], d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; bk = k; } }
-        const dp = (o[0] - bp[bk * 3]) * bn[bk * 3] + (o[1] - bp[bk * 3 + 1]) * bn[bk * 3 + 1] + (o[2] - bp[bk * 3 + 2]) * bn[bk * 3 + 2];
-        if (dp < -eps) { R.body++; if (-dp > R.bodyMax) { R.bodyMax = -dp; R.tBody = TV.t[j]; R.tag = Lb.TAGS[Lb.vtag[B[bk]]]; } }
-      }
-      return R;
-    },
-    _eyeU: eyeU,
-    headLocal(out = new THREE.Vector3()) { return inst.rig.modelPos(inst.M.B.head, out); },
     // holdItem(obj, grip?) attaches obj at the mouth. With grip = { kind: 'ball'|'plush'|'disc'|'stick'|'ring', r } the
     // dog sizes and places the toy itself so it sits between the teeth with the mouth closed around it:
     // r = the toy's own radius (unscaled). obj should be an unparented group with identity transform.
@@ -1073,6 +984,5 @@ export function createDog3D(dog, opts = {}) {
     dispose() { teardown(); if (contact) contact.dispose(); furMat.dispose(); if (hairMat) hairMat.dispose(); hlMat.dispose(); tailBlur.geo.dispose(); tailBlur.mat.dispose(); if (root.parent) root.parent.remove(root); },
   };
   build(st.now);
-  void anim0;
   return d3;
 }
