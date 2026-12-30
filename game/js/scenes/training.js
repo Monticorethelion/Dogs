@@ -7,7 +7,7 @@
 // game logic still keeps the dog's place as a logical x / facing / pose, and every overlay (signs, sparkles, bubbles,
 // lure rings, tap tests) is placed from projected 3D anchors.
 import { game } from '../game.js';
-import { ui, PAL, text, panel, roundRect, icon, font, tpx } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, icon, font, tpx, splitLines } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { stageOf, growthOf, activeDog, useItem, clamp } from '../state.js';
@@ -22,10 +22,9 @@ import { trickLock, masteryLabel, learnFactors, gainFor, applyLearning, tireDog,
 import { performTrick } from '../training/perform.js';
 import { lureGeom, newLure, lureMove, lureMiss, lureUp, lureUpdate, lureGuide } from '../training/teach.js';
 import { unknownReaction, qualityWord } from '../training/anywhere.js';
+import { easeOut as ease, rand } from '../maths.js';
 
 const play = (n) => game.audio && game.audio.play(n);
-const rand = (a, b) => a + Math.random() * (b - a);
-const ease = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
 const PRAISE = ['Good {pet}!', 'Clever {pet}!', 'Yes! Brilliant!', 'What a star!', 'So smart!', 'Wonderful!'];
 
 let S = null;
@@ -1025,11 +1024,7 @@ function meter(ctx, x, y, w, h, v, { glow = false } = {}) {
   if (glow && v >= RELIABLE) drawSparkle(ctx, x + w - 4, y + h / 2, 7 + Math.sin(game.time * 6) * 2, '#fff', game.time);
 }
 
-function lines(ctx, str, maxW, size) {
-  ctx.font = font(size, 700); const out = []; let line = '';
-  for (const word of String(str).split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > maxW && line) { out.push(line); line = word; } else line = t; }
-  if (line) out.push(line); return out;
-}
+const lines = (ctx, str, maxW, size) => { ctx.font = font(size, 700); return splitLines(ctx, str, maxW); };
 function coachBubble(ctx, x, y, w, str, { size = 19, maxLines = 3 } = {}) {
   let ls = lines(ctx, str, w - 76, size); if (ls.length > maxLines) { size -= 2; ls = lines(ctx, str, w - 76, size); }
   const h = Math.max(62, ls.length * size * 1.28 + 22);

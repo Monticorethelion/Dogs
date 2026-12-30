@@ -18,6 +18,7 @@ import { gfx } from '../gfx/gfx.js';
 import { createStudio } from '../foster3d/studio3d.js';
 import { createCuddle, createArrive, createAdopt, createGoHome } from '../foster3d/stages3d.js';
 import { ensureFoster, ensureDog, readiness, matchFor, rewardsFor, sendToFamily, adoptSelf, acceptOffer, dogFromSeed, starLevel, TITLES, UNLOCKS, unreadCount, findDog, findAlum, hasRoom, pickApplicants, pruneMail, DAY, HOUR } from '../foster/logic.js';
+import { clamp01, easeOut as ease } from '../maths.js';
 
 const TABS = [
   { id: 'dogs', label: 'My dogs', ic: 'paw' },
@@ -29,8 +30,6 @@ const TOP = 226; // content starts here on the hub
 
 let S = null;
 const sfx = (n, o) => { try { audio.play(n, o); } catch (e) { } };
-const clamp01 = v => Math.max(0, Math.min(1, v));
-const ease = u => 1 - Math.pow(1 - clamp01(u), 3);
 const offerDogs = new WeakMap(); // offer seed -> preview dog (not saved)
 const st = () => game.state;
 const breedName = d => (BREEDS[d.breed] || BREEDS.mutt).name;

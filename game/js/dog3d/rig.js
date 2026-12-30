@@ -2,6 +2,7 @@
 // kinematics, legs by analytic 2-bone IK toward paw targets in dog space (root bone space), so feet stay planted.
 // All bones have identity rest rotation, so channel angles are model-axis rotations.
 import { THREE } from '../gfx/gfx.js';
+import { smooth } from '../maths.js';
 
 const V = () => new THREE.Vector3();
 const Q = () => new THREE.Quaternion();
@@ -349,7 +350,6 @@ export class Rig {
 }
 
 const _hint = new THREE.Vector3();
-const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 // rotation taking rest basis (d0, h0) to (d, h): R = M1 * M0^T
 const _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();
 const _u1 = V(), _w0 = V(), _w1 = V(), _hh = V();

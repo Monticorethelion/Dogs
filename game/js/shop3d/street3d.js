@@ -15,10 +15,9 @@ import { SHOPS, dayPart, dfont } from '../shop/street.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { kit, roundedBox, blob, cyl, lathe, vcMat, canvasTex, disposeTree } from '../room3d/kit.js';
 import { makeKeeper, glowMat } from './keepers3d.js';
+import { approach as ease, clamp, lehmer as rng } from '../maths.js';
 
 const PI = Math.PI, TOP = 88, KEYS = ['pantry', 'boutique', 'home'];
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), ease = (a, b, dt, r) => a + (b - a) * (1 - Math.exp(-dt * r));
-const rng = s => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const shade = (c, l, s = 0) => new THREE.Color(c).offsetHSL(0, s, l);
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _o = new THREE.Object3D(), _c = new THREE.Color();

@@ -1,7 +1,8 @@
 // Pantry goods in 3D: food, treats, water, grooming and toys (rare ones too). Keyed by ITEMS[id].art.
 // Each builder gets (p: Parts, it: catalog entry, id) and works in units of about 1.
-import { THREE, TAU, INK, shade, soft, extr, puff, grid, tube, ring, flat, disc, bend, turned, star, paw, bone, blob, cyl, canvasTex } from './items3d-kit.js';
+import { THREE, INK, shade, soft, extr, puff, grid, tube, ring, flat, disc, bend, turned, star, paw, bone, blob, cyl, canvasTex } from './items3d-kit.js';
 import { lathe, roundedBox } from '../room3d/kit.js';
+import { TAU } from '../maths.js';
 
 const oval = (rx, ry, d = 0.03, seg = 28) => { const s = new THREE.Shape(); s.absellipse(0, 0, rx, ry, 0, TAU); return extr(s, d, { bevel: 0.012, seg }); };
 const kibble = (k, x, y, z, r = 0, s = 1) => k.add(blob(0.058 * s, 0.046 * s, 0.03 * s, 8, 6), '#b8743d', { p: [x, y, z], r: [0, 0, r] });

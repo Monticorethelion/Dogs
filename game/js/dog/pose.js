@@ -1,6 +1,6 @@
 // Pose rigs. Each pose fills a flat Float32Array "rig" (local units, facing right, ground y=0,
 // y up is negative). Rigs are plain numbers so two poses can be blended for smooth transitions.
-import { clamp, lerp, fract, TAU } from './util.js';
+import { TAU, clamp, fract, lerp } from '../maths.js';
 
 let n = 0;
 export const SX = n++, SY = n++, HX = n++, HY = n++, FLIP = n++,

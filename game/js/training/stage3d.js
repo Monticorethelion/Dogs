@@ -16,14 +16,12 @@ import { W, H } from '../config.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { ONE_SHOTS } from '../dog3d/anim.js';
 import { buildYard3D } from './yard3d.js';
+import { TAU, clamp, wrapAngleTrig as wrapA } from '../maths.js';
 
 const FOV = 30, TANV = Math.tan(FOV * Math.PI / 360);
-const TAU = Math.PI * 2;
 const TURN_STILL = 0.55, TURN_MOVE = 0.26, TURN_FLAT = 0.42, TURN_PAW = 0.5, TURN_HIGH = 0.6, TURN_BEG = 0.45; // how far the dog is turned from profile toward the camera (rad)
 const PTS = ['head', 'nose', 'tail', 'back', 'belly', 'chest', 'pawL', 'pawR', 'pawHL', 'pawHR', 'collar', 'mouth', 'chin'];
 export const POSE_ACT = { stand: 'stand', walk: 'stand', sit: 'sit', lie: 'lie', beg: 'beg', bow: 'bow', playdead: 'playdead', shake: 'shake', jump: 'stand', roll: 'lie', spin: 'stand' };
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _ndc = new THREE.Vector2(), _plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
 const _ray = new THREE.Raycaster(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1);

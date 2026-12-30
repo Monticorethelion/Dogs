@@ -11,6 +11,7 @@
 //   recognizeGesture(points, dog) -> same as recognizeForDog when a dog is given.
 import { PAL } from '../ui.js';
 import { TRICKS, TRICK_IDS } from '../data/tricks.js';
+import { clamp01, wrapAngle as wrap } from '../maths.js';
 
 export const LONG_SWIPE = 185; // logical px: swipes at least this tall count as "long"
 
@@ -54,7 +55,6 @@ function legs(vals, th) {
   return out;
 }
 
-const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 // Even spacing before smoothing: sparse fast strokes (few touch samples) and dense slow ones look the same.
 function densify(raw, len) { return resample(raw, Math.max(16, Math.min(96, Math.round(len / 6)))); }
@@ -215,7 +215,6 @@ function drawShapeGlyph(ctx, shape, x, y, s, { color = PAL.terracotta, width = 4
 const SIGN_N = 32;
 export const SIGN_MATCH = 0.2;   // mean normalised point distance that still counts as "that sign"
 export const SIGN_CLASH = 0.25;  // two signs closer than this are too alike to tell apart
-const clamp01 = v => Math.max(0, Math.min(1, v));
 const r3 = v => Math.round(v * 1000) / 1000;
 
 export function isTapStroke(raw) { return !raw || raw.length < 2 || pathLength(raw) < 18; }

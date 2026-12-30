@@ -21,9 +21,9 @@ import { drawBowl } from '../room.js';
 import { ROOM, standSpot, wayRound, noseOut } from './layout.js';
 import { toyMesh } from './props.js';
 import { ITEMS } from '../data/items.js';
+import { wrapAngle as wrap } from '../maths.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const wrap = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const ONESHOT = new Set(['roll', 'spin', 'jump', 'shakeoff', 'scratch']);
 // What a walk may touch on purpose: the bed for a nap, its hidey place for a dog that hides.
 // Between two tasks it still lies where the last one put it, so that one's answer holds.

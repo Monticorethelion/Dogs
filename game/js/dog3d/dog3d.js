@@ -72,15 +72,14 @@ import { hasSculpt, buildSculpt } from './sculpt.js';
 import { createContact } from './contact.js';
 import { coatUniforms, coatMaterial, ballMaterial } from './coat3d.js';
 import { makeFurMaterial, eyeMaterial, eyeUniforms, highlightMaterial, proxyMaterial } from './materials.js';
+import { TAU, clamp, smooth as sm } from '../maths.js';
 
 export const ACTIONS = ['stand', 'sit', 'lie', 'sleep', 'beg', 'roll', 'belly', 'jump', 'eat', 'drink', 'shake', 'spin',
   'playdead', 'bow', 'dig', 'sniff', 'scratch', 'shakeoff', 'paw', 'highfive', 'crawl'];
 export const EXPRESSIONS = ['happy', 'neutral', 'sad', 'excited', 'sleepy', 'curious', 'blissful'];
 export { REGIONS };
 
-const TAU = Math.PI * 2;
 const BOWL_NOSE_Y = 0.08; // eat / drink: nose height (m) the head-down pose settles at (bowls are ~8 cm tall)
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 // ---------- geometry cache (shared between dogs with the same look; ref-counted) ----------
 const cache = new Map();
@@ -141,7 +140,6 @@ let proxyGeo = null;
 function proxySphere() { if (!proxyGeo) proxyGeo = new THREE.SphereGeometry(1, 10, 8); return proxyGeo; }
 
 const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion();
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 
 // ---------- ground contact helpers ----------

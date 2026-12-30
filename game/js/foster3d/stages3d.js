@@ -12,10 +12,9 @@ import { kit, roundedBox, vcMat, disposeTree } from '../room3d/kit.js';
 import { makeSet } from './sets3d.js';
 import { makeHome } from './homes3d.js';
 import { makeMember, makePet } from './family3d.js';
+import { clamp, lerp, smooth as sm, wrapAngleTrig as wrap } from '../maths.js';
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, u) => a + (b - a) * u, sm = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _w2 = new THREE.Vector3(), _e = new THREE.Vector3();
-const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 function base(setKind, dog, now, { home = 'house', warm = false, fov = 32, accessory, fence = true } = {}) {
   const set = makeSet(setKind, { home, warm, fence, shadows: true });

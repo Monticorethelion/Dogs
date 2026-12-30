@@ -16,12 +16,11 @@ import { ONE_SHOTS } from '../dog3d/anim.js';
 import { POSE_ACT } from '../training/stage3d.js';
 import { MOTION } from '../scenes/training.js';
 import { TRICKS } from '../data/tricks.js';
-import { buildVenue, aim, proj, groundAt, pxPerM, personSpec, makeContact, disposeContact, mergePerson } from './venue3d.js';
+import { buildVenue, aim, proj, groundAt, pxPerM, personSpec, makeContact, disposeContact, mergePerson, personArms } from './venue3d.js';
 import { makePerson } from '../walk3d/people3d.js';
 import { kit, vcMat, roundedBox, cyl } from '../room3d/kit.js';
+import { clamp, wrapAngleTrig as wrapA } from '../maths.js';
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 // how far the dog turns from profile (toward the judge, on the right) to the camera, per pose (as in Trick School)
 // (mostly to the camera: the tricks read 3/4 front; the head turns to the judge on the call)
@@ -236,11 +235,5 @@ export function createObedienceStage(dog, judgeLook = {}) {
   return stage;
 }
 
-// the person's right arm group (people3d builds: torso, thighs, shins, then the two arms; armR is the last)
-function findArm(p) {
-  if (p._armR !== undefined) return p._armR;
-  let arms = [];
-  p.root.traverse(o => { if (o.isGroup && o !== p.root && o.children.length === 1 && o.children[0].isMesh && o.position.y > 1.2) arms.push(o); });
-  p._armR = arms.length ? arms[arms.length - 1] : null;
-  return p._armR;
-}
+// the person's right arm group
+const findArm = (p) => { personArms(p); return p._armR; };

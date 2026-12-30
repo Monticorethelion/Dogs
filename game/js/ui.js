@@ -125,19 +125,11 @@ export function text(ctx, str, x, y, { size = 22, color = PAL.ink, align = 'cent
 export function wrapText(ctx, str, x, y, maxWidth, { size = 20, lineH = 1.3, color = PAL.ink, align = 'left', weight = 700 } = {}) {
   ctx.font = font(size, weight); ctx.textAlign = align; ctx.textBaseline = 'top'; ctx.fillStyle = inkFor(color, tpx(size));
   let yy = y;
-  for (const para of String(str ?? '').split('\n')) {
-    let line = '';
-    for (const word of para.split(' ')) {
-      const t = line ? line + ' ' + word : word;
-      if (ctx.measureText(t).width > maxWidth && line) { ctx.fillText(line, x, yy); yy += tpx(size) * lineH; line = word; }
-      else line = t;
-    }
-    ctx.fillText(line, x, yy); yy += tpx(size) * lineH;
-  }
+  for (const line of splitLines(ctx, str, maxWidth)) { ctx.fillText(line, x, yy); yy += tpx(size) * lineH; }
   return yy - y;
 }
 // Split text into lines that fit maxWidth with the current ctx.font (words longer than a line stay whole).
-function splitLines(ctx, str, maxWidth) {
+export function splitLines(ctx, str, maxWidth) {
   const out = [];
   for (const para of String(str ?? '').split('\n')) {
     let line = '';
@@ -148,12 +140,8 @@ function splitLines(ctx, str, maxWidth) {
 }
 // Height wrapText would use, without drawing.
 export function measureWrap(ctx, str, maxWidth, size = 20, lineH = 1.3, weight = 700) {
-  ctx.font = font(size, weight); let n = 0;
-  for (const para of String(str ?? '').split('\n')) {
-    let line = ''; n++;
-    for (const word of para.split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > maxWidth && line) { n++; line = word; } else line = t; }
-  }
-  return n * tpx(size) * lineH;
+  ctx.font = font(size, weight);
+  return splitLines(ctx, str, maxWidth).length * tpx(size) * lineH;
 }
 
 export function panel(ctx, x, y, w, h, { fill = PAL.cream, r = 22, border = PAL.cocoa, shadow = true } = {}) {

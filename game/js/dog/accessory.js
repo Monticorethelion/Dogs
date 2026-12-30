@@ -5,7 +5,8 @@
 //   neckFront  : front view, collar line at y, half-width w (x centred on the dog).
 //   headItem   : the head frame from head.js (origin = cranium centre, +x = facing, yaw from st).
 //   sweaterSide/sweaterFront: inside the body clip.
-import { TAU, ell, fluffEll, mix } from './util.js';
+import { ell, fluffEll, mix } from './util.js';
+import { TAU } from '../maths.js';
 
 const OUT = '#5a3d31';
 let AT = 0; // animation time (s) for swinging charms; set by render.js each draw

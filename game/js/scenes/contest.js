@@ -705,15 +705,7 @@ function drawResults(ctx) {
   text(ctx, `${C.name} · ${C.classes[sm.cls]}`, W / 2, 100, { size: 18, color: PAL.cocoa, stroke: pod ? { color: 'rgba(255,248,236,0.92)', width: 5 } : undefined });
 
   // layout from the bottom up: buttons, prizes, leaderboard, banner, podium
-  const compact = H < 1000;
-  const rows = sm.entrants.length, rowH = compact ? 27 : 32;
-  const prog = sm.progressGained && !sm.promoted;
-  const by = H - 84, ph = prog ? 112 : 88, prizeY = by - ph - 16;
-  const boardY = prizeY - 14 - (rows * rowH + 18);
-  const rv = sm.rival, quoteH = rv ? 52 : 0;
-  const quoteY = boardY - 8 - quoteH;
-  const bannerY = boardY - 74 - (rv ? quoteH + 4 : 0);
-  const baseY = bannerY - 10;
+  const rv = sm.rival, { rows, rowH, prog, by, ph, prizeY, boardY, quoteH, quoteY, bannerY, baseY } = resultsGeom(sm);
   const crowdY = baseY + 8;
   const ps = Math.max(0.8, Math.min(1.5, (baseY - 200) / 300));
   const sc = 0.42 * ps + 0.08;

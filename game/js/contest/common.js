@@ -5,15 +5,12 @@ import { BREEDS, defaultCoat } from '../data/breeds.js';
 import { ITEMS } from '../data/items.js';
 import { ui, PAL, roundRect, text } from '../ui.js';
 import { CONTEST_TYPES, RIVAL_TIERS, PROMOTE_PODIUMS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION, PLACE_COLORS, PLACE_DARK } from './data.js';
+import { hashStr, mulberry32 } from '../maths.js';
 
 export const DISPLAY_FONT = (px) => `800 ${px}px "Baloo 2", "Nunito", system-ui, sans-serif`;
 
 // ---------- RNG ----------
-export function makeRng(seed) {
-  let a = typeof seed === 'number' ? seed >>> 0 : hashStr(String(seed));
-  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-export function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+export const makeRng = (seed) => mulberry32(typeof seed === 'number' ? seed : hashStr(String(seed)));
 
 // ---------- State ----------
 export function dayKey(now) { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }

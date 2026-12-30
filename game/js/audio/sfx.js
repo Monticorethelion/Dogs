@@ -5,8 +5,8 @@
 // render them offline.
 
 import { bark, yip, whine, whimper, growl, growlPlay, howl, yawn, sniff, huff, sneeze, pant, snore } from './voice.js';
+import { rand as rnd } from '../maths.js';
 
-const rnd = (a, b) => a + Math.random() * (b - a);
 
 const noiseCache = new WeakMap();
 function noiseBuffer(c) {

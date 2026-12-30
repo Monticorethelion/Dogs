@@ -2,11 +2,9 @@
 // it into the same kind of model that model.js builds: geometry, skeleton and layout. Every age of a breed shares its
 // vertices, so a growing dog is a blend of its puppy, young, adult and senior shapes.
 import { THREE } from '../gfx/gfx.js';
+import { lin, mixc } from './params.js';
+import { smooth as sm } from '../maths.js';
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-const lin = (c) => { c = clamp(c, 0, 1); return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 export const SCULPTED = ['mutt', 'lab', 'corgi', 'shiba', 'dachshund', 'poodle', 'husky', 'beagle', 'pug', 'collie'];
 const TYPES = { u1: Uint8Array, i1: Int8Array, u2: Uint16Array, i2: Int16Array };

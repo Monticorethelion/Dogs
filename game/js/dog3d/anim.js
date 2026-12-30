@@ -2,6 +2,7 @@
 // blending between actions, and personality-driven idle behaviour. Output is a Pose consumed by rig.js.
 // Space: dog space (root bone space): metres, Y up, dog faces +Z, left = +X. Leg targets = wrist / ankle points.
 
+import { TAU, clamp, fract, lerp, plateau as bump, smooth as sm } from '../maths.js';
 export const ONE_SHOTS = { roll: 1.7, spin: 1.5, jump: 1.15, shakeoff: 1.6, scratch: 2.4 };
 export const DURATION = { eat: 3, drink: 3, shake: 2.2, dig: 2.6, sniff: 2.6, paw: 2.2, bow: 2, beg: 2.6, stand: 0.6, sit: 0.8, lie: 1,
   sleep: 1, belly: 1.2, playdead: 1.4 };
@@ -12,13 +13,7 @@ const OVER = { lie: 0.9, rate: 0.32, from: 0.1, at: 0.74 };
 const MOVERS = { stand: 1, sniff: 1 };
 const SPIN_PIV = 0.5, SPIN_EX = 0.8; // spin pivot: how far it moves back / sideways with the curl (measured, see spin)
 
-const TAU = Math.PI * 2;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const lerp = (a, b, t) => a + (b - a) * t;
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-const fract = (x) => x - Math.floor(x);
 const wrapA = (a) => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
-const bump = (t, a, b) => sm((t - a) / ((b - a) * 0.3)) * sm((b - t) / ((b - a) * 0.3)); // 0..1 plateau between a..b
 
 export const CH = ['px', 'py', 'pz', 'pitch', 'yaw', 'roll', 'arch', 'bend', 'twist', 'breath', 'neckP', 'neckY', 'headP', 'headY', 'headR', 'headPush', 'neckX', 'neckS',
   'jaw', 'tongue', 'droop', 'lap', 'sniff', 'scapL', 'scapR', 'eyeY', 'eyeP', 'lidUL', 'lidUR', 'lidDL', 'lidDR', 'browL', 'browR', 'browIn',

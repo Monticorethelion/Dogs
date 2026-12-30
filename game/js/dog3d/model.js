@@ -5,10 +5,9 @@
 // rotation, so pose rotations are plain model-axis rotations (x = pitch, y = yaw, z = roll; dog faces +Z, left = +X).
 import { THREE } from '../gfx/gfx.js';
 import { SDF } from './sdf.js';
+import { lin, mixc } from './params.js';
+import { clamp, lerp, smooth as sm } from '../maths.js';
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const lerp = (a, b, t) => a + (b - a) * t;
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
@@ -16,7 +15,6 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
 const norm = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 export const SIDES = [1, -1]; // L (+X), R (-X)
 export const TAIL_NT = 8; // tail bones
@@ -1207,7 +1205,6 @@ export function makeBones(model) {
 }
 
 function lin2(c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
-function lin(c) { c = c < 0 ? 0 : c > 1 ? 1 : c; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 function lerpv(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 
 function scaleLayout(L, s) {

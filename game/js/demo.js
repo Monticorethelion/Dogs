@@ -9,6 +9,7 @@
 import { makeDog } from './state.js';
 import { MS_PER_DOG_MONTH } from './config.js';
 import { ensureFoster, ensureDog, pickApplicants, makeOffer, deliverLetters, addMail, DAY, HOUR, LETTER_DAYS } from './foster/logic.js';
+import { mulberry32 as seeded } from './maths.js';
 
 // Alumni in forever homes (homed counter always matches the wall).
 function addAlumni(state, now, list) {
@@ -23,7 +24,6 @@ function addAlumni(state, now, list) {
 }
 // Offers one at a time so names never repeat (each sees the ones before it).
 // Seeded, so a demo shows the same offers (names, breeds, coats) on every reload.
-function seeded(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function addOffers(state, now, kinds) {
   state.foster.offers = [];
   const rnd = seeded(20261204);

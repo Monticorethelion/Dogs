@@ -16,6 +16,7 @@ import { composeCounter, composeStage } from '../shop3d/counter3d.js';
 import { composeTryOn, composeRoom, composePortrait } from '../shop3d/preview3d.js';
 import { SHOPS, greeting, speech, dfont } from '../shop/street.js';
 import { ensureShopState, shopItems, dailyDeal, isUnlocked, ownedCount, priceOf, isDealToday, isOneOff, canBuy, buy, buyBatch, batchPrice, BULK_OFF, sellableIds, canSell, sell, inUse, swapOffers, swapNeeds, canSwap, swap, toggleWear, isFirstPrice, EARN_TIPS } from '../shop/economy.js';
+import { easeOut as ease, pick } from '../maths.js';
 
 const INK = PAL.cocoa;
 const TOP = 88;            // HUD height
@@ -23,8 +24,6 @@ const outfitH = () => 132 + outfitTop(); // bag: 'Wearing now' strip of dog port
 const outfitTop = () => Math.max(0, Math.round(tpx(13) - 13) * 3); // (bigger words push the portraits down)
 const DETAIL_FOOT = 168;   // card space under the text: notice slot + buttons + 'Need X more'
 const EARN_H = 70;        // 'how to earn' button row in the item card
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const KIND_LABEL = { food: 'Food', treat: 'Treat', water: 'Water', grooming: 'Grooming', toy: 'Toy', accessory: 'Accessory', decor: 'Home decor', found: 'Walk find' };
 const SLOT_LABEL = { wallpaper: 'Walls', floor: 'Floor', rug: 'Rug', bed: 'Bed' };
 const BAG_TABS = [['all', 'All'], ['eat', 'Food'], ['care', 'Care'], ['toy', 'Toys'], ['style', 'Style'], ['home', 'Home'], ['found', 'Finds']];

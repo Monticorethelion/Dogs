@@ -10,9 +10,9 @@ import { kit, roundedBox, blob, cyl, vcMat, canvasTex, disposeTree } from '../ro
 import { makeContacts } from '../contest3d/venue3d.js';
 import { grid } from '../shop3d/items3d-kit.js';
 import { makeLogo } from './logo3d.js';
+import { lehmer as rng, wrapAngleTrig as wrap } from '../maths.js';
 
 const PI = Math.PI, TAU = PI * 2, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, u) => a + (b - a) * u, sm = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
-const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), rng = s => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _o = new THREE.Object3D(), _c = new THREE.Color();
 const TH = 0.178;                                       // tan of half the picture's width
 const PETAL = ['#ff8d73', '#ffd45c', '#ffffff', '#f79ab4', '#c3aef0'];

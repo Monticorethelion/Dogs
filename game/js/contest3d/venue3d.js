@@ -16,14 +16,12 @@
 //   createVenueView(type, dog, opts)  venue intro / practice view: the venue, the announcer and the player's dog
 import { gfx, THREE } from '../gfx/gfx.js';
 import { W, H } from '../config.js';
-import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, matrixOf } from '../room3d/kit.js';
+import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, matrixOf, triGeo, lawnTex, radialTex } from '../room3d/kit.js';
 import { makePerson } from '../walk3d/people3d.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { CONTESTS } from '../contest/data.js';
+import { TAU, clamp, lehmer as seeded } from '../maths.js';
 
-const TAU = Math.PI * 2;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export function seeded(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _ndc = new THREE.Vector2(), _ray = new THREE.Raycaster();
 const _gp = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
@@ -54,23 +52,7 @@ export function pxPerM(cam, v) {
 }
 
 // ---------------------------------------------------------------- textures
-function lawnTex(base = '#8fc471', seed = 11) {
-  return canvasTex(256, 256, (c, w, h) => {
-    const R = seeded(seed);
-    c.fillStyle = base; c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(255,255,240,0.08)'; c.fillRect(0, 0, w / 2, h);
-    for (let i = 0; i < 2200; i++) {
-      const x = R() * w, y = R() * h, l = 2 + R() * 4;
-      c.strokeStyle = R() < 0.5 ? 'rgba(80,140,60,0.32)' : 'rgba(200,235,160,0.32)';
-      c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (R() - 0.5) * 2, y - l); c.stroke();
-    }
-    for (let i = 0; i < 8; i++) {
-      const x = R() * w, y = R() * h;
-      c.fillStyle = '#fffaf0'; for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(x + Math.cos(k / 6 * TAU) * 2.6, y + Math.sin(k / 6 * TAU) * 2.6, 1.8, 0, TAU); c.fill(); }
-      c.fillStyle = '#ffd34d'; c.beginPath(); c.arc(x, y, 1.6, 0, TAU); c.fill();
-    }
-  }, { repeat: true });
-}
+const venueLawn = (base, seed) => lawnTex({ seed, base, stripe: ['rgba(255,255,240,0.08)', 'along'], blades: 2200, blade: ['rgba(80,140,60,0.32)', 'rgba(200,235,160,0.32)'], daisies: [8, 2.6, 1.8, 1.6] });
 function planksTex() {
   return canvasTex(256, 256, (c, w, h) => {
     const R = seeded(5);
@@ -126,13 +108,7 @@ function backdropTex(kind) {
   });
 }
 // soft round contact shadow (shared look with the tricks yard)
-function blobTex() {
-  return canvasTex(128, 128, (c, w, h) => {
-    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(40,40,30,0.6)'); g.addColorStop(0.5, 'rgba(40,40,30,0.34)'); g.addColorStop(1, 'rgba(40,40,30,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-  });
-}
+const blobTex = () => radialTex(128, [[0, 'rgba(40,40,30,0.6)'], [0.5, 'rgba(40,40,30,0.34)'], [1, 'rgba(40,40,30,0)']]);
 let BLOB = null, blobUsers = 0;
 // A soft shadow pool for an actor that does not cast a real shadow (rivals, crowds). Dispose with disposeContact().
 export function makeContact(w = 1, d = 1) {
@@ -186,11 +162,6 @@ export function addLights(scene, { indoor = false } = {}) {
 
 // ---------------------------------------------------------------- shared kit parts
 const FLAGS = ['#f4a3a8', '#ffd97a', '#a9d6f0', '#b8e0b0', '#d7b8f0', '#ffbf8a'];
-function triGeo(a, b, c) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...b], 3));
-  g.computeVertexNormals(); return g;
-}
 // A sagging bunting string from a to b (world [x,y,z]) into kit k.
 export function bunting(k, a, b, { sag = 0.3, flags = 12, size = 0.22, cord = '#8a6a55', fi = 0 } = {}) {
   const P = (u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - Math.sin(u * Math.PI) * sag, a[2] + (b[2] - a[2]) * u];
@@ -402,11 +373,7 @@ export function mergePerson(p) {
   const parts = [];
   root.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.visible) parts.push(o); });
   if (!parts.length) return p;
-  // the arm groups (found the same way the contest code finds them), cached before the meshes are hidden
-  const arms = [];
-  root.traverse(o => { if (o.isGroup && o !== root && o.children.length === 1 && o.children[0].isMesh && o.position.y > 1.2) arms.push(o); });
-  p._arms = arms.length >= 2 ? { L: arms[arms.length - 2], R: arms[arms.length - 1] } : null;
-  p._armR = arms.length ? arms[arms.length - 1] : null;
+  personArms(p); // cached before the meshes are hidden
   const bones = [], inv = [];
   let nv = 0, ni = 0;
   for (const m of parts) { nv += m.geometry.attributes.position.count; ni += m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count; }
@@ -459,7 +426,7 @@ export function buildVenue(kind = 'grounds', opts = {}) {
   const anim = [];    // per-frame callbacks (windmill sails, lantern sway)
 
   if (!indoor) {
-    const lt = kind === 'agility' ? lawnTex('#93cf7c', 13) : lawnTex(kind === 'disc' ? '#95c975' : '#8fc471'); lt.repeat.set(40, 40); owned.push(lt);
+    const lt = kind === 'agility' ? venueLawn('#93cf7c', 13) : venueLawn(kind === 'disc' ? '#95c975' : '#8fc471', 11); lt.repeat.set(40, 40); owned.push(lt);
     const lawn = new THREE.Mesh(new THREE.CircleGeometry(40, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: lt, roughness: 1 }));
     lawn.receiveShadow = true; root.add(lawn);
     const bt = backdropTex(kind); owned.push(bt);
@@ -821,10 +788,11 @@ export function createVenueView(type, dog, opts = {}) {
 
 // a person's two arm groups (people3d builds torso, legs, then the left and the right arm: one mesh each, hung at
 // shoulder height), found once
-function personArms(p) {
+export function personArms(p) {
   if (p._arms !== undefined) return p._arms;
   const arms = [];
   p.root.traverse(o => { if (o.isGroup && o !== p.root && o.children.length === 1 && o.children[0].isMesh && o.position.y > 1.2) arms.push(o); });
   p._arms = arms.length >= 2 ? { L: arms[arms.length - 2], R: arms[arms.length - 1] } : null;
+  p._armR = arms.length ? arms[arms.length - 1] : null;
   return p._arms;
 }

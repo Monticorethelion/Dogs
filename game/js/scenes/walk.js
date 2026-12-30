@@ -2,7 +2,7 @@
 // (walk3d/run.js): you lead your dog around the real streets of the loop on a physical leash, with moments
 // (walk3d/events3d.js) along the way. Step 3: a summary card over the dog sitting at your front door.
 import { game } from '../game.js';
-import { ui, PAL, text, panel, roundRect, wrapText, icon, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, wrapText, icon, font, splitLines } from '../ui.js';
 import { drawNav, NAV_H } from '../nav.js';
 import { W, H } from '../config.js';
 import { stageOf, activeDog, clamp } from '../state.js';
@@ -14,7 +14,7 @@ import * as town from '../walk/town.js';
 import { drawSpotIcon } from '../walk/town.js';
 import { buildTrack } from '../walk/events.js';
 import { drawItemArt } from '../walk/people.js';
-import { createWalk, disposeWalk, walkUpdate, walkDraw, walkDown, walkMove, walkUp, simulate, camOrbit, camZoom, camCycle, CAMS, camGuard, camSnap } from '../walk3d/run.js';
+import { createWalk, disposeWalk, walkUpdate, walkDraw, walkDown, walkMove, walkUp, simulate, camOrbit, camZoom, camCycle, CAMS, camGuard, camSnap, bubble } from '../walk3d/run.js';
 import { DISP, wp, frameAt, V, collarPt } from '../walk3d/core.js';
 import { EV } from '../walk3d/events3d.js';
 import { PXM, WALK_U } from '../walk3d/world.js';
@@ -204,12 +204,6 @@ function walkAlerts(dog, d, r) {
   if (n.clean < 40 && (r.splashes > 0 || r.eaten > 0) && d.clean < (r.splashes ? -4 : -8)) out.push(['bath', r.splashes ? 'Muddy from the puddles: bath time' : 'Grubby snout from street snacks: bath time', '#8a6040']);
   return out;
 }
-function lineWrap(ctx, str, maxW) {
-  const lines = []; let line = '';
-  for (const wd of str.split(' ')) { const t = line ? line + ' ' + wd : wd; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = wd; } else line = t; }
-  if (line) lines.push(line);
-  return lines;
-}
 function drawSummary(ctx) {
   const s = S.sum; s.t += 1 / 60;
   ctx.fillStyle = S.w ? 'rgba(59,42,34,0.28)' : PAL.paper; ctx.fillRect(0, 0, W, H);
@@ -218,8 +212,8 @@ function drawSummary(ctx) {
   const findList = Object.entries(counts), findRows = Math.max(1, Math.ceil(findList.length / 2));
   const cw = 500, valW = cw - 200;
   ctx.font = font(18);
-  const visited = s.places.length ? lineWrap(ctx, s.places.join(', '), valW) : [];
-  const friendsL = lineWrap(ctx, s.friends.length ? s.friends.join(', ') : 'none this time', valW);
+  const visited = s.places.length ? splitLines(ctx, s.places.join(', '), valW) : [];
+  const friendsL = splitLines(ctx, s.friends.length ? s.friends.join(', ') : 'none this time', valW);
   const extraLines = Math.max(0, visited.length - 1) + Math.max(0, friendsL.length - 1);
   const nRows = 1 + (s.places.length ? 1 : 0) + (s.scooped || s.missed ? 1 : 0) + (s.heel || s.dragged ? 1 : 0) + (s.tags ? 1 : 0) + (s.nose ? 1 : 0), nD = 4 + (s.d.clean < -4 ? 1 : 0);
   const extras = [];
@@ -384,7 +378,7 @@ function drawMapScene(ctx) {
   if (S.route.length < 2) {
     const hn = town.NODES[town.HOME], hx = R.x + hn.x * R.s, hy = R.y + hn.y * R.s;
     // narrow, between the Foster Centre and Market Lane labels, so no place name is covered (small maps: the panel below says it)
-    if (R.s > 0.9) bubble(ctx, 'Trace a loop from Home and back again!', hx, hy - 64, 250, hx);
+    if (R.s > 0.9) bubble(ctx, 'Trace a loop from Home and back again!', hx, hy - 64, 250, hx, false);
     const fp = (S.t * 0.6) % 1, fx = hx + Math.sin(fp * Math.PI * 2) * 40, fy = hy - fp * 70;
     ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = '#f2c9a6'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.ellipse(fx + 6, fy + 18, 12, 18, -0.3, 0, 7); ctx.fill(); ctx.stroke();
@@ -410,7 +404,7 @@ function drawMapScene(ctx) {
     ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6; roundRect(ctx, bx + 22, by, bw, 14, 7); ctx.stroke();
     {
       ctx.font = font(15, 700);
-      const ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : lineWrap(ctx, `Uses ${Math.round(f.cost)} energy, then ${dog.name} rests ${Math.round(restMinutes(f.P, f.m))} min`, 214).slice(0, 2);
+      const ln = f.over ? [`Long for a ${stageId(dog)}!`, `Comfy walk: ${fmtDist(f.P.range)}`] : splitLines(ctx, `Uses ${Math.round(f.cost)} energy, then ${dog.name} rests ${Math.round(restMinutes(f.P, f.m))} min`, 214).slice(0, 2);
       ln.forEach((l, i) => text(ctx, l, 30, y0 + (ln.length > 1 ? 79 : 86) + i * 18, { size: ln.length > 1 ? 14 : 15, align: 'left', color: f.over ? PAL.terracotta : PAL.cocoa, weight: 700, maxWidth: 214 }));
     }
   } else {
@@ -451,21 +445,6 @@ function drawMapScene(ctx) {
 }
 
 // ===================================================================== scene
-function bubble(ctx, msg, x, y, maxW = 300, tailX) {
-  ctx.font = font(19, 800);
-  const words = msg.split(' '); const lines = []; let line = '';
-  for (const wd of words) { const t = line ? line + ' ' + wd : wd; if (ctx.measureText(t).width > maxW - 32 && line) { lines.push(line); line = wd; } else line = t; }
-  lines.push(line);
-  const bw = Math.min(maxW, Math.max(...lines.map(l => ctx.measureText(l).width)) + 34), bh = lines.length * 25 + 20;
-  const bx = clamp(x - bw / 2, 10, W - bw - 10), by = y - bh;
-  ctx.fillStyle = PAL.shadow; roundRect(ctx, bx, by + 5, bw, bh, 18); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; roundRect(ctx, bx, by, bw, bh, 18); ctx.fill(); ctx.stroke();
-  const tx = clamp(tailX ?? x, bx + 20, bx + bw - 20);
-  ctx.beginPath(); ctx.moveTo(tx - 10, by + bh - 1); ctx.lineTo(tx, by + bh + 14); ctx.lineTo(tx + 10, by + bh - 1); ctx.fillStyle = '#fff'; ctx.fill();
-  ctx.beginPath(); ctx.moveTo(tx - 10, by + bh); ctx.lineTo(tx, by + bh + 14); ctx.lineTo(tx + 10, by + bh); ctx.stroke();
-  lines.forEach((l, i) => text(ctx, l, bx + bw / 2, by + 22 + i * 25, { size: 19, color: PAL.ink }));
-  return { x: bx, y: by, w: bw, h: bh };
-}
 function burst(list, x, y, n, kind) {
   for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 160; list.push({ kind, x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 80, life: 0.8 + Math.random() * 0.6, max: 1.4 }); }
 }

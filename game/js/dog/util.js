@@ -1,8 +1,5 @@
 // Small math + colour helpers for the dog renderer (no per-frame allocations in the hot helpers).
-export const TAU = Math.PI * 2;
-export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export const lerp = (a, b, t) => a + (b - a) * t;
-export const fract = (x) => x - Math.floor(x);
+import { TAU } from '../maths.js';
 
 // Deterministic per-dog hash 0..1 (for blink timing, mud spot layout, etc.)
 export function hash01(str, salt = 0) {

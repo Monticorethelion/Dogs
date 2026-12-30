@@ -7,9 +7,8 @@
 //   belly       : on its feet it leans in like for a flank rub; on its back it kicks a hind leg in a scratch reflex
 // A touch never flips the dog. With { roll: true } it may roll over by itself, once it has been petted for a while.
 //   tail        : looks back over its shoulder, wiggles
-const TAU = Math.PI * 2;
+import { TAU, clamp } from '../maths.js';
 const WARM = 4, ASK = 0.5; // s of petting before a belly rub is on the cards, then s of the hand on its belly
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const REGIONS = ['head', 'chin', 'ears', 'back', 'belly', 'chest', 'tail', 'body'];
 
 export class Petting {

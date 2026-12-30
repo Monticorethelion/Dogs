@@ -20,14 +20,11 @@ import { W, H } from '../config.js';
 import { game } from '../game.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { ONE_SHOTS } from '../dog3d/anim.js';
-import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree } from '../room3d/kit.js';
+import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, radialTex } from '../room3d/kit.js';
 import { chunkKit } from './agility-kit.js';
 import { buildAgilityRing } from './agility-ring.js';
+import { TAU, clamp, smooth as sm, wrapAngleTrig as wrapA } from '../maths.js';
 
-const TAU = Math.PI * 2;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const FOV = 36;
 const JUMP_H = 0.42;     // root lift over a bar (h), on top of the jump pose's own
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3();
@@ -390,11 +387,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   }
 
   // contact shadow
-  const blobT = canvasTex(64, 64, (c, w, hh) => {
-    const g = c.createRadialGradient(w / 2, hh / 2, 0, w / 2, hh / 2, w / 2);
-    g.addColorStop(0, 'rgba(36,50,28,0.6)'); g.addColorStop(0.55, 'rgba(36,50,28,0.3)'); g.addColorStop(1, 'rgba(36,50,28,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, hh);
-  });
+  const blobT = radialTex(64, [[0, 'rgba(36,50,28,0.6)'], [0.55, 'rgba(36,50,28,0.3)'], [1, 'rgba(36,50,28,0)']]);
   const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   contact.renderOrder = 1; scene.add(contact);
 

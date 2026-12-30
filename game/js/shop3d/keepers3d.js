@@ -9,9 +9,9 @@
 //   glowMat(options) -> { mat, u }   vertex-colour material with that same glow (u.value), shared with street3d.js
 import { THREE } from '../gfx/gfx.js';
 import { kit, roundedBox as roundedBox0, blob as blob0, lathe as lathe0, vcMat, matrixOf, canvasTex } from '../room3d/kit.js';
+import { approach as ease } from '../maths.js';
 
 const PI = Math.PI, INK = '#3b2a22';
-const ease = (a, b, dt, r) => a + (b - a) * (1 - Math.exp(-dt * r));
 
 export function glowMat(o = {}) {
   const mat = vcMat(o), u = { value: 0 };

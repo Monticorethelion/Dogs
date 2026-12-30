@@ -8,12 +8,13 @@ import { ui, PAL, text, wrapText, measureWrap, panel, icon, font } from '../ui.j
 import { W, H, MAX_DOGS_AT_HOME } from '../config.js';
 import { ageLabel, stageOf } from '../state.js';
 import { BREEDS } from '../data/breeds.js';
-import { RESCUE, PLAYER_NAMES, nameSuggestions, BACKSTORIES, pick, fillText } from '../data/names.js';
+import { RESCUE, PLAYER_NAMES, nameSuggestions, BACKSTORIES, fillText } from '../data/names.js';
 import { chip, Particles, CONFETTI } from '../foster/art.js';
 import { gfx } from '../gfx/gfx.js';
 import { createReception } from '../intro3d/reception3d.js';
 import { makeOffer, dogFromSeed, ensureFoster, ensureDog, addMail, HOUR } from '../foster/logic.js';
 import { audio } from '../audio.js';
+import { pick, smooth as ease } from '../maths.js';
 const sfx = (n, o) => { try { audio.play(n, o); } catch (e) { } };
 
 const KEYS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
@@ -22,7 +23,6 @@ const MAXLEN = 12;
 let S = null; // scene-local state
 let stage = null; // the 3D reception and kennels
 const PICK_INTRO = 2.6; // s the camera glides past all three kennels before the first dog comes close
-const ease = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
 const cardTop = () => H - 344, nameTop = () => Math.max(320, H - 620); // where the pages' panels begin
 
 function steps() {

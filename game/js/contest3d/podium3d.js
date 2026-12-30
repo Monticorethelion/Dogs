@@ -16,9 +16,8 @@ import { createDog3D } from '../dog3d/dog3d.js';
 import { buildVenue, aim, proj, makeConfetti, makeContacts, rosetteInto, trophyInto, trophyMat, mergePerson } from './venue3d.js';
 import { makePerson, YOU } from '../walk3d/people3d.js';
 import { kit, vcMat, roundedBox } from '../room3d/kit.js';
+import { clamp, easeOut } from '../maths.js';
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const easeOut = (u) => 1 - Math.pow(1 - clamp(u, 0, 1), 3);
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
 const BW = 0.8, GAP = 0.05, BD = 0.72, BH = [0.8, 0.6, 0.44];
 const BX = [0, -(BW + GAP), BW + GAP];          // rank -> x (2nd left, 1st middle, 3rd right)

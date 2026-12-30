@@ -1,9 +1,9 @@
 // Runtime canvas textures for the 3D home: wallpapers, floors, rugs, the window sky, little pictures.
 import { DECOR } from '../room.js';
 import { canvasTex } from './kit.js';
+import { TAU } from '../maths.js';
 
 const pick = (slot, id, def) => DECOR[slot][id] || DECOR[slot][def];
-const TAU = Math.PI * 2;
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 function heart(c, x, y, r) { c.beginPath(); c.moveTo(x, y + r * 0.9); c.bezierCurveTo(x - r * 1.4, y - r * 0.1, x - r * 0.6, y - r * 1.1, x, y - r * 0.35); c.bezierCurveTo(x + r * 0.6, y - r * 1.1, x + r * 1.4, y - r * 0.1, x, y + r * 0.9); c.fill(); }

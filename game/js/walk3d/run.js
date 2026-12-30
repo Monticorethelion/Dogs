@@ -5,7 +5,7 @@
 import { THREE, gfx } from '../gfx/gfx.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { game } from '../game.js';
-import { ui, PAL, text, panel, roundRect, icon, font } from '../ui.js';
+import { ui, PAL, text, panel, roundRect, icon, font, splitLines } from '../ui.js';
 import { W, H } from '../config.js';
 import { clamp } from '../state.js';
 import { audio } from '../audio.js';
@@ -24,11 +24,11 @@ import { navPath, lineClear as footClear, navBlock, navUnblockAll } from './nav.
 import { EV } from './events3d.js';
 import { makeCamBrain, camPos } from './cam3d.js';
 import { laneGoal, laneHint, laneDist, followPath, walkTo, collarPt, PACE, DISP, V, wp, frameAt, scr, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, collectItem, curNeeds, nameOf, itemName, dogHead, flat, ease } from './core.js';
+import { angleTo as angTo } from '../maths.js';
 
 const HURRY_S = 2.6, MAX_FORKS = 2, FORK_MIN_T = 10;
 const SHORT = { bakery: 'Bakery', pond: 'Pond', park: 'Park', cafe: 'Café', shop: 'Market Lane', foster: 'Foster Centre', hill: 'Lookout Hill', beach: 'Beach', garden: 'Daisy Row', home: 'Home' };
 const _v = new THREE.Vector3(), _u = new THREE.Vector3(), _h = new THREE.Vector3(), _c = new THREE.Vector3();
-const angTo = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 // yaw: how far the lens swings off "right behind" toward the road side (rad); pitch; k: distance factor
 const CAMS = [{ name: 'Follow', yaw: 1.7, pitch: 0.5, k: 1, auto: true }, { name: 'Side', yaw: 1.45, pitch: 0.32, k: 0.95 }, { name: 'High', yaw: 0.75, pitch: 0.92, k: 1.25 }, { name: 'Face', yaw: 2.45, pitch: 0.2, k: 0.8 }];
 const _T = new THREE.Vector3(), _CH = new THREE.Vector3(); const _CHm = new THREE.Vector3(), _T2 = new THREE.Vector3();
@@ -731,17 +731,24 @@ function routeHead(w) {
   for (const a of [0, 2, 4, 6, 8, 10]) { const f = frameAt(w, w.prog + a); const k = a <= 4 ? 1 : 0.6; sx += f.tx * k; sz += f.tz * k; }
   return Math.atan2(sx, sz);
 }
+// Walked back to the loop: look along that path. (A short way back to the lane, a few steps after a moment, keeps the route's heading: no swing round and back.)
+function rejoining(w) {
+  const pts = w.rejoin && w.rejoin.pts; if (!pts || !pts.length) return false;
+  let left = 0; for (let i = w.rejoin.i || 0, prev = w.opos; i < pts.length; prev = pts[i++]) left += flat(pts[i], prev);
+  return left > 9;
+}
+function rejoinHead(w) {
+  if (!rejoining(w)) return null;
+  const r = w.rejoin; let p = r.pts[Math.min(r.i, r.pts.length - 1)];
+  if (flat(p, w.opos) < 2.5 && r.pts[r.i + 1]) p = r.pts[r.i + 1];
+  return Math.hypot(p.x - w.opos.x, p.z - w.opos.z) > 0.6 ? Math.atan2(p.x - w.opos.x, p.z - w.opos.z) : null;
+}
 function steadyHead(w, dt) {
   // walked back to the loop: along that path; steering off the path yourself: the way you are walking (smoothed); else the route
   let head = null;
   const mv = Math.hypot(w.ovel.x, w.ovel.z);
-  // (a short way back to the lane, a few steps after a moment, keeps the route's heading: no swing round and back)
-  const rjLeft = w.rejoin && w.rejoin.pts ? w.rejoin.pts.slice(w.rejoin.i || 0).reduce((a2, p, i, arr) => a2 + (i ? flat(p, arr[i - 1]) : flat(p, w.opos)), 0) : 0;
-  if (w.rejoin && w.rejoin.pts && w.rejoin.pts.length && rjLeft > 9) {
-    const r = w.rejoin, P0 = r.pts[Math.min(r.i, r.pts.length - 1)]; let px = P0.x, pz = P0.z;
-    if (flat(P0, w.opos) < 2.5 && r.pts[r.i + 1]) { px = r.pts[r.i + 1].x; pz = r.pts[r.i + 1].z; }
-    if (Math.hypot(px - w.opos.x, pz - w.opos.z) > 0.6) head = Math.atan2(px - w.opos.x, pz - w.opos.z);
-  } else if (w.steadyOff && !w.rejoin) { if (mv > 0.5) head = Math.atan2(w.ovel.x, w.ovel.z); }
+  if (rejoining(w)) head = rejoinHead(w);
+  else if (w.steadyOff && !w.rejoin) { if (mv > 0.5) head = Math.atan2(w.ovel.x, w.ovel.z); }
   else head = routeHead(w);
   if (head != null) { const d = angTo(w.camHead, head); w.camHead += clamp(d * Math.min(1, dt * 1.2), -STEADY.yawRate * dt, STEADY.yawRate * dt); }
 }
@@ -760,13 +767,7 @@ function camera(w, dt) {
   if (head == null && mv) head = Math.atan2(w.ovel.x, w.ovel.z);
   // being walked back to the loop (over a zebra crossing): the view looks the way you are going, along that path, from
   // behind your shoulder, so the crossing ahead is in shot (not the loop's own heading, side-on to where you walk)
-  // (a short way back to the lane, a few steps after a moment, keeps the route's heading: no swing round and back)
-  const rjLeft = w.rejoin && w.rejoin.pts ? w.rejoin.pts.slice(w.rejoin.i || 0).reduce((a2, p, i, arr) => a2 + (i ? flat(p, arr[i - 1]) : flat(p, w.opos)), 0) : 0;
-  if (w.rejoin && w.rejoin.pts && w.rejoin.pts.length && rjLeft > 9) {
-    const r = w.rejoin, P0 = r.pts[Math.min(r.i, r.pts.length - 1)]; let px = P0.x, pz = P0.z;
-    if (flat(P0, w.opos) < 2.5 && r.pts[r.i + 1]) { px = r.pts[r.i + 1].x; pz = r.pts[r.i + 1].z; }
-    if (Math.hypot(px - w.opos.x, pz - w.opos.z) > 0.6) head = Math.atan2(px - w.opos.x, pz - w.opos.z);
-  }
+  head = rejoinHead(w) ?? head;
   // (steady camera: a moment keeps the walking view's own heading, so the view it eases back to is where it already is)
   if (mode.auto && !w.offLeash) steadyHead(w, dt);
   else if (head != null && !w.offLeash) w.camHead += angTo(w.camHead, head) * Math.min(1, dt * 1.6);
@@ -1981,13 +1982,12 @@ function drawHints(ctx, w) {
   const tg = EV[e.type].tapTargets ? EV[e.type].tapTargets(w, e)[0] : null;
   if (tg) { const s = scr(tg.v); ghostFinger(ctx, s.x + 6, s.y + 6, t, 'tap'); }
 }
-function bubble(ctx, msg, x, y, maxW = 300, tailX) {
+// A speech bubble with its tail at tailX. During a walk it stays between the top panel and the buttons.
+export function bubble(ctx, msg, x, y, maxW = 300, tailX, inWalk = true) {
   ctx.font = font(19, 800);
-  const words = msg.split(' '); const lines = []; let line = '';
-  for (const wd of words) { const tt = line ? line + ' ' + wd : wd; if (ctx.measureText(tt).width > maxW - 32 && line) { lines.push(line); line = wd; } else line = tt; }
-  lines.push(line);
+  const lines = splitLines(ctx, msg, maxW - 32);
   const bw = Math.min(maxW, Math.max(...lines.map(l => ctx.measureText(l).width)) + 34), bh = lines.length * 25 + 20;
-  const bx = clamp(x - bw / 2, 10, W - bw - 10), by = clamp(y - bh, 172, H - 260 - bh);
+  const bx = clamp(x - bw / 2, 10, W - bw - 10), by = inWalk ? clamp(y - bh, 172, H - 260 - bh) : y - bh;
   ctx.fillStyle = PAL.shadow; roundRect(ctx, bx, by + 5, bw, bh, 18); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 3; roundRect(ctx, bx, by, bw, bh, 18); ctx.fill(); ctx.stroke();
   const tx = clamp(tailX ?? x, bx + 20, bx + bw - 20);
@@ -2076,9 +2076,7 @@ function drawPad(ctx, w, choice) {
   const msg = choice ? '' : (w.prompt || soft), strong = !!w.prompt && !choice;
   if (msg) {
     ctx.font = font(strong ? 19 : 17);
-    const lines = []; let line = '';
-    for (const wd of msg.split(' ')) { const tt = line ? line + ' ' + wd : wd; if (ctx.measureText(tt).width > pw - 16 && line) { lines.push(line); line = wd; } else line = tt; }
-    lines.push(line);
+    const lines = splitLines(ctx, msg, pw - 16);
     const lh = strong ? 24 : 21, ph = Math.min(3, lines.length) * lh + 14, py = top + 10;
     if (strong) { const pulse = 1 + Math.sin(w.t * 6) * 0.02; ctx.save(); ctx.translate(x0 + pw / 2, py + ph / 2); ctx.scale(pulse, pulse); ctx.translate(-x0 - pw / 2, -py - ph / 2); panel(ctx, x0, py, pw, ph, { fill: PAL.butter, r: 16, shadow: false }); }
     lines.slice(0, 3).forEach((l, i) => text(ctx, l, x0 + pw / 2, py + 7 + lh / 2 + i * lh, { size: strong ? 19 : 17, color: strong ? PAL.ink : PAL.cocoa, maxWidth: pw - 12 }));

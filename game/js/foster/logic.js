@@ -5,7 +5,8 @@ import { STAGES, MAX_DOGS_AT_HOME, MS_PER_DOG_MONTH } from '../config.js';
 import { BREEDS } from '../data/breeds.js';
 import { TRICKS } from '../data/tricks.js';
 import { FAMILIES, FAMILY_BY_ID, kidsOf } from '../data/families.js';
-import { DOG_NAMES, BACKSTORIES, RESCUE, SPECIAL_NEEDS, pick, fillText, pronouns } from '../data/names.js';
+import { DOG_NAMES, BACKSTORIES, RESCUE, SPECIAL_NEEDS, fillText, pronouns } from '../data/names.js';
+import { pick } from '../maths.js';
 
 export const HOUR = 3600e3, DAY = 24 * HOUR;
 export const READY = { bond: 60, days: 3, minAgeMonths: 4, care: 55, trickMastery: 50 };

@@ -14,12 +14,10 @@
 // Identity: voiceOf({ size, voice }) gives a stable pitch / timbre per dog (voice = dog id seed),
 // so every dog keeps "its" voice; each call still varies slightly so repeats never sound copied.
 
+import { lerp, mulberry32 as rng, pick, rand as rnd } from '../maths.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const lerp = (a, b, k) => a + (b - a) * k;
-const rnd = (a, b) => a + Math.random() * (b - a);
 
 function hash(str) { let h = 2166136261; str = String(str); for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
-function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
 // Stable voice parameters for a dog. size 0 (tiny) .. 1 (big). voice: any seed (dog id).
 const voiceCache = new Map();
@@ -236,7 +234,6 @@ export function breath(c, out, t, dur, v, f, dir = 'down', q = 0.9) {
 }
 
 // ---- vocalisations ----
-const pick = a => a[Math.floor(Math.random() * a.length)];
 
 // ---- recorded samples (barks, yips) ----
 const bankCache = new WeakMap(); // context -> { small, medium, large, yip: [AudioBuffer] } once decoded

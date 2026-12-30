@@ -9,9 +9,9 @@ import { createDog3D } from '../dog3d/dog3d.js';
 import { makePerson } from './people3d.js';
 import { makeLeash } from './leash3d.js';
 import { collarPt } from './core.js';
+import { angleTo as angTo } from '../maths.js';
 
 const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _h = new THREE.Vector3();
-const angTo = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 
 export class Npc {
   constructor(w, spec, { dog = null, at, yaw = 0, person = true, leash = true } = {}) {

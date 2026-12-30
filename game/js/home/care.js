@@ -14,10 +14,8 @@ import { jugMesh, bagMesh, boneMesh, brushMesh, spongeMesh, towelMesh, showerMes
 import { disposeTree } from '../room3d/kit.js';
 import { foodColor, goEat, goDrink } from './brain.js';
 import { drawGrip } from './closeup.js';
+import { easeOut as ease, rand as R, wrapAngle as wrapA } from '../maths.js';
 
-const R = (a, b) => a + Math.random() * (b - a);
-const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
-const wrapA = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 function shadeHex(hex, amt) {

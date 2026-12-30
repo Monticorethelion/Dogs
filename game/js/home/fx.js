@@ -5,10 +5,10 @@
 // kinds: fluff, heart, sparkle, bubble, crumb, fur, drop, note, zzz, poof, kibble, text, star, angry, dust
 // Floating text never stacks: at most two lines at once, older ones fade out quickly and new ones step aside.
 import { PAL, icon, font } from '../ui.js';
+import { rand as R } from '../maths.js';
 
 export function createFx(project) {
   const list = [];
-  const R = (a, b) => a + Math.random() * (b - a);
   const fx = {
     list,
     _textSlot(p) { // step aside from the line still showing

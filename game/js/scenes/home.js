@@ -41,8 +41,8 @@ import { drawToy } from '../room.js';
 import { createThrow, createTug } from '../home/toys.js';
 import { createPour, giveTreat, createBrush, createBath } from '../home/care.js';
 import { drawPetTouch, drawSoftVignette } from '../home/closeup.js';
+import { rand as R, wrapAngle as wrapA } from '../maths.js';
 
-const R = (a, b) => a + Math.random() * (b - a);
 const THROWABLE = new Set(['ball', 'disc', 'squeaky']);
 const HIDE_AFTER_H = 10;
 const FOV = 40;
@@ -54,7 +54,6 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _inv = new THREE.Matr
 const CUSHIONS = ROOM.cushions.map(c => ({ x: c.x, z: c.z, r: c.r }));
 const KINDS_HEAD = new Set(['head', 'muzzle', 'ear']), KINDS_FRONT = new Set(['head', 'muzzle', 'ear', 'neck', 'torso']);
 const _pc = new THREE.Vector3(), _ps = new THREE.Vector3(), _sb = new THREE.Vector3(), _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _st = new THREE.Vector3();
-const wrapA = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const bottomY = () => H - NAV_H - 96;
 
 // Long absences leave a mark: accidents on the floor and a "we missed you" note for the home scene.

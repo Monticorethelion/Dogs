@@ -1,6 +1,7 @@
 // Walk finds in 3D (shell, coin, pinecone ...). Each builder adds a thing about 1 tall, centred on the origin and
 // facing +z, so rare accessories can also hang a small one as a charm.
-import { THREE, TAU, INK, soft, extr, grid, turned, tube, ring, disc, star, paw, blob, cyl, canvasTex } from './items3d-kit.js';
+import { THREE, INK, soft, extr, grid, turned, tube, ring, disc, star, paw, blob, cyl, canvasTex } from './items3d-kit.js';
+import { TAU } from '../maths.js';
 
 // A spiral shell on the flat: a tube that winds out and grows, with ribs.
 export function ammonite(k, R, col, dark, low = false) {

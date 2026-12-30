@@ -6,8 +6,8 @@
 import { THREE } from '../gfx/gfx.js';
 import { clamp } from '../state.js';
 import { ROOM, randomSpot, freeSpot, restHeading, HIDES } from '../room3d/layout.js';
+import { rand as R } from '../maths.js';
 
-const R = (a, b) => a + Math.random() * (b - a);
 const pickW = (opts) => { const tot = opts.reduce((s, o) => s + Math.max(0, o[0]), 0); let r = Math.random() * tot; for (const o of opts) { r -= Math.max(0, o[0]); if (r <= 0) return o[1]; } return opts[opts.length - 1][1]; };
 const _p = new THREE.Vector3(), _p2 = new THREE.Vector3();
 

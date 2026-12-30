@@ -42,11 +42,12 @@
 // Files: proportions.js (breed + growth -> proportions, palette), pose.js (pose rigs), head.js (3/4 head, ears,
 // eyes, mouth), util.js (math/colour/path helpers). Dev gallery: scenes/gallery.js (?demo=basic&scene=gallery).
 import { ITEMS } from '../data/items.js';
-import { TAU, clamp, lerp, fract, ik, ell, fluffEll, capsule, mix, hash01 } from './util.js';
+import { ik, ell, fluffEll, capsule, mix, hash01 } from './util.js';
 import { proportions } from './proportions.js';
 import * as R_ from './pose.js';
 import { drawHead } from './head.js';
 import { neckSide, neckFront, sweaterSide, sweaterFront, sleeveFront, headItem, setAccTime } from './accessory.js';
+import { TAU, clamp, fract, lerp } from '../maths.js';
 
 const {
   SX, SY, HX, HY, FLIP, HDX, HDY, HANG, YAW, HFLIP, FNX, FNY, FFX, FFY, BNX, BNY, BFX, BFY,

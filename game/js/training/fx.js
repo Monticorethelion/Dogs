@@ -1,10 +1,9 @@
 // Particles and the magic finger trail for the training scene.
 import { ui, PAL, font, icon } from '../ui.js';
+import { pick, rand } from '../maths.js';
 
 const SPARK_COLORS = ['#fff3a8', '#ffd97a', '#ffb4c8', '#bfe6ff', '#d9c8ff', '#ffffff'];
 const CONFETTI = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose, PAL.lilac, '#ffffff'];
-const rand = (a, b) => a + Math.random() * (b - a);
-const pick = a => a[Math.floor(Math.random() * a.length)];
 
 export function drawSparkle(ctx, x, y, r, color, rot = 0) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.fillStyle = color;
