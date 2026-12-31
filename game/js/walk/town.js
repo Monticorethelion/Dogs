@@ -1,21 +1,14 @@
 // Bramblewick: our original little town. Street graph, places, daily "?" spots, and the hand-drawn map.
 // Map coordinates are in design units (MAP_W x MAP_H); the walk scene scales them to the screen.
-import { PAL, FONT, font, text, tpx } from '../ui.js';
+import { PAL, FONT, text, tpx } from '../ui.js';
+import { hashStr, mulberry32 } from '../maths.js';
 
 export const MAP_W = 500, MAP_H = 700;
 export const M_PER_UNIT = 1.7;          // metres per map unit (shown as route length)
 export const TOWN_NAME = 'Bramblewick';
 
 // ---- tiny deterministic random helpers ----
-export function hashStr(s) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
-export function rng(seed) {
-  let a = (typeof seed === 'string' ? hashStr(seed) : seed) >>> 0 || 1;
-  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
+export const rng = (seed) => mulberry32((typeof seed === 'string' ? hashStr(seed) : seed) >>> 0 || 1);
 export const hash01 = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
 // ---- street graph ----
@@ -169,11 +162,6 @@ const DECO = { houses: [], trees: [], specks: [] };
 
 // ---- drawing ----
 const ROOF = ['#c8644a', '#7aa6c2', '#9cc5a1', '#e2a04f', '#b07aa1'];
-function wob(ctx, pts, close) { // hand-drawn polyline with slight wobble
-  ctx.beginPath();
-  pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-  if (close) ctx.closePath();
-}
 function tinyHouse(ctx, x, y, s, c) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
   ctx.fillStyle = '#fff3df'; ctx.strokeStyle = PAL.cocoa; ctx.lineWidth = 1.6;

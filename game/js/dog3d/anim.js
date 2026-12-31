@@ -2,6 +2,8 @@
 // blending between actions, and personality-driven idle behaviour. Output is a Pose consumed by rig.js.
 // Space: dog space (root bone space): metres, Y up, dog faces +Z, left = +X. Leg targets = wrist / ankle points.
 
+import { TAU, clamp, fract, lerp, plateau as bump, smooth as sm } from '../maths.js';
+
 export const ONE_SHOTS = { roll: 1.7, spin: 1.5, jump: 1.15, shakeoff: 1.6, scratch: 2.4 };
 export const DURATION = { eat: 3, drink: 3, shake: 2.2, dig: 2.6, sniff: 2.6, paw: 2.2, bow: 2, beg: 2.6, stand: 0.6, sit: 0.8, lie: 1,
   sleep: 1, belly: 1.2, playdead: 1.4 };
@@ -12,13 +14,7 @@ const OVER = { lie: 0.9, rate: 0.32, from: 0.1, at: 0.74 };
 const MOVERS = { stand: 1, sniff: 1 };
 const SPIN_PIV = 0.5, SPIN_EX = 0.8; // spin pivot: how far it moves back / sideways with the curl (measured, see spin)
 
-const TAU = Math.PI * 2;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const lerp = (a, b, t) => a + (b - a) * t;
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-const fract = (x) => x - Math.floor(x);
 const wrapA = (a) => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
-const bump = (t, a, b) => sm((t - a) / ((b - a) * 0.3)) * sm((b - t) / ((b - a) * 0.3)); // 0..1 plateau between a..b
 
 export const CH = ['px', 'py', 'pz', 'pitch', 'yaw', 'roll', 'arch', 'bend', 'twist', 'breath', 'neckP', 'neckY', 'headP', 'headY', 'headR', 'headPush', 'neckX', 'neckS',
   'jaw', 'tongue', 'droop', 'lap', 'sniff', 'scapL', 'scapR', 'eyeY', 'eyeP', 'lidUL', 'lidUR', 'lidDL', 'lidDR', 'browL', 'browR', 'browIn',
@@ -114,13 +110,12 @@ function pitchFor(c, q, yp, yq) {
 function zAfter(c, q, pitch, pz = 0) {
   const pr = c.rest.pelvis;
   const vy = q[1] - pr[1], vz = q[2] - pr[2];
-  return pr[2] + pz + vy * Math.sin(-pitch) * -1 * 0 + (vz * Math.cos(pitch) - vy * Math.sin(pitch));
+  return pr[2] + pz + (vz * Math.cos(pitch) - vy * Math.sin(pitch));
 }
 
 // --------- gait ---------
 // leg order FL FR HL HR
 const OFF = { walk: [0.25, 0.75, 0, 0.5], trot: [0.5, 0, 0, 0.5], gallop: [0.55, 0.65, 0.05, 0.15] };
-const sp0 = (c) => c.sp || 0;
 function mixPhase(a, b, t) { let d = b - a; d -= Math.round(d); return a + d * t; }
 export function gait(c, P, dt, w = 1) {
   const st = c.st, L = c.L;
@@ -649,7 +644,7 @@ export class Animator {
     POSES[name](c, P);
     if (MOVERS[name] || this.blendK < 1) gait(c, P, dt, MOVERS[name] ? 1 : 0);
     if (name === 'crawl') { // shuffle rate follows the scene's speed
-      const sp = Math.abs(sp0(c)), st = this.st;
+      const sp = Math.abs(c.sp || 0), st = this.st;
       st.crawlW = (st.crawlW ?? 0.15) + ((sp > 0.004 ? 1 : 0.15) - (st.crawlW ?? 0.15)) * Math.min(1, dt * 6);
       // cycle rate from the speed (a stride of ~0.55 foreleg lengths), stride = distance covered per stance
       const f = clamp(sp / Math.max(0.02, c.lgF * 0.55), 0.3, 2.6);

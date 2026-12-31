@@ -20,14 +20,11 @@ import { W, H } from '../config.js';
 import { game } from '../game.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { ONE_SHOTS } from '../dog3d/anim.js';
-import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree } from '../room3d/kit.js';
+import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, radialTex } from '../room3d/kit.js';
 import { chunkKit } from './agility-kit.js';
 import { buildAgilityRing } from './agility-ring.js';
+import { TAU, clamp, smooth as sm, wrapAngleTrig as wrapA } from '../maths.js';
 
-const TAU = Math.PI * 2;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const FOV = 36;
 const JUMP_H = 0.42;     // root lift over a bar (h), on top of the jump pose's own
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3();
@@ -206,7 +203,6 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   const flagPts = [];                  // [obstacle, decoy?, Vector3 pole top]
   const bars = [];                     // { o, decoy, x, z, k }
   const tunnels = [];                  // { o, decoy, x0, len, z, mesh, geo, last, mat, fade }
-  const poles = [];                    // { x, z } weave poles
   let seesaw = null;
   const WOOD = '#d9a066', POST = '#fff6ea';
   function hurdleAt(x, z, wing) {
@@ -255,7 +251,6 @@ export function createAgility3D({ dog, S, obs, C, place }) {
         for (let k = 0; k < 4; k++) ck.add(cyl(POLE_R * 1.04, POLE_R * 1.04, 0.2 * h, 10, true), '#e0453a', { p: [px, (0.2 + k * 0.4) * h, z] });
         ck.add(blob(POLE_R * 1.5, POLE_R * 1.1, POLE_R * 1.5, 8, 5), '#e0453a', { p: [px, PH, z] });
         ck.add(cyl(POLE_R * 1.5, POLE_R * 1.8, 0.06 * h, 10), '#5a3d31', { p: [px, 0.03 * h, z] });
-        poles.push({ x: px, z });
       }
     } else if (o.type === 'seesaw') {
       const pxp = x + PLANK / 2;
@@ -392,11 +387,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   }
 
   // contact shadow
-  const blobT = canvasTex(64, 64, (c, w, hh) => {
-    const g = c.createRadialGradient(w / 2, hh / 2, 0, w / 2, hh / 2, w / 2);
-    g.addColorStop(0, 'rgba(36,50,28,0.6)'); g.addColorStop(0.55, 'rgba(36,50,28,0.3)'); g.addColorStop(1, 'rgba(36,50,28,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, hh);
-  });
+  const blobT = radialTex(64, [[0, 'rgba(36,50,28,0.6)'], [0.55, 'rgba(36,50,28,0.3)'], [1, 'rgba(36,50,28,0)']]);
   const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   contact.renderOrder = 1; scene.add(contact);
 
@@ -408,7 +399,7 @@ export function createAgility3D({ dog, S, obs, C, place }) {
   const L = {
     dispX: S.dogX, y: 0, z: 0, yaw: Math.PI / 2, aside: 0, asideSide: 1, tilt: 0, jumpRef: null, jp: null, act: 'stand',
     cam: { x: 0, y: 0, z: 0, init: false }, leadM: 0, vx: 0, vS: 0, prevX: 0, prevZ: 0, disposed: false, look: new THREE.Vector3(),
-    see: { off: false, y: 0, vy: 0 }, dbg: { bar: 9, pole: 9 },
+    see: { off: false, y: 0, vy: 0 },
   };
 
   function seesawTilt(o) { return -o.ang / SEE_2D * SEE_MAX; }
@@ -494,14 +485,14 @@ export function createAgility3D({ dog, S, obs, C, place }) {
       // the leap is timed, not tied to the game's progress: a slow dog cued a couple of lengths out bounds forward
       // (up to ~2.6x its run speed) and the shown dog runs a little ahead of the game's until it settles after landing
       const Tf = clamp(F / (2.6 * v), Math.sqrt(8 * (Hp + Hr) / 9.8) * 1.15, Math.max(0.3, F / v));
-      L.jp = { x0, x1: x0 + F, H: Hr, clear, T: Tf, t: 0, started: false, poseK: Hp / (0.5 * h) };
+      L.jp = { x0, x1: x0 + F, H: Hr, clear, T: Tf, t: 0, started: false };
       return;
     } else {
       const cx = bar && best < 3 * Ld ? bar.x + 0.35 * h : cx2; // (over the fallen bar)
       F = Fn; x0 = cx - F / 2;
       if (x0 < x) { F = Math.max(0.6 * Ld, cx + F / 2 - x); x0 = x; }
     }
-    L.jp = { x0, x1: x0 + F, H: Hr, clear, T: F / v, started: false, poseK: Hp / (0.5 * h) };
+    L.jp = { x0, x1: x0 + F, H: Hr, clear, T: F / v, started: false };
   }
   const J = ONE_SHOTS.jump, J_TO = 0.34, J_LD = 0.8, J_PRE = 0.08;
   function jumpY(x, dt) {
@@ -540,7 +531,6 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     return Math.cos(Math.PI * rel / WG) * WEAVE_AMP;
   };
 
-  const _a = new THREE.Vector3(), _b = new THREE.Vector3();
   function updateDog(dt) {
     const P = place();
     const run = S.phase === 'run', fin = S.phase === 'finish';
@@ -662,32 +652,6 @@ export function createAgility3D({ dog, S, obs, C, place }) {
     contact.scale.set(0.75 * h * (1 - 0.4 * air), 1, Ld * 1.05 * (1 - 0.4 * air));
     contact.material.opacity = 0.9 * (1 - 0.7 * air);
     d3.update(dt, game.now());
-    if (DEBUG) measure(x);
-  }
-
-  // (debug) clearance of the body to the weave poles and of the paws/belly to the bars, in h
-  const DEBUG = typeof window !== 'undefined' && window.__agiDebug;
-  function measure(x) {
-    const names = ['rump', 'belly', 'chest', 'nose'];
-    const pts = names.map(n => d3.anchor(n, new THREE.Vector3()));
-    for (const p of poles) {
-      if (Math.abs(p.x - x) > Ld) continue;
-      let dmin = 9;
-      const RW = [0.8, 1, 0.85, 0.3];
-      for (let i = 0; i < 3; i++) {
-        _a.set(pts[i].x, 0, pts[i].z); _b.set(pts[i + 1].x, 0, pts[i + 1].z);
-        const ab = _b.clone().sub(_a), t = clamp(_v.set(p.x, 0, p.z).sub(_a).dot(ab) / Math.max(1e-9, ab.lengthSq()), 0, 1);
-        dmin = Math.min(dmin, _v.set(p.x, 0, p.z).distanceTo(_a.clone().addScaledVector(ab, t)) - halfW * (RW[i] + (RW[i + 1] - RW[i]) * t) + halfW);
-      }
-      if ((dmin - halfW - POLE_R) / h < L.dbg.pole) { L.dbg.pole = (dmin - halfW - POLE_R) / h; L.dbg.poleN = Math.round(L.dispX) + ' yaw' + (L.yaw - Math.PI / 2).toFixed(2) + ' z' + (L.z / h).toFixed(2) + ' A' + (WEAVE_AMP / h).toFixed(2) + ' hw' + (halfW / h).toFixed(2); }
-    }
-    for (const b of bars) {
-      if (b.k > 0 || Math.abs(L.z - b.z) > HW) continue;
-      for (const n of ['pawL', 'pawR', 'pawHL', 'pawHR', 'belly', 'rump', 'chest']) {
-        const a = d3.anchor(n, _a);
-        if (Math.abs(a.x - b.x) < 0.06 * h && (a.y - BAR_Y - BAR_R) / h < L.dbg.bar) { L.dbg.bar = (a.y - BAR_Y - BAR_R) / h; L.dbg.barN = n + '@' + Math.round(L.dispX) + ' y' + (L.y / h).toFixed(2) + (L.jp ? ' u' + ((x - L.jp.x0) / (L.jp.x1 - L.jp.x0)).toFixed(2) + ' F' + ((L.jp.x1 - L.jp.x0) / Ld).toFixed(2) + ' T' + L.jp.T.toFixed(2) : ''); }
-      }
-    }
   }
 
   // ---- obstacle boxes (corner points) for framing: the real obstacle and a fork's decoy
@@ -880,7 +844,6 @@ export function createAgility3D({ dog, S, obs, C, place }) {
       for (const p of dogPts) { const q = project(p); r.x0 = Math.min(r.x0, q.x); r.x1 = Math.max(r.x1, q.x); r.y0 = Math.min(r.y0, q.y); r.y1 = Math.max(r.y1, q.y); }
       return r;
     },
-    stats() { return { cam: { yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), w: +cam.w.toFixed(3), off: cam.off.toArray().map(v => +v.toFixed(2)), top: cam.top }, ...gfx.stats, xM, h, Ld, lg, vWant, fW, vn: +(L.vS / Math.sqrt(9.8 * lg)).toFixed(2), dogTris: d3.info && d3.info.tris, clr: { ...L.dbg } }; },
     dispose() {
       if (L.disposed) return;
       L.disposed = true;

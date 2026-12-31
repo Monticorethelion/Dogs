@@ -112,7 +112,6 @@ export const NEED_INFO = {
   diet: { label: 'Special diet', note: 'Sensitive tummy: special food' },
 };
 
-export function pick(arr, rnd = Math.random) { return arr[Math.floor(rnd() * arr.length) % arr.length]; }
 export function pronouns(sex) {
   return sex === 'girl' ? { he: 'she', him: 'her', his: 'her', He: 'She', His: 'Her' } : { he: 'he', him: 'him', his: 'his', He: 'He', His: 'His' };
 }

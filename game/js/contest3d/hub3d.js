@@ -9,8 +9,8 @@ import { gfx, THREE } from '../gfx/gfx.js';
 import { W, H } from '../config.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { buildVenue, aim, groundAt, pxPerM, proj, makeStand, makeContact, disposeContact } from './venue3d.js';
+import { clamp } from '../maths.js';
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const _v = new THREE.Vector3();
 const BANDS = ['#ef8a6a', '#a9d6f0', '#b8e0b0'];
 

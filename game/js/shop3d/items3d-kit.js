@@ -4,8 +4,9 @@
 //   p.at({p,r,s}) -> the same parts seen from a child transform (for charms, tilted things, stacks).
 import { THREE } from '../gfx/gfx.js';
 import { kit, matrixOf, canvasTex, vcMat, blob, cyl } from '../room3d/kit.js';
+import { TAU } from '../maths.js';
 
-export const TAU = Math.PI * 2, INK = '#3b2a22';
+export const INK = '#3b2a22';
 export function shade(hex, k) {
   const n = parseInt(hex.slice(1), 16), f = (c) => Math.round(k < 0 ? c * (1 + k) : c + (255 - c) * k);
   return '#' + ((1 << 24) | (f(n >> 16) << 16) | (f((n >> 8) & 255) << 8) | f(n & 255)).toString(16).slice(1);

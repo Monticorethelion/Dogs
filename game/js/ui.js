@@ -3,7 +3,7 @@
 // Buttons are registered each frame while drawn; taps hit-test against the latest frame.
 //
 // Exports (stable): PAL, FONT, DISPLAY_FONT, font, displayFont, tpx, roundRect, text, wrapText, panel,
-// icon, ICONS, ui, needBar, shade, measureWrap.
+// icon, ui, shade, measureWrap.
 // ui.button styles: 'primary' | 'secondary' | 'round' | 'ghost'. Optional: color, size, disabled, badge
 // (true or a number: draws a notification dot), sound (sfx name on tap, default 'tap'; false = silent).
 // ui.dialog({ title, body, icon?, buttons: [{label, onTap, style, id}], draw?(ctx,x,y,w,h), w?, h?, dismissable? })
@@ -54,8 +54,15 @@ export const font = (px, weight = 800) => `${weight} ${tpx(px)}px ${FONT}`;
 export const displayFont = (px) => `800 ${px}px ${DISPLAY_FONT}`;
 
 // Lighten (amt > 0) or darken (amt < 0) a #rrggbb colour. Non-hex colours are returned unchanged.
+const shades = new Map(); // (buttons and coats ask for the same few every frame)
 export function shade(hex, amt) {
-  if (typeof hex !== 'string' || hex[0] !== '#' || (hex.length !== 7 && hex.length !== 4)) return hex;
+  if (typeof hex !== 'string') return hex;
+  const key = hex + '|' + amt; let s = shades.get(key);
+  if (s === undefined) { if (shades.size > 2000) shades.clear(); shades.set(key, s = mixShade(hex, amt)); }
+  return s;
+}
+function mixShade(hex, amt) {
+  if (hex[0] !== '#' || (hex.length !== 7 && hex.length !== 4)) return hex;
   let h = hex.slice(1); if (h.length === 3) h = h.split('').map(c => c + c).join('');
   const n = parseInt(h, 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
   if (amt >= 0) { r += (255 - r) * amt; g += (255 - g) * amt; b += (255 - b) * amt; }
@@ -125,19 +132,11 @@ export function text(ctx, str, x, y, { size = 22, color = PAL.ink, align = 'cent
 export function wrapText(ctx, str, x, y, maxWidth, { size = 20, lineH = 1.3, color = PAL.ink, align = 'left', weight = 700 } = {}) {
   ctx.font = font(size, weight); ctx.textAlign = align; ctx.textBaseline = 'top'; ctx.fillStyle = inkFor(color, tpx(size));
   let yy = y;
-  for (const para of String(str ?? '').split('\n')) {
-    let line = '';
-    for (const word of para.split(' ')) {
-      const t = line ? line + ' ' + word : word;
-      if (ctx.measureText(t).width > maxWidth && line) { ctx.fillText(line, x, yy); yy += tpx(size) * lineH; line = word; }
-      else line = t;
-    }
-    ctx.fillText(line, x, yy); yy += tpx(size) * lineH;
-  }
+  for (const line of splitLines(ctx, str, maxWidth)) { ctx.fillText(line, x, yy); yy += tpx(size) * lineH; }
   return yy - y;
 }
 // Split text into lines that fit maxWidth with the current ctx.font (words longer than a line stay whole).
-function splitLines(ctx, str, maxWidth) {
+export function splitLines(ctx, str, maxWidth) {
   const out = [];
   for (const para of String(str ?? '').split('\n')) {
     let line = '';
@@ -148,12 +147,8 @@ function splitLines(ctx, str, maxWidth) {
 }
 // Height wrapText would use, without drawing.
 export function measureWrap(ctx, str, maxWidth, size = 20, lineH = 1.3, weight = 700) {
-  ctx.font = font(size, weight); let n = 0;
-  for (const para of String(str ?? '').split('\n')) {
-    let line = ''; n++;
-    for (const word of para.split(' ')) { const t = line ? line + ' ' + word : word; if (ctx.measureText(t).width > maxWidth && line) { n++; line = word; } else line = t; }
-  }
-  return n * tpx(size) * lineH;
+  ctx.font = font(size, weight);
+  return splitLines(ctx, str, maxWidth).length * tpx(size) * lineH;
 }
 
 export function panel(ctx, x, y, w, h, { fill = PAL.cream, r = 22, border = PAL.cocoa, shadow = true } = {}) {
@@ -174,10 +169,6 @@ export function panel(ctx, x, y, w, h, { fill = PAL.cream, r = 22, border = PAL.
 
 // ---- Icons (procedural, original; drawn in a 28x28 box centred on x,y) ----
 const OUT = '#5a3d31';
-export const ICONS = ['heart', 'coin', 'paw', 'bone', 'drop', 'star', 'sparkle', 'bolt', 'ball', 'house', 'back', 'bowl', 'water',
-  'soap', 'shampoo', 'brush', 'leash', 'trophy', 'medal', 'mail', 'gear', 'soundOn', 'soundOff', 'musicOn', 'lock', 'unlock', 'clock',
-  'camera', 'family', 'check', 'close', 'plus', 'minus', 'info', 'gift', 'bag', 'map', 'bed', 'treat', 'rope', 'disc', 'sun', 'moon',
-  'play', 'next', 'calendar', 'dog', 'bath', 'collar', 'help', 'whistle', 'tag', 'pin'];
 export function icon(ctx, name, x, y, s = 28, color) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s / 28, s / 28);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -378,9 +369,10 @@ export const ui = {
   beginFrame() { this.buttons = this._frame; this._frame = []; this.zones = this._zones; this._zones = []; this.sheetNow = this._sheet; this._sheet = null; },
   // Something a scene hit-tests itself (a card, a shelf item, a shop door): tells screen readers and keyboards
   // (a11y.js) it can be pressed. Touches never use it. on = true/false marks the chosen one of a set.
+  // show = scrolls a list to it: such a zone can be reached while it is scrolled out of sight.
   sheet(key, title) { this.onDialogDraw && this.onDialogDraw(); this._sheet = { key, title, b: this._frame.length, z: this._zones.length }; }, // what a scene draws after this is a card over the page
   assist: false, // playing by screen reader or keyboard right now (a11y.js)
-  zone(id, x, y, w, h, name, onTap, on) { this._zones.push({ id, x, y, w, h, name, onTap, on }); },
+  zone(id, x, y, w, h, name, onTap, on, show) { this._zones.push({ id, x, y, w, h, name, onTap, on, show }); },
 
   // Draws and registers a button. style: 'primary' | 'secondary' | 'round' | 'ghost'
   button(ctx, { id, x, y, w, h, label = '', icon: ic, onTap, style = 'primary', disabled = false, color, size, badge, sound, iconColor, center = false, sub, name, on }) {
@@ -734,19 +726,3 @@ export const ui = {
   },
 };
 
-// Need bar with icon, used by HUDs. value 0..100
-export function needBar(ctx, x, y, w, value, ic, color) {
-  value = Math.max(0, Math.min(100, +value || 0));
-  const low = value < 25;
-  const t = ui.time;
-  icon(ctx, ic, x + 14, y + 12 + (low ? Math.sin(t * 8) * 1.5 : 0), 24);
-  ctx.save();
-  ctx.fillStyle = 'rgba(90,61,49,0.16)'; roundRect(ctx, x + 32, y + 4, w - 32, 16, 8); ctx.fill();
-  const fw = Math.max(16, (w - 32) * value / 100), c = low ? PAL.coral : (color || PAL.sage);
-  const g = ctx.createLinearGradient(0, y + 4, 0, y + 20);
-  g.addColorStop(0, shade(c, 0.25)); g.addColorStop(1, c);
-  ctx.fillStyle = g; roundRect(ctx, x + 32, y + 4, fw, 16, 8); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.45)'; roundRect(ctx, x + 37, y + 6.5, Math.max(4, fw - 10), 4, 2); ctx.fill();
-  ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, x + 32, y + 4, w - 32, 16, 8); ctx.stroke();
-  ctx.restore();
-}

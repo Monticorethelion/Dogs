@@ -8,17 +8,16 @@
 //   pod.layout({ baseY, top })                 podium base on screen row baseY; nothing (YOU marker included) above `top`
 //   pod.setTime(T)                             results timeline (contest.js S.t): blocks rise, dogs land, cheering
 //   pod.block(rank) -> { x, top, x0, x1, bottom } projected front face of a block (logical px)   (rank 0 = 1st)
-//   pod.dogTop(rank) -> { x, y }               just above that dog's head; pod.youTop() for your dog wherever it is
+//   pod.youTop() -> { x, y }                   just above your dog's head, wherever it is
 //   pod.dispose()
 import { gfx, THREE } from '../gfx/gfx.js';
 import { W, H } from '../config.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { buildVenue, aim, proj, makeConfetti, makeContacts, rosetteInto, trophyInto, trophyMat, mergePerson } from './venue3d.js';
 import { makePerson, YOU } from '../walk3d/people3d.js';
-import { kit, vcMat, roundedBox, disposeTree } from '../room3d/kit.js';
+import { kit, vcMat, roundedBox } from '../room3d/kit.js';
+import { clamp, easeOut } from '../maths.js';
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const easeOut = (u) => 1 - Math.pow(1 - clamp(u, 0, 1), 3);
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
 const BW = 0.8, GAP = 0.05, BD = 0.72, BH = [0.8, 0.6, 0.44];
 const BX = [0, -(BW + GAP), BW + GAP];          // rank -> x (2nd left, 1st middle, 3rd right)
@@ -109,7 +108,6 @@ export function createPodium3D(sm) {
     if (ph === 2 && handler) d.d3.lookAt(handler.head(_v2));
     else d.d3.lookAt(ph === 1 ? _v2.copy(camera.position).setY(d.hh * 0.4) : camera.position);
     d.d3.setPosture(ph === 1 ? { up: -0.5, tilt: 0.12 } : ph === 2 ? { tilt: -0.18 + Math.sin(t * 1.3) * 0.05 } : null);
-    void dt;
   }
 
   let T = 0, t = 0, L = null, burst = 0;
@@ -195,7 +193,6 @@ export function createPodium3D(sm) {
       const a = proj(camera, _v.set(x - BW / 2, h, BD / 2)), c = proj(camera, _v.set(x + BW / 2, 0, BD / 2));
       return { x: (a.x + c.x) / 2, top: a.y, x0: a.x, x1: c.x, bottom: c.y, visible: h > 1e-3 };
     },
-    dogTop(rank) { const d = dogs.find(o => o.rank === rank); return d ? p.headTop(d) : null; },
     // (the YOU tag follows the dog's resting head, not every hop: it sits just above it)
     youTop() {
       if (!youDog) return null;

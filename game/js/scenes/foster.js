@@ -13,11 +13,12 @@ import { RESCUE, NEED_INFO } from '../data/names.js';
 import { audio } from '../audio.js';
 import { drawHome } from '../foster/people.js';
 import { softArm } from '../foster/hands.js';
-import { polaroid, dogPhoto, ring, chip, tick, letterPaper, envelope, Particles, CONFETTI, moodFace, beforeTime } from '../foster/art.js';
+import { polaroid, ring, chip, tick, letterPaper, envelope, Particles, CONFETTI, moodFace, beforeTime } from '../foster/art.js';
 import { gfx } from '../gfx/gfx.js';
 import { createStudio } from '../foster3d/studio3d.js';
 import { createCuddle, createArrive, createAdopt, createGoHome } from '../foster3d/stages3d.js';
 import { ensureFoster, ensureDog, readiness, matchFor, rewardsFor, sendToFamily, adoptSelf, acceptOffer, dogFromSeed, starLevel, TITLES, UNLOCKS, unreadCount, findDog, findAlum, hasRoom, pickApplicants, pruneMail, DAY, HOUR } from '../foster/logic.js';
+import { clamp01, easeOut as ease } from '../maths.js';
 
 const TABS = [
   { id: 'dogs', label: 'My dogs', ic: 'paw' },
@@ -29,9 +30,6 @@ const TOP = 226; // content starts here on the hub
 
 let S = null;
 const sfx = (n, o) => { try { audio.play(n, o); } catch (e) { } };
-const clamp01 = v => Math.max(0, Math.min(1, v));
-const ease = u => 1 - Math.pow(1 - clamp01(u), 3);
-const lerp = (a, b, u) => a + (b - a) * u;
 const offerDogs = new WeakMap(); // offer seed -> preview dog (not saved)
 const st = () => game.state;
 const breedName = d => (BREEDS[d.breed] || BREEDS.mutt).name;
@@ -157,9 +155,12 @@ export const foster = {
     if (S.ad) { if (S.ad.petting && d && d.moved < 12) this.adTap(p); S.ad.petting = false; }
     if (S.view === 'arrive') this.arriveUp(p);
     if (!d || d.moved > 12) return;
-    for (const r of S.rows) if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) { r.onTap(); return; }
+    for (const r of S.rows) if (!r.off && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) { r.onTap(); return; }
   },
   onCancel() { S.drag = null; if (S.fw) S.fw.petting = false; if (S.ad) S.ad.petting = false; if (S.arr) S.arr.hold = false; },
+
+  // the keyboard or a screen reader moved to a row of a list (y, h as last drawn): bring it into view
+  scrollTo(tab, y, h) { const b = H - NAV_H - 12; S.scroll[tab] = Math.max(0, S.scroll[tab] + (y < TOP ? y - TOP : y + h > b ? y + h - b : 0)); },
 
   openMail(id) {
     const m = st().mail.find(x => x.id === id);
@@ -271,7 +272,7 @@ export const foster = {
     else if (S.tab === 'mail') this.drawMailTab(ctx, bottom);
     else this.drawAlumniTab(ctx, bottom);
     ctx.restore();
-    S.rows.forEach((r, i) => { if (r.name) ui.zone('row_' + i, r.x, r.y, r.w, r.h, r.name, r.onTap); });
+    S.rows.forEach((r, i) => { if (r.name) ui.zone('row_' + i, r.x, r.y, r.w, r.h, r.name, r.onTap, undefined, r.show); });
     drawNav(ctx, 'foster');
   },
 
@@ -331,7 +332,7 @@ export const foster = {
     const s = st(), now = game.now(), offers = s.foster.offers;
     const room = hasRoom(s);
     const nextH = Math.max(0, (s.foster.nextArrivalAt - now) / HOUR);
-    text(ctx, room ? `You have room for ${MAX_DOGS_AT_HOME - s.dogs.length} more dog${MAX_DOGS_AT_HOME - s.dogs.length > 1 ? 's' : ''}` : `Home full (${s.dogs.length}/${MAX_DOGS_AT_HOME}). Rehome or wait to take more.`,
+    text(ctx, room ? `You have room for ${MAX_DOGS_AT_HOME - s.dogs.length} more dog${MAX_DOGS_AT_HOME - s.dogs.length > 1 ? 's' : ''}` : s.dogs.some(d => d.status === 'foster') ? `Home full (${s.dogs.length}/${MAX_DOGS_AT_HOME}). Rehome or wait to take more.` : `Home full (${s.dogs.length}/${MAX_DOGS_AT_HOME}). All of them are family for good.`,
       W / 2, TOP + 16, { size: 16, color: room ? PAL.good : PAL.terracotta, maxWidth: W - 40 });
     if (!offers.length) {
       S.st.window(ctx, 'mari', { x: W / 2 - 130, y: TOP + 40, w: 260, h: 320, r: 24 }, { set: 'kennel', mari: true, wave: true });
@@ -387,7 +388,9 @@ export const foster = {
     S.scroll.mail = Math.min(S.scroll.mail, maxScroll);
     mail.forEach((m, i) => {
       const y = TOP + 8 + i * rowH - S.scroll.mail;
-      if (y > bottom || y + rowH < TOP) return;
+      const off = y > bottom || y + rowH < TOP; // (out of sight: only the keyboard and screen readers can go there)
+      S.rows.push({ x: 18, y: off ? y : Math.max(TOP, y), w: W - 36, h: off ? rowH - 12 : Math.min(rowH - 12, y + rowH - 12 - Math.max(TOP, y)), off, show: () => this.scrollTo('mail', y, rowH), name: `${m.read ? '' : 'Unread. '}${m.title}, from ${m.from}`, onTap: () => this.openMail(m.id) });
+      if (off) return;
       panel(ctx, 18, y, W - 36, rowH - 12, { fill: m.read ? PAL.cream : PAL.white, r: 18, shadow: !m.read });
       const kc = { letter: PAL.rose, growth: PAL.butter, offer: PAL.sky, notice: PAL.mint }[m.kind] || PAL.mint;
       envelope(ctx, 34, y + 20, 52, 38, m.read, kc);
@@ -397,7 +400,6 @@ export const foster = {
       text(ctx, `${m.from} · ${timeAgo(now - m.at)}`, 102, y + 56, { size: 13, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: W - 170 });
       if (!m.read) { ctx.fillStyle = PAL.coral; ctx.beginPath(); ctx.arc(W - 44, y + 40, 8, 0, 7); ctx.fill(); }
       if (m.gift && !m.giftClaimed) icon(ctx, 'coin', W - 70, y + 40, 20);
-      S.rows.push({ x: 18, y: Math.max(TOP, y), w: W - 36, h: Math.min(rowH - 12, y + rowH - 12 - Math.max(TOP, y)), name: `${m.read ? '' : 'Unread. '}${m.title}, from ${m.from}`, onTap: () => this.openMail(m.id) });
     });
   },
 
@@ -421,8 +423,12 @@ export const foster = {
     S.scroll.alumni = Math.min(S.scroll.alumni, maxScroll);
     al.forEach((a, i) => {
       const cx = 30 + (i % 2) * (cw + 0) + cw / 2, y = TOP + 46 + Math.floor(i / 2) * (chh + 16) - S.scroll.alumni;
-      if (y > bottom || y + chh < TOP) return;
-      const fam = FAMILY_BY_ID[a.family];
+      const fam = FAMILY_BY_ID[a.family], off = y > bottom || y + chh < TOP;
+      S.rows.push({ x: cx - cw / 2, y: off ? y : Math.max(TOP, y), w: cw, h: chh, off, show: () => this.scrollTo('alumni', y, chh + 16), name: `${a.dog.name}, with ${fam ? fam.name : 'a family'}`, onTap: () => {
+        const m = s.mail.find(mm => mm.kind === 'letter' && mm.dogId === a.dog.id);
+        if (m) this.openMail(m.id); else ui.toast(`${a.dog.name} will write soon!`, { icon: 'heart' });
+      } });
+      if (off) return;
       const last = a.letters[a.letters.length - 1];
       const ang = ((i * 37) % 7 - 3) * 0.015;
       const shot = last || { scene: 'garden', pose: 'sit', at: a.homedAt };
@@ -435,10 +441,6 @@ export const foster = {
       text(ctx, `with ${fam ? fam.name : 'a family'}`, cx, y + 240, { size: 14, maxWidth: cw - 30, oneLine: true });
       text(ctx, `${stageOf(a.dog, now).label} · ${ageLabel(a.dog, now)} · ${a.match}%`, cx, y + 260, { size: 12, color: PAL.cocoa, weight: 700, maxWidth: cw - 30, oneLine: true });
       text(ctx, last ? `✉ ${a.letters.length} letter${a.letters.length > 1 ? 's' : ''} · tap to read` : `Homed ${timeAgo(now - a.homedAt)}`, cx, y + 279, { size: 12, color: PAL.terracotta, weight: 700, maxWidth: cw - 30, oneLine: true });
-      S.rows.push({ x: cx - cw / 2, y: Math.max(TOP, y), w: cw, h: chh, name: `${a.dog.name}, with ${fam ? fam.name : 'a family'}`, onTap: () => {
-        const m = s.mail.find(mm => mm.kind === 'letter' && mm.dogId === a.dog.id);
-        if (m) this.openMail(m.id); else ui.toast(`${a.dog.name} will write soon!`, { icon: 'heart' });
-      } });
     });
   },
 
@@ -678,7 +680,6 @@ export const foster = {
       drawHome(ctx, fam.home, x + 16, y + 54, 0.8);
       const kids = kidsOf(fam);
       text(ctx, `${HOMES[fam.home]}${kids ? ` · ${kids} kid${kids > 1 ? 's' : ''}` : ''}`, x + 42, y + 53, { size: 13, align: 'left', color: PAL.cocoa, maxWidth: rw - 26, weight: 700, oneLine: true });
-      let px = x + 4;
       text(ctx, 'Active', x, y + 76, { size: 12, align: 'left', color: PAL.cocoa, weight: 700 });
       const ax = x + ctx.measureText('Active').width + 12;
       for (let k = 0; k < 5; k++) { ctx.fillStyle = k < Math.round(fam.activity * 5) ? PAL.coral : 'rgba(90,61,49,0.15)'; ctx.beginPath(); ctx.arc(ax + k * 13, y + 76, 4.5, 0, 7); ctx.fill(); }
@@ -778,7 +779,7 @@ export const foster = {
     ctx.restore();
   },
   drawCuddle(ctx, res) {
-    const { dog, family: fam } = res, fw = S.fw, now = game.now(), t = S.t;
+    const { dog, family: fam } = res, fw = S.fw;
     const pet = S.t - fw.petT < 0.45, licking = S.t - fw.lickT < 0.7;
     const ptr = fw.ptr && S.t - fw.ptr.at < 1.5 ? { x: fw.ptr.x, y: fw.ptr.y } : null;
     const warm = this.warmth(fw), shy = warm < 1 || (dog.personality?.shy > 0.6);
@@ -856,7 +857,7 @@ export const foster = {
     panel(ctx, -205, -36, 410, 72, { fill: allIn ? PAL.sage : PAL.coral, r: 36 });
     text(ctx, allIn ? `${dog.name} is home.` : `Goodbye, ${dog.name}!`, 0, 2, { size: 32, color: PAL.white, stroke: { color: PAL.cocoa, width: 5 }, maxWidth: 380 });
     ctx.restore();
-    const he = dog.sex === 'girl' ? 'she' : 'he', His = dog.sex === 'girl' ? 'Her' : 'His';
+    const he = dog.sex === 'girl' ? 'she' : 'he';
     const cap = fw.winAt != null ? `There ${he} is! ${fam.name} ${fam.members.length > 1 ? 'have' : 'has'} a new best friend.`
       : allIn ? `The door closes and the lights come on. Wave at the window!`
       : fw.waveAt != null ? `${dog.name} waves back with a paw... and trots inside.`

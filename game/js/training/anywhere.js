@@ -21,6 +21,7 @@ import { TRICKS, TRICK_IDS } from '../data/tricks.js';
 import { recognizeForDog, recognizeGesture, SIGN_MATCH } from './gestures.js';
 import { performTrick } from './perform.js';
 import { gainFor, applyLearning, tireDog, RELIABLE } from './learn.js';
+import { pick } from '../maths.js';
 
 const MIN_LEN = 60, MIN_SIZE = 42;
 // "Clearly a sign" (may cross the dog): longer, bigger and quicker than a rub, with few reversals.
@@ -95,7 +96,6 @@ export function isSignStroke(points, opts = {}) {
   } catch (e) { return false; }
 }
 
-const pick = (a, rng) => a[Math.floor(rng() * a.length) % a.length];
 const fill = (s, dog) => {
   const girl = dog.sex === 'girl';
   return s.replace(/\{name\}/g, dog.name || 'Your pup').replace(/\{his\}/g, girl ? 'her' : 'his').replace(/\{him\}/g, girl ? 'her' : 'him')

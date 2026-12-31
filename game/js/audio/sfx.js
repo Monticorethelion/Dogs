@@ -5,10 +5,7 @@
 // render them offline.
 
 import { bark, yip, whine, whimper, growl, growlPlay, howl, yawn, sniff, huff, sneeze, pant, snore } from './voice.js';
-
-const rnd = (a, b) => a + Math.random() * (b - a);
-const lerp = (a, b, k) => a + (b - a) * k;
-const pick = a => a[Math.floor(Math.random() * a.length)];
+import { rand as rnd } from '../maths.js';
 
 const noiseCache = new WeakMap();
 function noiseBuffer(c) {
@@ -169,10 +166,6 @@ function tap(c, out, t, o) {
   blip(c, out, t, f * 2, f * 2.4, 0.04, v * 0.25, 'triangle');
   blip(c, out, t, f * 0.5, f * 0.42, 0.05, v * 0.35, 'sine'); // body so small speakers still hear it
 }
-
-
-
-
 
 function heart(c, out, t, o) { const v = 0.1 * (o.vol ?? 1); bell(c, out, t, 1047, v, 0.4); bell(c, out, t + 0.09, 1319, v, 0.6); }
 

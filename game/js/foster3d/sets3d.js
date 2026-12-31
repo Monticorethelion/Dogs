@@ -5,9 +5,8 @@
 import { THREE } from '../gfx/gfx.js';
 import { kit, roundedBox, blob, cyl, vcMat, canvasTex, disposeTree } from '../room3d/kit.js';
 import { makeHome } from './homes3d.js';
+import { TAU, lehmer as rng } from '../maths.js';
 
-const TAU = Math.PI * 2;
-const rng = s => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const OUT = {
   garden: { sky: '#bfe3f5', low: '#f3f4e2', ground: '#93cc7c', hill: '#b7dca4' }, park: { sky: '#b9e2f4', low: '#eef6e4', ground: '#8cc877', hill: '#a5d298' },
   field: { sky: '#c6e4f2', low: '#fbf0cf', ground: '#c9cf7c', hill: '#b4cf86' }, beach: { sky: '#aedcf3', low: '#eaf6f8', ground: '#eed7a5', hill: '#7cc3e0' },

@@ -9,21 +9,10 @@ import { TRICKS, GESTURES } from '../data/tricks.js';
 import { CONTESTS } from './data.js';
 import { Particles, drawPerson, drawCrowd, makeRng, DISPLAY_FONT, obedienceTrickCount, FREESTYLE_MAX, star } from './common.js';
 import { recognizeLocal, gesturePath, GESTURE_LABEL } from './gestures.js';
-import { performTrick as performFallback } from './perform-fallback.js';
+import { performTrick } from '../training/perform.js';
+import { recognizeGesture, gestureShape, signShape } from '../training/gestures.js';
 import { gfx } from '../gfx/gfx.js';
 import { createObedienceStage } from '../contest3d/obedience3d.js';
-
-// Prefer the training piece's modules when they exist (loaded once, lazily).
-let performImpl = null, recognizeImpl = null, shapeImpl = null, signImpl = null;
-const ready = (async () => {
-  try { const m = await import('../training/perform.js'); if (typeof m.performTrick === 'function') performImpl = m.performTrick; } catch { }
-  try {
-    const g = await import('../training/gestures.js');
-    recognizeImpl = g.recognizeGesture || g.recognize || g.classifyGesture || g.classify || null;
-    if (typeof g.gestureShape === 'function') shapeImpl = g.gestureShape;
-    if (typeof g.signShape === 'function') signImpl = g.signShape;
-  } catch { }
-})();
 
 // live: tricks added to the catalogue later are recognised too
 const KNOWN_GESTURES = { has: (g) => !!g && Object.values(TRICKS).some(t => t.gesture === g) };
@@ -31,23 +20,10 @@ const KNOWN_GESTURES = { has: (g) => !!g && Object.values(TRICKS).some(t => t.ge
 // also when it looks like the dog's own sign for another trick.
 function recognize(pts, dog, want) {
   if (want && !dog.signs?.[want] && recognize(pts, { ...dog, signs: {} }) === TRICKS[want].gesture) return TRICKS[want].gesture;
-  if (recognizeImpl) {
-    try {
-      let r = recognizeImpl(pts, dog);
-      // Personal (per-dog) signs: trust the training recogniser, never fall back (it would misread them).
-      if (dog && dog.signs && Object.keys(dog.signs).length) {
-        if (r && typeof r === 'object') r = r.gesture || r.id || r.name;
-        return typeof r === 'string' && KNOWN_GESTURES.has(r) ? r : null;
-      }
-      if (r && typeof r === 'object') r = r.gesture || r.name || r.id;
-      if (typeof r === 'string' && KNOWN_GESTURES.has(r)) return r;
-    } catch { }
-  }
-  return recognizeLocal(pts);
-}
-function perform(dog, id, rng) {
-  try { if (performImpl) { const r = performImpl(dog, id, rng); if (r && typeof r.ok === 'boolean') return r; } } catch (e) { console.warn(e); }
-  return performFallback(dog, id, rng);
+  const { id } = recognizeGesture(pts, dog);
+  if (KNOWN_GESTURES.has(id)) return id;
+  // Personal (per-dog) signs: trust the training recogniser, never fall back (it would misread them).
+  return dog.signs && Object.keys(dog.signs).length ? null : recognizeLocal(pts);
 }
 
 // Hand-tuned class lists; tricks the training piece adds to data/tricks.js later join by difficulty.
@@ -62,15 +38,15 @@ const IN_BASE = new Set(BASE_POOL.flat());
 // Gestures the local recogniser can read. Labels exist for newer gestures too (hints), but those must pass the self-test.
 const LOCAL_GESTURES = new Set(['tap-paw', 'swipe-down', 'swipe-down-long', 'swipe-up', 'swipe-up-long', 'circle', 'loop', 'zigzag', 'swipe-down-up']);
 // A trick can be called only if its gesture can be recognised and shown (local recogniser, or the
-// training piece's shape table once it has loaded).
+// training piece's shape table).
 function cueable(id) {
   const g = TRICKS[id]?.gesture; if (!g) return false;
   if (LOCAL_GESTURES.has(g)) return true;
-  if (!shapeImpl || shapeImpl(g) === shapeImpl('\u0000')) return false;
+  if (gestureShape(g) === gestureShape('\u0000')) return false;
   // self-test once: the canonical shape must read back as this gesture, or the judge can't fairly call it
   if (!(g in SELF_TEST)) {
     let ok = false;
-    try { const pts = cuePathOf(g).map(p => ({ x: 270 + p.x * 130, y: 900 + p.y * 130 })); let r = recognizeImpl ? recognizeImpl(pts) : recognizeLocal(pts); if (r && typeof r === 'object') r = r.id; ok = r === g; } catch { }
+    try { const pts = cuePathOf(g).map(p => ({ x: 270 + p.x * 130, y: 900 + p.y * 130 })); ok = recognizeGesture(pts).id === g; } catch { }
     SELF_TEST[g] = ok;
   }
   return SELF_TEST[g];
@@ -84,7 +60,6 @@ export function classPool(cls) {
   const extra = Object.keys(TRICKS).filter(id => !IN_BASE.has(id) && cueable(id) && c >= minClassFor(id) && !(c >= 3 && (TRICKS[id].difficulty ?? 3) <= 1));
   return base.concat(extra);
 }
-export const POOL = BASE_POOL;   // legacy export (static lists); use classPool() for the live list
 const LIMIT = [8, 7, 6, 5.2, 4.6];
 const CALLS = ['{t}, please!', 'And now... {t}!', "Let's see {t}!", '{t}, if you would!', 'Next: {t}!'];
 export const KNOWN_MASTERY = 50;
@@ -96,8 +71,8 @@ export const REST_POSE = { sit: 'sit', down: 'lie', shake: 'sit', spin: 'stand',
 export function restPose(id) { const p = TRICKS[id]?.pose; return REST_POSE[id] || (p === 'sit' || p === 'lie' ? p : 'stand'); }
 // Gesture path for hints: local canonical path, else the training piece's shape (densified).
 function cuePathOf(g) {
-  if (LOCAL_GESTURES.has(g) || !shapeImpl) return gesturePath(g);
-  const sh = shapeImpl(g), out = [];
+  if (LOCAL_GESTURES.has(g)) return gesturePath(g);
+  const sh = gestureShape(g), out = [];
   if (sh.length < 2) return [{ x: 0, y: 0 }, { x: 0.01, y: 0.01 }];
   for (let i = 1; i < sh.length; i++) for (let k = 0; k < 8; k++) { const u = k / 8; out.push({ x: sh[i - 1][0] + (sh[i][0] - sh[i - 1][0]) * u, y: sh[i - 1][1] + (sh[i][1] - sh[i - 1][1]) * u }); }
   const e = sh[sh.length - 1]; out.push({ x: e[0], y: e[1] });
@@ -106,10 +81,10 @@ function cuePathOf(g) {
 const gestureLabel = (g) => GESTURE_LABEL[g] || GESTURES[g]?.name || g;
 // What the mat shows for a trick: the dog's own sign for it, else the standard gesture.
 function signPath(dog, id) {
-  const own = signImpl && dog.signs?.[id];
-  return !own ? cuePathOf(TRICKS[id].gesture) : own.tap ? gesturePath('tap-paw') : signImpl(own).map(([x, y]) => ({ x, y }));
+  const own = dog.signs?.[id];
+  return !own ? cuePathOf(TRICKS[id].gesture) : own.tap ? gesturePath('tap-paw') : signShape(own).map(([x, y]) => ({ x, y }));
 }
-const signLabel = (dog, id) => signImpl && dog.signs?.[id] ? 'Your sign' : gestureLabel(TRICKS[id].gesture);
+const signLabel = (dog, id) => dog.signs?.[id] ? 'Your sign' : gestureLabel(TRICKS[id].gesture);
 // Routine for a class: plain tricks, plus "Stay" holds and two-trick chains from the 3rd class up.
 // Rules: the opener is a plain trick; no cue repeats the one just before it (chains count by their
 // last link); the judge never calls the pose the dog is already resting in.
@@ -142,6 +117,8 @@ function buildRoutine(cls, rng, dog) {
   // shuffle but keep the opener a plain trick
   for (let i = items.length - 1; i > 1; i--) { const j = 1 + Math.floor(rng() * i); [items[i], items[j]] = [items[j], items[i]]; }
   const lastId = (it) => it && it.kind !== 'hold' ? it.ids[it.ids.length - 1] : null;
+  const restAfter = (it) => it.kind === 'hold' ? 'sit' : restPose(lastId(it));
+  const fits = (l) => l.every((it, k) => it.kind === 'hold' || (TRICKS[it.ids[0]].pose !== (k ? restAfter(l[k - 1]) : 'stand') && !(k && it.ids[0] === lastId(l[k - 1]))));
   let rest = 'stand';
   for (let i = 0; i < items.length; i++) {
     const prev = i ? lastId(items[i - 1]) : null;
@@ -150,15 +127,17 @@ function buildRoutine(cls, rng, dog) {
       // swap with a later item (keeping the opener a plain trick) ...
       const j = items.findIndex((it, k) => k > i && !bad(it) && (i || it.kind === 'trick'));
       if (j > 0) [items[i], items[j]] = [items[j], items[i]];
-      // ... or, at the end of the list, re-pick the first cue so it can never repeat
+      // ... or, at the end of the list, move it to an earlier place where it fits (so every cue is still called once) ...
       else {
+        const moved = items.map((_, k) => k).filter(k => k < i && (k || items[i].kind === 'trick')).map(k => { const l = items.slice(0, i); l.splice(k, 0, items[i]); return l; }).filter(fits);
+        if (moved.length) { items.splice(0, i + 1, ...moved[Math.floor(rng() * moved.length)]); rest = restAfter(items[i]); continue; }
+        // ... or re-pick its first cue so it can never repeat
         const it = items[i], next = items[i + 1] ? items[i + 1].ids[0] : null;
         const alts = POOLC.filter(id => id !== prev && TRICKS[id].pose !== rest && id !== next && !(it.kind === 'chain' && id === it.ids[1]));
         if (alts.length) it.ids[0] = alts[Math.floor(rng() * alts.length)];
       }
     }
-    const it = items[i];
-    rest = it.kind === 'hold' ? 'sit' : restPose(lastId(it));
+    rest = restAfter(items[i]);
   }
   return items;
 }
@@ -194,7 +173,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
 
   const item = () => routine[Math.min(S.i, routine.length - 1)];
   const limitFor = (it) => (it.kind === 'chain' ? limit * 1.7 : it.kind === 'hold' ? limit + it.secs : limit) * slow();
-  const startHold = (p) => { S.hold = { x: p.x, y: p.y, t: 0, wob: planWobbles(item().secs), wobbled: 0, shake: 0 }; S.judgeLine = 'Stay... stay...'; S.pose = 'sit'; audio.play('tap'); };
+  const startHold = (p) => { S.hold = { id: p.id, x: p.x, y: p.y, t: 0, wob: planWobbles(item().secs), wobbled: 0, shake: 0 }; S.judgeLine = 'Stay... stay...'; S.pose = 'sit'; audio.play('tap'); };
   function callTrick() {
     const it = item();
     S.phase = 'call'; S.t = 0; S.expression = 'curious';
@@ -210,7 +189,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     const tr = TRICKS[id];
     let pts = 0, line, ok = false;
     if (gesture === tr.gesture) {
-      const res = perform(dog, id, rng);
+      const res = performTrick(dog, id, rng);
       S.pose = res.pose || (res.ok ? tr.pose : 'stand');
       S.lastTrick = res.ok ? id : res.did || null; S.cueN++;
       if (res.ok) {
@@ -222,7 +201,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     } else {
       const other = Object.keys(TRICKS).find(k => TRICKS[k].gesture === gesture);
       if (other) {
-        const res = perform(dog, other, rng);
+        const res = performTrick(dog, other, rng);
         S.pose = res.ok ? TRICKS[other].pose : 'stand';
         S.lastTrick = res.ok ? other : null; S.cueN++;
         line = res.ok ? `That was ${TRICKS[other].name}!` : 'Hmm, not quite.';
@@ -294,7 +273,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
     const f = S.free; if (!f || f.busy > 0 || S.phase !== 'free') return;
     const id = Object.keys(TRICKS).find(k => TRICKS[k].gesture === gesture);
     if (!id) { S.judgeLine = 'Hmm?'; return; }
-    const res = perform(dog, id, rng);
+    const res = performTrick(dog, id, rng);
     f.busy = 0.8; f.posing = true;
     S.lastTrick = res.ok ? id : res.did || null; S.cueN++;
     if (res.ok) {
@@ -319,7 +298,6 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
   }
 
   const ev = {
-    hideNav: true,
     update(dt) {
       S.t += dt; S.fx.update(dt); S.applause = Math.max(0, S.applause - dt * 0.5);
       if (S.judgeLine !== S.said) { S.said = S.judgeLine; ui.announce(S.judgeLine); }
@@ -397,19 +375,21 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       hud(ctx, t);
       mat(ctx, t);
     },
+    // (a Stay or a sign belongs to the finger that started it: any other one changes nothing)
     onDown(p) {
-      if (S.phase === 'free' && p.y >= matY()) { S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke; return; }
+      if (S.stroke) return;
+      if (S.phase === 'free' && p.y >= matY()) { S.finger = p.id; S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke; return; }
       if (S.phase !== 'input' || p.y < matY()) return;
-      if (item().kind === 'hold') { startHold(p); return; }
-      S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke;
+      if (item().kind === 'hold') { if (!S.hold) startHold(p); return; }
+      S.finger = p.id; S.stroke = [{ x: p.x, y: p.y, t: game.time }]; S.trail = S.stroke;
     },
     onMove(p) {
-      if (S.hold) { if (Math.hypot(p.x - S.hold.x, p.y - S.hold.y) > 22) { audio.play('whine'); holdResult(S.hold.t, true); } return; }
-      if (S.stroke) { S.stroke.push({ x: p.x, y: p.y, t: game.time }); if (Math.random() < 0.3) S.fx.burst(p.x, p.y, 'star', 1, PAL.butter); }
+      if (S.hold) { if (p.id === S.hold.id && Math.hypot(p.x - S.hold.x, p.y - S.hold.y) > 22) { audio.play('whine'); holdResult(S.hold.t, true); } return; }
+      if (S.stroke && p.id === S.finger) { S.stroke.push({ x: p.x, y: p.y, t: game.time }); if (Math.random() < 0.3) S.fx.burst(p.x, p.y, 'star', 1, PAL.butter); }
     },
     onUp(p) {
-      if (S.hold) { holdResult(S.hold.t, false); return; }
-      if (!S.stroke) return;
+      if (S.hold) { if (p.id === S.hold.id) holdResult(S.hold.t, false); return; }
+      if (!S.stroke || p.id !== S.finger) return;
       const pts = S.stroke; S.stroke = null;
       if (S.phase === 'free') { const g = recognize(pts, dog); if (KNOWN_GESTURES.has(g)) freeCue(g); else { S.judgeLine = 'Try that cue again?'; audio.play('pop'); } return; }
       if (S.phase !== 'input') return;
@@ -420,7 +400,7 @@ export function createObedience({ dog, cls, onFinish, practice = false }) {
       }
       judge(g, S.t);
     },
-    onCancel() { S.hold = null; S.stroke = null; },
+    onCancel(p) { if (p && (S.hold ? p.id !== S.hold.id : S.stroke && p.id !== S.finger)) return; S.hold = null; S.stroke = null; },
     state: S, seq, freeCue, freeTricks, stage,
     // EVENT CONTRACT: free the 3D (contest.js switches the view afterwards)
     dispose() { if (stage) { stage.dispose(); stage = null; } },

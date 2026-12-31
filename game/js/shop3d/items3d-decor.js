@@ -1,9 +1,10 @@
 // Home decor in 3D: wallpaper rolls, floor samples, rugs and beds, made from the very textures and meshes the 3D home
 // uses (room3d/textures.js, bedMesh in room3d/room.js), so what you buy is what you get. Keyed by slot.
-import { THREE, TAU, shade, puff, grid, tube, extr, ring, flat, blob } from './items3d-kit.js';
+import { THREE, shade, puff, grid, tube, extr, ring, flat, blob } from './items3d-kit.js';
 import { wallpaperTex, floorTex, rugTex } from '../room3d/textures.js';
 import { bedMesh } from '../room3d/room.js';
 import { DECOR } from '../room.js';
+import { TAU } from '../maths.js';
 
 export const DECOR3D = {
   wallpaper(p, it) {

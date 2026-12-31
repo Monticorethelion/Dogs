@@ -4,7 +4,7 @@
 //
 //   const world = buildWorld({ tod, seed })   -> { scene, update(dt, focus, camera), dispose(), groundY(x,z), clampWalk(v),
 //                                                 walkable(x,z), places, lamps, setTod(tod), parkField }
-//   routePath(route, nodeX)                   -> { total, at(s, out), project(x, z, s0, s1), pts }
+//   routePath(route, nodeX)                   -> { total, at(s, out), project(x, z, s0, s1), pts, seg(s) }
 // Units: metres. Map units -> metres by S (the map's 500 x 700 units become ~170 x 240 m).
 import { THREE } from '../gfx/gfx.js';
 import * as town from '../walk/town.js';
@@ -27,12 +27,12 @@ export function hillH(x, z) {
   if (r2 >= 1) return 0; const f = 1 - r2; return 3.4 * f * f * (3 - 2 * f);
 }
 export function groundY(x, z) {
-  const m = toMap(x, z), sea = m.x - town.coastX(m.y);
+  const sea = beachK(x, z);
   return hillH(x, z) - (sea > 0 ? Math.min(1.2, sea * 0.05) : 0);
 }
 export const inParkW = (x, z) => ((x - PARK.x) / PARK.rx) ** 2 + ((z - PARK.z) / PARK.rz) ** 2 < 1;
 const inHillW = (x, z) => ((x - HILL.x) / HILL.rx) ** 2 + ((z - HILL.z) / HILL.rz) ** 2 < 0.8;
-const beachK = (x, z) => { const m = toMap(x, z); return m.x - town.coastX(m.y); }; // > 0 sea, > -28 sand
+const beachK = (x, z) => x / S + 250 - town.coastX(z / S + 350); // > 0 sea, > -28 sand
 
 // ---------- streets ----------
 const SEGS = []; // {ax,az,bx,bz,key}
@@ -79,9 +79,9 @@ const SEGS_BY_KEY = {}; for (const sg of SEGS) (SEGS_BY_KEY[sg.key] = SEGS_BY_KE
 export function streetDist(x, z, key) { const l = SEGS_BY_KEY[key]; return l ? Math.sqrt(scan(l, x, z, {})) : 1e9; }
 const _ns = {};
 export function walkable(x, z) {
-  if (beachK(x, z) > -2) return false;
+  const bk = beachK(x, z); if (bk > -2) return false;
   if (nearestStreet(x, z, _ns).d <= PAVE_HW) return true;
-  return inParkW(x, z) || inHillW(x, z) || beachK(x, z) > -26;
+  return inParkW(x, z) || inHillW(x, z) || bk > -26;
 }
 // junctions: the only places people (and dogs on leads) step off the kerb; zebra crossings are painted there
 const NODEW = Object.values(town.NODES).map(n => toWorld(n.x, n.y));
@@ -235,7 +235,7 @@ export function routePath(route, nodeX) {
   const total = pts[pts.length - 1].s;
   function seg(s) { let lo = 0, hi = pts.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].s <= s) lo = m; else hi = m; } return lo; }
   return {
-    pts, total,
+    pts, total, seg,
     at(s, out = {}) {
       s = Math.max(0, Math.min(total, s));
       const i = Math.min(seg(s), pts.length - 2), a = pts[i], b = pts[i + 1], k = (s - a.s) / Math.max(1e-6, b.s - a.s);
@@ -861,6 +861,7 @@ export function buildWorld({ tod = 'day', seed = 'town' } = {}) {
       }
     },
     dispose() {
+      sun.dispose(); // (its shadow map)
       CROSSINGS.length = BASE_CROSSINGS; crossVer++; // drop this walk's mid-street crossings
       for (const o of disposables) o.dispose && o.dispose();
       disposables.length = 0;

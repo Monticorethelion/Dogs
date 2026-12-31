@@ -1,7 +1,8 @@
 // Dog head: one parametric 3/4 head used by both the side view (yaw ~0.8) and the front view (yaw ~0).
 // Features sit on a sphere and are projected, so turning the head (lookAt, spin) is continuous.
 // Draw in the head frame: origin = cranium centre, +x = the direction the dog faces.
-import { TAU, clamp, lerp, ell, fluffEll, capsule, mix } from './util.js';
+import { ell, fluffEll, capsule, mix } from './util.js';
+import { TAU, clamp, lerp } from '../maths.js';
 
 const EYE_DARK = '#20140f';
 const NOSE = '#2b201c';

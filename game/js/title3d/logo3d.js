@@ -6,12 +6,12 @@
 import { THREE } from '../gfx/gfx.js';
 import { W } from '../config.js';
 import { kit, vcMat, canvasTex, disposeTree } from '../room3d/kit.js';
-import { extr, soft, grid, disc, paw, bone, star } from '../shop3d/items3d-kit.js';
+import { soft, grid, disc, paw, bone, star } from '../shop3d/items3d-kit.js';
 import { GLYPHS } from './glyphs.js';
+import { clamp01 } from '../maths.js';
 
 const WORD = 'DogGame', KERN = -0.027, GAP = 0.055, CREAM = '#fff8ea', EDGE = '#6b4636';
 const DOG = ['#ffa585', '#e4633f'], GAME = ['#ffd873', '#f39a24'];
-const clamp01 = v => Math.max(0, Math.min(1, v));
 export const backOut = k => { const c = 1.7; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
 
 const pts = r => { const o = []; for (let i = 0; i < r.length; i += 2) o.push(new THREE.Vector2(r[i] / 1000, r[i + 1] / 1000)); return o; };

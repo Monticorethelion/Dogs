@@ -13,7 +13,7 @@ import { Npc } from './npc.js';
 import { navPath, lineClear as footClear } from './nav.js';
 import { laneGoal, laneHint, followPath, walkTo, reachable } from './core.js';
 import { BAKER3D, BRAMBLE3D } from './people3d.js';
-import { wp, frameAt, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, countFriend, popItem, collectItem, loseItem, curNeeds, nameOf, dogNose, dogHead, flat, scr, V, onPave } from './core.js';
+import { wp, frameAt, floater, hearts, attract, holdOwner, setAct, oneShot, markSpot, countFriend, popItem, collectItem, curNeeds, nameOf, dogNose, dogHead, flat, scr, V, onPave } from './core.js';
 import { WALK_U, PAVE_HW, ROAD_HW, KERB_U, JUNCTION_R, inParkW, streetDist } from './world.js';
 import { edgeKey } from '../walk/town.js';
 
@@ -26,7 +26,7 @@ const yawTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 function inFront(w, d = 0.6) { const y = w.dyaw; return V(w.dpos.x + Math.sin(y) * d, 0, w.dpos.z + Math.cos(y) * d); }
 // a find waiting to be tapped: how long is left
 function itemMeter(w, e) {
-  const o = e.obj; if (!o || !o.landed || o.got || o.lost) return null;
+  const o = e.obj; if (!o || !o.landed || o.got) return null;
   const L = itemLife(w, o), left = Math.max(0, L - (w.t - o.landAt));
   return { label: `Tap it! ${Math.ceil(left)}`, v: left / L, col: '#e2b04a' };
 }
@@ -311,7 +311,7 @@ export const EV = {
           audio.play('pop');
         }
         if (e.poop && e.t - e.at > 2.1) {
-          e.phase = 'after'; e.at = e.t; e.afterAt = w.t; w.squat = 0; w.prompt = 'Tap the poop to scoop it up!'; floater(w, 'Phew!', null, PAL.cocoa); oneShot(w, 'scratch');
+          e.phase = 'after'; e.at = e.t; w.squat = 0; w.prompt = 'Tap the poop to scoop it up!'; floater(w, 'Phew!', null, PAL.cocoa); oneShot(w, 'scratch');
           const L = 0.5 + (w.d3.length || 0.5) * 0.9; e.step = V(w.dpos.x + Math.sin(w.dyaw) * L, 0, w.dpos.z + Math.cos(w.dyaw) * L); onPave(w, e.step, 0.5);
         }
         return;
@@ -384,7 +384,7 @@ export const EV = {
         const ct = e.t - e.at; w.expr = 'blissful'; w.wag = 1; w.look = k.p.head(_w); setAct(w, 'sit');
         k.goto(w.dpos.clone().lerp(k.pos, 0.7).lerp(w.dpos, ct < 0.8 ? 0 : 0), 0.9);
         if (ct > 0.8) { k.p.pose = 'crouch'; k.p.pet = Math.min(1, (ct - 0.8) * 2); k.p.petTarget = dogHead(w, V()); if (!e.petted && ct > 1.3) { e.petted = true; hearts(w, 3); audio.play('heart'); w.res.bond += 0.5; } w.petHit = { point: dogHead(w, V()), region: 'head' }; }
-        if (ct > 20) e.phase = 'bye'; // (the choice clock usually says bye first)
+        if (ct > 20 + (e.late || 0)) e.phase = 'bye'; // (the choice clock usually says bye first)
         return;
       }
       k.p.pose = 'stand'; k.p.pet = 0;
@@ -399,7 +399,7 @@ export const EV = {
         return;
       }
       if (e.phase === 'bye') {
-        countFriend(w, e); k.setAct('stand'); k.dogGoto(null); k.p.wave = 1; e.byeAt = e.t;
+        countFriend(w, e); k.setAct('stand'); k.dogGoto(null); k.p.wave = 1;
         const f = frameAt(w, Math.max(0, e.s - 30)); k.goto(V(f.x + f.nx * 4.6, 0, f.z + f.nz * 4.6), 1.1); k.faceTo = null;
         return true;
       }
@@ -619,7 +619,7 @@ export const EV = {
       if (e.od0 == null) e.od0 = od;
       if (k < 0 && touched && od > Math.max(5.5, e.od0 + 2) && w.world.nearestStreet(w.opos.x, w.opos.z, {}).d >= KERB_U) k = pickAt(w.opos, 5.5);
       if (k >= 0) return w.takeFork(e, k, true);
-      if (e.t > 30) return w.takeFork(e, e.planned, false, true);
+      if (e.t > 30 + (e.late || 0)) return w.takeFork(e, e.planned, false, true);
     },
     cleanup(w, e) { w.props.remove(e.sign); if (e.arrows) for (const m of e.arrows) w.props.remove(m); },
   },

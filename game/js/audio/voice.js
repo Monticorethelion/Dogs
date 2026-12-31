@@ -14,12 +14,9 @@
 // Identity: voiceOf({ size, voice }) gives a stable pitch / timbre per dog (voice = dog id seed),
 // so every dog keeps "its" voice; each call still varies slightly so repeats never sound copied.
 
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const lerp = (a, b, k) => a + (b - a) * k;
-const rnd = (a, b) => a + Math.random() * (b - a);
+import { hashStr, lerp, mulberry32 as rng, pick, rand as rnd } from '../maths.js';
 
-function hash(str) { let h = 2166136261; str = String(str); for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
-function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // Stable voice parameters for a dog. size 0 (tiny) .. 1 (big). voice: any seed (dog id).
 const voiceCache = new Map();
@@ -28,7 +25,7 @@ export function voiceOf(o = {}) {
   const key = (o.voice ?? 'default') + '|' + s.toFixed(2);
   let v = voiceCache.get(key);
   if (v) return v;
-  const r = rng(hash(o.voice ?? 'default'));
+  const r = rng(hashStr(String(o.voice ?? 'default')));
   v = {
     size: s,
     f0: lerp(780, 150, Math.pow(s, 0.75)) * lerp(0.86, 1.14, r()),   // fundamental
@@ -236,7 +233,6 @@ export function breath(c, out, t, dur, v, f, dir = 'down', q = 0.9) {
 }
 
 // ---- vocalisations ----
-const pick = a => a[Math.floor(Math.random() * a.length)];
 
 // ---- recorded samples (barks, yips) ----
 const bankCache = new WeakMap(); // context -> { small, medium, large, yip: [AudioBuffer] } once decoded
@@ -257,7 +253,6 @@ export function loadSamples(c) {
   }).catch(e => { console.warn('dog samples unavailable, using synthesis', e); samplesPromise = null; return false; });
   return samplesPromise;
 }
-export function samplesReady(c) { return bankCache.has(c); }
 
 // One recorded clip -> out, at playback rate `rate`, with a voice-coloring EQ. Returns its length (s).
 function clip(c, out, t, buf, rate, v, V) {
@@ -276,12 +271,12 @@ function groupOf(size) { return size < 0.34 ? 'small' : size < 0.67 ? 'medium' :
 function rateOf(V, group) {
   const s = V.size, k = group === 'small' ? s / 0.34 : group === 'medium' ? (s - 0.34) / 0.33 : (s - 0.67) / 0.33;
   const span = group === 'small' ? [1.14, 0.95] : group === 'medium' ? [1.1, 0.93] : [1.06, 0.86];
-  const seed = rng(hash((V.key || '') + 'rate'))();
+  const seed = rng(hashStr((V.key || '') + 'rate'))();
   return lerp(span[0], span[1], clamp(k, 0, 1)) * lerp(0.94, 1.06, seed);
 }
 // A dog favours "its" clip (stable per voice) but sometimes uses another, so repeats never sound copied.
 function pickClip(list, V, salt = '') {
-  const fav = Math.floor(rng(hash((V.key || '') + salt))() * list.length);
+  const fav = Math.floor(rng(hashStr((V.key || '') + salt))() * list.length);
   return list[Math.random() < 0.65 ? fav : Math.floor(Math.random() * list.length)];
 }
 function sampleBark(c, out, t, o, V, bank) {

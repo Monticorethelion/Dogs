@@ -5,10 +5,9 @@ import { BREEDS } from '../data/breeds.js';
 import { ageMonths } from '../state.js';
 import { STAGES } from '../config.js';
 import { coatOf, TWEAK } from '../dog/proportions.js';
+import { clamp, lerp } from '../maths.js';
 
 const SENIOR_FROM = (STAGES.find(s => s.id === 'senior') || { fromMonths: 96 }).fromMonths;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const lerp = (a, b, t) => a + (b - a) * t;
 
 // Build multipliers (relative to a medium dog).
 const BUILD = {
@@ -40,7 +39,9 @@ const TAIL = { curl: [0.26, 0.035, 0.022, 0.4], otter: [0.34, 0.042, 0.014, 0], 
   pom: [0.2, 0.016, 0.012, 0], plume: [0.36, 0.045, 0.03, 1] };
 
 function hexRGB(h) { h = h.replace('#', ''); if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]; const n = parseInt(h, 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
-const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+// sRGB channel -> linear
+export const lin = (c) => { c = clamp(c, 0, 1); return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+export const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const lumc = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 
 export function palette3(coat, sen, breedId) {

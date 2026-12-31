@@ -10,9 +10,9 @@ import { kit, roundedBox, blob, cyl, vcMat, canvasTex, disposeTree } from '../ro
 import { makeContacts } from '../contest3d/venue3d.js';
 import { grid } from '../shop3d/items3d-kit.js';
 import { makeLogo } from './logo3d.js';
+import { TAU, clamp, lehmer as rng, lerp, smooth as sm, wrapAngleTrig as wrap } from '../maths.js';
 
-const PI = Math.PI, TAU = PI * 2, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, u) => a + (b - a) * u, sm = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
-const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), rng = s => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+const PI = Math.PI;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _o = new THREE.Object3D(), _c = new THREE.Color();
 const TH = 0.178;                                       // tan of half the picture's width
 const PETAL = ['#ff8d73', '#ffd45c', '#ffffff', '#f79ab4', '#c3aef0'];
@@ -96,7 +96,7 @@ export function createHill({ now = Date.now, cast = [], tagline = '' } = {}) {
   const line = add(new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3)), new THREE.LineBasicMaterial({ color: '#a07b66' }))), tail = add(new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9 * 3), 3)), new THREE.LineBasicMaterial({ color: '#8a6a58' }))); line.frustumCulled = tail.frustumCulled = false;
 
   // ---- the pups
-  const pools = makeContacts(3); add(pools.mesh); const n = cast.length, eye = new THREE.Vector3();
+  const pools = makeContacts(3); add(pools.mesh); const eye = new THREE.Vector3();
   const pups = cast.slice(0, 3).map((c, i) => {
     const d3 = createDog3D(c.dog, { now: now(), lod: i === 0 && cast.length > 1 ? 1 : 0, idle: false, gear: true }), runs = i === 0 && d3.height < 0.46; add(d3.root); // (a big dog can't circle on so small a stage)
     return { d3, c, i, runs, head: 0, mode: 'sit', t: 1 + i * 1.7, hop: -1, a: 0, run: 0, gap: 0, x: 0, z: 0 };

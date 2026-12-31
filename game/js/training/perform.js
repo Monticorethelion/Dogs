@@ -9,8 +9,7 @@
 //     fail:    'confused' | 'wrong' | 'wander' (only when !ok); did: trick id done by mistake
 // Pure: does not change the dog. rng is a () => [0,1) function so contests can seed it.
 import { TRICKS, TRICK_IDS } from '../data/tricks.js';
-
-const clamp01 = v => Math.max(0, Math.min(1, v));
+import { clamp01 } from '../maths.js';
 
 // Chance 0..~0.98 that the dog does the trick when asked.
 export function successChance(dog, trickId) {

@@ -2,10 +2,12 @@
 // (many static parts -> one draw call), canvas textures and disposal.
 //   const k = kit();  k.add(geo, '#hex', { p:[x,y,z], r:[x,y,z], s:[x,y,z] | n });  k.mesh(material?) -> Mesh
 //   roundedBox(w, h, d, r)  pillowy box (soft toy look)      blob(rx, ry, rz)  squashed sphere
+//   triGeo(a, b, c)  one triangle   radialTex(size, stops)  soft round blob   lawnTex({ seed, ... })  mown grass
 //   lathe(points[[r,y]...], seg)   canvasTex(w, h, paint(ctx, w, h), { repeat })   disposeTree(obj)
 import { THREE } from '../gfx/gfx.js';
+import { TAU, lehmer } from '../maths.js';
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 
 export function matrixOf(o = {}) {
   const p = o.p || [0, 0, 0], r = o.r || [0, 0, 0];
@@ -98,4 +100,41 @@ export function disposeTree(obj) {
       m.dispose();
     }
   });
+}
+// One triangle seen from both sides (bunting flags, pennants).
+export function triGeo(a, b, c) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...b], 3));
+  g.computeVertexNormals(); return g;
+}
+// A texture that fades from the centre outwards. stops: [[0..1, colour], ...]
+export function radialTex(size, stops) {
+  return canvasTex(size, size, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    for (const [at, color] of stops) g.addColorStop(at, color);
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+  });
+}
+// Tiling lawn: one mowing stripe ([colour, 'across' | 'along']), blade flecks in two colours, clover patches and daisies ([count, petal ring, petal, middle]).
+export function lawnTex({ seed, base, stripe, blades, blade, clover = null, daisies }) {
+  return canvasTex(256, 256, (c, w, h) => {
+    const R = lehmer(seed);
+    c.fillStyle = base; c.fillRect(0, 0, w, h);
+    c.fillStyle = stripe[0]; if (stripe[1] === 'across') c.fillRect(0, 0, w, h / 2); else c.fillRect(0, 0, w / 2, h);
+    for (let i = 0; i < blades; i++) {
+      const x = R() * w, y = R() * h, l = 2 + R() * 4;
+      c.strokeStyle = R() < 0.5 ? blade[0] : blade[1];
+      c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (R() - 0.5) * 2, y - l); c.stroke();
+    }
+    if (clover) for (let i = 0; i < clover.n; i++) {
+      c.fillStyle = clover.color; const x = R() * w, y = R() * h, r = clover.r;
+      for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(x + Math.cos(k * 2.1) * r, y + Math.sin(k * 2.1) * r, r, 0, TAU); c.fill(); }
+    }
+    const [n, ring, petal, middle] = daisies;
+    for (let i = 0; i < n; i++) {
+      const x = R() * w, y = R() * h;
+      c.fillStyle = '#fffaf0'; for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(x + Math.cos(k / 6 * TAU) * ring, y + Math.sin(k / 6 * TAU) * ring, petal, 0, TAU); c.fill(); }
+      c.fillStyle = '#ffd34d'; c.beginPath(); c.arc(x, y, middle, 0, TAU); c.fill();
+    }
+  }, { repeat: true });
 }

@@ -1,9 +1,10 @@
 // Touch checks: real fingers on the real game, on a stepped clock. A finger that a scene saw go down must also leave it,
 // whatever happens meanwhile: a card opens under it, or a second finger taps a button. Exits 1 if a finger stays stuck.
-// Usage: node tools/touchcheck.mjs [--root path/to/repo]
+// Usage: node tools/touchcheck.mjs [--root path/to/repo] [--part test]
 //   home: stroke a dog, get interrupted, lift; then petting, brushing and throwing the ball must work as they always do
 //   card: a finger that lifts after a card opened does nothing: no throw, no call, and the card stays
 //   walk: steer the dog, get interrupted, lift; then one finger must steer again
+//   test: the page that compares old and new dogs: one finger turns the view, also after the phone took a touch away; Coat keeps the close-up
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -52,6 +53,7 @@ async function open(scene) {
     down: async (id, p) => { pts.set(id, await css(p)); await send('touchStart'); },
     move: async (id, p) => { pts.set(id, await css(p)); await send('touchMove'); await page.evaluate(() => window.__frame()); },
     up: async id => { const q = pts.get(id); pts.delete(id); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: pts.size ? [{ id, ...q }] : [] }); await page.evaluate(() => window.__frame()); },
+    cancel: async () => { pts.clear(); await send('touchCancel'); await page.evaluate(() => window.__frame()); },
     btn: id => page.evaluate(id => { const b = g.ui.buttons.find(b => b.id === id); if (!b) throw new Error('no button ' + id); return [b.x + b.w / 2, b.y + b.h / 2]; }, id),
     press: async id => { await G.step(0.1); await G.down(1, await G.btn(id)); await G.up(1); await G.step(0.1); },
     // the middle of what a finger can touch of the first dog
@@ -125,6 +127,18 @@ async function walk(how) {
   const again = await steer(); await G.up(1); report(who, 'one finger steers again', { steers: again }, again);
   report(who, 'console errors', G.errors, !G.errors.length); await G.close();
 }
-await Promise.all([...['nothing else', 'grew-up card', 'button', 'portrait'].map(home), card(), ...['back key', 'second finger'].map(walk)]);
+async function test() {
+  const G = await open('newdogs'), who = 'dog test page', ready = async () => { for (let k = 0; k < 60 && !await G.ev(() => { window.__step(0.1); return g.scene.s.ready; }); k++) await G.page.waitForTimeout(250); };
+  await ready(); const cam = () => G.ev(() => { window.__step(1); const q = g.scene.s.rig.goal; return { yaw: +q.yaw.toFixed(2), dist: +q.dist.toFixed(2) }; });
+  const drag = async () => { const a = await cam(); await G.down(1, [40, 200]); for (let i = 1; i <= 5; i++) await G.move(1, [40 + i * 20, 200]); await G.up(1); const b = await cam(); return { turned: +(b.yaw - a.yaw).toFixed(2), zoomed: +(b.dist - a.dist).toFixed(2) }; };
+  const first = await drag(); report(who, 'one finger turns', first, Math.abs(first.turned) > 0.1 && !first.zoomed);
+  await G.down(1, [40, 200]); await G.move(1, [60, 200]); await G.cancel(); const next = await drag(); report(who, 'and after a cancelled touch', next, next.turned === first.turned && !next.zoomed);
+  const head = () => G.ev(() => { const d = g.scene.s.dogs[1], q = g.gfx.toLogical(d.anchor('head')); return [q.x, q.y]; });
+  await G.down(1, await head()); await G.step(0.3); await G.cancel(); await G.step(0.3); const held = await G.ev(() => !!g.scene.s.finger); report(who, 'a cancelled stroke lets go', { held }, !held);
+  const seen = () => G.ev(() => g.scene.s.dogs.map(d => d.root.visible)); await G.press('nd_face'); const face = await seen(); await G.press('nd_coat'); const coat = await seen(); await G.press('nd_face'); const whole = await seen();
+  report(who, 'Coat in the close-up', { face, coat, whole }, face.join() === 'false,true' && coat.join() === 'false,true' && whole.join() === 'true,true');
+  report(who, 'console errors', G.errors, !G.errors.length); await G.close();
+}
+if (args.part === 'test') await test(); else await Promise.all([test(), ...['nothing else', 'grew-up card', 'button', 'portrait'].map(home), card(), ...['back key', 'second finger'].map(walk)]);
 await browser.close(); server.close();
 console.log(bad ? `\n${bad} problem(s)` : '\nall good'); process.exit(bad ? 1 : 0);

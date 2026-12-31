@@ -9,30 +9,24 @@ import { audio } from '../audio.js';
 import { SHOPS } from '../shop/street.js';
 import { hasItem, stageOf, clamp } from '../state.js';
 import { CONTESTS, CONTEST_TYPES, CLASS_SHORT, ENTRIES_PER_DAY, ENTRY_ENERGY, PRIZE_MONEY, PRIZE_PAW } from '../contest/data.js';
-import {
-  ensureContestState, entriesLeft, entriesUsed, useEntry, classProgress, PROMOTE_PODIUMS, entryClass, dogClass, isPuppy, makeField, settleContest, ordinal, rivalLine,
-  Particles, drawTrophy, drawRosette, drawPerson, venueIcon, drawBunting, DISPLAY_FONT, makeRng, star, drawCrowd,
-  dogSkills, skillOf, gainSkill, practiceFullLeft, PRACTICE_FULL,
-} from '../contest/common.js';
+import { ensureContestState, entriesLeft, entriesUsed, useEntry, classProgress, PROMOTE_PODIUMS, entryClass, dogClass, isPuppy, makeField, settleContest, ordinal, rivalLine, Particles, drawTrophy, drawRosette, drawPerson, venueIcon, drawBunting, DISPLAY_FONT, star, drawCrowd, skillOf, gainSkill, practiceFullLeft } from '../contest/common.js';
 import { createDisc } from '../contest/disc.js';
 import { createObedience, classTricks, knownForClass, KNOWN_MASTERY } from '../contest/obedience.js';
 import { TRICKS } from '../data/tricks.js';
 import { createAgility } from '../contest/agility.js';
 import { gfx } from '../gfx/gfx.js';
+import { applyLearning } from '../training/learn.js';
 import { createHub3D } from '../contest3d/hub3d.js';
 import { createVenueView } from '../contest3d/venue3d.js';
 import { createPodium3D } from '../contest3d/podium3d.js';
 
-// Rehearsals feed the training piece's mastery (respecting its daily cap) when its module is present.
-let applyLearningImpl = null;
-import('../training/learn.js').then(m => { if (typeof m.applyLearning === 'function') applyLearningImpl = m.applyLearning; }).catch(() => { });
+// Rehearsals feed the training piece's mastery (respecting its daily cap).
 function rehearse(state, dog, ids, now) {
   const out = [];
   for (const id of ids) {
     if (!TRICKS[id]) continue;
     try {
-      if (applyLearningImpl) { const r = applyLearningImpl(state, dog, id, 2, now); if (r && r.gain) out.push({ id, gain: r.gain }); }
-      else { dog.tricks ??= {}; const b = dog.tricks[id] || 0; dog.tricks[id] = Math.min(100, b + 1); if (dog.tricks[id] > b) out.push({ id, gain: dog.tricks[id] - b }); }
+      const r = applyLearning(state, dog, id, 2, now); if (r && r.gain) out.push({ id, gain: r.gain });
     } catch (e) { console.warn(e); }
   }
   return out;
@@ -82,7 +76,7 @@ function syncView() {
   try {
     const dog = selDog();
     if (want === 'hub') { V.obj = createHub3D(); V.obj.layout(hubWindows(), S.dogId); }
-    else if (want.startsWith('intro')) { V.obj = createVenueView(S.type, dog, { mode: 'intro' }); V.obj.setRivals(S.field || []); V.obj.layout(introLayout()); }
+    else if (want.startsWith('intro')) { V.obj = createVenueView(S.type, dog, { mode: 'intro' }); V.obj.layout(introLayout()); }
     else if (want.startsWith('results')) { V.obj = createPodium3D(S.summary); V.obj.layout(resultsLayout()); V.obj.setTime(S.t); }
     else if (want.startsWith('practice')) { V.obj = createVenueView(S.type, dog, { mode: 'practice' }); V.obj.layout(practiceLayout()); }
     V.n++;
@@ -226,9 +220,8 @@ function trickChips(ctx, dog, ids, x, y, w, cols = 2) {
 
 function startEvent() {
   const s = st(), dog = selDog(), now = game.now();
-  const c = ensureContestState(s, now);
+  ensureContestState(s, now);
   if (!S.practice) useEntry(s, dog, now);
-  void c;
   if (dog.needs) dog.needs.energy = clamp(dog.needs.energy - (S.practice ? PRACTICE_ENERGY : ENTRY_ENERGY));
   game.save();
   S.event = CREATE[S.type]({ dog, cls: S.cls, practice: S.practice, onFinish: (res) => finish(res) });
@@ -317,7 +310,7 @@ function drawHub(ctx) {
   });
 
   // venues
-  const shelfH = H < 1000 ? 84 : 118;
+  const shelfH = H < 1000 ? 98 : 118;
   const dog = selDog();
   let vy0 = py + ph + 16;
   if (H > 1040 && dog) { recordStrip(ctx, dog, 20, vy0, W - 40, 46); vy0 += 60; }
@@ -367,12 +360,6 @@ function recordStrip(ctx, dog, x, y, w, h) {
   ctx.fillStyle = 'rgba(90,61,49,0.15)'; roundRect(ctx, x + w - 142, y + h / 2 - 8, 120, 16, 8); ctx.fill();
   ctx.fillStyle = e < ENTRY_ENERGY + 3 ? PAL.coral : PAL.sage; roundRect(ctx, x + w - 142, y + h / 2 - 8, Math.max(16, 120 * e / 100), 16, 8); ctx.fill();
   ctx.lineWidth = 2; ctx.strokeStyle = PAL.cocoa; roundRect(ctx, x + w - 142, y + h / 2 - 8, 120, 16, 8); ctx.stroke();
-}
-
-function chip(ctx, x, y, w, ic, val) {
-  panel(ctx, x, y - 18, w, 36, { fill: '#fff', r: 18, shadow: false });
-  icon(ctx, ic, x + 20, y, 24);
-  text(ctx, val, x + w / 2 + 12, y + 1, { size: 20 });
 }
 
 function venueCard(ctx, type, x, y, w, h, dog, left) {
@@ -521,15 +508,15 @@ function shelf(ctx, x, y, w, h) {
   ctx.fillStyle = '#9b6234'; roundRect(ctx, x + 10, sy, w - 20, 12, 5); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
   ctx.fillStyle = '#7a4a2b'; ctx.fillRect(x + 30, sy + 12, 10, 8); ctx.fillRect(x + w - 40, sy + 12, 10, 8);
   if (!tr.length) {
-    ctx.save(); ctx.globalAlpha = 0.18; drawTrophy(ctx, x + w * (h < 90 ? 0.38 : 0.5), sy, h < 90 ? 0.6 : 0.75, 1, 0); ctx.restore();
+    ctx.save(); ctx.globalAlpha = 0.18; drawTrophy(ctx, x + w * (h < 110 ? 0.38 : 0.5), sy, h < 110 ? 0.6 : 0.75, 1, 0); ctx.restore();
     return;
   }
   const show = tr.slice(-9);
-  const step = Math.min(56, (w - 40) / show.length);
+  const step = Math.min(56, (w - 40) / show.length), k = Math.min(1, (h - 62) / 56); // (a low shelf: smaller prizes, so they stand below its words)
   show.forEach((r, i) => {
     const tx = x + 30 + step * i + step / 2 - 6;
-    if (r.kind === 'cup' || r.place === 1) drawTrophy(ctx, tx, sy, 0.62 + r.cls * 0.04, 1, game.time + i);
-    else drawRosette(ctx, tx, sy - 36, 0.68, r.place, game.time + i);
+    if (r.kind === 'cup' || r.place === 1) drawTrophy(ctx, tx, sy, (0.62 + r.cls * 0.04) * k, 1, game.time + i);
+    else drawRosette(ctx, tx, sy - 36 * k, 0.68 * k, r.place, game.time + i);
   });
 }
 
@@ -557,9 +544,8 @@ function showTrophyCase() {
 // (3D: the info panel below shrinks to its content, the stage takes the spare room; S.introSpare is measured by drawIntro)
 function introAy() { return view('intro') ? introLayout().gy + 6 : 400; }
 function introLayout() {
-  const ay = 400 + (has3D() ? clamp((H - 960) * 0.3, 0, 70) + clamp(S.introSpare || 0, 0, 160) : 0), room = ay - 12 - 276;
+  const ay = 400 + (has3D() ? clamp((H - 960) * 0.3, 0, 70) + clamp(S.introSpare || 0, 0, 160) : 0);
   // your dog is the star: big on the right (its head may rise beside the narrow speech bubble, under the subtitle)
-  void room;
   return { gy: ay - 6, ax: 108, dx: 412, headTop: 268, dogPx: clamp(ay - 6 - 245, 150, H * 0.31), top: 150 };
 }
 function drawIntro(ctx) {
@@ -646,7 +632,7 @@ function drawIntro(ctx) {
     }
   }
   // prizes line
-  text(ctx, `1st prize: ${PRIZE_MONEY[S.cls]} coins + ${PRIZE_PAW[S.cls]} paw points`, W / 2, H - 100, { size: 16, color: PAL.cocoa });
+  text(ctx, `1st prize: ${PRIZE_MONEY[S.cls]} coins + ${PRIZE_PAW[S.cls]} paw points`, W / 2, H - 100, { size: 16, color: PAL.cocoa, stroke: { color: PAL.cream, width: 5 } }); // (straight on the 3D floor: carpet or grass)
   ui.button(ctx, { id: 'contest_back', x: 24, y: H - 82, w: 150, h: 62, label: 'Back', style: 'secondary', onTap: () => { S.mode = 'hub'; } });
   ui.button(ctx, { id: 'contest_start', x: 190, y: H - 82, w: W - 214, h: 62, label: S.practice ? "Let's go!" : "Let's go! (1 entry)", onTap: startEvent });
 }
@@ -719,15 +705,7 @@ function drawResults(ctx) {
   text(ctx, `${C.name} · ${C.classes[sm.cls]}`, W / 2, 100, { size: 18, color: PAL.cocoa, stroke: pod ? { color: 'rgba(255,248,236,0.92)', width: 5 } : undefined });
 
   // layout from the bottom up: buttons, prizes, leaderboard, banner, podium
-  const compact = H < 1000;
-  const rows = sm.entrants.length, rowH = compact ? 27 : 32;
-  const prog = sm.progressGained && !sm.promoted;
-  const by = H - 84, ph = prog ? 112 : 88, prizeY = by - ph - 16;
-  const boardY = prizeY - 14 - (rows * rowH + 18);
-  const rv = sm.rival, quoteH = rv ? 52 : 0;
-  const quoteY = boardY - 8 - quoteH;
-  const bannerY = boardY - 74 - (rv ? quoteH + 4 : 0);
-  const baseY = bannerY - 10;
+  const rv = sm.rival, { rows, rowH, prog, by, ph, prizeY, boardY, quoteH, quoteY, bannerY, baseY } = resultsGeom(sm);
   const crowdY = baseY + 8;
   const ps = Math.max(0.8, Math.min(1.5, (baseY - 200) / 300));
   const sc = 0.42 * ps + 0.08;
@@ -900,9 +878,9 @@ function drawPractice(ctx) {
     ctx.fillStyle = 'rgba(90,61,49,0.13)'; roundRect(ctx, bx, by, bw, 22, 11); ctx.fill();
     ctx.fillStyle = C.color; roundRect(ctx, bx, by, Math.max(22, bw * S.skillShown / 100), 22, 11); ctx.fill();
     ctx.lineWidth = 2.5; ctx.strokeStyle = C.dark; roundRect(ctx, bx, by, bw, 22, 11); ctx.stroke();
-    text(ctx, `+${gn.gain.toFixed(1)} skill`, W / 2, by + 52, { size: 24, color: PAL.good });
+    text(ctx, gn.gain > 0 ? `+${gn.gain.toFixed(1)} skill` : 'As good as it gets!', W / 2, by + 52, { size: 24, color: PAL.good });
     const fl = practiceFullLeft(dog, sm.type, now);
-    text(ctx, gn.tapered ? `${dog.name} is getting tired of drills: gains are small until tomorrow.` : fl ? `${fl} more full-value practice${fl === 1 ? '' : 's'} today. Contests teach the most!` : 'That was the last full-value practice today.',
+    if (gn.gain > 0) text(ctx, gn.tapered ? `${dog.name} is getting tired of drills: gains are small until tomorrow.` : fl ? `${fl} more full-value practice${fl === 1 ? '' : 's'} today. Contests teach the most!` : 'That was the last full-value practice today.',
       W / 2, by + 92, { size: 14, color: gn.tapered ? PAL.coral : PAL.cocoa, maxWidth: W - 90 });
     ctx.strokeStyle = 'rgba(90,61,49,0.2)'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(60, by + 118); ctx.lineTo(W - 60, by + 118); ctx.stroke(); ctx.setLineDash([]);
     const perks = sm.type === 'disc' ? ['Faster sprint to the disc', 'Higher, surer leaps', 'Quicker off the mark'] : ['Faster around the course', 'Wider timing window', 'Bigger Championship chances'];
@@ -947,7 +925,7 @@ function podiumOverlays(ctx, pod, sm, T, t) {
       ctx.font = font(15); const pw = Math.min(bw - 12, ctx.measureText(e.result.label).width + 18);
       ctx.fillStyle = 'rgba(255,250,240,0.92)'; ctx.strokeStyle = 'rgba(90,61,49,0.45)'; ctx.lineWidth = 1.5;
       roundRect(ctx, b.x - pw / 2, sy - 11, pw, 22, 11); ctx.fill(); ctx.stroke();
-      text(ctx, e.result.label, b.x, sy + 1, { size: 15, color: PAL.ink, maxWidth: pw - 10 });
+      text(ctx, e.result.label, b.x, sy + 1, { size: 15, color: PAL.ink, maxWidth: pw - 10, oneLine: true });
     }
   }
   const y = pod.youTop();
@@ -972,4 +950,3 @@ function placeRibbon(ctx, sm, T, t, ctop) {
   } else participationRibbon(ctx, x, y + 6 * s, s * 1.05, t);
   ctx.restore();
 }
-void font; void makeRng; void ui;

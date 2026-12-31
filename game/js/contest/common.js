@@ -3,20 +3,14 @@ import { stageOf, clamp } from '../state.js';
 import { MS_PER_DOG_MONTH } from '../config.js';
 import { BREEDS, defaultCoat } from '../data/breeds.js';
 import { ITEMS } from '../data/items.js';
-import { ui, PAL, roundRect, text, font } from '../ui.js';
-import {
-  CONTESTS, CONTEST_TYPES, RIVAL_TIERS, PROMOTE_PODIUMS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION,
-  PLACE_COLORS, PLACE_DARK,
-} from './data.js';
+import { ui, PAL, roundRect, text } from '../ui.js';
+import { CONTEST_TYPES, RIVAL_TIERS, PROMOTE_PODIUMS, ENTRIES_PER_DAY, PRIZE_MONEY, PRIZE_PAW, PLACE_SHARE, PARTICIPATION, PLACE_COLORS, PLACE_DARK } from './data.js';
+import { hashStr, mulberry32 } from '../maths.js';
 
 export const DISPLAY_FONT = (px) => `800 ${px}px "Baloo 2", "Nunito", system-ui, sans-serif`;
 
 // ---------- RNG ----------
-export function makeRng(seed) {
-  let a = typeof seed === 'number' ? seed >>> 0 : hashStr(String(seed));
-  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-export function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+export const makeRng = (seed) => mulberry32(typeof seed === 'number' ? seed : hashStr(String(seed)));
 
 // ---------- State ----------
 export function dayKey(now) { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
@@ -113,9 +107,9 @@ export function gainSkill(dog, type, quality, now, { practice = false } = {}) {
   if (!SKILL_TYPES.includes(type)) return { type, before: 0, after: 0, gain: 0, tapered };
   const q = clamp(quality ?? 0.5, 0, 1);
   const base = practice ? 2.2 + 2.6 * q : 4 + 4 * q;
-  const gain = Math.round(base * mul * (1 - before / 135) * 10) / 10;
-  dogSkills(dog)[type] = clamp(Math.round((before + gain) * 10) / 10, 0, 100);
-  return { type, before, after: dogSkills(dog)[type], gain, tapered };
+  const after = clamp(Math.round((before + base * mul * (1 - before / 135)) * 10) / 10, 0, 100);
+  dogSkills(dog)[type] = after;
+  return { type, before, after, gain: Math.round((after - before) * 10) / 10, tapered }; // (what was really gained: nothing at 100)
 }
 // How much a skill multiplies an ability: 0 -> lo, 100 -> hi.
 export function skillMul(dog, type, lo, hi) { return lo + (hi - lo) * skillOf(dog, type) / 100; }
@@ -430,19 +424,6 @@ export function drawPerson(ctx, x, y, { s = 1, look = {}, facing = 1, arm = 0, a
   ctx.restore();
 }
 
-// Sky with soft gradient and drifting clouds.
-export function drawSky(ctx, W, h, t, top = '#9fd3f0', bottom = '#fdf0dc', camX = 0) {
-  const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, top); g.addColorStop(1, bottom);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, h);
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  for (let i = 0; i < 6; i++) {
-    const cx = ((i * 197 + t * (8 + i * 2) - camX * 0.15) % (W + 260) + W + 260) % (W + 260) - 130, cy = 60 + (i * 53) % (h * 0.45);
-    cloud(ctx, cx, cy, 0.7 + (i % 3) * 0.25);
-  }
-}
-export function cloud(ctx, x, y, s) {
-  ctx.beginPath(); ctx.arc(x, y, 22 * s, 0, 7); ctx.arc(x + 26 * s, y - 10 * s, 26 * s, 0, 7); ctx.arc(x + 54 * s, y, 20 * s, 0, 7); ctx.rect(x, y, 54 * s, 20 * s * 0.9); ctx.fill();
-}
 
 // Bunting flags strung across the top.
 export function drawBunting(ctx, x0, x1, y, sag = 26, t = 0, cols = [PAL.coral, PAL.butter, PAL.sky, PAL.sage, PAL.rose]) {
@@ -473,22 +454,6 @@ export function drawCrowd(ctx, x0, x1, y, t, excite = 0, seed = 1) {
   }
 }
 
-// Speech bubble anchored to a point (tail points down-left/right toward it).
-export function speech(ctx, x, y, str, { w = 260, size = 22, tail = 'down', tx = null, color = PAL.white } = {}) {
-  ctx.font = font(size); const tw = Math.min(w, ctx.measureText(str).width + 36);
-  const bh = size + 26, bx = x - tw / 2, by = y - bh;
-  ctx.save();
-  ctx.fillStyle = 'rgba(59,42,34,0.18)'; roundRect(ctx, bx, by + 5, tw, bh, 18); ctx.fill();
-  ctx.fillStyle = color; roundRect(ctx, bx, by, tw, bh, 18); ctx.fill();
-  ctx.lineWidth = 3; ctx.strokeStyle = PAL.cocoa; ctx.stroke();
-  const ax = tx ?? x;
-  ctx.beginPath(); ctx.moveTo(ax - 10, by + bh - 1.5); ctx.lineTo(ax + (tail === 'left' ? -18 : 6), by + bh + 16); ctx.lineTo(ax + 10, by + bh - 1.5);
-  ctx.fillStyle = color; ctx.fill(); ctx.stroke();
-  ctx.fillRect(ax - 8.5, by + bh - 4, 17, 4);
-  text(ctx, str, x, by + bh / 2 + 1, { size, maxWidth: tw - 24 });
-  ctx.restore();
-}
-
 // Venue badge icon (drawn in hub cards and headers).
 export function venueIcon(ctx, type, x, y, s = 1, t = 0) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
@@ -503,4 +468,3 @@ export function venueIcon(ctx, type, x, y, s = 1, t = 0) {
   ctx.restore();
 }
 
-export function classLabel(type, cls) { return CONTESTS[type].classes[cls]; }

@@ -11,11 +11,10 @@
 // Timbres: plucked strings are physically modelled (Karplus-Strong: kalimba, nylon guitar), keys are a
 // two-operator FM electric piano, pads are soft detuned triangles through a slowly breathing lowpass.
 
+import { mulberry32 as rng } from '../maths.js';
+
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
-function rng(seed) { // mulberry32
-  return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-}
 const degToMidi = (root, deg) => root + 12 * Math.floor(deg / 7) + MAJOR[((deg % 7) + 7) % 7];
 
 // ---- instruments: (c, out, t, midi, dur, vel) ----
@@ -201,7 +200,6 @@ const TRACKS = {
   },
 };
 export const ALIASES = { intro: 'title', gallery: 'title', park: 'walk', menu: 'title', cozy: 'home', cosy: 'home', calm: 'foster', tricks: 'training', market: 'shop' };
-export const TRACK_NAMES = Object.keys(TRACKS);
 export function resolveTrack(name) { return TRACKS[name] ? name : (ALIASES[name] && TRACKS[ALIASES[name]] ? ALIASES[name] : (name ? 'home' : null)); }
 
 // Section plan: loop 0 = intro (4 bars), then A, B, A', breakdown, repeating with new seeds.
@@ -338,4 +336,3 @@ export class MusicPlayer {
     }
   }
 }
-export { compose as _compose, INST as _INST, TRACKS as _TRACKS }; // for tests / debug

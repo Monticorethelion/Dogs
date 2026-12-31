@@ -25,6 +25,7 @@ import { activeDog, clamp, useItem, hasItem, simHooks } from '../state.js';
 import { TRICKS } from '../data/tricks.js';
 import { ITEMS } from '../data/items.js';
 import { gfx, THREE } from '../gfx/gfx.js';
+import { quickRays } from '../gfx/rays.js';
 import { createCameraRig } from '../gfx/camera.js';
 import { ACTIONS } from '../dog3d/dog3d.js';
 import { buildRoom } from '../room3d/room.js';
@@ -41,8 +42,8 @@ import { drawToy } from '../room.js';
 import { createThrow, createTug } from '../home/toys.js';
 import { createPour, giveTreat, createBrush, createBath } from '../home/care.js';
 import { drawPetTouch, drawSoftVignette } from '../home/closeup.js';
+import { rand as R, wrapAngle as wrapA } from '../maths.js';
 
-const R = (a, b) => a + Math.random() * (b - a);
 const THROWABLE = new Set(['ball', 'disc', 'squeaky']);
 const HIDE_AFTER_H = 10;
 const FOV = 40;
@@ -54,7 +55,6 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _inv = new THREE.Matr
 const CUSHIONS = ROOM.cushions.map(c => ({ x: c.x, z: c.z, r: c.r }));
 const KINDS_HEAD = new Set(['head', 'muzzle', 'ear']), KINDS_FRONT = new Set(['head', 'muzzle', 'ear', 'neck', 'torso']);
 const _pc = new THREE.Vector3(), _ps = new THREE.Vector3(), _sb = new THREE.Vector3(), _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _st = new THREE.Vector3();
-const wrapA = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const bottomY = () => H - NAV_H - 96;
 
 // Long absences leave a mark: accidents on the floor and a "we missed you" note for the home scene.
@@ -145,7 +145,7 @@ export const home = {
     return {
       get scene() { return self.scene3; }, get camera() { return self.rig.camera; },
       fx: self.fx, sfx: n => audio.play(n), now: () => game.now(), time: () => game.time,
-      actors: () => self.list, active: () => self.activeActor(), toast: (m, ic) => ui.toast(m, { icon: ic }), save: () => game.save(),
+      actors: () => self.list, active: () => self.activeActor(), toast: (m, ic) => ui.toast(m, { icon: ic }), save: () => game.save(), use: id => useItem(game.state, id),
       home: () => game.state.home, world: () => self.makeWorld(),
       camPos: () => self.rig.camera.position, camYaw: () => self.rig.state.yaw,
       focus: (f, s = 0.8) => { self.focusK = { kind: 'stage', actor: self.activeActor() }; self.rig.focus(f, s); },
@@ -223,7 +223,6 @@ export const home = {
     if (kind === 'overview') { this._ovHold = this.overviewFit(); this._ovT = 0; rig.focus(this._ovHold, 0.9); return; }
     if (!a) return;
     a.chest(_v);
-    const yaw = clamp(rig.state.yaw, -0.95, 0.95);
     if (kind === 'dog' && a.dog.hiding && !a.memo.near) { this.setShot('hide', a, { until: x => !x.dog.hiding || !!x.memo.near, body: 'whole', fill: 0.42, fillW: 0.5, pitch: 0.36, hide: hideSpot(a, this.list), secs: 0.9 }); return; }
     if (kind === 'belly' || kind === 'petside') { const f = this.petFrame(a, kind); this.focusK.yaw = f.yaw; this.focusK.pitch = f.pitch; rig.focus({ target: f.target, dist: f.dist, pitch: f.pitch, yaw: f.yaw }, 1.0); }
     else if (kind === 'near') { const f = this.nearFrame(a, { at }); rig.focus({ target: [f.x, f.y, f.z], dist: f.dist, pitch: f.pitch, yaw: f.yaw }, 0.85); }
@@ -484,18 +483,18 @@ export const home = {
     if (this.pet.active) this.pet.end(true);
     const c = this.ctrl;
     if (c) {
-      const done = c.done;
+      const done = c.done, w = c.actor; // (the dog it was with: another one may have been picked since)
       if (prev === 'bath' && c.leave) c.leave();
       c.dispose(); this.ctrl = null;
-      if (a && (prev === 'brush' || prev === 'bath')) {
-        a.release(); a.lean = a.leanT = 0;
-        if (done) a.plan([{ type: 'do', fn: x => { x.hop(130); audio.play('bark'); } },
+      if (prev === 'brush' || prev === 'bath') {
+        w.release(); w.lean = w.leanT = 0;
+        if (done) w.plan([{ type: 'do', fn: x => { x.hop(130); audio.play('bark'); } },
           { type: 'pose', pose: 'sit', dur: 2.2, expression: 'excited', tailWag: 1, lookAt: 'camera', face: 'camera', onStart: x => {
             x.chest(_v); this.fx.burst3('sparkle', _v, 12, { speed: [0.4, 1], size: 22, jitter: 0.1 });
             this.fx.text3(_v.clone().setY(_v.y + x.h * 0.9), prev === 'bath' ? 'Squeaky clean!' : 'Silky soft!', prev === 'bath' ? '#4a7fd8' : '#c8644a', 28);
           } }]);
       }
-      if (prev === 'tug' && a) { a.leanT = 0; if (a.isDoing('tug')) a.release(); }
+      if (prev === 'tug') { w.leanT = 0; if (w.isDoing('tug')) w.release(); }
       for (const o of this.list) if (o.isDoing('fetch') || o.isDoing('groom') || o.isDoing('bath')) o.release();
     }
     this.mode = mode; this.press = null;
@@ -779,7 +778,7 @@ export const home = {
         dir.multiplyScalar(1 / D);
         const rc = this._rc ??= new THREE.Raycaster(); rc.set(T, dir); rc.far = D; rc.near = Math.min(0.4, D * 0.4); // (the bowl or toy right at the subject is part of the shot)
         const R3 = this.room, blockers = this._blk ??= [];
-        blockers.length = 0; for (const o of [R3.group.getObjectByName('furniture'), R3.cloth, R3.bed, R3.shade]) if (o) blockers.push(o);
+        blockers.length = 0; for (const o of [R3.group.getObjectByName('furniture'), R3.cloth, R3.bed, R3.shade]) if (o) { o.traverse(quickRays); blockers.push(o); }
         const hit = rc.intersectObjects(blockers, true)[0];
         if (hit && hit.distance < D - 0.02) {
           // look over the bed / table / plant from a little higher first (keeps the shot's size); only if that fails,
@@ -946,11 +945,11 @@ export const home = {
       if (this.treat && !this.treat.done) return;
       if (this.activeActor() && this.activeActor().dog.hiding && !this.hidingReady(this.activeActor().dog)) { /* a treat is food: allowed */ }
       this.dismissNear(true);
-      useItem(st, itemId); this.treat = giveTreat(this.env(), itemId); game.save(); return;
+      this.treat = giveTreat(this.env(), itemId); return;
     }
     if (this.pour && !this.pour.done) return;
     this.dismissNear(true);
-    useItem(st, itemId); this.pour = createPour(this.env(), 'food', itemId); game.save();
+    this.pour = createPour(this.env(), 'food', itemId);
   },
   doWater() { if (this.pour && !this.pour.done) return; if (this.mode !== 'room') this.setMode('room'); this.dismissNear(true); this.pour = createPour(this.env(), 'water', 'water'); },
 
@@ -1214,7 +1213,6 @@ export const home = {
     }
     this.finger = { x: p.x, y: p.y };
     if (this.menu) { this.menu = null; return; }
-    const a = this.activeActor();
     if (this.mode === 'throw' && this.ctrl && this.ctrl.down(p)) { this.press = { kind: 'toy', id }; return; }
     if (this.mode === 'tug' && this.ctrl && this.ctrl.down(p)) { this.press = { kind: 'tug', id }; return; }
     if ((this.mode === 'brush' || this.mode === 'bath') && this.ctrl) {
@@ -1467,7 +1465,7 @@ export const home = {
   drawMenu(ctx, t) {
     const st = game.state, isFood = this.menu === 'food';
     const ids = isFood ? this.ownedFood() : this.ownedToys();
-    const rowH = 66, w = W - 40, h = ids.length ? ids.length * (rowH + 8) + 64 : 172;
+    const rowH = Math.min(66, (bottomY() - 80) / ids.length - 8), w = W - 40, h = ids.length ? ids.length * (rowH + 8) + 64 : 172; // (a full larder on a short screen: lower rows, so all of them fit)
     const x = 20, y = bottomY() - h - 8;
     ui.toastY = Math.max(HUD_H + 40, y - 40); // messages float above the menu, never over it
     panel(ctx, x, y, w, h, { fill: PAL.cream, r: 22 });
@@ -1488,9 +1486,9 @@ export const home = {
       } });
       if (isFood) { if (it.kind === 'treat') icon(ctx, 'bone', x + 52, ry + rowH / 2, 32, '#e8c08c'); else { ctx.save(); ctx.translate(x + 52, ry + rowH / 2); ctx.scale(0.85, 0.85); actionIcon(ctx, 'feed', 0, 0, 1, t); ctx.restore(); } }
       else drawToy(ctx, id, x + 52, ry + rowH / 2, 1.45, id === 'disc' ? -0.15 : id === 'rope' ? -0.2 : 0);
-      text(ctx, it.name, x + 96, ry + rowH / 2 - 9, { size: 20, align: 'left', color: PAL.ink });
+      text(ctx, it.name, x + 96, ry + rowH / 2 - (rowH < 50 ? 6 : 9), { size: 20, align: 'left', color: PAL.ink });
       const sub = isFood ? (it.kind === 'treat' ? `Hand-feed  ·  +${it.fill} food  +${it.happy || 0} fun` : `Into the bowl  ·  +${it.fill} food${it.happy ? `  +${it.happy} fun` : ''}`) : (id === 'rope' ? 'Tug of war!' : id === 'squeaky' ? 'Throw it. Squeak squeak!' : 'Throw and fetch');
-      text(ctx, sub, x + 96, ry + rowH / 2 + 14, { size: 14, align: 'left', color: PAL.cocoa, weight: 700 });
+      text(ctx, sub, x + 96, ry + rowH / 2 + 14, { size: 14, align: 'left', color: PAL.cocoa, weight: 700, maxWidth: w - 166, oneLine: true });
       if (isFood) text(ctx, '×' + st.inventory[id], x + w - 44, ry + rowH / 2, { size: 20, color: PAL.cocoa });
     });
   },

@@ -4,8 +4,8 @@
 // Geometry is relative to the dog's on-screen size so it works for every breed and growth stage.
 
 import { W } from '../config.js';
+import { wrapAngle as wrap } from '../maths.js';
 
-const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const HEAD_Y = { stand: 0.72, sit: 0.8, lie: 0.42, beg: 0.95 };
 
 // cx/gy: ground point; bw/bh: standing size on screen; f: facing; pose: current pose.

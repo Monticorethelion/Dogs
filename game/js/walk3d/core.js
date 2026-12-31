@@ -59,7 +59,7 @@ export function sparkles(w, at, n = 12) {
 export function attract(w, p, k = 0.6, stop = 0.25) { if (!w.attr || k >= w.attr.k) w.attr = { p, k, stop }; }
 // keep you (the owner) standing still this frame
 export function holdOwner(w) { w.ownerHold = true; }
-export function setAct(w, a, opts) { w.act = a; w.actOpts = opts; }
+export function setAct(w, a) { w.act = a; }
 export function oneShot(w, a) { w.d3.setAction(a, { loop: false }); w.oneShot = a; w.oneShotT = 0; w.curAct = a; }
 
 export function markSpot(id) { const wk = game.state.walk; if (!wk.used.includes(id)) wk.used.push(id); }
@@ -72,19 +72,19 @@ export function countFriend(w, e, n = e.npc) {
   if (e.spotId) markSpot(e.spotId);
 }
 // An item in the world (a find, a sniffed-up trinket, a tossed treat): it flies from `from` to `to`, lands, glows
-// and waits to be tapped. obj.got / obj.lost are set by collectItem / loseItem.
+// and waits to be tapped. obj.got is set by collectItem.
 export function popItem(w, e, id, from, to, { n = 1, gift = false, life = 4.5, arc = 1.4 } = {}) {
   const m = w.props.item(id, clamp(0.13 + (w.d3.height || 0.4) * 0.75, 0.2, 0.42)); // sized to the dog: a treat, not a billboard
   m.position.copy(from);
-  const obj = { id, n, m, from: from.clone(), to: to.clone(), k: 0, landed: false, born: w.t, life, gift, ev: e, arc, got: false, lost: false };
+  const obj = { id, n, m, from: from.clone(), to: to.clone(), k: 0, landed: false, born: w.t, life, gift, ev: e, arc, got: false };
   w.items.push(obj); e && (e.obj = obj);
   audio.play('pop');
   w.props.fx.burst(from, 10, { color: '#8a6040', speed: 1.4, up: 2.4, size: 0.05 });
   return obj;
 }
 export function collectItem(w, obj) {
-  if (obj.got || obj.lost) return;
-  obj.got = true; obj.gotT = 0;
+  if (obj.got) return;
+  obj.got = true;
   if (ITEMS[obj.id]) addItem(game.state, obj.id, obj.n);
   for (let i = 0; i < obj.n; i++) w.res.finds.push(obj.id);
   const wk = game.state.walk; wk.found.push({ id: obj.id, at: game.now() }); if (wk.found.length > 60) wk.found.splice(0, wk.found.length - 60);
@@ -95,12 +95,6 @@ export function collectItem(w, obj) {
   const p = scr(obj.m.position);
   w.trophies.push({ id: obj.id, n: obj.n, t: 0, x0: p.x, y0: p.y });
   w.props.remove(obj.m);
-}
-export function loseItem(w, obj) {
-  if (obj.got || obj.lost) return;
-  obj.lost = true; obj.lostT = 0; w.res.lost++;
-  w.prompt = null; audio.play('fail');
-  floater(w, `Too slow! The ${itemName(obj.id)} rolled away...`, obj.m.position, PAL.terracotta);
 }
 export const ease = (k) => k * k * (3 - 2 * k);
 // keep a meeting point on the pavement (dogs don't greet in the traffic lane): margin = how far in from the kerb
@@ -124,8 +118,8 @@ export function lanePts(w) {
 }
 export function laneDist(w, x, z, s0 = w.prog - LANE_BACK, s1 = w.prog + LANE_AHEAD, out = null) {
   const L = lanePts(w); let best = 1e9;
-  for (let i = 1; i < L.length; i++) {
-    const a = L[i - 1], b = L[i]; if (b.s < s0 || a.s > s1) continue;
+  for (let i = Math.max(1, w.path.seg(s0)); i < L.length; i++) { // (points are in order of s)
+    const a = L[i - 1], b = L[i]; if (b.s < s0) continue; if (a.s > s1) break;
     const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1; let t = ((x - a.x) * dx + (z - a.z) * dz) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t;
     const d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t); if (d < best) { best = d; if (out) out.s = a.s + (b.s - a.s) * t; }
   }

@@ -7,31 +7,12 @@
 //   F.scene F.discMesh F.discR F.discH  F.update(dt, T, S, stage, gy)  F.crowdHop(excite, T)
 //   F.focus(vec3, r)  F.setDiscShadow(vec3 | null, scale)  F.dispose()
 import { THREE } from '../gfx/gfx.js';
-import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree } from '../room3d/kit.js';
+import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, lawnTex, radialTex } from '../room3d/kit.js';
 import { drawCrowd } from '../contest/common.js';
+import { TAU, clamp, lehmer as seeded } from '../maths.js';
 
-const TAU = Math.PI * 2;
 const FENCE_Z = -6.2;
-function seeded(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-function lawnTex() {
-  return canvasTex(256, 256, (c, w, h) => {
-    const R = seeded(7);
-    c.fillStyle = '#93c977'; c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(255,255,235,0.11)'; c.fillRect(0, 0, w / 2, h); // mowing stripe (one light + one dark per tile)
-    for (let i = 0; i < 2400; i++) {
-      const x = R() * w, y = R() * h, l = 2 + R() * 4;
-      c.strokeStyle = R() < 0.5 ? 'rgba(80,140,60,0.32)' : 'rgba(205,238,165,0.32)';
-      c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (R() - 0.5) * 2, y - l); c.stroke();
-    }
-    for (let i = 0; i < 6; i++) {
-      const x = R() * w, y = R() * h;
-      c.fillStyle = '#fffaf0'; for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(x + Math.cos(k / 6 * TAU) * 2.4, y + Math.sin(k / 6 * TAU) * 2.4, 1.6, 0, TAU); c.fill(); }
-      c.fillStyle = '#ffd34d'; c.beginPath(); c.arc(x, y, 1.4, 0, TAU); c.fill();
-    }
-  }, { repeat: true });
-}
 function skyTex() {
   return canvasTex(2048, 512, (c, w, h) => {
     const R = seeded(5);
@@ -85,13 +66,7 @@ function zoneTex() {
     c.fillStyle = 'rgba(240,180,70,0.9)'; c.fillRect(0, 0, 6, h); c.fillRect(w - 6, 0, 6, h);
   });
 }
-function blobTex() {
-  return canvasTex(64, 64, (c, w, h) => {
-    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(30,45,20,0.75)'); g.addColorStop(0.5, 'rgba(30,45,20,0.45)'); g.addColorStop(1, 'rgba(40,60,30,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-  });
-}
+const blobTex = () => radialTex(64, [[0, 'rgba(30,45,20,0.75)'], [0.5, 'rgba(30,45,20,0.45)'], [1, 'rgba(40,60,30,0)']]);
 const BOARDS = [10, 20, 30, 40, 50, 60, 70];
 function boardsTex() {
   return canvasTex(1024, 128, (c) => {
@@ -117,7 +92,7 @@ export function buildDiscField({ S, M }) {
   const K = S / 0.6, LANE_HW = Math.max(1.25, 3.0 * K), BK = Math.max(0.6, K);
 
   // ---- lawn
-  const lawnT = lawnTex(); lawnT.repeat.set(260 / 6, 180 / 6);
+  const lawnT = lawnTex({ seed: 7, base: '#93c977', stripe: ['rgba(255,255,235,0.11)', 'along'], blades: 2400, blade: ['rgba(80,140,60,0.32)', 'rgba(205,238,165,0.32)'], daisies: [6, 2.4, 1.6, 1.4] }); lawnT.repeat.set(260 / 6, 180 / 6);
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(260, 180).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: lawnT, roughness: 1 }));
   lawn.position.set(40, 0, -10); lawn.receiveShadow = true; scene.add(lawn);
   // (the stripes tile every 6 m: one light + one dark stripe = 10 game metres, lined up with the distance lines)
@@ -264,11 +239,7 @@ export function buildDiscField({ S, M }) {
   dk.add(blob(0.22, 0.035, 0.14, 8, 4), '#ffd23a', { p: [0.3, 0.17, 0.05] });
   const discMesh = dk.mesh(vcMat({ roughness: 0.4, emissive: '#7a1806', emissiveIntensity: 0.55, side: THREE.DoubleSide }), { cast: true, receive: false });
   // a soft warm-white glow behind the flying disc (a sprite, pushed a little behind it by the stage)
-  const glowT = canvasTex(64, 64, (c, w, h) => {
-    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(255,255,245,0.95)'); g.addColorStop(0.45, 'rgba(255,248,225,0.7)'); g.addColorStop(1, 'rgba(255,240,200,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-  });
+  const glowT = radialTex(64, [[0, 'rgba(255,255,245,0.95)'], [0.45, 'rgba(255,248,225,0.7)'], [1, 'rgba(255,240,200,0)']]);
   const discGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
   discGlow.visible = false; scene.add(discGlow);
   const discShadowT = blobTex();

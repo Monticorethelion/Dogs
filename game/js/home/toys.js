@@ -11,8 +11,8 @@ import { toyMesh, ropeMaterial } from '../room3d/props.js';
 import { disposeTree } from '../room3d/kit.js';
 import { drawGrip } from './closeup.js';
 import { HUD_H } from './hud.js';
+import { rand as R } from '../maths.js';
 
-const R = (a, b) => a + Math.random() * (b - a);
 const _v = new THREE.Vector3(), _f = new THREE.Vector3();
 const TOY_PHYS = {
   ball: { g: 9.8, bounce: 0.62, fric: 1.6, squeak: false },

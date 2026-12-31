@@ -5,7 +5,7 @@ from puppy to senior, teach tricks, go on walks and enter contests, and you choo
 forever home or stays with you. Nintendo's *Nintendogs* is the gameplay benchmark only. We don't copy its name,
 art, music or look.
 
-## Where it stands (Dec 22, 2026)
+## Where it stands (Dec 30, 2026)
 
 - **3D on main:** every screen: the dog, home, walks, tricks, contests, fostering, the shop, and the title and
   intro. Only the "Grew up!" popup is still 2D.
@@ -24,6 +24,11 @@ art, music or look.
 - **Remorce's third round (Dec 23):** PR 37 fixes the game's time after a phone clock that ran ahead is put right, repeated
   "Families want to meet" letters, one family taking two dogs, the order of the mail, wrong photo labels in growth letters, and
   "Sold out!" over a deal nobody bought. One addition of ours: a clock that is wrong only for a moment no longer ages a young dog.
+- **Remorce's fourth round (Dec 30, waiting for Monti's OK to merge):** PR 42 makes walks lighter for the phone and takes out about 3,100
+  lines nothing used any more. PR 40 fixes dogs starving after the phone's clock was put back twice, the stutter near other dogs, a treat or
+  meal lost when it was called off, letters that never came on busy days, a second finger spoiling a Manners sign, and pages that
+  didn't fit small screens. Both together, meeting another dog on a walk went from about 43 ms of work per step to about 2 (desktop browser,
+  drawing not counted). PR 42 on its own gave exactly the same picture as before in 113 compared screenshots. Not on a phone yet.
 - **New dog models, in the whole game (Dec 23):** Monti said "Let's get them in". Every scene now uses the ten sculpted
   breeds, with collars, bandanas, bows, knits, hats and foster gear refitted to them. Settings, "Compare new and old dogs",
   shows them side by side. A critic who was not told which was which scored the old game 4, 3 and 4 (dogs, worn items,

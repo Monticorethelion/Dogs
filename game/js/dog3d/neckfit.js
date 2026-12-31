@@ -2,9 +2,9 @@
 // the jaw down over the chest; each slice is a ring of radii around the neck's axis. Straps, bow ties, scarves and roll
 // collars are laid on that measured surface, and are skinned like the coat under them, so they move with it.
 import { THREE } from '../gfx/gfx.js';
+import { TAU, clamp } from '../maths.js';
 
-const NA = 48, HEAD = new Set(['head', 'cheek', 'muzzle', 'chin', 'nose', 'gum', 'topknot', 'brow', 'lip', 'socket']), TAU = Math.PI * 2;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const NA = 48, HEAD = new Set(['head', 'cheek', 'muzzle', 'chin', 'nose', 'gum', 'topknot', 'brow', 'lip', 'socket']);
 
 // -> { r(angle, down), at(angle, down, lift) -> [x, y, z], normal(angle), d0 (where a collar sits), R (mean radius there), height(p), angle(p), skin(points) }
 // angle 0 is the front of the neck, positive to the dog's left; `down` is metres from the slice stack's origin toward the chest.

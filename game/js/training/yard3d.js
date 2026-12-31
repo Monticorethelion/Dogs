@@ -5,32 +5,10 @@
 //   y.mat (training mat, place it under the dog), y.treat (3D treat that follows the lure), y.focus(vec3, r) (sun
 //   shadow box around the dog), y.dispose()
 import { THREE } from '../gfx/gfx.js';
-import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree } from '../room3d/kit.js';
+import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, triGeo, lawnTex, radialTex } from '../room3d/kit.js';
 import { boneMesh } from '../room3d/props.js';
+import { TAU, lehmer as seeded } from '../maths.js';
 
-const TAU = Math.PI * 2;
-function seeded(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
-
-// Lawn: soft green with mowing stripes, blade flecks, clover and a few daisies (tiles).
-function lawnTex() {
-  const t = canvasTex(256, 256, (c, w, h) => {
-    const R = seeded(11);
-    c.fillStyle = '#8fc471'; c.fillRect(0, 0, w, h); // (a touch deeper than before: a pale coat stands out against it)
-    c.fillStyle = 'rgba(255,255,240,0.09)'; c.fillRect(0, 0, w / 2, h); // mowing stripe (repeats)
-    for (let i = 0; i < 2600; i++) {
-      const x = R() * w, y = R() * h, l = 2 + R() * 4;
-      c.strokeStyle = R() < 0.5 ? 'rgba(80,140,60,0.35)' : 'rgba(200,235,160,0.35)';
-      c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (R() - 0.5) * 2, y - l); c.stroke();
-    }
-    for (let i = 0; i < 18; i++) { c.fillStyle = 'rgba(120,175,90,0.35)'; const x = R() * w, y = R() * h; for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(x + Math.cos(k * 2.1) * 3, y + Math.sin(k * 2.1) * 3, 3, 0, TAU); c.fill(); } }
-    for (let i = 0; i < 7; i++) {
-      const x = R() * w, y = R() * h;
-      c.fillStyle = '#fffaf0'; for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(x + Math.cos(k / 6 * TAU) * 2.6, y + Math.sin(k / 6 * TAU) * 2.6, 1.8, 0, TAU); c.fill(); }
-      c.fillStyle = '#ffd34d'; c.beginPath(); c.arc(x, y, 1.6, 0, TAU); c.fill();
-    }
-  }, { repeat: true });
-  return t;
-}
 // Painted backdrop: sky, clouds, far hills, rows of round trees and a roof peeking over (wrapped on a curved wall).
 function backdropTex() {
   return canvasTex(1024, 256, (c, w, h) => {
@@ -76,11 +54,6 @@ function picketGeo(w, h, d) {
   g.translate(0, 0, -d / 2); g.deleteAttribute('uv');
   return g;
 }
-function triGeo(a, b, c) { // a double-sided bunting flag
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...b], 3));
-  g.computeVertexNormals(); return g;
-}
 
 export function buildYard3D() {
   const scene = new THREE.Scene();
@@ -100,7 +73,7 @@ export function buildYard3D() {
   const flagC = ['#f4a3a8', '#ffd97a', '#a9d6f0', '#b8e0b0', '#d7b8f0', '#ffbf8a'];
   let fi = 0;
   for (let x0 = -4.8; x0 < 4.8; x0 += 1.6) {
-    const x1 = x0 + 1.6, y0 = FH + 0.12;
+    const y0 = FH + 0.12;
     const sag = (u) => y0 - Math.sin(u * Math.PI) * 0.14;
     for (let i = 0; i < 10; i++) { const u0 = i / 10, u1 = (i + 1) / 10; k.add(cyl(0.004, 0.004, 0.17, 3).rotateZ(Math.PI / 2 + Math.atan2(sag(u1) - sag(u0), 0.16)), '#8a6a55', { p: [x0 + (u0 + u1) / 2 * 1.6, (sag(u0) + sag(u1)) / 2, FZ + 0.02] }); }
     for (let i = 1; i < 8; i++) {
@@ -152,7 +125,9 @@ export function buildYard3D() {
   const props = new THREE.Group(); props.add(cone, jar, ball); scene.add(props);
 
   // ---- lawn + backdrop
-  const lawnT = lawnTex(); lawnT.repeat.set(26, 26);
+  // (a touch deeper than the other lawns: a pale coat stands out against it)
+  const lawnT = lawnTex({ seed: 11, base: '#8fc471', stripe: ['rgba(255,255,240,0.09)', 'along'], blades: 2600, blade: ['rgba(80,140,60,0.35)', 'rgba(200,235,160,0.35)'],
+    clover: { n: 18, r: 3, color: 'rgba(120,175,90,0.35)' }, daisies: [7, 2.6, 1.8, 1.6] }); lawnT.repeat.set(26, 26);
   const lawn = new THREE.Mesh(new THREE.CircleGeometry(16, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: lawnT, roughness: 1, color: '#ffffff' }));
   lawn.receiveShadow = true; world.add(lawn);
   const back = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 7, 32, 1, true, Math.PI * 0.5, Math.PI), new THREE.MeshBasicMaterial({ map: backdropTex(), side: THREE.BackSide, fog: false }));
@@ -162,11 +137,7 @@ export function buildYard3D() {
   const mat = new THREE.Mesh(new THREE.CircleGeometry(0.5, 36).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: matTex(), roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   mat.receiveShadow = true; mat.position.y = 0.003; scene.add(mat);
   // contact shadow: a soft dark pool right under the dog (grounds it, and outlines a pale coat against the mat / lawn)
-  const blobT = canvasTex(128, 128, (c, w, h) => {
-    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(40,52,30,0.62)'); g.addColorStop(0.5, 'rgba(40,52,30,0.38)'); g.addColorStop(1, 'rgba(40,52,30,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-  });
+  const blobT = radialTex(128, [[0, 'rgba(40,52,30,0.62)'], [0.5, 'rgba(40,52,30,0.38)'], [1, 'rgba(40,52,30,0)']]);
   const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobT, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
   contact.position.y = 0.004; contact.renderOrder = 1; scene.add(contact);
   const treat = boneMesh('#e3b07a'); treat.visible = false; treat.castShadow = false; scene.add(treat);

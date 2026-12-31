@@ -1,5 +1,6 @@
 // Shop economy: ownership, unlocks, prices, daily deal, buy and sell. Pure logic on game.state.
 import { ITEMS, shopOf, sellValue, wearSlot, isWearing } from '../data/items.js';
+import { hashStr as hash } from '../maths.js';
 
 export function ensureShopState(state) {
   state.inventory ??= {};
@@ -36,7 +37,6 @@ export function dayKey(now) {
   const d = new Date(now);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 
 // Items on sale in a shop (sorted by unlock, then price). Starter decor is listed (shown as owned).
 export function shopItems(shopId) {
@@ -184,7 +184,7 @@ export function sell(state, id) {
 // 40-120 paw per home) and training/learn.js (paw points when a trick becomes known / reliable).
 export const EARN_TIPS = {
   coins: [
-    { scene: 'contest', label: 'Contests', icon: 'trophy', short: 'Win: about +120', line: 'Win a Beginner contest: about +120 coins' },
+    { scene: 'contest', label: 'Contests', icon: 'trophy', short: 'Win: +120', line: 'Win a Beginner contest: about +120 coins' },
     { scene: 'walk', label: 'Walk', icon: 'paw', short: 'Finds to sell', line: 'Walks find treasures: sell them to Mags' },
     { scene: 'foster', label: 'Foster', icon: 'heart', short: '+60 to 300', line: 'Foster a pup into a loving home: +60 to 300 coins' },
   ],

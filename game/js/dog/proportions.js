@@ -4,7 +4,8 @@
 import { BREEDS, defaultCoat } from '../data/breeds.js';
 import { ageMonths } from '../state.js';
 import { STAGES } from '../config.js';
-import { clamp, lerp, mix, lum } from './util.js';
+import { mix, lum } from './util.js';
+import { clamp, lerp } from '../maths.js';
 
 const SENIOR_FROM = (STAGES.find(s => s.id === 'senior') || { fromMonths: 96 }).fromMonths;
 
@@ -119,4 +120,3 @@ export function proportions(dog, now) {
   return P;
 }
 
-export const dogScale = (P) => P.k;

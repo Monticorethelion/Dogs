@@ -19,6 +19,7 @@ import { W, H } from '../config.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { makePerson } from '../walk3d/people3d.js';
 import { buildDiscField } from './discfield.js';
+import { clamp, smooth as sm, wrapAngleTrig as wrapA } from '../maths.js';
 
 const S_FIELD = 0.6;           // world metres per game metre for a big dog (keeps sprint speeds believable)
 // Smaller dogs get a smaller field (world metres per game metre ~ the dog's length): the 2D catch reach then maps to a
@@ -28,10 +29,7 @@ const fieldScale = (len) => clamp(0.8 * len, 0.26, S_FIELD);
 const FOV = 50, TANV = Math.tan(FOV * Math.PI / 360);
 const CAM_YAW = 1.2;           // camera bearing: 0 = square side-on, PI/2 = straight down the field from behind
 const HAND_Z = -0.85;          // handler stands off the lane on the far side: a step further from the camera than the dog
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion();
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 
 export function createDiscStage({ dog, geom }) {
   const G = { ...geom };

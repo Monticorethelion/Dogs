@@ -2,7 +2,7 @@
 // and bathing. Everything happens on the real 3D dog, up close: the camera flies in, the brush and sponge
 // follow your finger over the fur (picked on the dog's body), progress is coverage of the coat.
 // env (from scenes/home.js): { scene, camera, fx, sfx, toast, save, now(), time(), home(), world(), active(),
-//   focus({ target, dist, pitch, yaw }, s), camYaw(), rayPoint(p, dist), planePoint(p, y), bottom() }
+//   use(id) (one item out of the larder), focus({ target, dist, pitch, yaw }, s), camYaw(), rayPoint(p, dist), planePoint(p, y), bottom() }
 // Each factory returns a controller with update(dt), optional pdown/pmove/pup, draw2d(ctx) and dispose().
 import { THREE, gfx } from '../gfx/gfx.js';
 import { W } from '../config.js';
@@ -14,10 +14,8 @@ import { jugMesh, bagMesh, boneMesh, brushMesh, spongeMesh, towelMesh, showerMes
 import { disposeTree } from '../room3d/kit.js';
 import { foodColor, goEat, goDrink } from './brain.js';
 import { drawGrip } from './closeup.js';
+import { easeOut as ease, rand as R, wrapAngle as wrapA } from '../maths.js';
 
-const R = (a, b) => a + Math.random() * (b - a);
-const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
-const wrapA = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0);
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 function shadeHex(hex, amt) {
@@ -66,7 +64,7 @@ export function createPour(env, kind, itemId) {
         this.poured = true;
         const home = env.home();
         if (kind === 'water') home.water = 100;
-        else {
+        else if (env.use(itemId)) { // out of the larder only as it lands in the bowl: leaving the room before that costs nothing
           const it = ITEMS[itemId] || {};
           home.food = home.food || { item: null, amount: 0, happy: 0 };
           home.food.item = itemId; home.food.amount = Math.min(130, (home.food.amount || 0) + (it.fill || 30)); home.food.happy = (home.food.happy || 0) + (it.happy || 0);
@@ -110,6 +108,7 @@ export function giveTreat(env, itemId) {
     { type: 'pose', pose: 'sit', dur: 0.9, expression: 'excited', tailWag: 1, face: 'camera', lookAt: () => bone.visible ? bone.position : 'camera', tag: 'treat', onStart: x => { env.sfx('yip'); x.squashImpulse(0.2); } },
     { type: 'pose', pose: 'beg', dur: 1.1, expression: 'excited', tailWag: 1, face: 'camera', lookAt: () => bone.visible ? bone.position : 'camera', tag: 'treat', onStart: () => { env.sfx('yip'); fly.t = 0; } },
     { type: 'pose', pose: 'eat', dur: 2.2, expression: 'blissful', tailWag: 1, tag: 'treat', face: 'camera', onTick: x => { x.d3.chew && x.d3.chew(0.8); }, onEnd: x => { x.d3.chew && x.d3.chew(0); }, onStart: x => {
+      if (!env.use(itemId)) return; // used up only now that the dog has it: a treat that is called off stays in the larder
       env.sfx('eat'); const n = x.dog.needs;
       n.hunger = clamp(n.hunger + (it.fill || 5)); n.fun = clamp(n.fun + (it.happy || 3));
       x.dog.bond = clamp(x.dog.bond + 1 * (1 - x.dog.bond / 130));
@@ -152,7 +151,7 @@ export function giveTreat(env, itemId) {
 function sampleCoat(env, a, keep, step = null) {
   const pts = [];
   a.holder.updateMatrixWorld(true);
-  const c = a.chest(v3(0, 0, 0)), cs = gfx.toLogical(c);
+  const c = a.chest(v3(0, 0, 0));
   const ext = [a.head(v3(0, 0, 0)), a.anchor('tail', v3(0, 0, 0)), v3(a.x, a.base, a.z), c.clone().setY(c.y + a.h * 0.6)].map(p => gfx.toLogical(p));
   let x0 = Math.min(...ext.map(q => q.x)), x1 = Math.max(...ext.map(q => q.x)), y0 = Math.min(...ext.map(q => q.y)), y1 = Math.max(...ext.map(q => q.y));
   const pad = Math.max(40, (x1 - x0) * 0.25); x0 -= pad; x1 += pad; y0 -= pad; y1 += pad * 0.5;
@@ -171,7 +170,6 @@ function sampleCoat(env, a, keep, step = null) {
     const n = h.normal ? h.normal.clone().applyMatrix3(nm).normalize() : v3(0, 1, 0);
     pts.push({ local, n, region: h.region, v: 0, s: 1 });
   }
-  void cs;
   return pts;
 }
 function sweepLocal(cells, p0, p1, rad, fn) {
@@ -209,7 +207,7 @@ function stageSpot(a, r = 0.45) {
 export function createBrush(env) {
   const a = env.active();
   const coat = coatOf(a.dog);
-  const dark = shadeHex(coat.base, -0.35), fluffC = shadeHex(coat.base, 0.62);
+  const fluffC = shadeHex(coat.base, 0.62);
   const spot = stageSpot(a);
   const scene = env.scene;
   const size = clamp(a.h / 0.4, 0.45, 1.5);
@@ -221,7 +219,7 @@ export function createBrush(env) {
   const tufts = coatInstances(a, tuftGeometry(), tuftMat, 220);
   const ang0 = Math.atan2(env.camera.position.x - spot.x, env.camera.position.z - spot.z);
   const b = {
-    kind: 'brush', spot, progress: 0, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean, t: 0,
+    kind: 'brush', actor: a, spot, progress: 0, down: false, snd: 0, done: false, finishT: 0, startClean: a.dog.needs.clean, t: 0,
     cells: null, bliss: 0, kick: 0, kickT: 0, shook: false, last: null, hit: null, upT: 0,
     stages: [
       { pose: 'sit', face: 0, label: 'Chest and ears', keep: h => h.region !== 'chin' },
@@ -400,7 +398,7 @@ export function createBath(env) {
   const splash = new THREE.Mesh(new THREE.RingGeometry(0.7, 1, 28), splashMat); splash.rotation.x = -Math.PI / 2; splash.renderOrder = 5; splash.visible = false; scene.add(splash);
   const from = { x: a.x, z: a.z };
   const bath = {
-    kind: 'bath', spot: { x: T.x, z: T.z }, phase: 'enter', t: 0, progress: 0, rinseP: 0, blobs: [], cells: null, done: false, startClean: a.dog.needs.clean,
+    kind: 'bath', actor: a, spot: { x: T.x, z: T.z }, phase: 'enter', t: 0, progress: 0, rinseP: 0, blobs: [], cells: null, done: false, startClean: a.dog.needs.clean,
     last: null, down: false, snd: 0, nozzle: null, idleT: 0, total: 0, shakeT: 0, splats: [], hit: null, towelT: 0,
     start() {
       a.plan([]); a.noFloorClamp = true;

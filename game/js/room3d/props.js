@@ -4,8 +4,8 @@ import { THREE } from '../gfx/gfx.js';
 import { ITEMS } from '../data/items.js';
 import { kit, vcMat, roundedBox, blob, lathe, cyl } from './kit.js';
 import { ballTex, glowTex, ringTex, stripeTex } from './textures.js';
+import { TAU } from '../maths.js';
 
-const TAU = Math.PI * 2;
 const mk = (k, o) => { const m = k.mesh(vcMat(o)); return m; };
 
 // Toys: ball, disc, squeaky duck, rope, chew ring, plush fox, puzzle, glow disc, driftwood, pinecone plush, galaxy ball.

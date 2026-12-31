@@ -5,33 +5,10 @@
 //   const r = buildAgilityRing(scene, { E, x0, x1, courseW, h })
 //   r.follow(camPos, focusVec3, radius)   r.update(dt, excite 0..1+, time)   r.dispose()
 import { THREE } from '../gfx/gfx.js';
-import { vcMat, roundedBox, blob, cyl, canvasTex, disposeTree } from '../room3d/kit.js';
+import { vcMat, roundedBox, blob, cyl, canvasTex, disposeTree, triGeo, lawnTex } from '../room3d/kit.js';
 import { chunkKit } from './agility-kit.js';
+import { TAU, lehmer as seeded } from '../maths.js';
 
-const TAU = Math.PI * 2;
-function seeded(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
-
-function lawnTex() {
-  return canvasTex(256, 256, (c, w, h) => {
-    const R = seeded(17);
-    c.fillStyle = '#8cc46e'; c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(255,255,235,0.08)'; c.fillRect(0, 0, w, h / 2); // mowing stripe
-    for (let i = 0; i < 2400; i++) {
-      const x = R() * w, y = R() * h, l = 2 + R() * 4;
-      c.strokeStyle = R() < 0.5 ? 'rgba(78,136,58,0.33)' : 'rgba(205,238,165,0.33)';
-      c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (R() - 0.5) * 2, y - l); c.stroke();
-    }
-    for (let i = 0; i < 22; i++) { // clover patches
-      c.fillStyle = 'rgba(112,170,86,0.4)'; const x = R() * w, y = R() * h;
-      for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(x + Math.cos(k * 2.1) * 3.2, y + Math.sin(k * 2.1) * 3.2, 3.2, 0, TAU); c.fill(); }
-    }
-    for (let i = 0; i < 6; i++) {
-      const x = R() * w, y = R() * h;
-      c.fillStyle = '#fffaf0'; for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(x + Math.cos(k / 6 * TAU) * 2.6, y + Math.sin(k / 6 * TAU) * 2.6, 1.8, 0, TAU); c.fill(); }
-      c.fillStyle = '#ffd34d'; c.beginPath(); c.arc(x, y, 1.6, 0, TAU); c.fill();
-    }
-  }, { repeat: true });
-}
 // the course strip: freshly mown, lighter, soft edges (alpha), with faint chalk side lines
 function stripTex() {
   return canvasTex(64, 128, (c, w, h) => {
@@ -73,11 +50,6 @@ function picketGeo(w, h, d) {
   g.translate(0, 0, -d / 2); g.deleteAttribute('uv');
   return g;
 }
-function triGeo(a, b, c) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...b], 3));
-  g.computeVertexNormals(); return g;
-}
 
 export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4, h = 0.5 }) {
   const R = seeded(41);
@@ -86,7 +58,8 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
   const len = x1 - x0, xm = (x0 + x1) / 2;
 
   // ---- ground + course strip
-  const lawnT = lawnTex(); const GW = len + 240 * E, GD = 200 * E;
+  const lawnT = lawnTex({ seed: 17, base: '#8cc46e', stripe: ['rgba(255,255,235,0.08)', 'across'], blades: 2400, blade: ['rgba(78,136,58,0.33)', 'rgba(205,238,165,0.33)'],
+    clover: { n: 22, r: 3.2, color: 'rgba(112,170,86,0.4)' }, daisies: [6, 2.6, 1.8, 1.6] }); const GW = len + 240 * E, GD = 200 * E;
   lawnT.repeat.set(GW / (2.4 * E), GD / (2.4 * E));
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: lawnT, roughness: 1 }));
   lawn.position.set(xm, 0, 0); lawn.receiveShadow = true; scene.add(lawn);
@@ -232,6 +205,5 @@ export function buildAgilityRing(scene, { E = 1, x0 = -10, x1 = 50, courseW = 4,
     },
   };
   placeCrowd(0, 0);
-  void h;
   return r;
 }

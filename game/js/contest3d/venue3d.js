@@ -9,21 +9,18 @@
 //     proj(cam, vec3, out)              world -> logical { x, y, behind }
 //     groundAt(cam, px, py, out)        logical point -> point on the ground plane (or null above the horizon)
 //     pxPerM(cam, vec3)                 screen pixels per metre (vertical) at a world point
-//     spotFor(cam, px, heightM, wantPx, minPy, maxPy) ground point in column px where something heightM tall shows wantPx tall
-//   props: makeRosette(place) makeTrophy() makeStand(color) (Object3D, dispose with disposeTree)
+//   props: makeStand(color) (Object3D, dispose with disposeTree)
 //   makeConfetti(n) -> { mesh, burst(center vec3, spread), update(dt), dispose() }
 //   personSpec(look)  contest people looks (data.js) -> walk3d/people3d.js spec
 //   createVenueView(type, dog, opts)  venue intro / practice view: the venue, the announcer and the player's dog
 import { gfx, THREE } from '../gfx/gfx.js';
 import { W, H } from '../config.js';
-import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, matrixOf } from '../room3d/kit.js';
+import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree, matrixOf, triGeo, lawnTex, radialTex } from '../room3d/kit.js';
 import { makePerson } from '../walk3d/people3d.js';
 import { createDog3D } from '../dog3d/dog3d.js';
 import { CONTESTS } from '../contest/data.js';
+import { TAU, clamp, lehmer as seeded } from '../maths.js';
 
-const TAU = Math.PI * 2;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export function seeded(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _ndc = new THREE.Vector2(), _ray = new THREE.Raycaster();
 const _gp = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
@@ -52,36 +49,9 @@ export function pxPerM(cam, v) {
   proj(cam, v, _q1); proj(cam, _v.copy(v).setY(v.y + 1), _q2);
   return Math.abs(_q1.y - _q2.y);
 }
-// The ground point in screen column px where an object heightM tall projects wantPx tall (rows minPy..maxPy searched).
-export function spotFor(cam, px, heightM, wantPx, minPy, maxPy, out = new THREE.Vector3()) {
-  let lo = minPy, hi = maxPy; // nearer the bottom = nearer the camera = taller
-  for (let i = 0; i < 22; i++) {
-    const mid = (lo + hi) / 2;
-    if (!groundAt(cam, px, mid, out)) { lo = mid; continue; }
-    if (pxPerM(cam, out) * heightM > wantPx) hi = mid; else lo = mid;
-  }
-  if (!groundAt(cam, px, (lo + hi) / 2, out)) out.set(0, 0, -4);
-  return out;
-}
 
 // ---------------------------------------------------------------- textures
-function lawnTex(base = '#8fc471', seed = 11) {
-  return canvasTex(256, 256, (c, w, h) => {
-    const R = seeded(seed);
-    c.fillStyle = base; c.fillRect(0, 0, w, h);
-    c.fillStyle = 'rgba(255,255,240,0.08)'; c.fillRect(0, 0, w / 2, h);
-    for (let i = 0; i < 2200; i++) {
-      const x = R() * w, y = R() * h, l = 2 + R() * 4;
-      c.strokeStyle = R() < 0.5 ? 'rgba(80,140,60,0.32)' : 'rgba(200,235,160,0.32)';
-      c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (R() - 0.5) * 2, y - l); c.stroke();
-    }
-    for (let i = 0; i < 8; i++) {
-      const x = R() * w, y = R() * h;
-      c.fillStyle = '#fffaf0'; for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(x + Math.cos(k / 6 * TAU) * 2.6, y + Math.sin(k / 6 * TAU) * 2.6, 1.8, 0, TAU); c.fill(); }
-      c.fillStyle = '#ffd34d'; c.beginPath(); c.arc(x, y, 1.6, 0, TAU); c.fill();
-    }
-  }, { repeat: true });
-}
+const venueLawn = (base, seed) => lawnTex({ seed, base, stripe: ['rgba(255,255,240,0.08)', 'along'], blades: 2200, blade: ['rgba(80,140,60,0.32)', 'rgba(200,235,160,0.32)'], daisies: [8, 2.6, 1.8, 1.6] });
 function planksTex() {
   return canvasTex(256, 256, (c, w, h) => {
     const R = seeded(5);
@@ -137,13 +107,7 @@ function backdropTex(kind) {
   });
 }
 // soft round contact shadow (shared look with the tricks yard)
-function blobTex() {
-  return canvasTex(128, 128, (c, w, h) => {
-    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(40,40,30,0.6)'); g.addColorStop(0.5, 'rgba(40,40,30,0.34)'); g.addColorStop(1, 'rgba(40,40,30,0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
-  });
-}
+const blobTex = () => radialTex(128, [[0, 'rgba(40,40,30,0.6)'], [0.5, 'rgba(40,40,30,0.34)'], [1, 'rgba(40,40,30,0)']]);
 let BLOB = null, blobUsers = 0;
 // A soft shadow pool for an actor that does not cast a real shadow (rivals, crowds). Dispose with disposeContact().
 export function makeContact(w = 1, d = 1) {
@@ -197,11 +161,6 @@ export function addLights(scene, { indoor = false } = {}) {
 
 // ---------------------------------------------------------------- shared kit parts
 const FLAGS = ['#f4a3a8', '#ffd97a', '#a9d6f0', '#b8e0b0', '#d7b8f0', '#ffbf8a'];
-function triGeo(a, b, c) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...b], 3));
-  g.computeVertexNormals(); return g;
-}
 // A sagging bunting string from a to b (world [x,y,z]) into kit k.
 export function bunting(k, a, b, { sag = 0.3, flags = 12, size = 0.22, cord = '#8a6a55', fi = 0 } = {}) {
   const P = (u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - Math.sin(u * Math.PI) * sag, a[2] + (b[2] - a[2]) * u];
@@ -233,7 +192,6 @@ function tent(k, x, z, s, cols, R) {
   for (let i = 0; i < n; i++) { const a = i / n * TAU; k.add(blob(0.11 * s, 0.09 * s, 0.05 * s, 6, 4), cols[1], { p: [x + Math.cos(a) * r * 1.1, h + 0.02, z + Math.sin(a) * r * 1.1], r: [0, -a, 0] }); }
   k.add(cyl(0.025 * s, 0.025 * s, 0.5 * s, 5), '#8a6a55', { p: [x, h * 1.85 + 0.2 * s, z] });
   k.add(triGeo([x, h * 1.85 + 0.42 * s, z], [x + 0.3 * s, h * 1.85 + 0.34 * s, z], [x, h * 1.85 + 0.24 * s, z]), cols[0] === '#fff6ea' ? cols[1] : cols[0]);
-  void R;
 }
 function tree(k, x, z, s, R) {
   k.add(cyl(0.07 * s, 0.1 * s, 1.3 * s, 6), '#8a6249', { p: [x, 0.65 * s, z] });
@@ -341,16 +299,6 @@ export function trophyInto(k, M = null) {
   return k;
 }
 export const trophyMat = () => vcMat({ roughness: 0.32, metalness: 0.12, emissive: new THREE.Color('#4a3200'), emissiveIntensity: 0.35 });
-export function makeRosette(place = 1, s = 1) {
-  const m = rosetteInto(kit(), place).mesh(vcMat({ roughness: 0.6 }), { cast: true, receive: false });
-  m.scale.setScalar(s);
-  return m;
-}
-export function makeTrophy(s = 1) {
-  const m = trophyInto(kit()).mesh(trophyMat(), { cast: true, receive: false });
-  m.scale.setScalar(s);
-  return m;
-}
 // A round show stand (a little drum with a ribbon band), top at y = h.
 export function makeStand(col = '#f6ead6', band = '#ef8a6a', r = 0.5, h = 0.18) {
   const k = kit();
@@ -424,11 +372,7 @@ export function mergePerson(p) {
   const parts = [];
   root.traverse(o => { if (o.isMesh && !o.isSkinnedMesh && o.visible) parts.push(o); });
   if (!parts.length) return p;
-  // the arm groups (found the same way the contest code finds them), cached before the meshes are hidden
-  const arms = [];
-  root.traverse(o => { if (o.isGroup && o !== root && o.children.length === 1 && o.children[0].isMesh && o.position.y > 1.2) arms.push(o); });
-  p._arms = arms.length >= 2 ? { L: arms[arms.length - 2], R: arms[arms.length - 1] } : null;
-  p._armR = arms.length ? arms[arms.length - 1] : null;
+  personArms(p); // cached before the meshes are hidden
   const bones = [], inv = [];
   let nv = 0, ni = 0;
   for (const m of parts) { nv += m.geometry.attributes.position.count; ni += m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count; }
@@ -481,7 +425,7 @@ export function buildVenue(kind = 'grounds', opts = {}) {
   const anim = [];    // per-frame callbacks (windmill sails, lantern sway)
 
   if (!indoor) {
-    const lt = kind === 'agility' ? lawnTex('#93cf7c', 13) : lawnTex(kind === 'disc' ? '#95c975' : '#8fc471'); lt.repeat.set(40, 40); owned.push(lt);
+    const lt = kind === 'agility' ? venueLawn('#93cf7c', 13) : venueLawn(kind === 'disc' ? '#95c975' : '#8fc471', 11); lt.repeat.set(40, 40); owned.push(lt);
     const lawn = new THREE.Mesh(new THREE.CircleGeometry(40, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: lt, roughness: 1 }));
     lawn.receiveShadow = true; root.add(lawn);
     const bt = backdropTex(kind); owned.push(bt);
@@ -726,7 +670,7 @@ function fixHall(scene, owned, anim, R) {
 //     stands a few steps behind it in column ax (same world scale: a puppy really is that small beside a person), head
 //     just under the speech bubble (headTop); a short establishing dolly-in.
 //   opts.mode 'practice': the dog alone at (W/2, gy), celebrating.
-//   view.layout({ gy, ax, dx, dogPx, headTop })   view.setRivals(field) (kept for the contract: the field is listed in 2D)
+//   view.layout({ gy, ax, dx, dogPx, headTop })
 //   view.headPx() / view.announcerHeadPx()
 const PERSON_H = 1.35;   // the announcer's height (a toy-like show: people a little small beside the dogs)
 export function createVenueView(type, dog, opts = {}) {
@@ -799,7 +743,6 @@ export function createVenueView(type, dog, opts = {}) {
       v.fitWings(camera, 24);
       d3.lookAt(camera.position);
     },
-    setRivals() {},
     tick(dt) {
       t += dt;
       if (!L) return;
@@ -844,10 +787,11 @@ export function createVenueView(type, dog, opts = {}) {
 
 // a person's two arm groups (people3d builds torso, legs, then the left and the right arm: one mesh each, hung at
 // shoulder height), found once
-function personArms(p) {
+export function personArms(p) {
   if (p._arms !== undefined) return p._arms;
   const arms = [];
   p.root.traverse(o => { if (o.isGroup && o !== p.root && o.children.length === 1 && o.children[0].isMesh && o.position.y > 1.2) arms.push(o); });
   p._arms = arms.length >= 2 ? { L: arms[arms.length - 2], R: arms[arms.length - 1] } : null;
+  p._armR = arms.length ? arms[arms.length - 1] : null;
   return p._arms;
 }

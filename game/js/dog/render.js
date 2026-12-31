@@ -38,16 +38,16 @@
 // dogBounds(dog, opts) -> { x, y, w, h } bounding box (logical px).
 // dogSize(dog, now) -> overall size factor (1 = adult retriever).
 // dogAnchors(dog, opts) -> { head:{x,y}, mouth:{x,y}, tail:{x,y}, back:{x,y} } screen points (for hearts, toys, leash).
-// resetPoseBlend(key)  forget the remembered pose so the next change snaps; poseBlendConfig.seconds = blend length.
 // POSES, EXPRESSIONS   lists of supported names.
 // Files: proportions.js (breed + growth -> proportions, palette), pose.js (pose rigs), head.js (3/4 head, ears,
 // eyes, mouth), util.js (math/colour/path helpers). Dev gallery: scenes/gallery.js (?demo=basic&scene=gallery).
 import { ITEMS } from '../data/items.js';
-import { TAU, clamp, lerp, fract, ik, ell, fluffEll, capsule, mix, hash01 } from './util.js';
+import { ik, ell, fluffEll, capsule, mix, hash01 } from './util.js';
 import { proportions } from './proportions.js';
 import * as R_ from './pose.js';
 import { drawHead } from './head.js';
 import { neckSide, neckFront, sweaterSide, sweaterFront, sleeveFront, headItem, setAccTime } from './accessory.js';
+import { TAU, clamp, fract, lerp } from '../maths.js';
 
 const {
   SX, SY, HX, HY, FLIP, HDX, HDY, HANG, YAW, HFLIP, FNX, FNY, FFX, FFY, BNX, BNY, BFX, BFY,
@@ -116,8 +116,6 @@ function rigFor(dog, o, P, pose, t) {
   if (blendMem.size > 64) blendMem.clear();
   return RIG;
 }
-// Forget the remembered pose for a dog so the next pose change snaps (e.g. after teleporting).
-export function resetPoseBlend(key) { blendMem.delete(key); }
 
 // ---------- shared state from opts ----------
 function setupState(dog, o, P, r, t) {
@@ -234,7 +232,6 @@ function petFace(w, t) {
   ST.mouth = lerp(ST.mouth, 0.42, w); ST.tongue = lerp(ST.tongue, 0.45, w); ST.smile *= 1 - w;
   ST.blush += 0.3 * w; ST.tear *= 1 - w;
   ST.lookX *= 1 - w; ST.lookY *= 1 - w;
-  void t;
 }
 
 // ---------- secondary motion (follow-through) ----------
@@ -621,7 +618,6 @@ function drawBody(ctx, P, r, o, ow) {
     ell(ctx, crx * 0.55, cry * 0.45, crx * 0.45, cry * 0.6, 0.2);
     ctx.fill(); ctx.globalAlpha = 1;
   }
-  void any;
   const sweater = CUR_ITEM && CUR_ITEM.style === 'sweater';
   // fur lines: elbow + thigh crease
   ctx.strokeStyle = pal.line; ctx.lineWidth = ow * 0.9; ctx.lineCap = 'round'; ctx.globalAlpha = 0.55;
@@ -678,7 +674,6 @@ function drawBody(ctx, P, r, o, ow) {
 // rump to the hock, and the long hind foot lying forward along the floor to the paw.
 function drawHaunch(ctx, P, r, dirty) {
   const pal = P.pal, ow = P.ow;
-  const a = bodyAngle(r);
   const hx = r[HX] - P.hipRx * 0.05, hy = r[HY] - P.hipRy * 0.2;  // hip joint (high on the rump)
   const px = r[BNX], py = r[BNY];
   const sm = socksMode(P);
@@ -725,7 +720,6 @@ function drawHaunch(ctx, P, r, dirty) {
   ctx.moveTo(trx * 0.72, try_ * 0.35); ctx.lineTo(trx * 0.55, try_ * 0.62);
   ctx.stroke(); ctx.globalAlpha = 1;
   ctx.restore();
-  void a;
 }
 
 function neckPoint(r, P, u, out) {
@@ -1089,7 +1083,6 @@ function drawFront(ctx, dog, o, P, t, K, F, sx) {
       tilt += (dx * 0.22 + Math.sin(t * 2.4) * 0.07) * pw * k + (reg === 'chin' ? 0 : 0);
       if (!onHead) FV.lean += clamp((lx) / (FV.chestW * 3), -1, 1) * 0.08 * pw;
     } else FV.kick = pw * (reg === 'belly' || reg === 'chest' ? 1 : 0.3);
-    void ly;
   }
   if (FV.lean) { ctx.translate(0, FV.chestY); ctx.rotate(FV.lean); ctx.translate(0, -FV.chestY); }
   secondary(dog, o, P, K, 1, o.x + FV.headX * K * sx, o.y + FV.headY * K, o.x, o.y + FV.chestY * K);

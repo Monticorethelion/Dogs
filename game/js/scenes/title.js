@@ -9,12 +9,12 @@ import { audio } from '../audio.js';
 import { openSettings } from '../nav.js';
 import { gfx } from '../gfx/gfx.js';
 import { createHill } from '../title3d/hill3d.js';
+import { clamp01 } from '../maths.js';
 
 const TAGLINE = 'Foster a pup, love them big, and help them home.';
 let hill = null, cast = [], hearts = [], t0 = 0, leaving = -1, leaveTo = null;
 
 function easeOutBack(k) { const c = 1.7; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); }
-const clamp01 = v => Math.max(0, Math.min(1, v));
 
 // On Continue the title shows the player's own dogs (read-only: nothing is changed or saved). The smallest voice runs about.
 function ownCast(st) {

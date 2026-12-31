@@ -15,8 +15,9 @@ import { kit, roundedBox, blob, cyl, lathe, vcMat, canvasTex, disposeTree } from
 import { makeContacts } from '../contest3d/venue3d.js';
 import { makeKeeper } from '../shop3d/keepers3d.js';
 import { paw } from '../shop3d/items3d-kit.js';
+import { clamp, lerp, wrapAngleTrig as wrap } from '../maths.js';
 
-const PI = Math.PI, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, u) => a + (b - a) * u, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const PI = Math.PI;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _e = new THREE.Vector3(), _o = new THREE.Object3D(), _c = new THREE.Color();
 const F = 1150, BAY = 1.36, MS = 1.32, DESK = 0.74;        // focal length in screen pixels; kennel width; Mari's scale; desk height
 const FONT = "'Baloo 2', Nunito, sans-serif", FLAG = ['#f27f62', '#ffd25e', '#7cc3ea', '#8fd39a', '#f49ab4', '#b9a4ec'];
@@ -115,7 +116,7 @@ export function createReception({ now = Date.now, dogs = [] } = {}) {
   const ahead = (p, d) => _e.set((p.x / W) * 2 - 1, -(p.y / H) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize().multiplyScalar(d).add(camera.position);
   let mode = '', V = {}, cur = null, t = 0, since = 0, chosen = 0;
   function goal() { // what must fit between two screen rows -> camera
-    const top = V.top ?? 90, bot = V.bottom ?? H * 0.6, rows = Math.max(120, bot - top); let y0, y1, wide, x = 0, z = 0, pitch = 0.07, yaw = 0;
+    const top = V.top ?? 90, bot = V.bottom ?? H * 0.6, rows = Math.max(120, bot - top); let y0, y1, wide, x = 0, z = 0, pitch = 0.07;
     if (mode === 'desk') { y0 = 0.46; y1 = 2.2; wide = 1.16; z = -0.05; } else if (mode === 'name') { y0 = DESK + 0.02; y1 = 1.95; wide = 1.06; z = -0.1; }
     else if (mode === 'desk+dog') { // (the dog sits on a padded bench at the front)
       y0 = 0.34; y1 = 2.2; wide = 1.32; z = 0.1; x = 0.12; }

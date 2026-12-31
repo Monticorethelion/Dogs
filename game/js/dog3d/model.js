@@ -5,10 +5,9 @@
 // rotation, so pose rotations are plain model-axis rotations (x = pitch, y = yaw, z = roll; dog faces +Z, left = +X).
 import { THREE } from '../gfx/gfx.js';
 import { SDF } from './sdf.js';
+import { lin, mixc } from './params.js';
+import { clamp, lerp, smooth as sm } from '../maths.js';
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const lerp = (a, b, t) => a + (b - a) * t;
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
@@ -16,8 +15,6 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const len = (a) => Math.hypot(a[0], a[1], a[2]);
 const norm = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const mirror = (p, side) => [p[0] * side, p[1], p[2]];
 
 export const SIDES = [1, -1]; // L (+X), R (-X)
 export const TAIL_NT = 8; // tail bones
@@ -213,7 +210,7 @@ export function buildModel(D) {
     for (let k = 1; k < lineZ.length; k++) if (z >= lineZ[k][0]) { const [z0, y0] = lineZ[k - 1], [z1, y1] = lineZ[k]; return lerp(y1, y0, (z - z1) / ((z0 - z1) || 1)); }
     return lineZ[lineZ.length - 1][1];
   };
-  L.lineFront = [0, lineZ[0][1], zFront]; L.zCorner = zCorner;
+  L.zCorner = zCorner;
   // jaw share of a point below the mouth line (skin, and the mouth cavity next to it, use the same weights)
   const jawWp = (x, y, z) => {
     const zBack = J[2] - hR * 0.25;
@@ -238,7 +235,6 @@ export function buildModel(D) {
     const jf = [0, yF - rf * 0.82, zFront - sR * (flat ? 0.36 : 0.38) - rf * 0.3];
     const jb = [0, Math.min(yB, J[1] + sR * 0.6) - rb * 0.75, Math.min(zCorner - sR * 0.2, lerp(J[2], zCorner, 0.45))];
     S.cone(jb, jf, rb, rf, { k: 0.05, tag: 'chin', bones: [B.jaw] });
-    L.jawF = jf;
   }
   // brow ridge
   for (const s of SIDES) S.ell([hR * 0.36 * s, Hc[1] + hR * 0.22, Hc[2] + hR * 0.62], [hR * 0.3, hR * 0.16, hR * 0.22], { k: 0.04, tag: 'head', bones: [B.head] });
@@ -927,7 +923,7 @@ export function buildModel(D) {
       }
       wAx = [0, 0, 1];
     }
-    const b1 = bone('ear' + n + '0', 'head', base);
+    bone('ear' + n + '0', 'head', base);
     bone('ear' + n + '1', 'ear' + n + '0', pts[Math.round(N * 0.5)]);
     L.ears.push({ base, pts, wAx, s, n });
     // plush ears: real thickness, rounded rims, a soft round tip (no paper triangles / cardboard flaps)
@@ -1208,9 +1204,7 @@ export function makeBones(model) {
   return out;
 }
 
-function z_(p) { return p[2]; }
 function lin2(c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
-function lin(c) { c = c < 0 ? 0 : c > 1 ? 1 : c; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 function lerpv(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 
 function scaleLayout(L, s) {

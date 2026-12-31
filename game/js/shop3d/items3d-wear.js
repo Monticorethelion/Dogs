@@ -1,8 +1,9 @@
 // Boutique accessories in 3D: collars, bandanas, bows, sweaters and hats, with the same colours, patterns and charms
 // as the worn ones in dog3d/accessories.js. Keyed by style (hats by their hat field).
-import { THREE, TAU, shade, soft, extr, grid, tube, ring, flat, disc, star, paw, blob, cyl, clothTex } from './items3d-kit.js';
+import { THREE, shade, soft, extr, grid, tube, ring, flat, disc, star, paw, blob, cyl, clothTex } from './items3d-kit.js';
 import { lathe } from '../room3d/kit.js';
 import { FINDS, ammonite } from './items3d-finds.js';
+import { TAU } from '../maths.js';
 
 const GOLD = '#e8bf5c';
 // A walk find hung from a gold ring; (x, y, z) is the ring.

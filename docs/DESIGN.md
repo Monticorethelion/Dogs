@@ -16,7 +16,7 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   senior (96). Source: `game/js/config.js`.
 - **The phone's clock can be wrong.** When it goes back by more than 10 minutes, `putClockRight` in `state.js` moves saved times
   back with it, at no cost in food or trust. If it jumps forward again within 12 hours of play, the dogs get their birthdays back
-  (`clockCaughtUp`).
+  (`clockCaughtUp`). Every time the clock was put back from is remembered (`clockTops`), so hours already lived through never count twice.
 - **Needs** (hunger, thirst, coat, energy, fun) decay on the real clock, even while the game is closed (time away is
   worked through in quarter-hour steps, so it costs the same as time with the app open). Hunger,
   thirst and coat are paced for a check-in about every 4 days: a typical dog cared for to full gets hungry,
@@ -52,6 +52,9 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   finger that lifts after a message opened over it. A finger belongs to the button or the scene that took its press until it lifts (`main.js`).
 - **Small screens:** `ui.fit` keeps text at 11 CSS pixels or more (13 with Large text; `oneLine` labels can go a little
   under) and small buttons react to a 44 pixel area.
+- **What the walk camera can see** is checked with rays against the town (`viewBlockers` in `game/js/walk3d/run.js`). `game/js/gfx/rays.js`
+  makes them cheap: it tests only the triangles near the ray. Other dogs count by their simple hit shapes, never by their skin, because
+  bending every triangle for each ray is what made walks stutter near them. Shared maths, easing and seeded random helpers are in `game/js/maths.js`.
 - **Screen readers and keyboards** (`game/js/a11y.js`): every `ui.button` and `ui.zone` has an invisible HTML twin. Give
   an icon-only button a `name`, and register anything a scene hit-tests itself with `ui.zone`. Bath, Brush, Play and
   Cuddle still need a finger. `ui.reduceMotion` follows the phone's setting.
@@ -123,8 +126,9 @@ No history here. For why things are this way, see [DECISIONS.md](DECISIONS.md). 
   Foster centre card and letter. `--part`, `--of` and `--demo` split it so parts can run side by side.
 - `walkcheck.mjs`: street and route checks, which prove no walk can strand you.
 - `savecheck.mjs` (undo after resets and restores), `timecheck.mjs` (time away costs the same with the app closed or open),
-  `touchcheck.mjs` (interrupted fingers), `playcheck.mjs` (a dog called away with a toy in its mouth) and `contestcheck.mjs`
-  (Manners reads the sign shown on the mat).
+  `touchcheck.mjs` (interrupted fingers), `playcheck.mjs` (a dog called away with a toy in its mouth, or busy with you), `traincheck.mjs`
+  (treats, the words after one, and the celebration in Tricks) and `contestcheck.mjs` (Manners signs and fingers, folding the phone
+  mid-throw, prizes and scores that can be read).
 - `walkcam.mjs`, `camprobe.mjs`, `steadycam.mjs` (and their `_sum.py` helpers): walk camera probes.
 - Dev scenes: `scene=dog3d` (3D dog turntable), `scene=newdogs` (new dogs next to the old ones,
   also in Settings) and `scene=gallery` (2D dog gallery).

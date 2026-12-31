@@ -14,8 +14,8 @@ import { ROOM, HX, HZ, WALL_H } from './layout.js';
 import { kit, vcMat, roundedBox, blob, lathe, cyl, canvasTex, disposeTree } from './kit.js';
 import { wallpaperTex, floorTex, rugTex, paintSky, pictureTex, glowTex } from './textures.js';
 import { toyMesh } from './props.js';
+import { TAU } from '../maths.js';
 
-const TAU = Math.PI * 2;
 const pick = (slot, id, def) => DECOR[slot][id] || DECOR[slot][def];
 
 export function buildRoom(decor = {}, { toys = [] } = {}) {

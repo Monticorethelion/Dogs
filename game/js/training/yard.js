@@ -3,9 +3,9 @@
 import { W } from '../config.js';
 import { game } from '../game.js';
 import { PAL, roundRect, icon } from '../ui.js';
+import { lehmer as seeded } from '../maths.js';
 
 let cache = null;
-function seeded(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; }
 
 function paintStatic(ctx, top, bottom, ground, matX) {
   const hgt = bottom - top;

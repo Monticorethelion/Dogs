@@ -15,7 +15,8 @@ import { createShopHost } from '../shop3d/host3d.js';
 import { composeCounter, composeStage } from '../shop3d/counter3d.js';
 import { composeTryOn, composeRoom, composePortrait } from '../shop3d/preview3d.js';
 import { SHOPS, greeting, speech, dfont } from '../shop/street.js';
-import { ensureShopState, shopItems, dailyDeal, isUnlocked, ownedCount, priceOf, isDealToday, isOneOff, canBuy, buy, buyBatch, batchPrice, BULK_OFF, sellableIds, canSell, sell, inUse, dayKey, swapOffers, swapNeeds, canSwap, swap, toggleWear, isFirstPrice, EARN_TIPS } from '../shop/economy.js';
+import { ensureShopState, shopItems, dailyDeal, isUnlocked, ownedCount, priceOf, isDealToday, isOneOff, canBuy, buy, buyBatch, batchPrice, BULK_OFF, sellableIds, canSell, sell, inUse, swapOffers, swapNeeds, canSwap, swap, toggleWear, isFirstPrice, EARN_TIPS } from '../shop/economy.js';
+import { easeOut as ease, pick } from '../maths.js';
 
 const INK = PAL.cocoa;
 const TOP = 88;            // HUD height
@@ -23,8 +24,6 @@ const outfitH = () => 132 + outfitTop(); // bag: 'Wearing now' strip of dog port
 const outfitTop = () => Math.max(0, Math.round(tpx(13) - 13) * 3); // (bigger words push the portraits down)
 const DETAIL_FOOT = 168;   // card space under the text: notice slot + buttons + 'Need X more'
 const EARN_H = 70;        // 'how to earn' button row in the item card
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 const KIND_LABEL = { food: 'Food', treat: 'Treat', water: 'Water', grooming: 'Grooming', toy: 'Toy', accessory: 'Accessory', decor: 'Home decor', found: 'Walk find' };
 const SLOT_LABEL = { wallpaper: 'Walls', floor: 'Floor', rug: 'Rug', bed: 'Bed' };
 const BAG_TABS = [['all', 'All'], ['eat', 'Food'], ['care', 'Care'], ['toy', 'Toys'], ['style', 'Style'], ['home', 'Home'], ['found', 'Finds']];
@@ -227,12 +226,11 @@ export const shop = {
     return null;
   },
   storeIds() {
-    const st = game.state;
     let ids = shopItems(this.shopId);
     if (this.shopId === 'home') ids = ids.filter(id => this.tab === 'all' || ITEMS[id].slot === this.tab);
     else if (this.shopId === 'boutique') ids = ids.filter(id => this.tab === 'all' || ITEMS[id].style === this.tab);
     else ids = ids.filter(id => this.tab === 'all' || ITEMS[id].kind === this.tab);
-    void st; return ids;
+    return ids;
   },
   bagIds() {
     const st = game.state;
@@ -263,6 +261,7 @@ export const shop = {
     const cw = (W - 24) / 3;
     for (const r of rows) {
       const rh = this.rowH(r);
+      const top = y; if (!this.detail && r.type === 'items') r.ids.forEach((id, i) => ui.zone('item_' + id, 12 + i * cw, y, cw, rh, `${ITEMS[id].name}, ${mode === 'store' ? priceOf(st, id, game.now()) + ' coins' : 'you have ' + ownedCount(st, id)}`, () => this.openDetail(id), undefined, () => this.scrollTo(top, rh)));
       if (y + rh < area.y0 - 10 || y > area.y1 + 10) { y += rh; continue; }
       if (r.type === 'tier') {
         const open = (st.pawPoints || 0) >= r.unlock;
@@ -280,13 +279,17 @@ export const shop = {
         const cx = 12 + i * cw, cell = { x: cx, y, w: cw, h: rh, id };
         this.cells.push(cell);
         this.drawCell(ctx, cell, mode, t);
-        if (!this.detail) ui.zone('item_' + id, cell.x, cell.y, cw, rh, `${ITEMS[id].name}, ${mode === 'store' ? priceOf(st, id, game.now()) + ' coins' : 'you have ' + ownedCount(st, id)}`, () => this.openDetail(id));
       });
       y += rh;
     }
     if (!rows.length) text(ctx, mode === 'bag' ? 'Nothing here yet!' : 'Nothing on this shelf.', W / 2, area.y0 + 80, { size: 22, color: INK });
     ctx.restore();
     this.scrollbar(ctx, area);
+  },
+  // Bring a row (y, h as last drawn) into view: the keyboard or a screen reader moved to it.
+  scrollTo(y, h) {
+    const a = this.listArea(), d = y < a.y0 ? y - a.y0 - 8 : y + h > a.y1 ? y + h + 8 - a.y1 : 0;
+    if (d) { this.scroll = Math.max(0, Math.min(this.maxScroll, this.scroll + d)); this.scrollV = 0; }
   },
   scrollbar(ctx, area) {
     if (this.maxScroll <= 0) return;
@@ -350,7 +353,7 @@ export const shop = {
 
   // ---------------- store ----------------
   drawStoreHeader(ctx) {
-    const s = SHOPS[this.shopId], t = game.time;
+    const s = SHOPS[this.shopId];
     const hy = TOP, hh = 200;
     // back wall
     ctx.fillStyle = s.interior; ctx.fillRect(0, hy, W, H - hy);
@@ -389,11 +392,11 @@ export const shop = {
   detailMaxH() { return H - TOP - 40; },
   // What the card should teach: 'paw' (locked), 'coins' (can't afford), or null.
   earnNeed(id) {
-    const st = game.state, it = ITEMS[id];
+    const st = game.state;
     if (!shopOf(id) || (isOneOff(id) && ownedCount(st, id) > 0)) return null;
     if (!isUnlocked(st, id)) return 'paw';
     if ((st.money || 0) < priceOf(st, id, game.now())) return 'coins';
-    void it; return null;
+    return null;
   },
   // A small notice that lives in a fixed slot just above the card's buttons (never over text).
   toast(str, color = PAL.good, dur = 1.8) { this.notice = { str, color, t: 0, dur }; },
@@ -500,7 +503,7 @@ export const shop = {
         ui.button(ctx, { id: 'earn_' + tip.scene, x: ex, y: ey, w: ew, h: EARN_H - 8, label: '', style: 'secondary', color: PAL.paper, onTap: () => { this.closeDetail(); game.go(tip.scene); } });
         icon(ctx, tip.icon, ex + 22, ey + 22, 22, i === 1 ? PAL.sage : PAL.coral);
         text(ctx, tip.label, ex + 38, ey + 22, { size: 17, align: 'left', color: PAL.ink, maxWidth: ew - 44 });
-        text(ctx, tip.short, ex + ew / 2, ey + 47, { size: 13, weight: 800, color: 'rgba(59,42,34,0.8)', maxWidth: ew - 10 });
+        text(ctx, tip.short, ex + ew / 2, ey + 47, { size: 13, weight: 800, color: 'rgba(59,42,34,0.8)', maxWidth: ew - 10, oneLine: true });
       });
     }
     const by = R.y + R.h - 96, bw = (R.w - 60) / 2;
@@ -697,18 +700,17 @@ export const shop = {
       y += extra;
     }
     for (const id of ids) {
+      const r = { x: W - 150, y: y + 16, w: 122, h: 54 }, ok = canSell(st, id); this.sellCells.push({ ...r, id, ok });
       if (y + rh >= area.y0 && y <= area.y1) {
-        const it = ITEMS[id], n = st.inventory[id], v = sellValue(id), ok = canSell(st, id);
+        const it = ITEMS[id], n = st.inventory[id], v = sellValue(id);
         ctx.fillStyle = PAL.shadow; roundRect(ctx, 14, y + 5, W - 28, rh - 10, 18); ctx.fill();
         ctx.fillStyle = PAL.cream; roundRect(ctx, 14, y, W - 28, rh - 10, 18); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
         ctx.fillStyle = '#fff'; ell(ctx, 60, y + 43, 34, 34); ctx.fill();
         drawItemArt(ctx, id, 60, y + 42, 62, { t, bob: false });
         text(ctx, it.name, 106, y + 28, { size: 20, align: 'left', maxWidth: 220 });
         text(ctx, `x${n}  ·  ${it.kind === 'found' ? 'walk find' : it.rare ? 'keepsake: finds\u2019 worth' : 'half of ' + it.price}`, 106, y + 58, { size: 15, align: 'left', color: 'rgba(59,42,34,0.7)', maxWidth: 220 });
-        const r = { x: W - 150, y: y + 16, w: 122, h: 54 };
         if (ok) { fakeButton(ctx, r, `+${v}`, { color: '#e2a33b', textColor: PAL.ink, size: 22, down: this.pressSell === id }); icon(ctx, 'coin', r.x + 24, r.y + 27, 22); }
         else { ctx.fillStyle = '#eee3d6'; roundRect(ctx, r.x, r.y, r.w, r.h, 14); ctx.fill(); text(ctx, inUse(st, id) ? 'In use' : '-', r.x + r.w / 2, r.y + r.h / 2, { size: 17, color: 'rgba(59,42,34,0.6)' }); }
-        this.sellCells.push({ ...r, id, ok });
       }
       y += rh;
     }
@@ -819,7 +821,7 @@ export const shop = {
     const nm = id => ITEMS[id].name;
     for (const c of this.sellCells || []) {
       const what = c.all ? 'Sell all finds' : c.swap ? (c.owned ? `${nm(c.swap)}, yours` : `Swap for ${nm(c.swap)}`) : c.find ? nm(c.find) : c.card ? `Look at ${nm(c.card)}` : c.id ? `Sell ${nm(c.id)}` : null;
-      if (what) ui.zone(['sell', c.swap ? 'swap' : c.card ? 'card' : c.find ? 'find' + Math.round(c.y) : 'one', c.swap || c.find || c.card || c.id || 'all'].join('_'), c.x, c.y, c.w, c.h, what, () => c.card ? this.openDetail(c.card) : this.tapSell({ x: c.x + c.w / 2, y: c.y + c.h / 2 }));
+      if (what) ui.zone(['sell', c.swap ? 'swap' : c.card ? 'card' : c.find ? 'find' + Math.round(c.y + this.scroll) : 'one', c.swap || c.find || c.card || c.id || 'all'].join('_'), c.x, c.y, c.w, c.h, what, () => c.card ? this.openDetail(c.card) : this.tapSell({ x: c.x + c.w / 2, y: c.y + c.h / 2 }), undefined, () => this.scrollTo(c.y - 16, c.h + 42));
     }
   },
   tapSell(p) {
@@ -877,14 +879,12 @@ export const shop = {
 
   // ---------------- bag ----------------
   drawBag(ctx) {
-    const t = game.time, st = game.state;
     ctx.fillStyle = '#f3e1c7'; ctx.fillRect(0, TOP, W, H - TOP);
     ctx.fillStyle = '#ead2b0'; for (let x = -H; x < W; x += 34) { ctx.beginPath(); ctx.moveTo(x, TOP); ctx.lineTo(x + 14, TOP); ctx.lineTo(x + 14 + H, H); ctx.lineTo(x + H, H); ctx.closePath(); ctx.fill(); }
     const tw = (W - 20 - 6 * 5) / 7;
     BAG_TABS.forEach(([id, label], i) => ui.button(ctx, { id: 'btab_' + id, x: 10 + i * (tw + 5), y: TOP + 8, w: tw, h: 46, label, size: 15, style: this.bagTab === id ? 'primary' : 'secondary', color: this.bagTab === id ? PAL.coral : undefined, onTap: () => { this.bagTab = id; this.scroll = 0; } }));
     if (this.showOutfits()) this.drawOutfits(ctx, TOP + 62);
     this.drawGrid(ctx, this.listArea(), this.bagIds(), { tiers: false, mode: 'bag' });
-    void t;
   },
   showOutfits() { return this.mode === 'bag' && (this.bagTab === 'all' || this.bagTab === 'style') && game.state.dogs.length > 0; },
   // Head-and-shoulders portrait of a dog (wearing `acc`) clipped into a circle.
@@ -894,7 +894,7 @@ export const shop = {
     ctx.restore(); ell(ctx, cx, cy, r, r); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
   },
   drawOutfits(ctx, y) {
-    const st = game.state, t = game.time, dogs = st.dogs;
+    const st = game.state, dogs = st.dogs;
     ctx.fillStyle = 'rgba(255,250,240,0.75)'; roundRect(ctx, 10, y, W - 20, outfitH() - 8, 18); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(90,61,49,0.5)'; ctx.stroke();
     text(ctx, 'Wearing now', 22, y + 14, { size: 13, align: 'left', color: PAL.cocoa });
     const n = Math.min(dogs.length, 4), cw = (W - 40) / n;
@@ -925,7 +925,6 @@ export const shop = {
     return ['Your Bag', `${n} ${n === 1 ? 'thing' : 'things'} packed`];
   },
   drawHUD(ctx) {
-    const st = game.state;
     ctx.fillStyle = PAL.paper; ctx.fillRect(0, 0, W, TOP - 6);
     ctx.beginPath(); ctx.moveTo(0, TOP - 6); for (let x = 0; x <= W; x += 30) ctx.quadraticCurveTo(x + 15, TOP + 4, x + 30, TOP - 6); ctx.lineTo(W, 0); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.beginPath(); ctx.moveTo(0, TOP - 6); for (let x = 0; x <= W; x += 30) ctx.quadraticCurveTo(x + 15, TOP + 4, x + 30, TOP - 6); ctx.stroke();
@@ -940,7 +939,7 @@ export const shop = {
     ctx.fillStyle = 'rgba(90,61,49,0.28)'; ctx.fillText(title, x0 + 1, tyy + 3);
     ctx.lineWidth = Math.max(5, fs * 0.2); ctx.strokeStyle = PAL.cream; ctx.strokeText(title, x0, tyy);
     ctx.fillStyle = '#a3432d'; ctx.fillText(title, x0, tyy); ctx.restore();
-    const long = this.mode === 'store' && measureWrap(ctx, subtitle, mw, 15, 1, 800) > tpx(15) * 2.5; // (the tabs below say the same)
+    const long = this.mode === 'store' && measureWrap(ctx, subtitle, mw, 15, 1, 800) > Math.min(tpx(15) * 2.5, 44); // (no room under the name; the tabs below say the same)
     if (subtitle && !long) text(ctx, subtitle, x0 + 2, 64, { size: 15, align: 'left', color: PAL.cocoa, maxWidth: mw, ...(this.mode === 'street' || this.mode === 'bag' ? { oneLine: true } : {}) });
     this.drawBagButton(ctx);
   },
@@ -957,7 +956,6 @@ export const shop = {
     return wr;
   },
   drawBagButton(ctx) {
-    const st = game.state;
     const br = this.bagRect(); const bump = this.bagBump || 0;
     if (this.mode !== 'bag') {
       ui.button(ctx, { id: 'shop_bag', x: br.x, y: br.y - bump * 6, w: br.w, h: br.h, label: '', style: 'round', color: PAL.butter, onTap: () => { this.closeDetail(); this.transition(br.x + 29, br.y + 29, '#f3e1c7', () => { this.prevMode = this.mode; this.setMode('bag'); }); } });
@@ -1022,4 +1020,3 @@ export const shop = {
     }
   },
 };
-void dayKey; void sellValue;

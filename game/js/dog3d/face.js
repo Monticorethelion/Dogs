@@ -1,9 +1,6 @@
 // Facial animation layered on top of the body pose: expressions (smoothly blended), blinking, eye gaze with
 // saccades, panting, and short overlays (bark, yawn, sneeze, chew). Writes into the Pose channels.
-const TAU = Math.PI * 2;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const sm = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-const bump = (t, a, b) => sm((t - a) / ((b - a) * 0.3)) * sm((b - t) / ((b - a) * 0.3));
+import { TAU, clamp, plateau as bump, smooth as sm } from '../maths.js';
 
 // lidU 0 open..1 closed, lidD lower lid raise (happy squint), brow up/-down, browIn (inner raise = worried),
 // jaw/tongue open, ear -1 back..1 perked, wag 0..1, tail (carriage offset rad), tilt (head roll), headP (nose up)
